@@ -53,3 +53,36 @@ does not establish refresh synchronization. Before enabling by default,
 measure presentation intervals on real displays, collect longer idle
 samples on battery and investigate allocations with heaptrack. Use perf
 stat or perf record on a controlled workload if CPU samples regress.
+
+## Allocation profile
+
+Heaptrack 1.5.0 can compare different step counts with identical window
+construction. Build the harness once and run the binary directly so Cargo
+and rustc allocations stay outside the profile. For a zstd build of Heaptrack
+the following produces two reports and folded stacks under target.
+
+```sh
+bench=$(cargo bench --locked --no-run --bench layout --message-format=json |
+    python3 -c 'import json,sys; print(next(a["executable"] for a in map(json.loads, sys.stdin) if a.get("target",{}).get("name") == "layout" and a.get("executable")))')
+for scale in 1 4; do
+    WADI_BENCH_SCALE=$scale heaptrack --record-only -o "target/layout-$scale" "$bench"
+    heaptrack_print -f "target/layout-$scale.zst" -l1 -F "target/stacks-$scale" > "target/allocations-$scale"
+done
+```
+
+On 2026-12-19 using the same machine and Rust version, the 1× and 4×
+workloads evaluated 41,943,040 and 167,772,160 slots respectively across
+all batches. Both recorded **2,669 allocation calls** and peak heap usage
+of 189.99K as reported by Heaptrack. Of those calls, 2,657 had
+`Workspace::insert` in the stack. This includes allocating rows and growing
+the column vector for 2,632 windows. One of the remaining allocations
+reads the scale environment variable. There was no observed increase in
+allocations from adding more navigation and arrangement steps. This result
+covers the pure layout workload only.
+
+Heaptrack reported 544 bytes outstanding at exit in Rust's
+`std::sys::pal::unix::stack_overflow::thread_info::set_current_info` in both
+runs. The same stack appeared when profiling `wadi --check-config examples/init.lua`
+on 46536dc, which recorded 784 allocation calls and peak heap of 119.01K.
+These short-lived process profiles cannot establish long-session memory
+behavior. Do not compare timings recorded under the profiler with bare runs.

@@ -3,6 +3,15 @@ use std::{hint::black_box, time::Instant};
 use wadi::layout::{Direction, Options, Rect, WindowId, Workspace};
 
 fn main() {
+    // Keep window creation identical when comparing allocation counts.
+    let scale = match std::env::var("WADI_BENCH_SCALE").as_deref() {
+        Ok("1") | Err(std::env::VarError::NotPresent) => 1,
+        Ok("4") => 4,
+        _ => {
+            eprintln!("WADI_BENCH_SCALE must be 1 or 4");
+            std::process::exit(2);
+        }
+    };
     let area = Rect {
         x: 0,
         y: 0,
@@ -15,7 +24,7 @@ fn main() {
             ws.insert(WindowId(n));
         }
         let mut direction = Direction::Left;
-        let steps = 1_048_576 / count;
+        let steps = scale * 1_048_576 / count;
         let mut samples = [0.0; 10];
         for sample in &mut samples {
             let start = Instant::now();
