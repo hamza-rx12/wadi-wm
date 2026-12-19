@@ -109,6 +109,12 @@ impl Client {
                 dialog.paint(&self.shm, qh);
             }
             "close-parent" => self.parent.take().ok_or("missing parent")?.destroy(),
+            "retitle" => self
+                .parent
+                .as_ref()
+                .ok_or("missing parent")?
+                .top
+                .set_title("Updated".into()),
             "fullscreen" => self
                 .parent
                 .as_ref()

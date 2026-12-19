@@ -51,7 +51,10 @@ struct State {
     reload: bool,
     replacement: Option<Config>,
     launches: Vec<Vec<String>>,
+    // Policy changes require arrangement. Actual client dimensions and
+    // active motion can require presentation alone.
     dirty: bool,
+    redraw: bool,
     deadline: Option<Instant>,
     trace_motion_start: Option<Instant>,
     locked: bool,
@@ -153,6 +156,7 @@ impl State {
         // A panel can take keyboard focus while the workspace retains its selection.
         let keyboard_focus = self.seats.iter().find_map(|s| s.focused);
         if self.keyboard_focus != keyboard_focus {
+            self.redraw = true;
             self.keyboard_focus = keyboard_focus;
             self.config.observe(
                 crate::config::Event::Focus,
@@ -160,6 +164,7 @@ impl State {
             );
         }
         if self.dirty {
+            self.redraw = true;
             if self.fullscreen != focus {
                 self.fullscreen = None;
             }
@@ -204,6 +209,19 @@ impl State {
     }
 
     fn render(&mut self, manager: &Manager) {
+        // River requires a finish even for a key release or metadata-only
+        // update. Skip the frame calculation when presentation is unchanged.
+        let redraw = self.redraw;
+        if redraw {
+            self.present();
+        }
+        manager.render_finish();
+        if self.trace {
+            eprintln!("render finished redraw={redraw}");
+        }
+    }
+
+    fn present(&mut self) {
         let focus = self.keyboard_focus;
         let now = Instant::now();
         let mut moving = false;
@@ -219,6 +237,7 @@ impl State {
             window.render(color, self.trace, now);
             moving |= window.motion.is_some();
         }
+        self.redraw = moving;
         self.deadline = moving.then(|| now + Duration::from_nanos(16_666_667));
         if self.trace {
             if moving {
@@ -227,10 +246,6 @@ impl State {
             } else if let Some(start) = self.trace_motion_start.take() {
                 eprintln!("motion settled {}us", now.duration_since(start).as_micros());
             }
-        }
-        manager.render_finish();
-        if self.trace {
-            eprintln!("render finished");
         }
     }
 

@@ -70,6 +70,12 @@ recognize physical monitors. River logical output identities can change.
 
 ## Position animation
 
+Layout and presentation have independent change flags. Changes to layout
+invalidate presentation. New client dimensions or keyboard focus can change
+presentation alone. A render sequence with neither change still receives
+render_finish, without visiting each window. The xdg-shell fixture compares
+a title-only update with a client-driven resize.
+
 The layout target remains authoritative. Motion stores a starting slot,
 a monotonic timestamp and settings. Render samples the current position
 using elapsed time, including on render-only sequences. An interruption

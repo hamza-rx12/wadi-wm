@@ -163,7 +163,9 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
             }
             Dimensions { width, height } => {
                 if let Some(window) = state.windows.get_mut(id) {
-                    window.actual = (width > 0 && height > 0).then_some((width, height));
+                    let actual = (width > 0 && height > 0).then_some((width, height));
+                    state.redraw |= window.actual != actual;
+                    window.actual = actual;
                 }
             }
             _ => {}

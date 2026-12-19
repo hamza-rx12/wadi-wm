@@ -472,6 +472,10 @@ class Session:
 
         self.expect("content_width: 320, content_height: 240", start)
         self.check_rectangle("2266aa", 162, 240, 320, 240)
+        offset = send("retitle")
+        self.expect("render finished redraw=false", offset)
+        if "propose " in self.path.read_text()[offset:]:
+            raise RuntimeError("title change triggered a size proposal")
         parent = re.search(r"propose (WindowId\(\d+\))", self.path.read_text()[start:])[
             1
         ]
@@ -480,6 +484,7 @@ class Session:
         self.check_rectangle("e08723", 258, 146, 764, 428)
         offset = send("shrink")
         self.expect("content_width: 380, content_height: 180", offset)
+        self.expect("render finished redraw=true", offset)
         self.check_rectangle("e08723", 450, 270, 380, 180)
         if "propose " in self.path.read_text()[offset:]:
             raise RuntimeError("unexpected proposal after client resize")
