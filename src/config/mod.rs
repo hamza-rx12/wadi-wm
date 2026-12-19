@@ -14,6 +14,7 @@ use wadi::layout::Options;
 
 pub struct Config {
     pub layout: Options,
+    pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
     pub mouse: Mouse,
     script: Option<Script>,
@@ -44,6 +45,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             layout: Options::default(),
+            animation: Default::default(),
             keys: input::defaults(),
             mouse: Mouse::default(),
             script: None,
@@ -180,6 +182,9 @@ mod tests {
     #[test]
     fn reject_malformed_config_without_panics() {
         for source in [
+            "w.animation{duration=-1}",
+            "w.animation{easing='bad'}",
+            "w.mouse{move='Super+Right'}",
             "w.layout{gap=1}",
             "w.layout{gaps=-1}",
             "w.layout{gaps='1'}",

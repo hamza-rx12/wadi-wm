@@ -1,5 +1,6 @@
 //! Ordered columns with remembered row focus and an independent viewport.
 mod geometry;
+pub mod motion;
 pub use geometry::{Frame, Options, Rect, Size, Slot};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

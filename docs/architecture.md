@@ -67,3 +67,18 @@ focus on the removed screen's current workspace if it was active. On final
 unplug, retain one screen without a logical output until the next connection.
 Window closures continue to apply there. Replugging does not attempt to
 recognize physical monitors. River logical output identities can change.
+
+## Position animation
+
+The layout target remains authoritative. Motion stores a starting slot,
+a monotonic timestamp and settings. Render samples the current position
+using elapsed time, including on render-only sequences. An interruption
+samples the old trajectory at the new start time. The same frame calculation
+handles partial clipping at every position. The compositor still controls
+presentation.
+
+Only a render with unfinished motion arms a deadline, about 16.67 ms later.
+An incoming manage sequence consumes that deadline. If the deadline expires
+first, request manage_dirty once and wait for River to respond. There is no
+catch-up loop. This is a scheduling target independent of monitor refresh.
+Resizing is client-dependent and stays outside this interpolation path.

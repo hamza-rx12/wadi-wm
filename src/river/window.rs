@@ -3,7 +3,11 @@ use super::protocol::{
     river_output_v1::RiverOutputV1,
     river_window_v1::{Capabilities, Edges, RiverWindowV1},
 };
-use wadi::layout::{Frame, Slot};
+use std::time::Instant;
+use wadi::layout::{
+    Frame, Slot,
+    motion::{Animation, Motion},
+};
 use wayland_client::Proxy;
 
 pub(super) struct Window {
@@ -11,6 +15,8 @@ pub(super) struct Window {
     node: RiverNodeV1,
     pub actual: Option<(i32, i32)>,
     pub slot: Option<Slot>,
+    pub next: Option<Slot>,
+    pub motion: Option<Motion>,
     proposed: Option<(i32, i32)>,
     presented: Option<Frame>,
     border: Option<(i32, bool)>,
@@ -26,6 +32,8 @@ impl Window {
             node,
             actual: None,
             slot: None,
+            next: None,
+            motion: None,
             proposed: None,
             presented: None,
             border: None,
@@ -39,7 +47,7 @@ impl Window {
         self.node.place_top();
     }
 
-    pub fn set_fullscreen(&mut self, output: Option<&RiverOutputV1>) {
+    fn set_fullscreen(&mut self, output: Option<&RiverOutputV1>) {
         if self.fullscreen.as_ref() == output {
             return;
         }
@@ -58,7 +66,7 @@ impl Window {
                 self.proxy.exit_fullscreen();
             }
             self.proxy.inform_not_fullscreen();
-            if let Some(slot) = self.slot {
+            if let Some(slot) = self.next.or(self.slot) {
                 self.proxy.propose_dimensions(slot.width, slot.height);
                 self.proposed = Some((slot.width, slot.height));
                 let pos = slot
@@ -71,7 +79,31 @@ impl Window {
         self.fullscreen = output.cloned();
     }
 
-    pub fn propose(&mut self, slot: Slot, trace: bool) {
+    pub fn arrange(
+        &mut self,
+        output: Option<&RiverOutputV1>,
+        animation: Option<(Instant, Animation)>,
+        trace: bool,
+    ) {
+        let previous_fullscreen = self.fullscreen.is_some();
+        self.set_fullscreen(output);
+        let Some(slot) = self.next.take() else {
+            self.motion = None;
+            self.slot = None;
+            return;
+        };
+        if previous_fullscreen || output.is_some() || animation.is_none() {
+            self.motion = None;
+        } else if let (Some(old), Some((now, settings))) = (self.slot, animation)
+            && old != slot
+        {
+            let from = self.motion.map_or(old, |m| m.sample(old, now).0);
+            self.motion = Motion::start(from, slot, settings, now);
+        }
+        self.propose(slot, trace);
+    }
+
+    fn propose(&mut self, slot: Slot, trace: bool) {
         if self.floating.is_none() {
             self.proxy.set_capabilities(Capabilities::Fullscreen);
 
@@ -95,12 +127,21 @@ impl Window {
         self.slot = Some(slot);
     }
 
-    pub fn render(&mut self, focused: bool, trace: bool) {
+    pub fn render(&mut self, focused: bool, trace: bool, now: Instant) {
         if self.fullscreen.is_some() {
             return;
         }
-        let visible = self
-            .slot
+        let sample = match (self.slot, self.motion) {
+            (Some(slot), Some(motion)) => {
+                let (sample, more) = motion.sample(slot, now);
+                if !more {
+                    self.motion = None;
+                }
+                Some(sample)
+            }
+            _ => self.slot,
+        };
+        let visible = sample
             .zip(self.actual)
             .and_then(|(s, a)| s.frame(a).map(|f| (s, f)));
         let Some((slot, frame)) = visible else {

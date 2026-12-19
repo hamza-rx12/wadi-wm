@@ -1,7 +1,7 @@
 //! Block on Wayland and a signal self-pipe. No polling interval or worker.
 use super::{Manager, State};
 use rustix::{
-    event::{PollFd, PollFlags, poll},
+    event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
 };
 use signal_hook::{
@@ -70,7 +70,22 @@ pub(super) fn drive(
             PollFd::from_borrowed_fd(guard.connection_fd(), interest),
             PollFd::new(signals.get_read(), PollFlags::IN),
         ];
-        match poll(&mut fds, None) {
+        let timeout = state
+            .deadline
+            .map(|deadline| {
+                Timespec::try_from(deadline.saturating_duration_since(std::time::Instant::now()))
+            })
+            .transpose()?;
+        match poll(&mut fds, timeout.as_ref()) {
+            Ok(0) => {
+                // Consume the deadline before requesting work. Only render_start
+                // can rearm it, so a slow compositor cannot build a timer backlog.
+                state.deadline = None;
+                if !state.stopping {
+                    manager.manage_dirty();
+                }
+                continue;
+            }
             Ok(_) => {}
             Err(Errno::INTR) => continue,
             Err(e) => return Err(e.into()),

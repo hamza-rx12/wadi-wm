@@ -75,3 +75,15 @@ The two bindings accept modifiers and Left or Right. Use false to disable.
 ```lua
 wadi.mouse { move = "Alt+Left", resize = "Alt+Right" }
 ```
+
+## Experimental motion
+
+```lua
+wadi.animation { enabled = true, duration = 180, easing = "ease_out_cubic" }
+```
+
+Motion defaults off. Duration is an integer in milliseconds from 0 to 2000,
+default 180. Zero skips motion. Choose linear or ease_out_cubic (default).
+Translations between existing equal-sized slots on the same work area
+can animate. Workspace replacement, resize, new clients, drag and output
+changes snap. Animation uses no Lua callbacks. Hardware pacing is unverified.

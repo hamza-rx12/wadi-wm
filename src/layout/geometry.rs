@@ -55,9 +55,9 @@ pub struct Slot {
     pub height: i32,
     pub border: i32,
     // A long strip can extend beyond the protocol's coordinate space.
-    x: i64,
-    y: i64,
-    area: Rect,
+    pub(super) x: i64,
+    pub(super) y: i64,
+    pub(super) area: Rect,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

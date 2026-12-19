@@ -131,6 +131,7 @@ impl Script {
                 })?,
             )?;
         }
+        api.set("animation", lua.create_function(animation)?)?;
         api.set("mouse", lua.create_function(mouse)?)?;
         api.set("bind", lua.create_function(bind)?)?;
         api.set(
@@ -313,5 +314,34 @@ fn mouse(lua: &Lua, table: Table) -> Result<()> {
             "move and resize cannot share a mouse binding",
         ));
     }
+    Ok(())
+}
+
+fn animation(lua: &Lua, table: Table) -> Result<()> {
+    use wadi::layout::motion::Easing;
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let mut settings = builder.config.animation;
+    for pair in table.pairs::<String, Value>() {
+        let (name, value) = pair?;
+        match (name.as_str(), value) {
+            ("enabled", Value::Boolean(b)) => settings.enabled = b,
+            ("duration", Value::Integer(ms)) if (0..=2000).contains(&ms) => {
+                settings.duration = std::time::Duration::from_millis(ms as u64)
+            }
+            ("easing", Value::String(s)) => {
+                settings.easing = match s.to_str()?.as_ref() {
+                    "linear" => Easing::Linear,
+                    "ease_out_cubic" => Easing::EaseOutCubic,
+                    _ => return Err(Error::runtime("expected linear or ease_out_cubic")),
+                }
+            }
+            _ => {
+                return Err(Error::runtime(format!(
+                    "invalid animation.{name} (expected enabled boolean, duration 0..2000 ms or easing name)"
+                )));
+            }
+        }
+    }
+    builder.config.animation = settings;
     Ok(())
 }

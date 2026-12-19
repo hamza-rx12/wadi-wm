@@ -37,3 +37,8 @@ and pass `--pointer` to the script. This adds a dev-only wlr virtual pointer.
 River 0.5.2's Seat.matchPointerBinding checks a live keyboard for modifiers.
 The harness keeps one attached during motion. Verify cumulative motion,
 resize, release, a workspace change and closing a client during resize.
+
+For motion the harness temporarily enables centered scrolling and reverses
+direction before the first transition finishes. It checks for a final settle,
+no size proposals during motion and a quiet interval afterwards. Printed
+timestamps measure WM render handling. They cannot measure pixel presentation.

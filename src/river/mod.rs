@@ -22,7 +22,10 @@ use wadi::{
 };
 use window::Window;
 
-use std::error::Error;
+use std::{
+    error::Error,
+    time::{Duration, Instant},
+};
 use wayland_client::{
     Connection, Dispatch, QueueHandle,
     globals::{GlobalListContents, registry_queue_init},
@@ -49,6 +52,8 @@ struct State {
     replacement: Option<Config>,
     launches: Vec<Vec<String>>,
     dirty: bool,
+    deadline: Option<Instant>,
+    trace_motion_start: Option<Instant>,
     locked: bool,
     stopping: bool,
     result: Option<Result<(), &'static str>>,
@@ -191,7 +196,13 @@ impl State {
     }
 
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
+        self.deadline = None;
         let before = self.desktop.focused();
+        let animate = !self.dirty
+            && self.replacement.is_none()
+            && self.drag.is_none()
+            && self.drag_request.is_none()
+            && !self.locked;
         self.apply_actions();
         self.pointer_input();
         // Finish the old batch before replacing callback indices and bindings.
@@ -231,20 +242,24 @@ impl State {
             if self.fullscreen != focus {
                 self.fullscreen = None;
             }
-            for (id, window) in &mut self.windows {
-                let target = active.filter(|_| self.fullscreen == Some(*id));
-                window.set_fullscreen(target.map(|o| &o.proxy));
-                window.slot = None;
-            }
+
             for output in &self.outputs {
                 if let Some(area) = output.work_area() {
                     self.desktop
                         .arrange(output.key, area, self.config.layout, |slot| {
                             if let Some(window) = self.windows.get_mut(&slot.id) {
-                                window.propose(slot, self.trace);
+                                window.next = Some(slot);
                             }
                         });
                 }
+            }
+            let animation = (animate && self.config.animation.enabled)
+                .then(|| (Instant::now(), self.config.animation));
+            for (id, window) in &mut self.windows {
+                let output = active
+                    .filter(|_| self.fullscreen == Some(*id))
+                    .map(|o| &o.proxy);
+                window.arrange(output, animation, self.trace);
             }
             if focus != self.raised {
                 if let Some(window) = focus.and_then(|id| self.windows.get(&id)) {
@@ -269,8 +284,23 @@ impl State {
 
     fn render(&mut self, manager: &Manager) {
         let focus = self.desktop.focused();
+        let now = Instant::now();
+        let mut moving = false;
         for (id, window) in &mut self.windows {
-            window.render(Some(*id) == focus, self.trace);
+            if self.locked {
+                window.motion = None;
+            }
+            window.render(Some(*id) == focus, self.trace, now);
+            moving |= window.motion.is_some();
+        }
+        self.deadline = moving.then(|| now + Duration::from_nanos(16_666_667));
+        if self.trace {
+            if moving {
+                let start = *self.trace_motion_start.get_or_insert(now);
+                eprintln!("motion frame {}us", now.duration_since(start).as_micros());
+            } else if let Some(start) = self.trace_motion_start.take() {
+                eprintln!("motion settled {}us", now.duration_since(start).as_micros());
+            }
         }
         manager.render_finish();
         if self.trace {

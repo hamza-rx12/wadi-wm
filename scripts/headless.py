@@ -77,6 +77,29 @@ def exercise(env, root):
             start("foot", "-d", "error", "-o", f"colors-dark.background={colors[n-1]}", "sleep", "60")
             expect(f"place WindowId({n})")
         expect("hide Some(WindowId(1))")
+        config = root / "wadi" / "init.lua"
+        config.parent.mkdir()
+        config.write_text("""
+            local w = require("wadi")
+            w.animation {enabled = true, duration = 180, easing = "ease_out_cubic"}
+            w.layout {center_focused_column = true}
+        """)
+        expect("configuration reloaded", key("r", shift=True))
+        offset = key("h")
+        wait_for(lambda: path.read_text()[offset:].count("motion frame") >= 3, "motion samples")
+        reverse = key("l")
+        expect("motion settled", reverse)
+        trace = path.read_text()[offset:]
+        if "propose " in trace or "motion settled" in path.read_text()[offset:reverse]:
+            raise RuntimeError("unexpected resize or no interrupted animation")
+        frames = re.findall(r"motion frame (\d+)us", trace)
+        print("interrupted motion samples in microseconds", frames)
+        offset = len(path.read_text())
+        time.sleep(0.15)
+        if "motion frame" in path.read_text()[offset:]:
+            raise RuntimeError("animation did not stop")
+        config.unlink()
+        expect("configuration reloaded", key("r", shift=True))
         expect("propose WindowId(3) 557x696", key("minus"))
         expect("propose WindowId(3) 621x696", key("0"))
         expect("propose WindowId(3) 621x341", key("comma"))
@@ -135,8 +158,6 @@ def exercise(env, root):
         print("manager handoff passed")
         expect("place WindowId(3)", key("Return"))
         expect("exited with", key("q"))
-        config = root / "wadi" / "init.lua"
-        config.parent.mkdir()
         (config.parent / "keys.lua").write_text("return 'Super+U'")
         config.write_text("""
             local w = require('wadi')
