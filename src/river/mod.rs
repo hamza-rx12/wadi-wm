@@ -283,7 +283,8 @@ impl State {
     }
 
     fn render(&mut self, manager: &Manager) {
-        let focus = self.desktop.focused();
+        // A panel can take keyboard focus while the workspace retains its selection.
+        let focus = self.seats.iter().find_map(|s| s.focused);
         let now = Instant::now();
         let mut moving = false;
         for (id, window) in &mut self.windows {

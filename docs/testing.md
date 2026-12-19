@@ -20,7 +20,7 @@ order in a scanline of the compositor's PPM output. Toggling fullscreen or chang
 remove the correct color. Stopping and replacing Wadi must leave both other
 windows alive. A Super+Return launch must close and be reaped. SIGTERM must exit cleanly. Failures print the recent transaction trace. This exercises
 live negotiation and sequencing. It does not cover DRM, a physical keyboard,
-real lock surfaces, mixed DPI, Xwayland or power consumption.
+authentication, mixed-DPI hardware, Xwayland or power consumption.
 
 The headless script also loads a temporary Lua module, checks an applied
 width, verifies callback failure isolation, then rejects an invalid SIGHUP
@@ -37,6 +37,22 @@ and pass `--pointer` to the script. This adds a dev-only wlr virtual pointer.
 River 0.5.2's Seat.matchPointerBinding checks a live keyboard for modifiers.
 The harness keeps one attached during motion. Verify cumulative motion,
 resize, release, a workspace change and closing a client during resize.
+
+For all optional checks, build the test clients and run
+
+```sh
+cargo build --release --locked --examples
+python3 -B scripts/headless.py --outputs --pointer --shell
+```
+
+The shell fixture maps an exclusive panel on the default output. Check that
+reserving 48 pixels reduces both tiles' available height and that the focus
+border disappears while the panel owns the keyboard. After closing the panel
+the previous size and border must return. The fixture then uses ext-session-lock
+on both headless outputs. Close, launch and stop shortcuts must have no effect
+during the lock, including across a reload. Focus and bindings must recover
+after unlock. The client uses black buffers with a test-controlled unlock.
+It cannot protect a desktop. Both fixtures require an explicit private socket.
 
 For motion the harness temporarily enables centered scrolling and reverses
 direction before the first transition finishes. It checks for a final settle,

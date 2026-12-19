@@ -50,7 +50,37 @@ def exercise(env, root):
         subprocess.run(["wtype", *mods, "-k", name], env=env, check=True, timeout=3)
         return offset
 
+    def fixture(name, *args):
+        child = subprocess.Popen(
+            [Path(WADI).parent / f"examples/test-{name}", *args],
+            env=dict(env, WADI_TEST_SOCKET=str(root / env["WAYLAND_DISPLAY"])),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        children.append(child)
+        return child
+
+    def shell(mode):
+        offset = len(path.read_text())
+        child = fixture("shell", mode)
+        ready, _, _ = select.select([child.stdout], [], [], 5)
+        if not ready or child.stdout.readline() != "ready\n":
+            raise RuntimeError(f"shell fixture failed to start {mode}")
+        return child, offset
+
+    def dismiss(child):
+        offset = len(path.read_text())
+        print(file=child.stdin, flush=True)
+        if child.wait(timeout=3) != 0:
+            raise RuntimeError("shell fixture failed to exit")
+        return offset
+
     colors = ["aa1122", "22bb33", "3344cc"]
+
+    def check_focus_border(visible, color="70cac0"):
+        def matches():
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-"], env=env, timeout=3)
+            return (bytes.fromhex(color) * 80 in ppm) == visible
+
+        wait_for(matches, f"focused border visible={visible}")
 
     def check_view(expected):
         def matches():
@@ -158,6 +188,33 @@ def exercise(env, root):
         print("manager handoff passed")
         expect("place WindowId(3)", key("Return"))
         expect("exited with", key("q"))
+        if "--shell" in sys.argv:
+            check_focus_border(True)
+            panel, offset = shell("panel")
+            expect("layer focus Exclusive", offset)
+            expect("propose WindowId(1) 621x648", offset)
+            check_focus_border(False)
+            offset = dismiss(panel)
+            expect("layer focus None", offset)
+            expect("propose WindowId(1) 621x696", offset)
+            check_focus_border(True)
+            lock, offset = shell("lock")
+            expect("session locked", offset)
+            expect("render finished", offset)
+            key("q")
+            key("Return")
+            key("Escape", shift=True)
+            wm.send_signal(signal.SIGHUP)
+            expect("configuration reloaded", offset)
+            if "action " in path.read_text()[offset:] or wm.poll() is not None:
+                raise RuntimeError("Wadi accepted a shortcut during session lock")
+            offset = dismiss(lock)
+            expect("session unlocked", offset)
+            expect("manage windows=2", offset)
+            check_focus_border(True)
+            expect("focus=Some(WindowId(1))", key("h"))
+            expect("focus=Some(WindowId(2))", key("l"))
+            print("panel exclusive zone, layer focus, lock, reload and unlock passed")
         (config.parent / "keys.lua").write_text("return 'Super+U'")
         config.write_text("""
             local w = require('wadi')
@@ -186,11 +243,7 @@ def exercise(env, root):
                 w.layout {column_width_px=500}
             """)
             expect("configuration reloaded", key("r", shift=True))
-            pointer = subprocess.Popen(
-                [Path(WADI).parent / "examples/test-pointer"],
-                env=dict(env, WADI_TEST_SOCKET=str(root / env["WAYLAND_DISPLAY"])),
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-            children.append(pointer)
+            pointer = fixture("pointer")
 
             def send(command):
                 offset = len(path.read_text())

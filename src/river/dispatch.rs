@@ -48,11 +48,19 @@ impl Dispatch<Manager, ()> for State {
             RenderStart => state.render(manager),
             SessionLocked => {
                 state.locked = true;
+                if state.trace {
+                    eprintln!("session locked");
+                }
                 for s in &mut state.seats {
                     s.focused = None;
                 }
             }
-            SessionUnlocked => state.locked = false,
+            SessionUnlocked => {
+                state.locked = false;
+                if state.trace {
+                    eprintln!("session unlocked");
+                }
+            }
             Window { id } => {
                 if let Some(&key) = id.data::<WindowId>() {
                     let node = id.get_node(qh, ());
@@ -267,6 +275,9 @@ impl Dispatch<RiverLayerShellSeatV1, ()> for State {
                 FocusNone => LayerFocus::None,
             };
             seat.focused = None;
+            if state.trace {
+                eprintln!("layer focus {:?}", seat.layer_focus);
+            }
         }
     }
 }

@@ -1,11 +1,10 @@
 //! Test-only input source for scripts/headless.py. Connect explicitly to the
 //! private socket so no ambient display or WAYLAND_SOCKET can receive input.
+#[path = "test-connection.rs"]
+mod connection;
 use std::{
-    env,
     error::Error,
     io::{self, BufRead},
-    os::unix::net::UnixStream,
-    path::Path,
 };
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
@@ -33,15 +32,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Client {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let socket = env::var("WADI_TEST_SOCKET")?;
-    if !socket.starts_with("/tmp/wadi-")
-        || !Path::new(&socket)
-            .file_name()
-            .is_some_and(|s| s == "wayland-0" || s == "wayland-1")
-    {
-        return Err("expected a private test socket".into());
-    }
-    let conn = Connection::from_socket(UnixStream::connect(socket)?)?;
+    let conn = connection::private_connection()?;
     let (globals, mut queue) = registry_queue_init::<Client>(&conn)?;
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 1..=2, ())?;

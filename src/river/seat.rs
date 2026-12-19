@@ -23,7 +23,7 @@ fn modifiers(key: Key) -> Modifiers {
     mods
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub(super) enum LayerFocus {
     #[default]
     None,
