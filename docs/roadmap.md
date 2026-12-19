@@ -6,7 +6,7 @@ and keep experimental work away from a personal session.
 | Stage | Evidence required |
 |---|---|
 | 0. Feasibility | Compare installed and upstream XML, probe a private registry, document transactions and limits. Done on River 0.5.2. |
-| 1. Tooling | Stable Cargo checks on CI and locally, locked dependencies and contribution instructions. |
+| 1. Tooling | Stable Cargo checks on CI and locally, locked dependencies and contribution instructions. Configured, local checks passed. Remote run pending. |
 | 2–4. First WM | Discover versions, refuse duplicate ownership, manage real windows and seats, focus and close with keys, survive removal. |
 | 5–6. Scrolling | Test insertion, removal, focus, resizing and clipping in isolation, then drive more columns than fit on a headless display. |
 | 7. Configuration | Run without a file, validate XDG Lua settings and bindings, diagnose malformed input. |
