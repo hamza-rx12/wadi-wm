@@ -100,6 +100,14 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                     window.destroy();
                 }
             }
+            FullscreenRequested { .. } if state.workspace.focused() == Some(*id) => {
+                state.fullscreen = Some(*id);
+                state.dirty = true;
+            }
+            ExitFullscreenRequested if state.fullscreen == Some(*id) => {
+                state.fullscreen = None;
+                state.dirty = true;
+            }
             Dimensions { width, height } => {
                 if let Some(window) = state.windows.get_mut(id) {
                     window.actual = (width > 0 && height > 0).then_some((width, height));
@@ -125,7 +133,12 @@ impl Dispatch<RiverOutputV1, ()> for State {
         };
         let output = &mut state.outputs[i];
         match event {
-            Removed => state.outputs.remove(i).destroy(),
+            Removed => {
+                if i == 0 {
+                    state.fullscreen = None;
+                }
+                state.outputs.remove(i).destroy();
+            }
             Position { x, y } => {
                 output.area.x = x;
                 output.area.y = y;

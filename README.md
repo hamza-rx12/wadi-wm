@@ -34,7 +34,7 @@ river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 
 Super+Return launches Foot. Super+H/L moves focus between columns. Super+K/J selects a row. Add Shift
 to move the selected column or reorder a row. Super+Comma stacks left and
-Super+Period splits right. Click to focus. Super+Q requests close.
+Super+Period splits right. Click to focus. Super+Q requests close. Super+F toggles fullscreen on the focused output. Changing focus exits fullscreen.
 Super+Shift+Escape stops **only Wadi**. Your outer WM may intercept shortcuts.
 Use Super+Shift+R to reload [Lua configuration](docs/configuration.md). Use WADI_TRACE=1 for transaction diagnostics.
 

@@ -16,7 +16,7 @@ display to every client. Never redirect synthetic input to a real session.
 
 The test probes the registry, rejects a second WM, opens three distinct
 terminal colors, changes focus using virtual keys and checks the visible
-order in a scanline of the compositor's PPM output. Closing a window must
+order in a scanline of the compositor's PPM output. Toggling fullscreen or changing focus must restore the neighbors. Closing a window must
 remove the correct color. Stopping and replacing Wadi must leave both other
 windows alive. A Super+Return launch must close and be reaped. SIGTERM must exit cleanly. Failures print the recent transaction trace. This exercises
 live negotiation and sequencing. It does not cover DRM, a physical keyboard,

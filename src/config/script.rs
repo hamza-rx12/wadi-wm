@@ -60,6 +60,7 @@ impl Script {
             ("move_down", Action::Shift(Down)),
             ("stack_left", Action::Stack),
             ("split_right", Action::Split),
+            ("toggle_fullscreen", Action::Fullscreen),
             ("close_window", Action::Close),
             ("stop", Action::Stop),
             ("reload", Action::Reload),

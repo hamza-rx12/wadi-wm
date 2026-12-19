@@ -28,6 +28,7 @@ struct State {
     outputs: Vec<Output>,
     seats: Vec<Seat>,
     workspace: Workspace,
+    fullscreen: Option<WindowId>,
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
     pending: VecDeque<Action>,
@@ -75,6 +76,14 @@ impl State {
                 Action::Shift(dir) => self.workspace.shift(dir),
                 Action::Stack => self.workspace.stack_left(),
                 Action::Split => self.workspace.split_right(),
+                Action::Fullscreen => {
+                    self.fullscreen = if self.fullscreen.is_none() {
+                        self.workspace.focused()
+                    } else {
+                        None
+                    };
+                    true
+                }
                 Action::Close => {
                     if let Some(window) = self
                         .workspace
@@ -136,7 +145,15 @@ impl State {
             );
         }
         if self.dirty {
-            for window in self.windows.values_mut() {
+            if self.fullscreen != focus {
+                self.fullscreen = None;
+            }
+            for (id, window) in &mut self.windows {
+                let target = self
+                    .outputs
+                    .first()
+                    .filter(|_| self.fullscreen == Some(*id));
+                window.set_fullscreen(target.map(|o| &o.proxy));
                 window.slot = None;
             }
             if let Some(area) = area {

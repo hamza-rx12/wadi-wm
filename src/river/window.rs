@@ -1,8 +1,10 @@
 use super::protocol::{
     river_node_v1::RiverNodeV1,
+    river_output_v1::RiverOutputV1,
     river_window_v1::{Capabilities, Edges, RiverWindowV1},
 };
 use wadi::layout::{Frame, Slot};
+use wayland_client::Proxy;
 
 pub(super) struct Window {
     pub proxy: RiverWindowV1,
@@ -13,6 +15,7 @@ pub(super) struct Window {
     presented: Option<Frame>,
     border: Option<(i32, bool)>,
     hidden: bool,
+    fullscreen: Option<RiverOutputV1>,
 }
 
 impl Window {
@@ -26,16 +29,49 @@ impl Window {
             presented: None,
             border: None,
             hidden: false,
+            fullscreen: None,
         }
+    }
+
+    pub fn set_fullscreen(&mut self, output: Option<&RiverOutputV1>) {
+        if self.fullscreen.as_ref() == output {
+            return;
+        }
+        if let Some(output) = output {
+            self.proxy.inform_fullscreen();
+            self.proxy.fullscreen(output);
+            self.node.place_top();
+            if self.hidden {
+                self.proxy.show();
+                self.hidden = false;
+            }
+        } else {
+            // An unplug implicitly exits fullscreen. Restore a valid fallback
+            // even if this transaction also moves us to a hidden workspace.
+            if self.fullscreen.as_ref().is_some_and(Proxy::is_alive) {
+                self.proxy.exit_fullscreen();
+            }
+            self.proxy.inform_not_fullscreen();
+            if let Some(slot) = self.slot {
+                self.proxy.propose_dimensions(slot.width, slot.height);
+                self.proposed = Some((slot.width, slot.height));
+                let pos = slot
+                    .frame((slot.width, slot.height))
+                    .map_or((0, 0), |f| (f.x, f.y));
+                self.node.set_position(pos.0, pos.1);
+            }
+            self.presented = None;
+        }
+        self.fullscreen = output.cloned();
     }
 
     pub fn propose(&mut self, slot: Slot) {
         if self.proposed.is_none() {
-            self.proxy.set_capabilities(Capabilities::empty());
+            self.proxy.set_capabilities(Capabilities::Fullscreen);
             self.proxy.set_tiled(Edges::all());
             self.proxy.use_ssd();
         }
-        if self.proposed != Some((slot.width, slot.height)) {
+        if self.fullscreen.is_none() && self.proposed != Some((slot.width, slot.height)) {
             self.proxy.propose_dimensions(slot.width, slot.height);
             self.proposed = Some((slot.width, slot.height));
         }
@@ -43,6 +79,9 @@ impl Window {
     }
 
     pub fn render(&mut self, focused: bool, trace: bool) {
+        if self.fullscreen.is_some() {
+            return;
+        }
         let visible = self
             .slot
             .zip(self.actual)

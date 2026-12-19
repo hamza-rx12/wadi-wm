@@ -9,6 +9,7 @@ pub enum Action {
     Shift(Direction),
     Stack,
     Split,
+    Fullscreen,
     Close,
     Stop,
     Spawn(Vec<String>),
@@ -68,6 +69,7 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
     };
     let mut keys = std::collections::BTreeMap::from([
         (logo(KEY_Return), Action::Spawn(vec!["foot".into()])),
+        (logo(KEY_f), Action::Fullscreen),
         (logo(KEY_q), Action::Close),
         (shifted(KEY_Escape), Action::Stop),
         (shifted(KEY_r), Action::Reload),

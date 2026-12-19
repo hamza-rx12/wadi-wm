@@ -35,7 +35,7 @@ closures and layout intact. Deleting the file restores defaults on reload.
 Pass a built-in directly to bind for native dispatch or pass a Lua function
 to combine actions. Call `wadi.focus_left()` inside a callback. Other built-ins
 are focus_right, focus_up, focus_down, move_left, move_right, move_up,
-move_down, stack_left, split_right, close_window, reload and stop.
+move_down, stack_left, split_right, toggle_fullscreen, close_window, reload and stop.
 `wadi.spawn("foot", "-T", "two words")` passes separate arguments directly
 to the program. It never splits a shell command.
 
