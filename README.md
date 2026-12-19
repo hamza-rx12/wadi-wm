@@ -32,7 +32,7 @@ export WADI_BIN="$PWD/target/release/wadi"
 river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 ```
 
-Super+H/L moves focus between columns. Super+K/J selects a row. Add Shift
+Super+Return launches Foot. Super+H/L moves focus between columns. Super+K/J selects a row. Add Shift
 to move the selected column or reorder a row. Super+Comma stacks left and
 Super+Period splits right. Click to focus. Super+Q requests close.
 Super+Shift+Escape stops **only Wadi**. Your outer WM may intercept shortcuts.

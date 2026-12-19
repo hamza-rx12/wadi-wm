@@ -42,3 +42,11 @@ costs C compilation and makes security updates our responsibility but gives
 consistent semantics across distros. Avoid async and serialization features
 until needed. Review the resolved tree and advisories when upgrading. No
 project license has been selected by the owner.
+
+The runtime now waits on exactly two descriptors using rustix poll and
+signal-hook's self-pipe. This avoids blocking signals in launched programs.
+SIGCHLD prompts nonblocking waits on tracked children. SIGINT and SIGTERM
+request a manager handoff. Launch requests are executed after flushing the
+manage response, with an argument vector and no implicit shell. rustix was
+already in the Wayland tree. signal-hook adds its small registry dependency
+and avoids writing unsafe signal handlers.

@@ -10,7 +10,7 @@ use super::{
 use wadi::layout::{Direction, WindowId};
 use wayland_client::{Proxy, QueueHandle};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Action {
     Focus(WindowId),
     Navigate(Direction),
@@ -19,6 +19,7 @@ pub(super) enum Action {
     Split,
     Close,
     Stop,
+    Spawn(Vec<String>),
 }
 
 pub(super) fn defaults() -> Vec<(u32, Modifiers, Action)> {
@@ -27,6 +28,7 @@ pub(super) fn defaults() -> Vec<(u32, Modifiers, Action)> {
     let logo = Modifiers::Mod4;
     let shift = logo | Modifiers::Shift;
     let mut keys = vec![
+        (key::Return, logo, Action::Spawn(vec!["foot".into()])),
         (key::q, logo, Action::Close),
         (key::Escape, shift, Action::Stop),
         (key::comma, logo, Action::Stack),

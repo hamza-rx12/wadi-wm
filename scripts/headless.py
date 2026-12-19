@@ -82,10 +82,16 @@ def exercise(env, root):
         if wm.wait(timeout=3) != 0:
             raise RuntimeError("unclean shutdown")
         offset = len(path.read_text())
-        start(WADI)
+        wm = start(WADI)
         expect("windows=2", offset)
         expect("place WindowId(2)", offset)
         print("manager handoff passed")
+        expect("place WindowId(3)", key("Return"))
+        expect("exited with", key("q"))
+        wm.terminate()
+        if wm.wait(timeout=3) != 0:
+            raise RuntimeError("SIGTERM did not stop Wadi cleanly")
+        print("spawn, reap and SIGTERM passed")
     except Exception:
         print(path.read_text()[-4000:])
         raise
@@ -103,7 +109,7 @@ def exercise(env, root):
 def main():
     with tempfile.TemporaryDirectory(prefix="wadi-") as tmp:
         root = Path(tmp)
-        env = dict(PATH=os.environ["PATH"], HOME=tmp, XDG_RUNTIME_DIR=tmp,
+        env = dict(PATH=os.environ["PATH"], HOME=tmp, SHELL="/bin/sh", XDG_RUNTIME_DIR=tmp,
                    XDG_CONFIG_HOME=tmp, LANG="C.UTF-8", WLR_BACKENDS="headless",
                    WLR_RENDERER="pixman", WLR_HEADLESS_OUTPUTS="2")
         with subprocess.Popen(["river", "-no-xwayland", "-c", "true"], env=env) as river:

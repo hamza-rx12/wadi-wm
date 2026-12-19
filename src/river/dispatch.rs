@@ -237,7 +237,7 @@ impl Dispatch<RiverXkbBindingV1, Action> for State {
             && proxy.is_alive()
             && !state.locked
         {
-            state.pending.push(*action);
+            state.pending.push(action.clone());
         }
     }
 }

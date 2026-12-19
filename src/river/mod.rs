@@ -1,5 +1,6 @@
 mod dispatch;
 mod protocol;
+mod runtime;
 mod seat;
 mod window;
 
@@ -29,6 +30,7 @@ struct State {
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
     pending: Vec<Action>,
+    launches: Vec<Vec<String>>,
     dirty: bool,
     locked: bool,
     stopping: bool,
@@ -55,7 +57,7 @@ impl Output {
 impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         let before = self.workspace.focused();
-        for action in std::mem::take(&mut self.pending) {
+        for action in self.pending.drain(..) {
             if self.locked || self.stopping {
                 break;
             }
@@ -76,6 +78,10 @@ impl State {
                     {
                         window.proxy.close();
                     }
+                    false
+                }
+                Action::Spawn(argv) => {
+                    self.launches.push(argv);
                     false
                 }
                 Action::Stop => {
@@ -121,9 +127,6 @@ impl State {
             );
         }
         manager.manage_finish();
-        if self.stopping {
-            manager.stop();
-        }
     }
 
     fn render(&mut self, manager: &Manager) {
@@ -202,7 +205,7 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let qh = queue.handle();
-    let _manager: Manager = globals.bind(&qh, 3..=6, ())?;
+    let manager: Manager = globals.bind(&qh, 3..=6, ())?;
     let mut state = State {
         xkb: globals.bind(&qh, 1..=3, ()).ok(),
         layer: globals.bind(&qh, 1..=1, ()).ok(),
@@ -215,11 +218,7 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
     if state.layer.is_none() {
         eprintln!("wadi: river_layer_shell_v1 missing, panel reservations unavailable");
     }
-    while state.result.is_none() {
-        queue.blocking_dispatch(&mut state)?;
-    }
-    conn.flush()?;
-    state.result.unwrap_or(Ok(())).map_err(Into::into)
+    runtime::drive(&mut queue, &manager, &mut state)
 }
 
 #[cfg(test)]

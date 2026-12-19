@@ -18,6 +18,6 @@ The test probes the registry, rejects a second WM, opens three distinct
 terminal colors, changes focus using virtual keys and checks the visible
 order in a scanline of the compositor's PPM output. Closing a window must
 remove the correct color. Stopping and replacing Wadi must leave both other
-windows alive. Failures print the recent transaction trace. This exercises
+windows alive. A Super+Return launch must close and be reaped. SIGTERM must exit cleanly. Failures print the recent transaction trace. This exercises
 live negotiation and sequencing. It does not cover DRM, a physical keyboard,
 real lock surfaces, mixed DPI, Xwayland or power consumption.
