@@ -65,7 +65,7 @@ impl Dispatch<Manager, ()> for State {
                 if let Some(&key) = id.data::<WindowId>() {
                     let node = id.get_node(qh, ());
                     state.windows.insert(key, super::Window::new(id, node));
-                    state.dirty |= state.desktop.insert(key);
+                    state.new_windows.push(key);
                 }
             }
             Output { id } => {
@@ -108,8 +108,23 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
         match event {
             Closed => {
                 if let Some(window) = state.windows.remove(id) {
-                    state.dirty |= state.desktop.remove(*id);
+                    state.dirty |= state.desktop.close(*id, window.info.parent);
                     window.destroy();
+                }
+            }
+            AppId { app_id } => {
+                if let Some(window) = state.windows.get_mut(id) {
+                    window.info.app_id = app_id;
+                }
+            }
+            Title { title } => {
+                if let Some(window) = state.windows.get_mut(id) {
+                    window.info.title = title;
+                }
+            }
+            Parent { parent } => {
+                if let Some(window) = state.windows.get_mut(id) {
+                    window.info.parent = parent.and_then(|p| p.data::<WindowId>().copied());
                 }
             }
             PointerMoveRequested { seat } => {
@@ -129,7 +144,9 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                     kind: pointer::Kind::Resize(edges),
                 })
             }
-            FullscreenRequested { .. } if state.desktop.focused() == Some(*id) => {
+            FullscreenRequested { .. }
+                if state.desktop.focused() == Some(*id) || state.new_windows.last() == Some(id) =>
+            {
                 state.fullscreen = Some(*id);
                 state.dirty = true;
             }

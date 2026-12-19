@@ -1,11 +1,14 @@
-use super::{Action, Config, Key};
+use super::{
+    Action, Config, Key,
+    rules::{Rule, size},
+};
 use crate::input::Axis;
 use mlua::{
     Error, Function, HookTriggers, Lua, LuaOptions, Result, StdLib, Table, Value, Variadic,
     VmState, chunk::ChunkMode,
 };
 use std::{cell::Cell, path::Path};
-use wadi::layout::{Direction::*, Options, Size};
+use wadi::layout::{Direction::*, Options};
 
 pub(super) struct Script {
     lua: Lua,
@@ -109,28 +112,26 @@ impl Script {
             ("column_width", Axis::Horizontal),
             ("window_height", Axis::Vertical),
         ] {
-            api.set(
-                name,
-                lua.create_function(move |lua, ratio: f64| {
-                    if !(0.001..=1.0).contains(&ratio) {
-                        return Err(Error::runtime("ratio must be between 0.001 and 1"));
-                    }
-                    enqueue(
-                        lua,
-                        Action::SetSize(axis, Size::Ratio((ratio * 1000.0).round() as u16)),
-                    )
-                })?,
-            )?;
-            api.set(
-                format!("{name}_px"),
-                lua.create_function(move |lua, px: i32| {
-                    if !(1..=65535).contains(&px) {
-                        return Err(Error::runtime("expected 1 to 65535 pixels"));
-                    }
-                    enqueue(lua, Action::SetSize(axis, Size::Pixels(px)))
-                })?,
-            )?;
+            for field in [name.to_string(), format!("{name}_px")] {
+                api.set(
+                    field.clone(),
+                    lua.create_function(move |lua, value: Value| {
+                        enqueue(lua, Action::SetSize(axis, size(&field, value)?))
+                    })?,
+                )?;
+            }
         }
+        api.set(
+            "rule",
+            lua.create_function(|lua, table: Table| {
+                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+                if builder.config.rules.len() >= 256 {
+                    return Err(Error::runtime("too many window rules"));
+                }
+                builder.config.rules.push(Rule::parse(table)?);
+                Ok(())
+            })?,
+        )?;
         api.set("animation", lua.create_function(animation)?)?;
         api.set("mouse", lua.create_function(mouse)?)?;
         api.set("bind", lua.create_function(bind)?)?;
@@ -258,25 +259,7 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
                     ));
                 }
                 width_set = true;
-                options.width = if name == "column_width_px" {
-                    let n = pixels(65535)?;
-                    if n == 0 {
-                        return Err(Error::runtime("column_width_px must be positive"));
-                    }
-                    Size::Pixels(n)
-                } else {
-                    let ratio = match value {
-                        Value::Integer(n) => n as f64,
-                        Value::Number(n) => n,
-                        _ => 0.0,
-                    };
-                    if !(0.001..=1.0).contains(&ratio) {
-                        return Err(Error::runtime(
-                            "layout.default_column_width must be in 0.001..=1",
-                        ));
-                    }
-                    Size::Ratio((ratio * 1000.0).round() as u16)
-                };
+                options.width = size(&name, value)?;
             }
             _ => return Err(Error::runtime(format!("unknown layout option {name:?}"))),
         }

@@ -10,6 +10,9 @@ wadi.layout {
 
 wadi.animation { enabled = false, duration = 180, easing = "ease_out_cubic" }
 
+-- Try opening a scratch terminal with foot -a wadi-scratch
+wadi.rule { app_id = "wadi-scratch", floating = true, width = 0.55, height_px = 420 }
+
 wadi.bind("Super+H", wadi.focus_left)
 wadi.bind("Super+L", wadi.focus_right)
 wadi.bind("Super+Return", function()

@@ -35,6 +35,7 @@ use wayland_client::{
 #[derive(Default)]
 struct State {
     windows: BTreeMap<WindowId, Window>,
+    new_windows: Vec<WindowId>,
     outputs: Vec<Output>,
     seats: Vec<Seat>,
     desktop: Desktop,
@@ -198,6 +199,14 @@ impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.deadline = None;
         let before = self.desktop.focused();
+        // River announces the object before its app ID, title and parent.
+        // Apply each rule once using the complete first management batch.
+        for id in self.new_windows.drain(..) {
+            if let Some(window) = self.windows.get(&id) {
+                let placement = self.config.placement(&window.info);
+                self.dirty |= self.desktop.open(id, window.info.parent, placement);
+            }
+        }
         let animate = !self.dirty
             && self.replacement.is_none()
             && self.drag.is_none()

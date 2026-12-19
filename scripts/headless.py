@@ -291,6 +291,24 @@ def exercise(env, root):
             keyboard.wait(timeout=3)
             expect("focus=Some(WindowId(1))", offset)
             print("pointer move, resize, release, workspace switch and mid-drag close passed")
+        config.write_text("""
+            local w = require("wadi")
+            w.rule {app_id="wadi-test", floating=true, workspace=3, width=0.5}
+            w.rule {app_id="wadi-test", title="Summary", height_px=300}
+        """)
+        expect("configuration reloaded", key("r", shift=True))
+        offset = len(path.read_text())
+        ruled = start("foot", "-d", "error", "-a", "wadi-test", "-T", "Summary", "sleep", "60")
+        expect("workspace=3", offset)
+        expect("636x296", offset)
+        expect("workspace=2", key("2", shift=True))
+        offset = key("r", shift=True)
+        expect("configuration reloaded", offset)
+        expect("workspace=2", offset)
+        expect("windows=2", key("q"))
+        ruled.wait(timeout=3)
+        expect("focus=Some(WindowId(1))", key("1"))
+        print("app ID and title rules, workspace placement and manual override passed")
         if "--outputs" in sys.argv:
             def randr(*args):
                 return subprocess.check_output(["wlr-randr", *args], env=env, timeout=3)

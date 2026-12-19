@@ -42,6 +42,11 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   data when decoding the event. Get a window node once. Close is advisory.
   Retire on closed or removed, including dependent objects and pending targets.
   Never use a bare reusable wire ID as lasting identity.
+- [Window.manageStart](https://github.com/riverwm/river/blob/v0.5.2/river/Window.zig)
+  announces the window before its initial app ID, title and optional parent.
+  Keep its ID pending until manage_start. Discard closed targets and apply
+  placement rules there in announcement order. App ID and title may be null.
+  Later metadata updates do not reapply initial placement.
 - New windows need a proposal or fullscreen, actual dimensions and a finished
   render to appear. Zero proposal lets a client decide. Hints are optional.
   Even a positive proposal can be quantized, ignored or answered late.

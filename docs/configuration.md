@@ -30,6 +30,30 @@ closures and layout intact. Deleting the file restores defaults on reload.
   Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.
   Wadi uses the active keyboard layout. Up to 512 bindings are supported.
 
+## Window rules
+
+```lua
+wadi.rule { app_id = "wadi-scratch", floating = true, width = 0.55, height_px = 420 }
+wadi.rule { app_id = "wadi-scratch", title = "Logs", workspace = 3 }
+wadi.rule { has_parent = true, width_px = 640 }
+```
+
+Try `foot -a wadi-scratch -T Logs` in the test session with these rules.
+The first two rules combine to open a floating terminal on workspace 3.
+Wadi follows the new window. All supplied match fields must match exactly.
+Use at least one of `app_id`, `title` or boolean `has_parent`. A missing
+string never matches. Clients supply these strings and may change them.
+Do not use them as proof of identity.
+
+Supply at least one placement field. Choose a positive workspace number,
+a boolean `floating`, or sizes. For each axis use a ratio (`width` or
+`height`, 0.001–1) or pixels (`width_px` or `height_px`, 1–65535).
+The last matching rule wins for each field separately. Up to 256 rules
+are compiled into Rust data. They run once at initial management, including
+when Wadi takes over existing windows. A reload or title change preserves
+manual placement. Without overrides, dialogs follow their parent's workspace
+and float. See [layout](layout.md) for sizing and focus behavior.
+
 ## During a key callback
 
 Pass a built-in directly to bind for native dispatch or pass a Lua function

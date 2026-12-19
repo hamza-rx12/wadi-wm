@@ -12,6 +12,7 @@ use wayland_client::Proxy;
 
 pub(super) struct Window {
     pub proxy: RiverWindowV1,
+    pub info: crate::config::WindowInfo,
     node: RiverNodeV1,
     pub actual: Option<(i32, i32)>,
     pub slot: Option<Slot>,
@@ -29,6 +30,7 @@ impl Window {
     pub fn new(proxy: RiverWindowV1, node: RiverNodeV1) -> Self {
         Self {
             proxy,
+            info: Default::default(),
             node,
             actual: None,
             slot: None,

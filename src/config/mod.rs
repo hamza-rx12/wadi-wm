@@ -1,5 +1,7 @@
 //! Build a complete replacement before touching any live bindings.
+mod rules;
 mod script;
+pub use rules::WindowInfo;
 
 use crate::input::{self, Action, Key};
 use script::Script;
@@ -17,6 +19,7 @@ pub struct Config {
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
     pub mouse: Mouse,
+    rules: Vec<rules::Rule>,
     script: Option<Script>,
 }
 
@@ -48,6 +51,7 @@ impl Default for Config {
             animation: Default::default(),
             keys: input::defaults(),
             mouse: Mouse::default(),
+            rules: Vec::new(),
             script: None,
         }
     }
@@ -180,8 +184,56 @@ mod tests {
     }
 
     #[test]
+    fn placement_uses_exact_metadata_and_combines_only_matching_fields() {
+        use wadi::{desktop::Placement, layout::WindowId};
+        let cfg = parse(
+            "w.rule{app_id='term',workspace=4, floating=true,width=0.42}
+             w.rule{app_id='term',title='build',height_px=320,width_px=500}
+             w.rule{has_parent=true, floating=false}",
+        )
+        .unwrap();
+        assert!(cfg.script.is_none());
+        let mut window = WindowInfo::default();
+        assert_eq!(cfg.placement(&window), Placement::default());
+        window.app_id = Some("Terminal".into());
+        window.title = Some("build".into());
+        assert_eq!(cfg.placement(&window), Placement::default());
+        window.app_id = Some("term".into());
+        assert_eq!(
+            cfg.placement(&window),
+            Placement {
+                workspace: Some(4),
+                floating: Some(true),
+                width: Some(Size::Pixels(500)),
+                height: Some(Size::Pixels(320)),
+            }
+        );
+        window.parent = Some(WindowId(1));
+        window.title = None;
+        assert_eq!(
+            cfg.placement(&window),
+            Placement {
+                workspace: Some(4),
+                floating: Some(false),
+                width: Some(Size::Ratio(420)),
+                height: None,
+            }
+        );
+    }
+
+    #[test]
     fn reject_malformed_config_without_panics() {
         for source in [
+            "w.rule{workspace=3}",
+            "w.rule{app_id='term'}",
+            "w.rule{app_id=3,workspace=1}",
+            "w.rule{title='a',floating=1}",
+            "w.rule{has_parent=true,workspace=0}",
+            "w.rule{title='a',width_px=2,width=0.5}",
+            "w.rule{app_id='a',height=1.01}",
+            "w.rule{app_id='a',height_px=1.1}",
+            "w.rule{app_id='a',widht=0.5}",
+            "for i=1,257 do w.rule{app_id='a',workspace=i} end",
             "w.animation{duration=-1}",
             "w.animation{easing='bad'}",
             "w.mouse{move='Super+Right'}",
