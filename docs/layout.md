@@ -1,0 +1,32 @@
+# Scrolling layout
+
+A workspace is an ordered vector of nonempty columns. An ID occurs once.
+Each column remembers its selected row. The active column's row determines
+focus. Closing a selected item chooses the next sibling or the previous one
+at the end. A new window opens immediately to the right. Horizontal moves
+exchange columns and vertical moves reorder the stack. Stacking transfers
+the focused row to its left neighbor. Splitting gives that row a new column.
+
+Arrange uses logical pixels. Subtract margins, then resolve widths. A ratio
+of 500 thousandths allocates half of (usable width + gap), rounded down,
+less one gap. Thus two halves fit with at most one spare pixel. The border
+is inside each slot. Divide remaining height among rows and assign leftover
+pixels from the top. Clamp spacing and borders to keep positive content.
+If rows outnumber pixels, keep the selected row visible with vertical overflow.
+
+For a selected column spanning [L,R) and viewport width W, any offset in
+[R-W,L] reveals it. Clamp the previous offset into that interval, then
+clamp to strip bounds. Center mode instead aligns the column midpoint with
+the viewport midpoint and permits empty space at either end. Use i64 for
+strip coordinates and narrow only visible placements for the protocol.
+
+On a 1000-pixel output with 10-pixel margins and gaps, two columns occupy
+485 pixels each. Open a third and the offset advances 495 pixels. Focus the
+second and the offset stays put. Focus the first and it returns to zero.
+Try `cargo test --test layout two_half_widths` and vary the width in the test.
+
+Slots reserve space independently of client responses. Frame calculation
+centers smaller content, crops larger content and intersects the decorated
+rectangle with the work area. Empty intersections are hidden. Geometry and
+focus are deterministic. Navigation is constant time, lookup and arrangement
+are linear, and arrangement streams results without building a new list.

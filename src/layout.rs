@@ -1,0 +1,179 @@
+//! Ordered columns with remembered row focus and an independent viewport.
+mod geometry;
+pub use geometry::{Frame, Options, Rect, Slot, Width};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct WindowId(pub u64);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+#[derive(Debug)]
+struct Column {
+    rows: Vec<WindowId>,
+    active: usize,
+    width: Option<Width>,
+}
+
+/// Empty collections have cursor zero. Every column contains at least one
+/// window and its cursor stays valid even when another column has focus.
+#[derive(Debug, Default)]
+pub struct Workspace {
+    columns: Vec<Column>,
+    active: usize,
+    offset: i64,
+}
+
+fn neighbor(index: usize, len: usize, direction: Direction) -> Option<usize> {
+    match direction {
+        Direction::Left | Direction::Up => index.checked_sub(1),
+        Direction::Right | Direction::Down => (index + 1 < len).then_some(index + 1),
+    }
+}
+
+fn after_removal(active: usize, removed: usize, len: usize) -> usize {
+    if removed < active {
+        active - 1
+    } else {
+        active.min(len.saturating_sub(1))
+    }
+}
+
+impl Workspace {
+    pub fn focused(&self) -> Option<WindowId> {
+        let column = self.columns.get(self.active)?;
+        Some(column.rows[column.active])
+    }
+
+    pub fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
+        self.columns
+            .iter()
+            .flat_map(|column| column.rows.iter().copied())
+    }
+
+    fn locate(&self, id: WindowId) -> Option<(usize, usize)> {
+        self.columns
+            .iter()
+            .enumerate()
+            .find_map(|(i, col)| col.rows.iter().position(|row| *row == id).map(|j| (i, j)))
+    }
+
+    /// Open immediately to the right. Duplicate notifications are harmless.
+    pub fn insert(&mut self, id: WindowId) -> bool {
+        if self.locate(id).is_some() {
+            return false;
+        }
+        self.active = (self.active + 1).min(self.columns.len());
+        self.columns.insert(
+            self.active,
+            Column {
+                rows: vec![id],
+                active: 0,
+                width: None,
+            },
+        );
+        true
+    }
+
+    pub fn remove(&mut self, id: WindowId) -> bool {
+        let Some((i, j)) = self.locate(id) else {
+            return false;
+        };
+        let col = &mut self.columns[i];
+        col.rows.remove(j);
+        if col.rows.is_empty() {
+            self.columns.remove(i);
+            self.active = after_removal(self.active, i, self.columns.len());
+            if self.columns.is_empty() {
+                self.offset = 0;
+            }
+        } else {
+            col.active = after_removal(col.active, j, col.rows.len());
+        }
+        true
+    }
+
+    pub fn focus(&mut self, id: WindowId) -> bool {
+        let Some((i, j)) = self.locate(id) else {
+            return false;
+        };
+        let changed = self.focused() != Some(id);
+        self.active = i;
+        self.columns[i].active = j;
+        changed
+    }
+
+    pub fn navigate(&mut self, direction: Direction) -> bool {
+        let len = self.columns.len();
+        let Some(col) = self.columns.get_mut(self.active) else {
+            return false;
+        };
+        let (cursor, count) = match direction {
+            Direction::Left | Direction::Right => (&mut self.active, len),
+            Direction::Up | Direction::Down => (&mut col.active, col.rows.len()),
+        };
+        let Some(next) = neighbor(*cursor, count, direction) else {
+            return false;
+        };
+        *cursor = next;
+        true
+    }
+
+    /// Move a column horizontally or reorder a row vertically, keeping focus.
+    pub fn shift(&mut self, direction: Direction) -> bool {
+        let previous = self.active;
+        let row = self.columns.get(previous).map_or(0, |col| col.active);
+        if !self.navigate(direction) {
+            return false;
+        }
+        match direction {
+            Direction::Left | Direction::Right => self.columns.swap(previous, self.active),
+            Direction::Up | Direction::Down => {
+                let col = &mut self.columns[previous];
+                col.rows.swap(row, col.active);
+            }
+        }
+        true
+    }
+
+    /// Move the focused window below the selected row in the column to its left.
+    pub fn stack_left(&mut self) -> bool {
+        let Some(left) = self.active.checked_sub(1) else {
+            return false;
+        };
+        let Some(id) = self.focused() else {
+            return false;
+        };
+        self.remove(id);
+        let col = &mut self.columns[left];
+        col.active += 1;
+        col.rows.insert(col.active, id);
+        self.active = left;
+        true
+    }
+
+    pub fn split_right(&mut self) -> bool {
+        let Some(id) = self.focused() else {
+            return false;
+        };
+        if self.columns[self.active].rows.len() == 1 {
+            return false;
+        }
+        self.remove(id);
+        self.insert(id)
+    }
+
+    pub fn set_width(&mut self, width: Option<Width>) -> bool {
+        let Some(col) = self.columns.get_mut(self.active) else {
+            return false;
+        };
+        let changed = col.width != width;
+        col.width = width;
+        changed
+    }
+}

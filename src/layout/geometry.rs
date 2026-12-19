@@ -1,0 +1,169 @@
+use super::{WindowId, Workspace};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Width {
+    /// Thousandths of the work area, allowing two half widths plus one gap.
+    Ratio(u16),
+    Pixels(i32),
+}
+
+impl Width {
+    fn resolve(self, available: i64, gap: i64) -> i64 {
+        match self {
+            Self::Ratio(parts) => (available + gap) * i64::from(parts) / 1000 - gap,
+            Self::Pixels(px) => i64::from(px),
+        }
+        .clamp(1, available)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Options {
+    pub gap: i32,
+    pub margin: i32,
+    pub border: i32,
+    pub width: Width,
+    pub center: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            gap: 10,
+            margin: 10,
+            border: 2,
+            width: Width::Ratio(500),
+            center: false,
+        }
+    }
+}
+
+/// Global logical coordinates, except when explicitly used for a local clip.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Slot {
+    pub id: WindowId,
+    pub width: i32,
+    pub height: i32,
+    pub border: i32,
+    // A long strip can extend beyond the protocol's coordinate space.
+    x: i64,
+    y: i64,
+    area: Rect,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub clip: Rect,
+    pub content_width: i32,
+    pub content_height: i32,
+}
+
+impl Slot {
+    /// Fit the client's actual content into a stable slot. The outer clip
+    /// includes borders and is relative to the content origin. An empty
+    /// intersection must be hidden, since a zero clip would disable clipping.
+    pub fn frame(self, actual: (i32, i32)) -> Option<Frame> {
+        let w = self.width.min(actual.0);
+        let h = self.height.min(actual.1);
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let x = self.x + i64::from((self.width - w) / 2);
+        let y = self.y + i64::from((self.height - h) / 2);
+        let border = i64::from(self.border);
+        let dx = i64::from(self.area.x) - x;
+        let dy = i64::from(self.area.y) - y;
+        let left = dx.max(-border);
+        let top = dy.max(-border);
+        let right = (dx + i64::from(self.area.width)).min(i64::from(w) + border);
+        let bottom = (dy + i64::from(self.area.height)).min(i64::from(h) + border);
+        if right <= left || bottom <= top {
+            return None;
+        }
+        Some(Frame {
+            x: x.try_into().ok()?,
+            y: y.try_into().ok()?,
+            clip: Rect {
+                x: left as i32,
+                y: top as i32,
+                width: (right - left) as i32,
+                height: (bottom - top) as i32,
+            },
+            content_width: w,
+            content_height: h,
+        })
+    }
+}
+
+impl Workspace {
+    /// Emit proposals for all rows, including those outside the viewport.
+    /// Callers can reuse storage or consume slots directly.
+    pub fn arrange(&mut self, area: Rect, options: Options, mut emit: impl FnMut(Slot)) {
+        if area.width <= 0 || area.height <= 0 || self.columns.is_empty() {
+            return;
+        }
+        let margin = i64::from(
+            options
+                .margin
+                .max(0)
+                .min((area.width.min(area.height) - 1) / 2),
+        );
+        let width = i64::from(area.width) - 2 * margin;
+        let height = i64::from(area.height) - 2 * margin;
+        let gap = i64::from(options.gap.max(0)).min(width - 1);
+        let resolve = |size: Option<Width>| size.unwrap_or(options.width).resolve(width, gap);
+        let mut total = 0;
+        let mut left = 0;
+        for (i, col) in self.columns.iter().enumerate() {
+            if i == self.active {
+                left = total;
+            }
+            total += resolve(col.width) + gap;
+        }
+        let active_width = resolve(self.columns[self.active].width);
+        self.offset = if options.center {
+            left - (width - active_width) / 2
+        } else {
+            self.offset
+                .clamp(left + active_width - width, left)
+                .clamp(0, (total - gap - width).max(0))
+        };
+
+        let mut x = i64::from(area.x) + margin - self.offset;
+        for col in &self.columns {
+            let w = resolve(col.width);
+            let count = col.rows.len() as i64;
+            // If there are more rows than pixels, scroll vertically just enough
+            // to keep the selected row reachable instead of emitting zero sizes.
+            let row_gap = gap.min((height - count).max(0) / (count - 1).max(1));
+            let usable = (height - row_gap * (count - 1)).max(count);
+            let overflow = (col.active as i64 + 1 - height).max(0);
+            let mut y = i64::from(area.y) + margin - overflow;
+            for (j, &id) in col.rows.iter().enumerate() {
+                let h = usable / count + i64::from((j as i64) < usable % count);
+                let b = i64::from(options.border.max(0)).min((w.min(h) - 1) / 2);
+                emit(Slot {
+                    id,
+                    area,
+                    x: x + b,
+                    y: y + b,
+                    width: (w - 2 * b) as i32,
+                    height: (h - 2 * b) as i32,
+                    border: b as i32,
+                });
+                y += h + row_gap;
+            }
+            x += w + gap;
+        }
+    }
+}
