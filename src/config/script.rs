@@ -24,11 +24,18 @@ struct Builder {
 
 fn budget(lua: &Lua, blocks: u32) -> Result<()> {
     let remaining = Cell::new(blocks);
+    const EXHAUSTED: &str = "Lua instruction budget exceeded";
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(1000),
-        move |_, _| {
+        move |lua, _| {
             if remaining.get() == 0 {
-                return Err(Error::runtime("Lua instruction budget exceeded"));
+                // pcall can catch a hook error. Stop again at the very next
+                // instruction so a retry loop cannot swallow every timeout.
+                // Each independent callback installs a fresh budget.
+                lua.set_hook(HookTriggers::new().every_nth_instruction(1), |_, _| {
+                    Err(Error::runtime(EXHAUSTED))
+                })?;
+                return Err(Error::runtime(EXHAUSTED));
             }
             remaining.set(remaining.get() - 1);
             Ok(VmState::Continue)
@@ -41,6 +48,9 @@ impl Script {
         let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::PACKAGE;
         let lua = Lua::new_with(libs, LuaOptions::default())?;
         lua.set_memory_limit(16 * 1024 * 1024)?;
+        lua.load(include_str!("prelude.lua"))
+            .set_name("=wadi prelude")
+            .exec()?;
         let package: Table = lua.globals().get("package")?;
         let dir = path
             .parent()

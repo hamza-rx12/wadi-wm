@@ -72,6 +72,13 @@ scripts. Hooks cannot bound native functions or file access. Keep callbacks
 short and load modules during startup. The VM is dropped when no callbacks
 are registered.
 
+The budget covers Lua instructions, including protected retry loops. The
+[Lua runtime](https://www.lua.org/source/5.5/lgc.c.html) can run finalizers
+without instruction hooks. Wadi rejects `__gc` and `__close` handlers when
+setting a metatable. Ordinary metatables and `pcall` work. Wadi's `xpcall`
+runs the message handler after unwinding the protected call so its instructions
+are counted as well. These measures cannot make untrusted scripts safe.
+
 Use focus_next_output, move_to_next_output, move_workspace_to_next_output,
 next_workspace or previous_workspace as direct actions. To jump to an
 arbitrary positive number, bind a closure. Moving a window follows it.

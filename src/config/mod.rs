@@ -165,6 +165,22 @@ mod tests {
     }
 
     #[test]
+    fn protected_calls_preserve_values_and_ordinary_metatables() {
+        parse(
+            r#"
+            local t = setmetatable({}, {__index={x=42}})
+            assert(t.x == 42)
+            local ok, a, b, c = xpcall(function(x) return nil,x,7 end, tostring, t)
+            assert(ok and a == nil and b == t and c == 7)
+            local failed, err = xpcall(function() error(t) end, function(e) return e.x end)
+            assert(not failed and err == 42)
+            assert(not pcall(function() error("normal failure") end))
+        "#,
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn callback_errors_discard_partial_commands_and_leave_vm_usable() {
         let cfg = parse(
             "w.bind('Super+A',function() w.close_window() error('bad') end)

@@ -221,11 +221,16 @@ def exercise(env, root):
             w.layout {column_width_px = 500}
             w.bind(require('keys'), function() w.focus_left() end)
             w.bind('Super+Y', function() w.close_window() error('oops') end)
+            w.bind('Super+B', function()
+                w.close_window()
+                while true do pcall(function() while true do end end) end
+            end)
         """)
         subprocess.run([WADI, "--check-config"], env=env, check=True, timeout=3)
         expect("configuration reloaded", key("r", shift=True))
         expect("propose WindowId(1) 496x696")
         expect("callback failed", key("y"))
+        expect("Lua instruction budget exceeded", key("b"))
         expect("focus=Some(WindowId(1))", key("u"))
         expect("focus=Some(WindowId(2))", key("l"))
         config.write_text("require('wadi').layout {gaps = -1}")
