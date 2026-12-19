@@ -56,3 +56,8 @@ arbitrary positive number, bind a closure. Moving a window follows it.
 wadi.bind("Super+F1", function() wadi.workspace(10) end)
 wadi.bind("Super+Shift+F1", function() wadi.move_to_workspace(10) end)
 ```
+
+Bind widen, narrow, grow, shrink and reset_size for keyboard resizing.
+Within a callback use `wadi.column_width(0.67)` or `wadi.window_height(0.4)`
+for a ratio. The corresponding column_width_px and window_height_px take
+1–65535 logical pixels including the border.

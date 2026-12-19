@@ -4,7 +4,10 @@ mod runtime;
 mod seat;
 mod window;
 
-use crate::{config::Config, input::Action};
+use crate::{
+    config::Config,
+    input::{Action, Axis},
+};
 use protocol::{
     river_layer_shell_output_v1::RiverLayerShellOutputV1, river_layer_shell_v1::RiverLayerShellV1,
     river_output_v1::RiverOutputV1, river_window_manager_v1::RiverWindowManagerV1 as Manager,
@@ -14,7 +17,7 @@ use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
 use wadi::{
     desktop::{Desktop, OutputId},
-    layout::{Rect, WindowId},
+    layout::{Rect, Size, WindowId},
 };
 use window::Window;
 
@@ -71,6 +74,29 @@ impl Output {
 }
 
 impl State {
+    fn set_size(&mut self, axis: Axis, size: Size) -> bool {
+        match axis {
+            Axis::Horizontal => self.desktop.set_width(Some(size)),
+            Axis::Vertical => self.desktop.set_height(Some(size)),
+        }
+    }
+
+    fn resize(&mut self, axis: Axis, delta: i32) -> bool {
+        let Some(slot) = self
+            .desktop
+            .focused()
+            .and_then(|id| self.windows.get(&id))
+            .and_then(|w| w.slot)
+        else {
+            return false;
+        };
+        let current = match axis {
+            Axis::Horizontal => slot.width,
+            Axis::Vertical => slot.height,
+        } + 2 * slot.border;
+        self.set_size(axis, Size::Pixels(current.saturating_add(delta).max(32)))
+    }
+
     fn apply_actions(&mut self) {
         while let Some(action) = self.pending.pop_front() {
             if self.locked || self.stopping {
@@ -90,6 +116,9 @@ impl State {
                 Action::CycleWorkspace { forward } => self.desktop.cycle_workspace(forward),
                 Action::NextOutput { carry } => self.desktop.next_output(carry),
                 Action::TransferWorkspace => self.desktop.transfer_workspace(),
+                Action::Resize(axis, delta) => self.resize(axis, delta),
+                Action::SetSize(axis, size) => self.set_size(axis, size),
+                Action::ResetSize => self.desktop.set_width(None) | self.desktop.set_height(None),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
                         self.desktop.focused()

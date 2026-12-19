@@ -1,6 +1,12 @@
 //! Actions and key descriptions shared by defaults, scripts and the adapter.
-use wadi::layout::{Direction, WindowId};
+use wadi::layout::{Direction, Size, WindowId};
 use xkbcommon::xkb::{self, keysyms::*};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
@@ -13,6 +19,9 @@ pub enum Action {
     CycleWorkspace { forward: bool },
     NextOutput { carry: bool },
     TransferWorkspace,
+    Resize(Axis, i32),
+    SetSize(Axis, Size),
+    ResetSize,
     Fullscreen,
     Close,
     Stop,
@@ -87,6 +96,11 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
             logo(KEY_Page_Down),
             Action::CycleWorkspace { forward: true },
         ),
+        (logo(KEY_minus), Action::Resize(Axis::Horizontal, -64)),
+        (logo(KEY_equal), Action::Resize(Axis::Horizontal, 64)),
+        (shifted(KEY_minus), Action::Resize(Axis::Vertical, -64)),
+        (shifted(KEY_equal), Action::Resize(Axis::Vertical, 64)),
+        (logo(KEY_0), Action::ResetSize),
         (logo(KEY_f), Action::Fullscreen),
         (logo(KEY_q), Action::Close),
         (shifted(KEY_Escape), Action::Stop),

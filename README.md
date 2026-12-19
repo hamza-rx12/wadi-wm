@@ -39,6 +39,8 @@ river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 | Super+K / J | Focus up / down in a stack |
 | Super+Shift+H / L / K / J | Move column or reorder row |
 | Super+Comma / Period | Stack left / split right |
+| Super+Minus / Equal | Shrink / grow column by 64 px, add Shift for row height |
+| Super+0 | Reset the focused column width and row height |
 | Super+F | Toggle fullscreen until focus changes |
 | Super+1–9 | Select an output-local workspace, add Shift to carry the window |
 | Super+Page Up / Page Down | Cycle occupied workspaces |

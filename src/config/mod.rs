@@ -86,7 +86,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wadi::layout::{Direction, Width};
+    use wadi::layout::{Direction, Size};
 
     fn parse(script: &str) -> mlua::Result<Config> {
         Script::parse(
@@ -120,7 +120,7 @@ mod tests {
         w.unbind('Super+Q')",
         )
         .unwrap();
-        assert_eq!(cfg.layout.width, Width::Ratio(333));
+        assert_eq!(cfg.layout.width, Size::Ratio(333));
         assert_eq!(cfg.layout.gap, 12);
         assert!(cfg.layout.center);
         assert_eq!(

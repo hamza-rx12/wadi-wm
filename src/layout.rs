@@ -1,6 +1,6 @@
 //! Ordered columns with remembered row focus and an independent viewport.
 mod geometry;
-pub use geometry::{Frame, Options, Rect, Slot, Width};
+pub use geometry::{Frame, Options, Rect, Size, Slot};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct WindowId(pub u64);
@@ -14,10 +14,16 @@ pub enum Direction {
 }
 
 #[derive(Debug)]
+struct Row {
+    id: WindowId,
+    height: Option<Size>,
+}
+
+#[derive(Debug)]
 struct Column {
-    rows: Vec<WindowId>,
+    rows: Vec<Row>,
     active: usize,
-    width: Option<Width>,
+    width: Option<Size>,
 }
 
 /// Empty collections have cursor zero. Every column contains at least one
@@ -47,20 +53,20 @@ fn after_removal(active: usize, removed: usize, len: usize) -> usize {
 impl Workspace {
     pub fn focused(&self) -> Option<WindowId> {
         let column = self.columns.get(self.active)?;
-        Some(column.rows[column.active])
+        Some(column.rows[column.active].id)
     }
 
     pub fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
         self.columns
             .iter()
-            .flat_map(|column| column.rows.iter().copied())
+            .flat_map(|column| column.rows.iter().map(|row| row.id))
     }
 
     fn locate(&self, id: WindowId) -> Option<(usize, usize)> {
         self.columns
             .iter()
             .enumerate()
-            .find_map(|(i, col)| col.rows.iter().position(|row| *row == id).map(|j| (i, j)))
+            .find_map(|(i, col)| col.rows.iter().position(|row| row.id == id).map(|j| (i, j)))
     }
 
     /// Open immediately to the right. Duplicate notifications are harmless.
@@ -72,7 +78,7 @@ impl Workspace {
         self.columns.insert(
             self.active,
             Column {
-                rows: vec![id],
+                rows: vec![Row { id, height: None }],
                 active: 0,
                 width: None,
             },
@@ -149,10 +155,11 @@ impl Workspace {
         let Some(id) = self.focused() else {
             return false;
         };
+        let height = self.columns[self.active].rows[self.columns[self.active].active].height;
         self.remove(id);
         let col = &mut self.columns[left];
         col.active += 1;
-        col.rows.insert(col.active, id);
+        col.rows.insert(col.active, Row { id, height });
         self.active = left;
         true
     }
@@ -168,7 +175,17 @@ impl Workspace {
         self.insert(id)
     }
 
-    pub fn set_width(&mut self, width: Option<Width>) -> bool {
+    pub fn set_height(&mut self, height: Option<Size>) -> bool {
+        let Some(col) = self.columns.get_mut(self.active) else {
+            return false;
+        };
+        let preference = &mut col.rows[col.active].height;
+        let changed = *preference != height;
+        *preference = height;
+        changed
+    }
+
+    pub fn set_width(&mut self, width: Option<Size>) -> bool {
         let Some(col) = self.columns.get_mut(self.active) else {
             return false;
         };

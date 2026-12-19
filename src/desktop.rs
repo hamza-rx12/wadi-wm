@@ -1,5 +1,5 @@
 //! Workspace ownership and focus across logical outputs.
-use crate::layout::{Direction, Options, Rect, Slot, Width, WindowId, Workspace};
+use crate::layout::{Direction, Options, Rect, Size, Slot, WindowId, Workspace};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -257,7 +257,10 @@ impl Desktop {
     pub fn split_right(&mut self) -> bool {
         self.current().split_right()
     }
-    pub fn set_width(&mut self, width: Option<Width>) -> bool {
+    pub fn set_height(&mut self, height: Option<Size>) -> bool {
+        self.current().set_height(height)
+    }
+    pub fn set_width(&mut self, width: Option<Size>) -> bool {
         self.current().set_width(width)
     }
 

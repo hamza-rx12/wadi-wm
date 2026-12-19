@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use wadi::layout::{Direction::*, Options, Rect, Slot, Width, WindowId as Id, Workspace};
+use wadi::layout::{Direction::*, Options, Rect, Size, Slot, WindowId as Id, Workspace};
 
 const AREA: Rect = Rect {
     x: -1000,
@@ -61,7 +61,7 @@ fn center_clips_partial_neighbors_and_respects_actual_dimensions() {
     }
     ws.focus(Id(2));
     let options = Options {
-        width: Width::Pixels(600),
+        width: Size::Pixels(600),
         center: true,
         ..Options::default()
     };
@@ -123,7 +123,7 @@ fn wide_virtual_coordinates_never_wrap_or_leak() {
         height: i32::MAX,
     };
     let o = Options {
-        width: Width::Pixels(i32::MAX),
+        width: Size::Pixels(i32::MAX),
         gap: i32::MAX,
         margin: 0,
         ..Options::default()
@@ -162,7 +162,7 @@ fn generated_transitions_preserve_membership_focus_and_geometry() {
                     ws.split_right();
                 }
                 10 => {
-                    ws.set_width(Some(Width::Pixels(state as i32)));
+                    ws.set_width(Some(Size::Pixels(state as i32)));
                 }
                 11..=12 => {
                     ws.shift(dir);
@@ -206,4 +206,39 @@ fn generated_transitions_preserve_membership_focus_and_geometry() {
             );
         }
     }
+}
+
+#[test]
+fn preferred_rows_share_shortage_and_return_to_auto() {
+    let mut ws = Workspace::default();
+    for i in 1..=3 {
+        ws.insert(Id(i));
+        if i > 1 {
+            ws.stack_left();
+        }
+    }
+    let options = Options {
+        margin: 0,
+        gap: 0,
+        border: 0,
+        ..Options::default()
+    };
+    let heights = |ws: &mut Workspace| {
+        arrange(ws, AREA, options)
+            .iter()
+            .map(|s| s.height)
+            .collect::<Vec<_>>()
+    };
+    ws.set_height(Some(Size::Pixels(120)));
+    assert_eq!(heights(&mut ws), [300, 300, 120]);
+    ws.focus(Id(2));
+    ws.set_height(Some(Size::Ratio(500)));
+    assert_eq!(heights(&mut ws), [240, 360, 120]);
+    ws.focus(Id(1));
+    ws.set_height(Some(Size::Pixels(720)));
+    let shrunk = heights(&mut ws);
+    assert_eq!(shrunk.iter().sum::<i32>(), 720);
+    assert!(shrunk[0] > shrunk[1] && shrunk[1] > shrunk[2] && shrunk[2] > 0);
+    ws.set_height(None);
+    assert_eq!(heights(&mut ws), [240, 360, 120]);
 }

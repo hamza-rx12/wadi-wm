@@ -1,13 +1,13 @@
 use super::{WindowId, Workspace};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Width {
+pub enum Size {
     /// Thousandths of the work area, allowing two half widths plus one gap.
     Ratio(u16),
     Pixels(i32),
 }
 
-impl Width {
+impl Size {
     fn resolve(self, available: i64, gap: i64) -> i64 {
         match self {
             Self::Ratio(parts) => (available + gap) * i64::from(parts) / 1000 - gap,
@@ -22,7 +22,7 @@ pub struct Options {
     pub gap: i32,
     pub margin: i32,
     pub border: i32,
-    pub width: Width,
+    pub width: Size,
     pub center: bool,
 }
 
@@ -32,7 +32,7 @@ impl Default for Options {
             gap: 10,
             margin: 10,
             border: 2,
-            width: Width::Ratio(500),
+            width: Size::Ratio(500),
             center: false,
         }
     }
@@ -121,7 +121,7 @@ impl Workspace {
         let width = i64::from(area.width) - 2 * margin;
         let height = i64::from(area.height) - 2 * margin;
         let gap = i64::from(options.gap.max(0)).min(width - 1);
-        let resolve = |size: Option<Width>| size.unwrap_or(options.width).resolve(width, gap);
+        let resolve = |size: Option<Size>| size.unwrap_or(options.width).resolve(width, gap);
         let mut total = 0;
         let mut left = 0;
         for (i, col) in self.columns.iter().enumerate() {
@@ -149,8 +149,37 @@ impl Workspace {
             let usable = (height - row_gap * (count - 1)).max(count);
             let overflow = (col.active as i64 + 1 - height).max(0);
             let mut y = i64::from(area.y) + margin - overflow;
-            for (j, &id) in col.rows.iter().enumerate() {
-                let h = usable / count + i64::from((j as i64) < usable % count);
+            // Reserve one pixel per row. Fixed preferences share any shortage
+            // proportionally. Unspecified rows divide the remaining pixels.
+            let extra = |size: Size| size.resolve(height, row_gap) - 1;
+            let mut fixed = 0;
+            let mut auto = 0;
+            for row in &col.rows {
+                if let Some(size) = row.height {
+                    fixed += extra(size);
+                } else {
+                    auto += 1;
+                }
+            }
+            let budget = usable - count;
+            let mut remaining = (budget - fixed).max(0);
+            let mut carry = 0;
+            for row in &col.rows {
+                let id = row.id;
+                let h = 1 + match row.height {
+                    Some(size) if fixed > budget => {
+                        let scaled = i128::from(extra(size)) * i128::from(budget) + carry;
+                        carry = scaled % i128::from(fixed);
+                        (scaled / i128::from(fixed)) as i64
+                    }
+                    Some(size) => extra(size),
+                    None => {
+                        let share = (remaining + auto - 1) / auto;
+                        remaining -= share;
+                        auto -= 1;
+                        share
+                    }
+                };
                 let b = i64::from(options.border.max(0)).min((w.min(h) - 1) / 2);
                 emit(Slot {
                     id,

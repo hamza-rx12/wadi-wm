@@ -30,3 +30,11 @@ centers smaller content, crops larger content and intersects the decorated
 rectangle with the work area. Empty intersections are hidden. Geometry and
 focus are deterministic. Navigation is constant time, lookup and arrangement
 are linear, and arrangement streams results without building a new list.
+
+An explicit height may be a ratio or logical pixels. Each row first receives
+one pixel. Honor requested sizes if they fit and share the rest among automatic
+rows. When requests exceed available space, scale the extra pixels in proportion
+and carry integer division remainders into the next requested row. If every
+row has a fixed preference, unused space stays below the stack. Width and
+height include borders. Super+0 returns to the configured width and automatic
+height.

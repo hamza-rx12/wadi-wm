@@ -1,10 +1,11 @@
 use super::{Action, Config, Key};
+use crate::input::Axis;
 use mlua::{
     Error, Function, HookTriggers, Lua, LuaOptions, Result, StdLib, Table, Value, Variadic,
     VmState, chunk::ChunkMode,
 };
 use std::{cell::Cell, path::Path};
-use wadi::layout::{Direction::*, Options, Width};
+use wadi::layout::{Direction::*, Options, Size};
 
 pub(super) struct Script {
     lua: Lua,
@@ -68,6 +69,11 @@ impl Script {
                 "previous_workspace",
                 Action::CycleWorkspace { forward: false },
             ),
+            ("widen", Action::Resize(Axis::Horizontal, 64)),
+            ("narrow", Action::Resize(Axis::Horizontal, -64)),
+            ("grow", Action::Resize(Axis::Vertical, 64)),
+            ("shrink", Action::Resize(Axis::Vertical, -64)),
+            ("reset_size", Action::ResetSize),
             ("toggle_fullscreen", Action::Fullscreen),
             ("close_window", Action::Close),
             ("stop", Action::Stop),
@@ -94,6 +100,32 @@ impl Script {
                         return Err(Error::runtime("workspace numbers start at 1"));
                     }
                     enqueue(lua, Action::Workspace { number, carry })
+                })?,
+            )?;
+        }
+        for (name, axis) in [
+            ("column_width", Axis::Horizontal),
+            ("window_height", Axis::Vertical),
+        ] {
+            api.set(
+                name,
+                lua.create_function(move |lua, ratio: f64| {
+                    if !(0.001..=1.0).contains(&ratio) {
+                        return Err(Error::runtime("ratio must be between 0.001 and 1"));
+                    }
+                    enqueue(
+                        lua,
+                        Action::SetSize(axis, Size::Ratio((ratio * 1000.0).round() as u16)),
+                    )
+                })?,
+            )?;
+            api.set(
+                format!("{name}_px"),
+                lua.create_function(move |lua, px: i32| {
+                    if !(1..=65535).contains(&px) {
+                        return Err(Error::runtime("expected 1 to 65535 pixels"));
+                    }
+                    enqueue(lua, Action::SetSize(axis, Size::Pixels(px)))
                 })?,
             )?;
         }
@@ -227,7 +259,7 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
                     if n == 0 {
                         return Err(Error::runtime("column_width_px must be positive"));
                     }
-                    Width::Pixels(n)
+                    Size::Pixels(n)
                 } else {
                     let ratio = match value {
                         Value::Integer(n) => n as f64,
@@ -239,7 +271,7 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
                             "layout.default_column_width must be in 0.001..=1",
                         ));
                     }
-                    Width::Ratio((ratio * 1000.0).round() as u16)
+                    Size::Ratio((ratio * 1000.0).round() as u16)
                 };
             }
             _ => return Err(Error::runtime(format!("unknown layout option {name:?}"))),
