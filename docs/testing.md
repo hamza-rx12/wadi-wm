@@ -42,3 +42,33 @@ For motion the harness temporarily enables centered scrolling and reverses
 direction before the first transition finishes. It checks for a final settle,
 no size proposals during motion and a quiet interval afterwards. Printed
 timestamps measure WM render handling. They cannot measure pixel presentation.
+
+## Stress and shutdown diagnostics
+
+```sh
+python3 -B scripts/stress.py --cycles 10 --windows 16 --exit-mode close
+python3 -B scripts/stress.py --cycles 30 --windows 24 --exit-mode kill
+python3 -B scripts/stress.py --cycles 25 --windows 16 --exit-mode mixed
+```
+
+Each cycle opens real clients, traverses columns, resizes, stacks, splits,
+alternates successful and failed SIGHUP reloads, exercises a retained Lua
+binding and checks for zero windows and no focus after removal. The harness
+records Foot's Wayland traffic in its private directory, checks for protocol
+errors and removes temporary files on exit. A failed run prints the tail of
+the relevant traces. Use close for normal close requests, kill for sudden
+client loss and mixed for concurrent SIGTERM and SIGKILL.
+
+On River 0.5.2 and Foot 1.28.0, the first two commands completed 160 and
+720 client lifecycles respectively, with 100 and 300 reloads. The 24-window
+run logged one River configure timeout. River may present imperfect frames
+when tracked clients miss its deadline. This remains a load-testing concern.
+
+**Known intermittent failure in mixed mode.** A terminating Foot client can
+commit a null buffer, receive an outstanding frame callback and reattach a
+buffer before a new configure. River reports xdg_surface error 3. This is
+consistent with the [xdg-shell remap rules](https://wayland.app/protocols/xdg-shell#xdg_surface).
+The same trace and error were reproduced in a separate headless Sway 1.12
+session without Wadi by concurrently terminating ten redrawing Foot clients.
+The WM cannot order a client's surface commits. Keep treating the error as
+a test failure and recheck with later Foot versions.

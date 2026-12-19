@@ -55,3 +55,5 @@ river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 Click to focus. Your outer WM may intercept shortcuts. Use WADI_TRACE=1 for
 transaction diagnostics. This development build shares focus between seats.
 Use it in a disposable session.
+
+See [measurements](docs/performance.md) for timings and idle process counters.
