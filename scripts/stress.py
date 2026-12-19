@@ -5,12 +5,13 @@ import argparse
 import signal
 import subprocess
 import time
+from pathlib import Path
 
 from headless import WADI, private_session, wait_for
 from measure import snapshot
 
 
-def stress(env, root, cycles, count, exit_mode):
+def stress(env, root, cycles, count, exit_mode, client):
     path = root / "trace"
     config = root / "wadi/init.lua"
     config.parent.mkdir()
@@ -32,6 +33,23 @@ def stress(env, root, cycles, count, exit_mode):
     def offset():
         return path.stat().st_size
 
+    def launch(log):
+        private = dict(env, WAYLAND_DEBUG="client")
+        if client == "xdg":
+            private["WADI_TEST_SOCKET"] = str(root / env["WAYLAND_DISPLAY"])
+            return subprocess.Popen(
+                [Path(WADI).parent / "examples/test-xdg"],
+                env=private,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=log,
+            )
+        return subprocess.Popen(
+            ["foot", "-d", "error", "-o", "workers=1", "sleep", "120"],
+            env=private,
+            stderr=log,
+        )
+
     def burst(key, length, shift=False):
         mark = offset()
         command = ["wtype", "-M", "logo"]
@@ -39,6 +57,8 @@ def stress(env, root, cycles, count, exit_mode):
             command += ["-M", "shift"]
         subprocess.run(command + ["-k", key] * length, env=env, check=True, timeout=10)
         expect("action ", mark, length)
+        if key == "b":
+            expect("action Navigate(Left)", mark)
 
     started = time.monotonic()
     try:
@@ -46,14 +66,8 @@ def stress(env, root, cycles, count, exit_mode):
         for cycle in range(cycles):
             mark = offset()
             for index in range(count):
-                with (root / f"foot-{index}").open("w") as client_log:
-                    clients.append(
-                        subprocess.Popen(
-                            ["foot", "-d", "error", "-o", "workers=1", "sleep", "120"],
-                            env=dict(env, WAYLAND_DEBUG="client"),
-                            stderr=client_log,
-                        )
-                    )
+                with (root / f"client-{index}").open("w") as client_log:
+                    clients.append(launch(client_log))
             expect(f"windows={count} ", mark)
             expect("propose WindowId(", mark, count)
             burst("h", count - 1)
@@ -92,15 +106,38 @@ def stress(env, root, cycles, count, exit_mode):
                         else signal.SIGTERM
                     )
             for i, child in enumerate(clients):
-                child.wait(timeout=5)
-                data = (root / f"foot-{i}").read_text()
-                if "Protocol error" in data or "wl_display#1.error" in data:
+                result = child.wait(timeout=5)
+                if child.stdin is not None:
+                    child.stdin.close()
+                data = (root / f"client-{i}").read_text()
+                if any(
+                    error in data.lower()
+                    for error in (
+                        "protocol error",
+                        "wl_display#1.error",
+                        "wl_display@1.error",
+                    )
+                ):
                     print(data[-2100:])
                     raise RuntimeError(f"protocol error on client {i}, pid {child.pid}")
+                if client == "xdg":
+                    expected = 0
+                    if exit_mode != "close":
+                        expected = -(
+                            signal.SIGKILL
+                            if exit_mode == "kill" or i % 2
+                            else signal.SIGTERM
+                        )
+                    if result != expected:
+                        raise RuntimeError(
+                            f"xdg client {i} exited with {result}, expected {expected}"
+                        )
             clients.clear()
             expect("windows=0 outputs=2 seats=1 focus=None", mark)
+            rss, pss = snapshot(wm.pid)[3:]
+            descriptors = len(list(Path(f"/proc/{wm.pid}/fd").iterdir()))
             print(
-                f"cycle {cycle + 1}/{cycles}, {count} clients, RSS {snapshot(wm.pid)[3]}",
+                f"cycle {cycle + 1}/{cycles}, {count} {client} clients, RSS {rss}, PSS {pss}, {descriptors} open fds",
                 flush=True,
             )
         wm.terminate()
@@ -121,12 +158,15 @@ def stress(env, root, cycles, count, exit_mode):
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
+            if child.stdin is not None:
+                child.stdin.close()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--cycles", type=int, default=5)
     parser.add_argument("--windows", type=int, default=16)
+    parser.add_argument("--client", choices=["foot", "xdg"], default="foot")
     parser.add_argument(
         "--exit-mode", choices=["mixed", "kill", "close"], default="mixed"
     )
@@ -134,5 +174,7 @@ if __name__ == "__main__":
     if args.cycles < 1 or not 3 <= args.windows <= 64:
         parser.error("use at least one cycle and between 3 and 64 windows")
     private_session(
-        lambda env, root: stress(env, root, args.cycles, args.windows, args.exit_mode)
+        lambda env, root: stress(
+            env, root, args.cycles, args.windows, args.exit_mode, args.client
+        )
     )

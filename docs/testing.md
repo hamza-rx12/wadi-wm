@@ -112,3 +112,23 @@ two client windows across the manager handoff. Run `python3 scripts/headless.py 
 to see optional fixtures. The default and full paths both request normal
 window closes before shutdown. Optional Python maintenance checks use
 `ruff check scripts` and `ruff format --check scripts`.
+
+### Comparing clients
+
+Use the small xdg-shell fixture to separate abrupt socket loss from the
+shutdown behavior of the terminal. This client paints solid colors and uses
+the default SIGTERM disposition. Foot performs additional work on SIGTERM.
+Keep the original Foot check when comparing the two.
+
+```sh
+cargo build --release --locked --example test-xdg
+python3 -B scripts/stress.py --client xdg --cycles 25 --windows 16 --exit-mode mixed
+python3 -B scripts/stress.py --client xdg --cycles 10 --windows 16 --exit-mode close
+```
+
+With Wadi b4ec247 the fixture completed 400 mixed terminations and 160
+normal closes across 350 reloads. The first mixed run logged a River
+configure timeout. A repeat checked each child exit status and registered
+six open Wadi file descriptors at each cycle boundary. The mixed run's
+first and last Wadi PSS samples were 1,712 and 1,736 KiB. Longer tests
+are needed to distinguish allocator retention from steady growth.
