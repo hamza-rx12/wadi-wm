@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Linux process counters, startup and virtual key round trips on private River."""
+
 import os
-from pathlib import Path
-import statistics
 import signal
+import statistics
 import subprocess
 import time
+from pathlib import Path
 
 from headless import WADI, private_session
 
@@ -13,10 +14,20 @@ from headless import WADI, private_session
 def snapshot(pid):
     proc = Path("/proc") / str(pid)
     ticks = (proc / "stat").read_text().split()
-    status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
-    memory = dict(line.split(":", 1) for line in (proc / "smaps_rollup").read_text().splitlines()[1:])
-    return (int(ticks[13]) + int(ticks[14]), int(status["voluntary_ctxt_switches"]),
-            int(status["nonvoluntary_ctxt_switches"]), memory["Rss"].strip(), memory["Pss"].strip())
+    status = dict(
+        line.split(":", 1) for line in (proc / "status").read_text().splitlines()
+    )
+    memory = dict(
+        line.split(":", 1)
+        for line in (proc / "smaps_rollup").read_text().splitlines()[1:]
+    )
+    return (
+        int(ticks[13]) + int(ticks[14]),
+        int(status["voluntary_ctxt_switches"]),
+        int(status["nonvoluntary_ctxt_switches"]),
+        memory["Rss"].strip(),
+        memory["Pss"].strip(),
+    )
 
 
 def idle(wm, label):
@@ -26,9 +37,12 @@ def idle(wm, label):
     time.sleep(5)
     after = snapshot(wm.pid)
     elapsed = time.monotonic() - start
-    print(f"{label}, {elapsed:.3f} s, {after[0]-before[0]} CPU ticks "
-          f"({os.sysconf('SC_CLK_TCK')} Hz), voluntary switches {after[1]-before[1]}, "
-          f"involuntary {after[2]-before[2]}, RSS {after[3]}, PSS {after[4]}", flush=True)
+    print(
+        f"{label}, {elapsed:.3f} s, {after[0] - before[0]} CPU ticks "
+        f"({os.sysconf('SC_CLK_TCK')} Hz), voluntary switches {after[1] - before[1]}, "
+        f"involuntary {after[2] - before[2]}, RSS {after[3]}, PSS {after[4]}",
+        flush=True,
+    )
 
 
 def read_until(stream, needle):
@@ -53,15 +67,18 @@ def measure(env, _root):
         starts = []
         for _ in range(10):
             start = time.perf_counter_ns()
-            wm = subprocess.Popen([WADI], env=dict(env, WADI_TRACE="1"), stderr=subprocess.PIPE,
-                                  text=True)
+            wm = subprocess.Popen(
+                [WADI], env=dict(env, WADI_TRACE="1"), stderr=subprocess.PIPE, text=True
+            )
             processes.append(wm)
             read_until(wm.stderr, "render finished")
-            starts.append((time.perf_counter_ns()-start)/1e6)
+            starts.append((time.perf_counter_ns() - start) / 1e6)
             wm.terminate()
             if wm.wait(timeout=3) != 0:
                 raise RuntimeError("manager handoff failed")
-        print(f"startup to first render trace, median of 10: {statistics.median(starts):.3f} ms")
+        print(
+            f"startup to first render trace, median of 10: {statistics.median(starts):.3f} ms"
+        )
         wm = subprocess.Popen([WADI], env=env)
         processes.append(wm)
         idle(wm, "empty")
@@ -74,8 +91,9 @@ def measure(env, _root):
         wm.terminate()
         if wm.wait(timeout=3) != 0:
             raise RuntimeError("manager did not stop")
-        wm = subprocess.Popen([WADI], env=dict(env, WADI_TRACE="1"), stderr=subprocess.PIPE,
-                              text=True)
+        wm = subprocess.Popen(
+            [WADI], env=dict(env, WADI_TRACE="1"), stderr=subprocess.PIPE, text=True
+        )
         processes.append(wm)
         read_until(wm.stderr, "windows=3")
         read_until(wm.stderr, "render finished")
@@ -86,12 +104,14 @@ def measure(env, _root):
             read_until(wm.stderr, "action Navigate")
             read_until(wm.stderr, f"focus=Some(WindowId({target}))")
             read_until(wm.stderr, "render finished")
-            samples.append((time.perf_counter_ns()-start)/1e6)
+            samples.append((time.perf_counter_ns() - start) / 1e6)
             if sender.wait(timeout=3) != 0:
                 raise RuntimeError("key injection failed")
         samples.sort()
-        print(f"wtype launch to render trace, n=100, median {statistics.median(samples):.3f} ms, "
-              f"p95 {samples[94]:.3f} ms, max {samples[-1]:.3f} ms")
+        print(
+            f"wtype launch to render trace, n=100, median {statistics.median(samples):.3f} ms, "
+            f"p95 {samples[94]:.3f} ms, max {samples[-1]:.3f} ms"
+        )
     finally:
         for p in reversed(processes):
             if p.poll() is None:

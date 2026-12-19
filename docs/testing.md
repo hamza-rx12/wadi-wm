@@ -94,3 +94,9 @@ The same trace and error were reproduced in a separate headless Sway 1.12
 session without Wadi by concurrently terminating ten redrawing Foot clients.
 The WM cannot order a client's surface commits. Keep treating the error as
 a test failure and recheck with later Foot versions.
+
+The headless scenarios share a single disposable session, deliberately keeping
+two client windows across the manager handoff. Run `python3 scripts/headless.py --help`
+to see optional fixtures. The default and full paths both request normal
+window closes before shutdown. Optional Python maintenance checks use
+`ruff check scripts` and `ruff format --check scripts`.

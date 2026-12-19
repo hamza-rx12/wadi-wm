@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Repeat window creation, input bursts, reload and abrupt client loss."""
+
 import argparse
 import signal
 import subprocess
@@ -19,11 +20,13 @@ def stress(env, root, cycles, count, exit_mode):
 
     def expect(text, offset, n=1):
         with path.open("rb") as trace:
+
             def observed():
                 if wm.poll() is not None:
                     raise RuntimeError(f"manager exited with {wm.returncode}")
                 trace.seek(offset)
                 return trace.read().count(text.encode()) >= n
+
             wait_for(observed, f"{n} x {text}", timeout=12)
 
     def offset():
@@ -44,9 +47,13 @@ def stress(env, root, cycles, count, exit_mode):
             mark = offset()
             for index in range(count):
                 with (root / f"foot-{index}").open("w") as client_log:
-                    clients.append(subprocess.Popen(
-                        ["foot", "-d", "error", "-o", "workers=1", "sleep", "120"],
-                        env=dict(env, WAYLAND_DEBUG="client"), stderr=client_log))
+                    clients.append(
+                        subprocess.Popen(
+                            ["foot", "-d", "error", "-o", "workers=1", "sleep", "120"],
+                            env=dict(env, WAYLAND_DEBUG="client"),
+                            stderr=client_log,
+                        )
+                    )
             expect(f"windows={count} ", mark)
             expect("propose WindowId(", mark, count)
             burst("h", count - 1)
@@ -57,9 +64,12 @@ def stress(env, root, cycles, count, exit_mode):
             burst("period", 2)
             for i in range(10):
                 invalid = i % 3 == 0
-                config.write_text("not valid!" if invalid else
-                    f"local w=require('wadi'); w.layout{{gaps={i}}}; "
-                    "w.bind('Super+B',function() w.focus_left() end)")
+                config.write_text(
+                    "not valid!"
+                    if invalid
+                    else f"local w=require('wadi'); w.layout{{gaps={i}}}; "
+                    "w.bind('Super+B',function() w.focus_left() end)"
+                )
                 mark = offset()
                 wm.send_signal(signal.SIGHUP)
                 expect("reload failed" if invalid else "configuration reloaded", mark)
@@ -76,8 +86,11 @@ def stress(env, root, cycles, count, exit_mode):
                     expect(f"windows={left} ", before)
             else:
                 for i, child in enumerate(clients):
-                    child.send_signal(signal.SIGKILL if exit_mode == "kill" or i % 2
-                                      else signal.SIGTERM)
+                    child.send_signal(
+                        signal.SIGKILL
+                        if exit_mode == "kill" or i % 2
+                        else signal.SIGTERM
+                    )
             for i, child in enumerate(clients):
                 child.wait(timeout=5)
                 data = (root / f"foot-{i}").read_text()
@@ -86,11 +99,16 @@ def stress(env, root, cycles, count, exit_mode):
                     raise RuntimeError(f"protocol error on client {i}, pid {child.pid}")
             clients.clear()
             expect("windows=0 outputs=2 seats=1 focus=None", mark)
-            print(f"cycle {cycle+1}/{cycles}, {count} clients, RSS {snapshot(wm.pid)[3]}", flush=True)
+            print(
+                f"cycle {cycle + 1}/{cycles}, {count} clients, RSS {snapshot(wm.pid)[3]}",
+                flush=True,
+            )
         wm.terminate()
         if wm.wait(timeout=5) != 0:
             raise RuntimeError("unclean manager shutdown")
-        print(f"{cycles*count} clients, {cycles*10} reloads in {time.monotonic()-started:.2f} s")
+        print(
+            f"{cycles * count} clients, {cycles * 10} reloads in {time.monotonic() - started:.2f} s"
+        )
     except Exception:
         print(path.read_text()[-2000:])
         raise
@@ -109,8 +127,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--cycles", type=int, default=5)
     parser.add_argument("--windows", type=int, default=16)
-    parser.add_argument("--exit-mode", choices=["mixed", "kill", "close"], default="mixed")
+    parser.add_argument(
+        "--exit-mode", choices=["mixed", "kill", "close"], default="mixed"
+    )
     args = parser.parse_args()
     if args.cycles < 1 or not 3 <= args.windows <= 64:
         parser.error("use at least one cycle and between 3 and 64 windows")
-    private_session(lambda env, root: stress(env, root, args.cycles, args.windows, args.exit_mode))
+    private_session(
+        lambda env, root: stress(env, root, args.cycles, args.windows, args.exit_mode)
+    )
