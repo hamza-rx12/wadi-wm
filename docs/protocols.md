@@ -67,6 +67,10 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   handle press/release and consider stop_repeat for future repeat.
   Pointer bindings take Linux button codes. op_start_pointer gives cumulative
   motion and release, with explicit op_end. v6 adds touch operations.
+  Position (v2) alone cannot trigger a manage sequence. River's
+  [Seat.manageStart](https://github.com/riverwm/river/blob/v0.5.2/river/Seat.zig)
+  sends a pointer crossing before a changed position. Decide whether to
+  focus on entry only after collecting both observations.
 - [Layer shell](https://github.com/riverwm/river/blob/v0.5.2/protocol/river-layer-shell-v1.xml)
   is opt-in. Binding implies supporting panels' global non-exclusive areas
   and respecting exclusive and non-exclusive focus. Device and keymap setup

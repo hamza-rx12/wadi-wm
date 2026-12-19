@@ -251,8 +251,11 @@ impl Dispatch<RiverSeatV1, ()> for State {
         };
         match event {
             Removed => state.seats.remove(i).destroy(),
-            PointerEnter { window } => state.seats[i].hovered = window.data::<WindowId>().copied(),
-            PointerLeave => state.seats[i].hovered = None,
+            PointerEnter { window } => state.seats[i]
+                .pointer
+                .enter(window.data::<WindowId>().copied()),
+            PointerLeave => state.seats[i].pointer.enter(None),
+            PointerPosition { x, y } => state.seats[i].pointer.position(x, y),
             OpDelta { dx, dy } => {
                 if let Some(drag) = state.drag.as_mut().filter(|d| d.request.seat == *proxy) {
                     drag.delta = Some((dx, dy));
@@ -334,7 +337,7 @@ impl Dispatch<RiverPointerBindingV1, pointer::Kind> for State {
     ) {
         if matches!(event, river_pointer_binding_v1::Event::Pressed)
             && let Some(seat) = state.seats.iter().find(|s| s.buttons.contains(proxy))
-            && let Some(id) = seat.hovered
+            && let Some(id) = seat.pointer.hovered
         {
             state.drag_request = Some(pointer::Request {
                 seat: seat.proxy.clone(),

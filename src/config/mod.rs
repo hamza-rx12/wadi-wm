@@ -28,6 +28,7 @@ pub struct Config {
 pub struct Mouse {
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
+    pub focus_follows_mouse: bool,
 }
 
 impl Default for Mouse {
@@ -42,6 +43,7 @@ impl Default for Mouse {
         Self {
             move_window: button(0x110),
             resize: button(0x111),
+            focus_follows_mouse: false,
         }
     }
 }
@@ -299,6 +301,7 @@ mod tests {
             "w.animation{duration=-1}",
             "w.animation{easing='bad'}",
             "w.mouse{move='Super+Right'}",
+            "w.mouse{focus_follows_mouse=1}",
             "w.layout{gap=1}",
             "w.layout{gaps=-1}",
             "w.layout{gaps='1'}",

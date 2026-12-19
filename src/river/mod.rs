@@ -98,11 +98,22 @@ impl State {
                 }
             }
         }
-        let animate = !self.dirty
+        let stable_layout = !self.dirty
             && self.replacement.is_none()
             && self.drag.is_none()
             && self.drag_request.is_none()
             && !self.locked;
+        for seat in &mut self.seats {
+            if let Some(id) = seat.pointer.take_entry()
+                && self.config.mouse.focus_follows_mouse
+                && self.pending.is_empty()
+                && stable_layout
+                && self.fullscreen.is_none()
+                && seat.layer_focus == seat::LayerFocus::None
+            {
+                self.pending.push_back(Action::Focus(id));
+            }
+        }
         self.apply_actions();
         self.pointer_input();
         // Finish the old batch before replacing callback indices and bindings.
@@ -163,7 +174,7 @@ impl State {
                         });
                 }
             }
-            let animation = (animate && self.config.animation.enabled)
+            let animation = (stable_layout && self.config.animation.enabled)
                 .then(|| (Instant::now(), self.config.animation));
             for (id, window) in &mut self.windows {
                 let output = active

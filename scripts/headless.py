@@ -252,7 +252,7 @@ def exercise(env, root):
         if "--pointer" in sys.argv:
             config.write_text("""
                 local w=require("wadi")
-                w.mouse {move="Super+Left", resize="Super+Right"}
+                w.mouse {move="Super+Left", resize="Super+Right", focus_follows_mouse=true}
                 w.bind("Super+U",w.focus_left)
                 w.bind("Super+F12",w.reset_size)
                 w.layout {column_width_px=500}
@@ -269,6 +269,12 @@ def exercise(env, root):
                 return offset
 
             x = int(re.findall(r"place WindowId\(1\) Frame \{ x: (-?\d+)", path.read_text())[-1])
+            second = int(re.findall(r"place WindowId\(2\) Frame \{ x: (-?\d+)", path.read_text())[-1])
+            send(f"warp {x + 150} 120")
+            expect("focus=Some(WindowId(2))", send(f"warp {second + 150} 120"))
+            expect("focus=Some(WindowId(1))", key("h"))
+            expect("action Focus(WindowId(1))", send(f"warp {x + 150} 120"))
+            print("pointer entry and keyboard focus override passed")
             offset = len(path.read_text())
             keyboard = start("wtype", "-M", "logo", "-k", "u", "-s", "3000")
             expect("action Navigate(Left)", offset)

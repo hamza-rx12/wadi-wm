@@ -31,13 +31,43 @@ pub(super) enum LayerFocus {
     NonExclusive,
 }
 
+/// Keyboard scrolling can bring a different window under a stationary
+/// pointer. Focus follows only an entry accompanied by a coordinate change.
+#[derive(Default)]
+pub(super) struct Pointer {
+    pub hovered: Option<WindowId>,
+    position: Option<(i32, i32)>,
+    moved: bool,
+    entered: bool,
+}
+
+impl Pointer {
+    pub fn enter(&mut self, id: Option<WindowId>) {
+        self.hovered = id;
+        self.entered = id.is_some();
+    }
+
+    pub fn position(&mut self, x: i32, y: i32) {
+        self.moved = self
+            .position
+            .replace((x, y))
+            .is_some_and(|old| old != (x, y));
+    }
+
+    pub fn take_entry(&mut self) -> Option<WindowId> {
+        let moved = std::mem::take(&mut self.moved);
+        let entered = std::mem::take(&mut self.entered);
+        self.hovered.filter(|_| moved && entered)
+    }
+}
+
 pub(super) struct Seat {
     pub proxy: RiverSeatV1,
     pub layer: Option<RiverLayerShellSeatV1>,
     pub layer_focus: LayerFocus,
     pub focused: Option<WindowId>,
     keys: Vec<RiverXkbBindingV1>,
-    pub hovered: Option<WindowId>,
+    pub pointer: Pointer,
     pub buttons: Vec<RiverPointerBindingV1>,
     installed: bool,
     enabled: bool,
@@ -51,7 +81,7 @@ impl Seat {
             layer_focus: LayerFocus::None,
             focused: None,
             keys: vec![],
-            hovered: None,
+            pointer: Pointer::default(),
             buttons: vec![],
             installed: false,
             enabled: false,
@@ -150,5 +180,29 @@ impl Seat {
             layer.destroy();
         }
         self.proxy.destroy();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_geometry_under_a_still_pointer_preserves_keyboard_focus() {
+        let mut pointer = Pointer::default();
+        pointer.enter(Some(WindowId(1)));
+        pointer.position(40, 20);
+        assert_eq!(pointer.take_entry(), None);
+        pointer.position(50, 20);
+        assert_eq!(pointer.take_entry(), None);
+        pointer.enter(Some(WindowId(2)));
+        assert_eq!(pointer.take_entry(), None);
+        pointer.enter(Some(WindowId(1)));
+        pointer.position(80, 20);
+        assert_eq!(pointer.take_entry(), Some(WindowId(1)));
+        assert_eq!(pointer.take_entry(), None);
+        pointer.enter(Some(WindowId(2)));
+        pointer.position(80, 20);
+        assert_eq!(pointer.take_entry(), None);
     }
 }

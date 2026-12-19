@@ -142,8 +142,16 @@ Client requests can specify other edges. On tiles the grid controls placement.
 The two bindings accept modifiers and Left or Right. Use false to disable.
 
 ```lua
-wadi.mouse { move = "Alt+Left", resize = "Alt+Right" }
+wadi.mouse { move = "Alt+Left", resize = "Alt+Right", focus_follows_mouse = true }
 ```
+
+Click to focus by default. With `focus_follows_mouse`, entering a window
+can also focus it if the pointer moved since the last management batch.
+The first coordinate sample establishes a baseline. A new window scrolling
+under a still pointer does not take focus just because of the crossing.
+Explicit input, layer focus, fullscreen, drags and changes to the underlying
+layout take precedence. River reports position opportunistically, so this
+is an estimate of movement between batches.
 
 ## Experimental motion
 

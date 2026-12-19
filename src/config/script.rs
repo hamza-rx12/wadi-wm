@@ -309,6 +309,13 @@ fn mouse(lua: &Lua, table: Table) -> Result<()> {
     let settings = &mut builder.config.mouse;
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
+        if field == "focus_follows_mouse" {
+            let Value::Boolean(enabled) = value else {
+                return Err(Error::runtime("mouse.focus_follows_mouse must be boolean"));
+            };
+            settings.focus_follows_mouse = enabled;
+            continue;
+        }
         let binding = match value {
             Value::Boolean(false) => None,
             Value::String(s) => {
