@@ -126,6 +126,26 @@ class Session:
 
         wait_for(matches, f"visible columns {expected}")
 
+    def check_rectangle(self, color, x, y, width, height):
+        pixel = bytes.fromhex(color)
+
+        def matches():
+            _, dimensions, _, pixels = self.capture().split(b"\n", 3)
+            stride = int(dimensions.split()[0]) * 3
+            first = pixels.find(pixel)
+            if first < 0:
+                return False
+            row, column = divmod(first, stride)
+            if (column // 3 % 1280, row) != (x, y):
+                return False
+            stripe = pixel * width
+            return pixels.count(pixel) == width * height and all(
+                pixels.startswith(stripe, first + line * stride)
+                for line in range(height)
+            )
+
+        wait_for(matches, f"#{color} rectangle {width}x{height} at ({x}, {y})")
+
     def start_clients(self):
         self.wm = self.start(WADI)
         self.expect("outputs=2 seats=1")
@@ -438,6 +458,54 @@ class Session:
         self.expect("windows=2", self.key("u"))
         print("window observers, focus by ID and stale target rejection passed")
 
+    def negotiation(self):
+        self.config.unlink()
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        self.expect("workspace=4", self.key("4"))
+        start = self.offset()
+        client = self.fixture("xdg")
+
+        def send(command):
+            offset = self.offset()
+            print(command, file=client.stdin, flush=True)
+            return offset
+
+        self.expect("content_width: 320, content_height: 240", start)
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        parent = re.search(r"propose (WindowId\(\d+\))", self.path.read_text()[start:])[
+            1
+        ]
+        offset = send("dialog")
+        self.expect("764x428", offset)
+        self.check_rectangle("e08723", 258, 146, 764, 428)
+        offset = send("shrink")
+        self.expect("content_width: 380, content_height: 180", offset)
+        self.check_rectangle("e08723", 450, 270, 380, 180)
+        if "propose " in self.path.read_text()[offset:]:
+            raise RuntimeError("unexpected proposal after client resize")
+        self.expect(f"focus=Some({parent})", self.key("q"))
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        send("fullscreen")
+        self.check_rectangle("2266aa", 0, 0, 1280, 720)
+        send("restore")
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        self.expect("windows=2", self.key("q"))
+        if client.wait(timeout=3) != 0:
+            raise RuntimeError("xdg-shell fixture failed")
+        client = self.fixture("xdg", "--fullscreen")
+        self.check_rectangle("2266aa", 0, 0, 1280, 720)
+        send("restore")
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        send("dialog")
+        self.check_rectangle("e08723", 258, 146, 764, 428)
+        self.expect("windows=3", send("close-parent"))
+        self.check_rectangle("e08723", 258, 146, 764, 428)
+        self.expect("windows=2", self.key("q"))
+        if client.wait(timeout=3) != 0:
+            raise RuntimeError("orphaned dialog fixture failed")
+        self.expect("focus=Some(WindowId(1))", self.key("1"))
+        print("actual dimensions, parent focus, clipping and client fullscreen passed")
+
     def output_loss(self):
         def randr(*args):
             return subprocess.check_output(
@@ -504,6 +572,8 @@ class Session:
                 self.pointer()
             self.window_rules()
             self.observers()
+            if options.xdg:
+                self.negotiation()
             if options.outputs:
                 self.output_loss()
             self.stop(options.outputs)
@@ -560,6 +630,9 @@ def private_session(test):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--xdg", action="store_true", help="exercise xdg-shell negotiation and dialogs"
+    )
     parser.add_argument(
         "--pointer", action="store_true", help="use the virtual pointer fixture"
     )

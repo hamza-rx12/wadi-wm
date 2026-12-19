@@ -31,3 +31,7 @@ harness = false
 [[example]]
 name = "test-shell"
 path = "scripts/test-shell.rs"
+
+[[example]]
+name = "test-xdg"
+path = "scripts/test-xdg.rs"

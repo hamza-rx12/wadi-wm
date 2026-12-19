@@ -48,7 +48,7 @@ For all optional checks, build the test clients and run
 
 ```sh
 cargo build --release --locked --examples
-python3 -B scripts/headless.py --outputs --pointer --shell
+python3 -B scripts/headless.py --outputs --pointer --shell --xdg
 ```
 
 The shell fixture maps an exclusive panel on the default output. Check that
@@ -58,7 +58,14 @@ the previous size and border must return. The fixture then uses ext-session-lock
 on both headless outputs. Close, launch and stop shortcuts must have no effect
 during the lock, including across a reload. Focus and bindings must recover
 after unlock. The client uses black buffers with a test-controlled unlock.
-It cannot protect a desktop. Both fixtures require an explicit private socket.
+It cannot protect a desktop. All fixtures require an explicit private socket.
+
+The xdg-shell fixture creates a 320×240 parent and a 1000×600 dialog on an
+empty workspace. The harness compares exact pixel rectangles for centering,
+clipping and a client-driven shrink to 380×180 without another size proposal.
+It tests both orders of parent and child destruction. It also checks client
+fullscreen requests before the first configure and after mapping, followed
+by exit and restoration. Use `--xdg` to run this scenario.
 
 For motion the harness temporarily enables centered scrolling and reverses
 direction before the first transition finishes. It checks for a final settle,

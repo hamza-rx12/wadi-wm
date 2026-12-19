@@ -1,19 +1,16 @@
 //! Exercise layer reservations and lock notifications on the test display.
 //! This is a protocol fixture, never use it to secure a desktop.
+#[path = "test-buffer.rs"]
+mod buffer;
 #[path = "test-connection.rs"]
 mod connection;
-use std::{error::Error, io, os::fd::AsFd};
+use std::{error::Error, io};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer::WlBuffer,
-        wl_compositor::WlCompositor,
-        wl_output::WlOutput,
-        wl_registry,
-        wl_shm::{Format, WlShm},
-        wl_shm_pool::WlShmPool,
-        wl_surface::WlSurface,
+        wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_output::WlOutput, wl_registry,
+        wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_surface::WlSurface,
     },
 };
 use wayland_protocols::ext::session_lock::v1::client::{
@@ -52,29 +49,6 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Client {
     }
 }
 
-impl Client {
-    fn attach(&self, surface: &WlSurface, width: u32, height: u32, qh: &QueueHandle<Self>) {
-        // A zero-filled XRGB buffer displays opaque black.
-        let length = width * height * 4;
-        let fd = rustix::fs::memfd_create("test-shell", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
-        let file = std::fs::File::from(fd);
-        file.set_len(length.into()).unwrap();
-        let pool = self.shm.create_pool(file.as_fd(), length as i32, qh, ());
-        let buffer = pool.create_buffer(
-            0,
-            width as i32,
-            height as i32,
-            4 * width as i32,
-            Format::Xrgb8888,
-            qh,
-            (),
-        );
-        pool.destroy();
-        surface.attach(Some(&buffer), 0, 0);
-        surface.commit();
-    }
-}
-
 impl Dispatch<Lock, ()> for Client {
     fn event(
         state: &mut Self,
@@ -107,7 +81,7 @@ impl Dispatch<LockSurface, WlSurface> for Client {
         } = event
         {
             proxy.ack_configure(serial);
-            state.attach(surface, width, height, qh);
+            buffer::paint(&state.shm, surface, width, height, 0, qh);
         }
     }
 }
@@ -128,7 +102,7 @@ impl Dispatch<Panel, WlSurface> for Client {
                 height,
             } => {
                 proxy.ack_configure(serial);
-                state.attach(surface, width, height, qh);
+                buffer::paint(&state.shm, surface, width, height, 0, qh);
                 state.ready = true;
             }
             _ => panic!("unexpected panel event {event:?}"),
