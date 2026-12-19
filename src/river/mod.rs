@@ -1,3 +1,4 @@
+mod actions;
 mod dispatch;
 mod pointer;
 mod protocol;
@@ -5,10 +6,7 @@ mod runtime;
 mod seat;
 mod window;
 
-use crate::{
-    config::Config,
-    input::{Action, Axis},
-};
+use crate::{config::Config, input::Action};
 use protocol::{
     river_layer_shell_output_v1::RiverLayerShellOutputV1, river_layer_shell_v1::RiverLayerShellV1,
     river_output_v1::RiverOutputV1, river_window_manager_v1::RiverWindowManagerV1 as Manager,
@@ -18,7 +16,7 @@ use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
 use wadi::{
     desktop::{Desktop, OutputId},
-    layout::{Rect, Size, WindowId},
+    layout::{Rect, WindowId},
 };
 use window::Window;
 
@@ -85,118 +83,6 @@ impl Output {
 }
 
 impl State {
-    fn set_size(&mut self, axis: Axis, size: Size) -> bool {
-        match axis {
-            Axis::Horizontal => self.desktop.set_width(Some(size)),
-            Axis::Vertical => self.desktop.set_height(Some(size)),
-        }
-    }
-
-    fn resize(&mut self, axis: Axis, delta: i32) -> bool {
-        let Some(slot) = self
-            .desktop
-            .focused()
-            .and_then(|id| self.windows.get(&id))
-            .and_then(|w| w.slot)
-        else {
-            return false;
-        };
-        let current = match axis {
-            Axis::Horizontal => slot.width,
-            Axis::Vertical => slot.height,
-        } + 2 * slot.border;
-        self.set_size(axis, Size::Pixels(current.saturating_add(delta).max(32)))
-    }
-
-    fn shift(&mut self, dir: wadi::layout::Direction) -> bool {
-        use wadi::layout::Direction::*;
-        let Some(rect) = self
-            .desktop
-            .focused()
-            .and_then(|id| self.windows.get(&id))
-            .and_then(|w| w.slot)
-            .filter(|slot| slot.floating)
-            .and_then(|s| s.local_rect())
-        else {
-            return self.desktop.shift(dir);
-        };
-        let (dx, dy) = match dir {
-            Left => (-32, 0),
-            Right => (32, 0),
-            Up => (0, -32),
-            Down => (0, 32),
-        };
-        self.desktop
-            .set_position(rect.x.saturating_add(dx), rect.y.saturating_add(dy))
-    }
-
-    fn apply_actions(&mut self) {
-        while let Some(action) = self.pending.pop_front() {
-            if self.locked || self.stopping {
-                self.pending.clear();
-                break;
-            }
-            if self.trace {
-                eprintln!("action {action:?}");
-            }
-            self.dirty |= match action {
-                Action::Focus(id) => self.desktop.focus(id),
-                Action::Navigate(dir) => self.desktop.navigate(dir),
-                Action::Shift(dir) => self.shift(dir),
-                Action::Stack => self.desktop.stack_left(),
-                Action::Split => self.desktop.split_right(),
-                Action::Workspace { number, carry } => self.desktop.select(number, carry),
-                Action::CycleWorkspace { forward } => self.desktop.cycle_workspace(forward),
-                Action::NextOutput { carry } => self.desktop.next_output(carry),
-                Action::TransferWorkspace => self.desktop.transfer_workspace(),
-                Action::Resize(axis, delta) => self.resize(axis, delta),
-                Action::SetSize(axis, size) => self.set_size(axis, size),
-                Action::ResetSize => self.desktop.set_width(None) | self.desktop.set_height(None),
-                Action::ToggleFloating => self.drag.is_none() && self.desktop.toggle_floating(),
-                Action::SwitchLayer => self.desktop.switch_layer(),
-                Action::Fullscreen => {
-                    self.fullscreen = if self.fullscreen.is_none() {
-                        self.desktop.focused()
-                    } else {
-                        None
-                    };
-                    true
-                }
-                Action::Close => {
-                    if let Some(window) =
-                        self.desktop.focused().and_then(|id| self.windows.get(&id))
-                    {
-                        window.proxy.close();
-                    }
-                    false
-                }
-                Action::Reload => {
-                    self.reload = true;
-                    false
-                }
-                Action::Callback(i) => {
-                    match self.config.callback(i) {
-                        Ok(actions) => {
-                            for command in actions.into_iter().rev() {
-                                self.pending.push_front(command);
-                            }
-                        }
-                        Err(e) => eprintln!("wadi: callback failed: {e}"),
-                    }
-                    false
-                }
-                Action::Spawn(argv) => {
-                    self.launches.push(argv);
-                    false
-                }
-                Action::Stop => {
-                    self.stopping = true;
-                    false
-                }
-            };
-        }
-    }
-
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.deadline = None;
         let before = self.desktop.focused();

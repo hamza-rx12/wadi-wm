@@ -64,7 +64,14 @@ move_down, stack_left, split_right, toggle_fullscreen, close_window, reload and 
 to the program. It never splits a shell command.
 
 Actions are buffered until the callback succeeds. An error discards that
-batch. Changes to Lua variables are not rolled back. The VM has a 16 MiB
+batch. Changes to Lua variables are not rolled back. Relative sizes and
+floating moves accumulate within a callback. Wadi sends only the resulting
+proposal. A close request requires the selected window to still be the last
+keyboard target. Changing focus and closing the newly selected window
+requires two separate shortcuts. A panel holding focus protects the window
+behind it from Super+Q.
+
+The VM has a 16 MiB
 memory limit and instruction hooks for accidental loops (roughly one million
 instructions during load and 100,000 per callback). Limit each callback to
 64 actions. The main file limit is 1 MiB. These are guardrails for trusted

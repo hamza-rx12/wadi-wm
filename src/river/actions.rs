@@ -1,0 +1,139 @@
+//! Apply ordered commands only during a management transaction.
+use super::{Action, State};
+use crate::input::Axis;
+use wadi::layout::{Size, Slot};
+
+impl State {
+    fn set_size(&mut self, axis: Axis, size: Size) -> bool {
+        match axis {
+            Axis::Horizontal => self.desktop.set_width(Some(size)),
+            Axis::Vertical => self.desktop.set_height(Some(size)),
+        }
+    }
+
+    // Several actions can arrive in a single Lua callback. Resolve geometry
+    // against preceding edits without sending intermediate River proposals.
+    fn selected_slot(&mut self) -> Option<Slot> {
+        let id = self.desktop.focused()?;
+        if !self.dirty {
+            return self.windows.get(&id)?.slot;
+        }
+        let active = self.desktop.active_output()?;
+        let area = self.outputs.iter().find(|o| o.key == active)?.work_area()?;
+        let mut selected = None;
+        self.desktop
+            .arrange(active, area, self.config.layout, |slot| {
+                if slot.id == id {
+                    selected = Some(slot);
+                }
+            });
+        selected
+    }
+
+    fn resize(&mut self, axis: Axis, delta: i32) -> bool {
+        let Some(slot) = self.selected_slot() else {
+            return false;
+        };
+        let current = match axis {
+            Axis::Horizontal => slot.width,
+            Axis::Vertical => slot.height,
+        } + 2 * slot.border;
+        self.set_size(axis, Size::Pixels(current.saturating_add(delta).max(32)))
+    }
+
+    fn shift(&mut self, dir: wadi::layout::Direction) -> bool {
+        use wadi::layout::Direction::*;
+        let Some(rect) = self
+            .selected_slot()
+            .filter(|slot| slot.floating)
+            .and_then(|s| s.local_rect())
+        else {
+            return self.desktop.shift(dir);
+        };
+        let (dx, dy) = match dir {
+            Left => (-32, 0),
+            Right => (32, 0),
+            Up => (0, -32),
+            Down => (0, 32),
+        };
+        self.desktop
+            .set_position(rect.x.saturating_add(dx), rect.y.saturating_add(dy))
+    }
+
+    pub(super) fn apply_actions(&mut self) {
+        // The shortcut belongs to the last keyboard target. An intervening
+        // close, new dialog or focus change must never redirect it.
+        let mut close_target = self.seats.iter().find_map(|seat| seat.focused);
+
+        while let Some(action) = self.pending.pop_front() {
+            if self.locked || self.stopping {
+                self.pending.clear();
+                break;
+            }
+            if self.trace {
+                eprintln!("action {action:?}");
+            }
+            self.dirty |= match action {
+                Action::Focus(id) => {
+                    close_target = close_target.filter(|target| *target == id);
+                    self.desktop.focus(id)
+                }
+                Action::Navigate(dir) => self.desktop.navigate(dir),
+                Action::Shift(dir) => self.shift(dir),
+                Action::Stack => self.desktop.stack_left(),
+                Action::Split => self.desktop.split_right(),
+                Action::Workspace { number, carry } => self.desktop.select(number, carry),
+                Action::CycleWorkspace { forward } => self.desktop.cycle_workspace(forward),
+                Action::NextOutput { carry } => self.desktop.next_output(carry),
+                Action::TransferWorkspace => self.desktop.transfer_workspace(),
+                Action::Resize(axis, delta) => self.resize(axis, delta),
+                Action::SetSize(axis, size) => self.set_size(axis, size),
+                Action::ResetSize => self.desktop.set_width(None) | self.desktop.set_height(None),
+                Action::ToggleFloating => self.drag.is_none() && self.desktop.toggle_floating(),
+                Action::SwitchLayer => self.desktop.switch_layer(),
+                Action::Fullscreen => {
+                    self.fullscreen = if self.fullscreen.is_none() {
+                        self.desktop.focused()
+                    } else {
+                        None
+                    };
+                    true
+                }
+                Action::Close => {
+                    if let Some(id) = close_target.take()
+                        && self.desktop.focused() == Some(id)
+                        && let Some(window) = self.windows.get(&id)
+                    {
+                        window.proxy.close();
+                    } else if self.trace {
+                        eprintln!("ignored close without a stable keyboard target");
+                    }
+                    false
+                }
+                Action::Reload => {
+                    self.reload = true;
+                    false
+                }
+                Action::Callback(i) => {
+                    match self.config.callback(i) {
+                        Ok(actions) => {
+                            for command in actions.into_iter().rev() {
+                                self.pending.push_front(command);
+                            }
+                        }
+                        Err(e) => eprintln!("wadi: callback failed: {e}"),
+                    }
+                    false
+                }
+                Action::Spawn(argv) => {
+                    self.launches.push(argv);
+                    false
+                }
+                Action::Stop => {
+                    self.stopping = true;
+                    false
+                }
+            };
+        }
+    }
+}
