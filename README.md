@@ -1,0 +1,23 @@
+# Wadi
+
+An experimental scrolling window manager for modern [River](https://github.com/riverwm/river),
+written in Rust. River owns composition. Wadi owns window policy. This
+project targets river_window_manager_v1 v3 or newer. river-classic uses
+a different architecture.
+
+Build with stable Rust and a C toolchain. The protocol XML ships in this
+repository. River is only needed for the graphical path.
+
+```sh
+cargo build --release --locked
+target/release/wadi --probe
+```
+
+The probe only reads the registry. It can run alongside another manager.
+A successful probe means the display advertises a compatible protocol.
+It does not check whether the manager role is free.
+
+Run `python3 scripts/headless.py` after building to test with an isolated
+two-output River, independent of the desktop. See the [protocol notes](docs/protocols.md),
+[architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and
+[development checks](CONTRIBUTING.md).
