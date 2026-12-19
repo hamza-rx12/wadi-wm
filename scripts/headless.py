@@ -314,6 +314,41 @@ def exercise(env, root):
         ruled.wait(timeout=3)
         expect("focus=Some(WindowId(1))", key("1"))
         print("app ID and title rules, workspace placement and manual override passed")
+        config.write_text("""
+            local w = require("wadi")
+            local first, opened, active, closed
+            w.on("focus_changed", function(window)
+                if window then
+                    first = first or window.id
+                    active = window.id
+                end
+            end)
+            w.on("window_open", function(window)
+                if window.app_id == "wadi-event" then opened = window.id end
+            end)
+            w.on("window_close", function(window)
+                if opened == window.id then closed = true end
+                w.close_window()
+            end)
+            w.bind("Super+T", function()
+                assert(opened == active or closed)
+                w.focus_window(first)
+            end)
+            w.bind("Super+U", function() w.focus_window(opened) end)
+        """)
+        expect("configuration reloaded", key("r", shift=True))
+        offset = len(path.read_text())
+        observed = start("foot", "-d", "error", "-a", "wadi-event", "sleep", "60")
+        expect("windows=3", offset)
+        expect("focus=Some(WindowId(1))", key("t"))
+        expect("action Focus(WindowId(", key("u"))
+        offset = key("q")
+        expect("window_close observer failed", offset)
+        expect("windows=2", offset)
+        observed.wait(timeout=3)
+        expect("focus=Some(WindowId(1))", key("t"))
+        expect("windows=2", key("u"))
+        print("window observers, focus by ID and stale target rejection passed")
         if "--outputs" in sys.argv:
             def randr(*args):
                 return subprocess.check_output(["wlr-randr", *args], env=env, timeout=3)

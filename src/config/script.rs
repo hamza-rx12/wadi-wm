@@ -1,5 +1,6 @@
 use super::{
     Action, Config, Key,
+    events::Observers,
     rules::{Rule, size},
 };
 use crate::input::Axis;
@@ -11,7 +12,8 @@ use std::{cell::Cell, path::Path};
 use wadi::layout::{Direction::*, Options};
 
 pub(super) struct Script {
-    lua: Lua,
+    pub(super) lua: Lua,
+    pub(super) observers: Observers,
     callbacks: Vec<Function>,
 }
 
@@ -19,10 +21,11 @@ pub(super) struct Script {
 struct Builder {
     config: Config,
     builtins: Vec<(Function, Action)>,
+    observers: Observers,
     callbacks: Vec<Function>,
 }
 
-fn budget(lua: &Lua, blocks: u32) -> Result<()> {
+pub(super) fn budget(lua: &Lua, blocks: u32) -> Result<()> {
     let remaining = Cell::new(blocks);
     const EXHAUSTED: &str = "Lua instruction budget exceeded";
     lua.set_hook(
@@ -142,6 +145,24 @@ impl Script {
                 Ok(())
             })?,
         )?;
+        api.set(
+            "on",
+            lua.create_function(|lua, (name, handler): (String, Function)| {
+                lua.app_data_mut::<Builder>()
+                    .ok_or_else(load_only)?
+                    .observers
+                    .register(&name, handler)
+            })?,
+        )?;
+        api.set(
+            "focus_window",
+            lua.create_function(|lua, value: Value| match value {
+                Value::Integer(id) if id > 0 => {
+                    enqueue(lua, Action::Focus(wadi::layout::WindowId(id as u64)))
+                }
+                _ => Err(Error::runtime("focus_window expects a positive window ID")),
+            })?,
+        )?;
         api.set("animation", lua.create_function(animation)?)?;
         api.set("mouse", lua.create_function(mouse)?)?;
         api.set("bind", lua.create_function(bind)?)?;
@@ -183,11 +204,16 @@ impl Script {
         let Builder {
             mut config,
             callbacks,
+            observers,
             ..
         } = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
         result?;
-        if !callbacks.is_empty() {
-            config.script = Some(Self { lua, callbacks });
+        if !callbacks.is_empty() || !observers.is_empty() {
+            config.script = Some(Self {
+                lua,
+                callbacks,
+                observers,
+            });
         }
         Ok(config)
     }
@@ -216,7 +242,7 @@ fn load_only() -> Error {
 fn enqueue(lua: &Lua, action: Action) -> Result<()> {
     let mut actions = lua
         .app_data_mut::<Vec<Action>>()
-        .ok_or_else(|| Error::runtime("actions require a callback"))?;
+        .ok_or_else(|| Error::runtime("actions require a key callback"))?;
     if actions.len() >= 64 {
         return Err(Error::runtime("too many actions in one callback"));
     }

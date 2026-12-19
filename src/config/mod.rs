@@ -1,6 +1,8 @@
 //! Build a complete replacement before touching any live bindings.
+mod events;
 mod rules;
 mod script;
+pub use events::Event;
 pub use rules::WindowInfo;
 
 use crate::input::{self, Action, Key};
@@ -238,8 +240,52 @@ mod tests {
     }
 
     #[test]
+    fn observers_keep_snapshots_and_cannot_dispatch_actions() {
+        use wadi::layout::WindowId;
+        let mut cfg = parse(
+            r#"
+            local seen
+            w.on('window_open', function(window)
+                assert(window.parent_id == 3 and window.app_id == 'term')
+                seen = window
+                w.close_window()
+                seen = nil
+            end)
+            w.on('focus_changed', function(window)
+                if not window then seen.lost = true end
+            end)
+            w.on('window_close', function(window) seen.closed = window.id end)
+            w.bind('Super+A', function()
+                assert(seen.title == 'first' and seen.lost and not seen.closed)
+                w.focus_window(seen.id)
+            end)
+        "#,
+        )
+        .unwrap();
+        let mut info = WindowInfo {
+            title: Some("first".into()),
+            app_id: Some("term".into()),
+            parent: Some(WindowId(3)),
+        };
+        cfg.observe(Event::Open, Some((WindowId(9), &info)));
+        info.title = Some("second".into());
+        cfg.observe(Event::Focus, None);
+        assert!(cfg.callback(0).is_err());
+        cfg.dispatch_observers(true);
+        cfg.observe(Event::Close, Some((WindowId(9), &info)));
+        cfg.dispatch_observers(false);
+        assert_eq!(cfg.callback(0).unwrap(), [Action::Focus(WindowId(9))]);
+        cfg.observe(Event::Close, Some((WindowId(9), &info)));
+        cfg.dispatch_observers(true);
+        assert!(cfg.callback(0).is_err());
+    }
+
+    #[test]
     fn reject_malformed_config_without_panics() {
         for source in [
+            "w.on('open',function() end)",
+            "w.on('window_open',true)",
+            "w.on('window_close',print) w.on('window_close',print)",
             "w.rule{workspace=3}",
             "w.rule{app_id='term'}",
             "w.rule{app_id=3,workspace=1}",

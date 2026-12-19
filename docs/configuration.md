@@ -96,6 +96,37 @@ for a ratio. The corresponding column_width_px and window_height_px take
 The toggle_floating and switch_layer actions change window mode and layer
 focus respectively. Sizing and movement act on the selected layer.
 
+## Observing windows
+
+Use `wadi.on(name, function(window) ... end)` during load. Register one
+observer per event. `window_open` and `window_close` report the initial
+and last known metadata. `focus_changed` reports the keyboard target or
+nil when focus clears. A new configuration also learns the current focus
+if present. Reload resets Lua state and discards pending observations from
+the old configuration. Locked sessions and shutdown suppress notifications.
+
+Each snapshot contains an integer `id` local to this Wadi process and optional
+`app_id`, `title` and `parent_id`. Wadi runs observers after flushing Wayland
+requests. Keep them short and use them to update Lua state. Actions are only
+available in key callbacks. For example, remember the previous selection
+and jump to it if it still exists on a visible workspace.
+
+```lua
+local previous, current
+wadi.on("focus_changed", function(window)
+    if window and window.id ~= current then
+        previous, current = current, window.id
+    end
+end)
+wadi.bind("Super+Tab", function()
+    if previous then wadi.focus_window(previous) end
+end)
+```
+
+`focus_window` ignores stale IDs and hidden workspaces. Selecting a column
+outside the viewport scrolls it into view. Errors in observers are diagnosed
+and other callbacks remain available.
+
 ## Pointer
 
 Super+left drag detaches a tile and moves it as a floating window. Super+right

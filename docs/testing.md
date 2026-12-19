@@ -24,8 +24,14 @@ authentication, mixed-DPI hardware, Xwayland or power consumption.
 
 The headless script also loads a temporary Lua module, checks an applied
 width, verifies callback failure isolation, then rejects an invalid SIGHUP
-reload and uses a binding from the previous configuration. Use
-`cargo test config::tests` for path handling, validation and loop budgets.
+reload and uses a binding from the previous configuration. It matches a
+terminal's app ID and title against two rules, verifies the composed size
+and workspace and checks that reload preserves a manual move. Event observers
+record focus and window IDs. A key can focus the live ID, a stale ID has no
+effect and a close observer cannot issue a second close. Use
+`cargo test config::tests` for path handling, validation and snapshots.
+`cargo test --test cli` runs protected loops and memory errors in isolated
+processes with a timeout.
 
 With wlr-randr 0.5, pass `--outputs` to the headless script to disable a
 fullscreen display, verify restoration, reconnect it with a quarter-turn and

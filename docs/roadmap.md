@@ -13,7 +13,7 @@ and keep experimental work away from a personal session.
 | 8. Window modes | Verify stacks, moving between columns, fullscreen restoration, floating and pointer operations. Passed headless with virtual input. Physical pointer testing pending. |
 | 9. Desktops | Independent workspace offsets and output transfers, no stranded windows after unplug or replug. Passed simulation and headless output disable and re-enable. Physical hardware pending. |
 | 10. Motion | Interruptible timed movement, no idle timers, measured pacing. Position animation passed interruption and idle checks. Real display pacing and gestures pending. |
-| 11. Scripting | Atomic reload, bounded callbacks, custom modules. Add IPC only for a demonstrated need. |
+| 11. Scripting | Atomic reload, instruction-limited callbacks, custom modules, metadata rules and lifecycle observers passed headless. Add IPC only for a demonstrated need. |
 | 12. Readiness | Repeatable latency, allocation, memory and wake-up baselines, long stress runs, real mixed-DPI, lock, sleep and recovery trials. [First baselines](performance.md) and [stress results](testing.md) available. Panel focus and lock passed headless. Mixed termination has a known intermittent client failure. |
 
 Bring independent geometry into the first WM if it avoids a disposable tiler.

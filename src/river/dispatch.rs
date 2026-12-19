@@ -108,7 +108,12 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
         match event {
             Closed => {
                 if let Some(window) = state.windows.remove(id) {
-                    state.dirty |= state.desktop.close(*id, window.info.parent);
+                    if state.desktop.close(*id, window.info.parent) {
+                        state.dirty = true;
+                        state
+                            .config
+                            .observe(crate::config::Event::Close, Some((*id, &window.info)));
+                    }
                     window.destroy();
                 }
             }

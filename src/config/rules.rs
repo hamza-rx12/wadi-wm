@@ -6,7 +6,7 @@ use wadi::{
     layout::{Size, WindowId},
 };
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct WindowInfo {
     pub app_id: Option<String>,
     pub title: Option<String>,

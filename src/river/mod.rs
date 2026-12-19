@@ -43,6 +43,7 @@ struct State {
     default_output: Option<OutputId>,
     fullscreen: Option<WindowId>,
     raised: Option<WindowId>,
+    keyboard_focus: Option<WindowId>,
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
     pending: VecDeque<Action>,
@@ -204,7 +205,11 @@ impl State {
         for id in self.new_windows.drain(..) {
             if let Some(window) = self.windows.get(&id) {
                 let placement = self.config.placement(&window.info);
-                self.dirty |= self.desktop.open(id, window.info.parent, placement);
+                if self.desktop.open(id, window.info.parent, placement) {
+                    self.dirty = true;
+                    self.config
+                        .observe(crate::config::Event::Open, Some((id, &window.info)));
+                }
             }
         }
         let animate = !self.dirty
@@ -220,6 +225,7 @@ impl State {
                 seat.clear_bindings();
             }
             self.config = config;
+            self.keyboard_focus = None;
             self.dirty = true;
             eprintln!("wadi: configuration reloaded");
         }
@@ -245,6 +251,15 @@ impl State {
                 self.locked,
                 focus.and_then(|id| self.windows.get(&id)),
                 before != focus,
+            );
+        }
+        // A panel can take keyboard focus while the workspace retains its selection.
+        let keyboard_focus = self.seats.iter().find_map(|s| s.focused);
+        if self.keyboard_focus != keyboard_focus {
+            self.keyboard_focus = keyboard_focus;
+            self.config.observe(
+                crate::config::Event::Focus,
+                keyboard_focus.and_then(|id| self.windows.get(&id).map(|w| (id, &w.info))),
             );
         }
         if self.dirty {
@@ -292,8 +307,7 @@ impl State {
     }
 
     fn render(&mut self, manager: &Manager) {
-        // A panel can take keyboard focus while the workspace retains its selection.
-        let focus = self.seats.iter().find_map(|s| s.focused);
+        let focus = self.keyboard_focus;
         let now = Instant::now();
         let mut moving = false;
         for (id, window) in &mut self.windows {
