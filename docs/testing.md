@@ -31,3 +31,9 @@ With wlr-randr 0.5, pass `--outputs` to the headless script to disable a
 fullscreen display, verify restoration, reconnect it with a quarter-turn and
 1.5 scale and transfer a window to it. The pure desktop suite also generates
 20,000 transitions including final output removal and conflicting numbers.
+
+For pointer tests, first run `cargo build --release --locked --example test-pointer`
+and pass `--pointer` to the script. This adds a dev-only wlr virtual pointer.
+River 0.5.2's Seat.matchPointerBinding checks a live keyboard for modifiers.
+The harness keeps one attached during motion. Verify cumulative motion,
+resize, release, a workspace change and closing a client during resize.

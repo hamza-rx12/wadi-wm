@@ -15,3 +15,10 @@ wayland-scanner = "0.31.11"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dev-dependencies]
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+
+[[example]]
+name = "test-pointer"
+path = "scripts/test-pointer.rs"

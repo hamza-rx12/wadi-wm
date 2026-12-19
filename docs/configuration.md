@@ -64,3 +64,14 @@ for a ratio. The corresponding column_width_px and window_height_px take
 
 The toggle_floating and switch_layer actions change window mode and layer
 focus respectively. Sizing and movement act on the selected layer.
+
+## Pointer
+
+Super+left drag detaches a tile and moves it as a floating window. Super+right
+drag adjusts the bottom-right corner or the tile's column and row sizes.
+Client requests can specify other edges. On tiles the grid controls placement.
+The two bindings accept modifiers and Left or Right. Use false to disable.
+
+```lua
+wadi.mouse { move = "Alt+Left", resize = "Alt+Right" }
+```

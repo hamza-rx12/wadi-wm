@@ -1,11 +1,13 @@
 use super::{
     State, Window,
+    pointer::Kind,
     protocol::{
         river_layer_shell_seat_v1::RiverLayerShellSeatV1,
         river_seat_v1::{Modifiers, RiverSeatV1},
         river_xkb_binding_v1::RiverXkbBindingV1,
         river_xkb_bindings_v1::RiverXkbBindingsV1,
     },
+    protocol::{river_pointer_binding_v1::RiverPointerBindingV1, river_window_v1::Edges},
 };
 use wadi::layout::WindowId;
 use wayland_client::{Proxy, QueueHandle};
@@ -35,6 +37,9 @@ pub(super) struct Seat {
     pub layer_focus: LayerFocus,
     pub focused: Option<WindowId>,
     keys: Vec<RiverXkbBindingV1>,
+    pub hovered: Option<WindowId>,
+    pub buttons: Vec<RiverPointerBindingV1>,
+    installed: bool,
     enabled: bool,
 }
 
@@ -46,6 +51,9 @@ impl Seat {
             layer_focus: LayerFocus::None,
             focused: None,
             keys: vec![],
+            hovered: None,
+            buttons: vec![],
+            installed: false,
             enabled: false,
         }
     }
@@ -54,6 +62,10 @@ impl Seat {
         for key in self.keys.drain(..) {
             key.destroy();
         }
+        for button in self.buttons.drain(..) {
+            button.destroy();
+        }
+        self.installed = false;
         self.enabled = false;
     }
 
@@ -66,7 +78,7 @@ impl Seat {
         target: Option<&Window>,
         changed: bool,
     ) {
-        if self.keys.is_empty()
+        if !self.installed
             && let Some(xkb) = xkb
         {
             for (&key, action) in &config.keys {
@@ -79,7 +91,33 @@ impl Seat {
                 ));
             }
         }
+        if !self.installed {
+            for (binding, kind) in [
+                (config.mouse.move_window, Kind::Move),
+                (
+                    config.mouse.resize,
+                    Kind::Resize(Edges::Bottom | Edges::Right),
+                ),
+            ] {
+                if let Some(key) = binding {
+                    self.buttons.push(self.proxy.get_pointer_binding(
+                        key.symbol,
+                        modifiers(key),
+                        qh,
+                        kind,
+                    ));
+                }
+            }
+            self.installed = true;
+        }
         if self.enabled == locked {
+            for button in &self.buttons {
+                if locked {
+                    button.disable();
+                } else {
+                    button.enable();
+                }
+            }
             for key in &self.keys {
                 if locked {
                     key.disable();
@@ -106,10 +144,8 @@ impl Seat {
         }
     }
 
-    pub fn destroy(self) {
-        for key in self.keys {
-            key.destroy();
-        }
+    pub fn destroy(mut self) {
+        self.clear_bindings();
         if let Some(layer) = self.layer {
             layer.destroy();
         }

@@ -41,6 +41,7 @@ river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 | Super+Comma / Period | Stack left / split right |
 | Super+Minus / Equal | Shrink / grow column by 64 px, add Shift for row height |
 | Super+0 | Reset the focused column width and row height |
+| Super+left / right drag | Move as a float / resize |
 | Super+Shift+Space | Toggle floating, then use Shift with movement keys to nudge by 32 px |
 | Super+Space | Switch focus between tiles and floating windows |
 | Super+F | Toggle fullscreen until focus changes |

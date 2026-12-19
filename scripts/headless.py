@@ -5,6 +5,7 @@ import os
 import sys
 import json
 import signal
+import select
 import re
 from pathlib import Path
 import subprocess
@@ -155,6 +156,67 @@ def exercise(env, root):
         expect("reload failed", offset)
         expect("focus=Some(WindowId(1))", key("u"))
         print("Lua modules, callback isolation and failed reload passed")
+        if "--pointer" in sys.argv:
+            config.write_text("""
+                local w=require("wadi")
+                w.mouse {move="Super+Left", resize="Super+Right"}
+                w.bind("Super+U",w.focus_left)
+                w.bind("Super+F12",w.reset_size)
+                w.layout {column_width_px=500}
+            """)
+            expect("configuration reloaded", key("r", shift=True))
+            pointer = subprocess.Popen(
+                [Path(WADI).parent / "examples/test-pointer"],
+                env=dict(env, WADI_TEST_SOCKET=str(root / env["WAYLAND_DISPLAY"])),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            children.append(pointer)
+
+            def send(command):
+                offset = len(path.read_text())
+                print(command, file=pointer.stdin, flush=True)
+                ready, _, _ = select.select([pointer.stdout], [], [], 3)
+                if not ready or pointer.stdout.readline() != "ok\n":
+                    raise RuntimeError(f"virtual pointer failed on {command}")
+                return offset
+
+            x = int(re.findall(r"place WindowId\(1\) Frame \{ x: (-?\d+)", path.read_text())[-1])
+            offset = len(path.read_text())
+            keyboard = start("wtype", "-M", "logo", "-k", "u", "-s", "3000")
+            expect("action Navigate(Left)", offset)
+            send(f"warp {x + 150} 120")
+            offset = send("left down")
+            expect("pointer start WindowId(1) Move", offset)
+            expect("render finished", offset)
+            x = int(re.findall(r"place WindowId\(1\) Frame \{ x: (-?\d+)", path.read_text())[-1])
+            expect(f"x: {x+90},", send("move 90 5"))
+            expect(f"x: {x+100},", send("move 10 0"))
+            expect("cancelled=false", send("left up"))
+            expect("pointer start WindowId(1) Resize", send("right down"))
+            expect("propose WindowId(1) 446x596", send("move -50 -100"))
+            expect("cancelled=false", send("right up"))
+            expect("pointer start WindowId(1) Move", send("left down"))
+            expect("cancelled=true", key("2"))
+            send("left up")
+            keyboard.terminate()
+            keyboard.wait(timeout=3)
+            expect("focus=Some(WindowId(1))", key("1"))
+            expect("action ToggleFloating", key("space", shift=True))
+            extra = start("foot", "-d", "error", "sleep", "60")
+            expect("place WindowId(4)")
+            x = int(re.findall(r"place WindowId\(4\) Frame \{ x: (-?\d+)", path.read_text())[-1])
+            offset = len(path.read_text())
+            keyboard = start("wtype", "-M", "logo", "-k", "F12", "-s", "3000")
+            expect("action ResetSize", offset)
+            send(f"warp {x + 120} 120")
+            expect("pointer start WindowId(4) Resize", send("right down"))
+            offset = len(path.read_text())
+            extra.terminate()
+            expect("pointer end WindowId(4) cancelled=true", offset)
+            send("right up")
+            keyboard.terminate()
+            keyboard.wait(timeout=3)
+            expect("focus=Some(WindowId(1))", offset)
+            print("pointer move, resize, release, workspace switch and mid-drag close passed")
         if "--outputs" in sys.argv:
             def randr(*args):
                 return subprocess.check_output(["wlr-randr", *args], env=env, timeout=3)
@@ -195,7 +257,7 @@ def exercise(env, root):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="wadi-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="wadi-", dir="/tmp") as tmp:
         root = Path(tmp)
         env = dict(PATH=os.environ["PATH"], HOME=tmp, SHELL="/bin/sh", XDG_RUNTIME_DIR=tmp,
                    XDG_CONFIG_HOME=tmp, LANG="C.UTF-8", WLR_BACKENDS="headless",

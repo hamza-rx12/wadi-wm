@@ -104,6 +104,23 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                     window.destroy();
                 }
             }
+            PointerMoveRequested { seat } => {
+                state.drag_request = Some(pointer::Request {
+                    seat,
+                    id: *id,
+                    kind: pointer::Kind::Move,
+                })
+            }
+            PointerResizeRequested {
+                seat,
+                edges: wayland_client::WEnum::Value(edges),
+            } => {
+                state.drag_request = Some(pointer::Request {
+                    seat,
+                    id: *id,
+                    kind: pointer::Kind::Resize(edges),
+                })
+            }
             FullscreenRequested { .. } if state.desktop.focused() == Some(*id) => {
                 state.fullscreen = Some(*id);
                 state.dirty = true;
@@ -204,6 +221,18 @@ impl Dispatch<RiverSeatV1, ()> for State {
         };
         match event {
             Removed => state.seats.remove(i).destroy(),
+            PointerEnter { window } => state.seats[i].hovered = window.data::<WindowId>().copied(),
+            PointerLeave => state.seats[i].hovered = None,
+            OpDelta { dx, dy } => {
+                if let Some(drag) = state.drag.as_mut().filter(|d| d.request.seat == *proxy) {
+                    drag.delta = Some((dx, dy));
+                }
+            }
+            OpRelease => {
+                if let Some(drag) = state.drag.as_mut().filter(|d| d.request.seat == *proxy) {
+                    drag.released = true;
+                }
+            }
             WindowInteraction { window } => {
                 if let Some(&id) = window.data::<WindowId>() {
                     state.pending.push_back(Action::Focus(id));
@@ -256,6 +285,29 @@ impl Dispatch<RiverXkbBindingV1, Action> for State {
             && !state.locked
         {
             state.pending.push_back(action.clone());
+        }
+    }
+}
+
+use river_pointer_binding_v1::RiverPointerBindingV1;
+impl Dispatch<RiverPointerBindingV1, pointer::Kind> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &RiverPointerBindingV1,
+        event: river_pointer_binding_v1::Event,
+        kind: &pointer::Kind,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if matches!(event, river_pointer_binding_v1::Event::Pressed)
+            && let Some(seat) = state.seats.iter().find(|s| s.buttons.contains(proxy))
+            && let Some(id) = seat.hovered
+        {
+            state.drag_request = Some(pointer::Request {
+                seat: seat.proxy.clone(),
+                id,
+                kind: *kind,
+            });
         }
     }
 }

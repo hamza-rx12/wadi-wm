@@ -131,6 +131,7 @@ impl Script {
                 })?,
             )?;
         }
+        api.set("mouse", lua.create_function(mouse)?)?;
         api.set("bind", lua.create_function(bind)?)?;
         api.set(
             "unbind",
@@ -280,4 +281,37 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
         }
     }
     Ok(options)
+}
+
+fn mouse(lua: &Lua, table: Table) -> Result<()> {
+    use xkbcommon::xkb::keysyms::{KEY_Left as LEFT, KEY_Right as RIGHT};
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let settings = &mut builder.config.mouse;
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        let binding = match value {
+            Value::Boolean(false) => None,
+            Value::String(s) => {
+                let mut key = Key::parse(&s.to_str()?).map_err(Error::runtime)?;
+                key.symbol = match key.symbol {
+                    LEFT => 0x110,
+                    RIGHT => 0x111,
+                    _ => return Err(Error::runtime("expected Left or Right mouse button")),
+                };
+                Some(key)
+            }
+            _ => return Err(Error::runtime("expected a mouse binding or false")),
+        };
+        match field.as_str() {
+            "move" => settings.move_window = binding,
+            "resize" => settings.resize = binding,
+            _ => return Err(Error::runtime(format!("unknown mouse option {field:?}"))),
+        }
+    }
+    if settings.move_window.is_some() && settings.move_window == settings.resize {
+        return Err(Error::runtime(
+            "move and resize cannot share a mouse binding",
+        ));
+    }
+    Ok(())
 }

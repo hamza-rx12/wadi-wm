@@ -1,4 +1,5 @@
 mod dispatch;
+mod pointer;
 mod protocol;
 mod runtime;
 mod seat;
@@ -41,6 +42,8 @@ struct State {
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
     pending: VecDeque<Action>,
+    drag_request: Option<pointer::Request>,
+    drag: Option<pointer::Drag>,
     config: Config,
     reload: bool,
     replacement: Option<Config>,
@@ -142,7 +145,7 @@ impl State {
                 Action::Resize(axis, delta) => self.resize(axis, delta),
                 Action::SetSize(axis, size) => self.set_size(axis, size),
                 Action::ResetSize => self.desktop.set_width(None) | self.desktop.set_height(None),
-                Action::ToggleFloating => self.desktop.toggle_floating(),
+                Action::ToggleFloating => self.drag.is_none() && self.desktop.toggle_floating(),
                 Action::SwitchLayer => self.desktop.switch_layer(),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
@@ -190,6 +193,7 @@ impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         let before = self.desktop.focused();
         self.apply_actions();
+        self.pointer_input();
         // Finish the old batch before replacing callback indices and bindings.
         if let Some(config) = self.replacement.take() {
             for seat in &mut self.seats {

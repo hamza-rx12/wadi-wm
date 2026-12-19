@@ -15,7 +15,29 @@ use wadi::layout::Options;
 pub struct Config {
     pub layout: Options,
     pub keys: BTreeMap<Key, Action>,
+    pub mouse: Mouse,
     script: Option<Script>,
+}
+
+pub struct Mouse {
+    pub move_window: Option<Key>,
+    pub resize: Option<Key>,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        let button = |symbol| {
+            Some(Key {
+                symbol,
+                logo: true,
+                ..Key::default()
+            })
+        };
+        Self {
+            move_window: button(0x110),
+            resize: button(0x111),
+        }
+    }
 }
 
 impl Default for Config {
@@ -23,6 +45,7 @@ impl Default for Config {
         Self {
             layout: Options::default(),
             keys: input::defaults(),
+            mouse: Mouse::default(),
             script: None,
         }
     }
