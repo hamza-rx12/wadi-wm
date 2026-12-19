@@ -61,3 +61,6 @@ Bind widen, narrow, grow, shrink and reset_size for keyboard resizing.
 Within a callback use `wadi.column_width(0.67)` or `wadi.window_height(0.4)`
 for a ratio. The corresponding column_width_px and window_height_px take
 1–65535 logical pixels including the border.
+
+The toggle_floating and switch_layer actions change window mode and layer
+focus respectively. Sizing and movement act on the selected layer.

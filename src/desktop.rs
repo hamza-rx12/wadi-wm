@@ -1,6 +1,8 @@
 //! Workspace ownership and focus across logical outputs.
 use crate::layout::{Direction, Options, Rect, Size, Slot, WindowId, Workspace};
 use std::collections::BTreeMap;
+mod space;
+use space::Space;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OutputId(pub u64);
@@ -9,9 +11,9 @@ pub struct OutputId(pub u64);
 struct Screen {
     output: Option<OutputId>,
     number: u32,
-    current: Workspace,
+    current: Space,
     // Only nonempty inactive workspaces are retained.
-    hidden: BTreeMap<u32, Workspace>,
+    hidden: BTreeMap<u32, Space>,
 }
 
 impl Screen {
@@ -19,7 +21,7 @@ impl Screen {
         Self {
             output,
             number: 1,
-            current: Workspace::default(),
+            current: Space::default(),
             hidden: BTreeMap::new(),
         }
     }
@@ -58,12 +60,12 @@ impl Screen {
     fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
         self.current
             .windows()
-            .chain(self.hidden.values().flat_map(Workspace::windows))
+            .chain(self.hidden.values().flat_map(Space::windows))
     }
 
     /// Preserve numbering where possible. On collision choose the lowest
     /// unused positive number. Transfer whole workspaces, including offset.
-    fn accept(&mut self, preferred: u32, ws: Workspace, select: bool) {
+    fn accept(&mut self, preferred: u32, ws: Space, select: bool) {
         if ws.focused().is_none() {
             return;
         }
@@ -156,7 +158,8 @@ impl Desktop {
         if self.windows().any(|w| w == id) {
             return false;
         }
-        self.current().insert(id)
+        self.current().insert(id);
+        true
     }
 
     pub fn remove(&mut self, id: WindowId) -> bool {
@@ -184,6 +187,7 @@ impl Desktop {
     }
 
     fn switch_to(&mut self, index: usize, number: u32, carry: bool) -> bool {
+        let floating = self.current().floating();
         let carried = if carry {
             let Some(id) = self.focused() else {
                 return false;
@@ -196,7 +200,11 @@ impl Desktop {
         self.active = index;
         self.screens[index].select(number);
         if let Some(id) = carried {
-            self.current().insert(id);
+            if let Some(f) = floating {
+                self.current().add_float(f);
+            } else {
+                self.current().insert(id);
+            }
         }
         true
     }
@@ -242,20 +250,29 @@ impl Desktop {
         true
     }
 
-    fn current(&mut self) -> &mut Workspace {
+    fn current(&mut self) -> &mut Space {
         &mut self.screens[self.active].current
+    }
+    pub fn toggle_floating(&mut self) -> bool {
+        self.current().toggle_floating()
+    }
+    pub fn switch_layer(&mut self) -> bool {
+        self.current().switch_layer()
+    }
+    pub fn set_position(&mut self, x: i32, y: i32) -> bool {
+        self.current().set_position(x, y)
     }
     pub fn navigate(&mut self, dir: Direction) -> bool {
         self.current().navigate(dir)
     }
     pub fn shift(&mut self, dir: Direction) -> bool {
-        self.current().shift(dir)
+        self.current().floating().is_none() && self.current().tiles.shift(dir)
     }
     pub fn stack_left(&mut self) -> bool {
-        self.current().stack_left()
+        self.current().floating().is_none() && self.current().tiles.stack_left()
     }
     pub fn split_right(&mut self) -> bool {
-        self.current().split_right()
+        self.current().floating().is_none() && self.current().tiles.split_right()
     }
     pub fn set_height(&mut self, height: Option<Size>) -> bool {
         self.current().set_height(height)

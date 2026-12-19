@@ -8,7 +8,7 @@ pub enum Size {
 }
 
 impl Size {
-    fn resolve(self, available: i64, gap: i64) -> i64 {
+    pub(crate) fn resolve(self, available: i64, gap: i64) -> i64 {
         match self {
             Self::Ratio(parts) => (available + gap) * i64::from(parts) / 1000 - gap,
             Self::Pixels(px) => i64::from(px),
@@ -50,6 +50,7 @@ pub struct Rect {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Slot {
     pub id: WindowId,
+    pub floating: bool,
     pub width: i32,
     pub height: i32,
     pub border: i32,
@@ -69,6 +70,34 @@ pub struct Frame {
 }
 
 impl Slot {
+    pub(crate) fn floating(id: WindowId, area: Rect, rect: Rect, border: i32) -> Self {
+        let border = border.clamp(0, (rect.width.min(rect.height) - 1) / 2);
+        Self {
+            id,
+            floating: true,
+            area,
+            border,
+            width: rect.width - 2 * border,
+            height: rect.height - 2 * border,
+            x: i64::from(area.x) + i64::from(rect.x + border),
+            y: i64::from(area.y) + i64::from(rect.y + border),
+        }
+    }
+
+    /// Border-inclusive rectangle relative to the work area.
+    pub fn local_rect(self) -> Option<Rect> {
+        Some(Rect {
+            x: (self.x - i64::from(self.area.x) - i64::from(self.border))
+                .try_into()
+                .ok()?,
+            y: (self.y - i64::from(self.area.y) - i64::from(self.border))
+                .try_into()
+                .ok()?,
+            width: self.width + 2 * self.border,
+            height: self.height + 2 * self.border,
+        })
+    }
+
     /// Fit the client's actual content into a stable slot. The outer clip
     /// includes borders and is relative to the content origin. An empty
     /// intersection must be hidden, since a zero clip would disable clipping.
@@ -183,6 +212,7 @@ impl Workspace {
                 let b = i64::from(options.border.max(0)).min((w.min(h) - 1) / 2);
                 emit(Slot {
                     id,
+                    floating: false,
                     area,
                     x: x + b,
                     y: y + b,

@@ -74,6 +74,8 @@ impl Script {
             ("grow", Action::Resize(Axis::Vertical, 64)),
             ("shrink", Action::Resize(Axis::Vertical, -64)),
             ("reset_size", Action::ResetSize),
+            ("toggle_floating", Action::ToggleFloating),
+            ("switch_layer", Action::SwitchLayer),
             ("toggle_fullscreen", Action::Fullscreen),
             ("close_window", Action::Close),
             ("stop", Action::Stop),

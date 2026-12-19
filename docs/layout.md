@@ -38,3 +38,11 @@ and carry integer division remainders into the next requested row. If every
 row has a fixed preference, unused space stays below the stack. Width and
 height include borders. Super+0 returns to the configured width and automatic
 height.
+
+Each desktop workspace wraps the strip and an ordered list of floating
+windows. A window belongs to exactly one of the two. New floats start
+centered at 60% of the work area's width and height. Keyboard navigation
+cycles floats when that layer has focus. The focused window is raised.
+Floating offsets are measured from the work area origin. Clamp the emitted
+rectangle on smaller outputs and preserve the preference across transfers.
+Toggling back to tiled creates a new column.

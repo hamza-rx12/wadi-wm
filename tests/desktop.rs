@@ -90,7 +90,7 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
         let id = Id((state >> 27) % 32);
         let output = (state >> 8) % 4;
-        match state >> 60 {
+        match (state >> 56) % 18 {
             0..=2 => assert_eq!(d.insert(id), windows.insert(id)),
             3..=5 => assert_eq!(d.remove(id), windows.remove(&id)),
             6 => assert_eq!(d.connect(Out(output)), outputs.insert(output)),
@@ -110,6 +110,12 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
             12 => {
                 d.stack_left();
             }
+            16 => {
+                d.toggle_floating();
+            }
+            17 => {
+                d.switch_layer();
+            }
             13 => {
                 d.split_right();
             }
@@ -127,4 +133,60 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
             assert!(windows.contains(&id));
         }
     }
+}
+
+#[test]
+fn floats_retain_geometry_when_transferred_and_remain_reachable() {
+    use wadi::layout::Size;
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    d.insert(Id(1));
+    d.insert(Id(2));
+    d.toggle_floating();
+    d.set_position(810, 640);
+    d.set_width(Some(Size::Pixels(400)));
+    d.set_height(Some(Size::Pixels(300)));
+    d.switch_layer();
+    assert_eq!(d.focused(), Some(Id(1)));
+    d.switch_layer();
+    assert_eq!(d.focused(), Some(Id(2)));
+    d.next_output(true);
+    let mut slots = vec![];
+    let area = Rect {
+        x: -500,
+        y: 200,
+        width: 500,
+        height: 400,
+    };
+    d.arrange(Out(2), area, Options::default(), |s| slots.push(s));
+    assert_eq!(slots.len(), 1);
+    assert!(slots[0].floating);
+    assert_eq!(
+        slots[0].local_rect(),
+        Some(Rect {
+            x: 100,
+            y: 100,
+            width: 400,
+            height: 300
+        })
+    );
+    d.next_output(true);
+    d.arrange(
+        Out(1),
+        Rect {
+            width: 2000,
+            height: 1000,
+            ..area
+        },
+        Options::default(),
+        |s| slots.push(s),
+    );
+    assert_eq!(slots[2].local_rect().unwrap().x, 810);
+    d.remove(Id(2));
+    assert_eq!(d.focused(), Some(Id(1)));
+    d.toggle_floating();
+    assert_eq!(d.focused(), Some(Id(1)));
+    d.toggle_floating();
+    assert_eq!(d.focused(), Some(Id(1)));
 }

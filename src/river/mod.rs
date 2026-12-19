@@ -37,6 +37,7 @@ struct State {
     output_serial: u64,
     default_output: Option<OutputId>,
     fullscreen: Option<WindowId>,
+    raised: Option<WindowId>,
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
     pending: VecDeque<Action>,
@@ -97,6 +98,28 @@ impl State {
         self.set_size(axis, Size::Pixels(current.saturating_add(delta).max(32)))
     }
 
+    fn shift(&mut self, dir: wadi::layout::Direction) -> bool {
+        use wadi::layout::Direction::*;
+        let Some(rect) = self
+            .desktop
+            .focused()
+            .and_then(|id| self.windows.get(&id))
+            .and_then(|w| w.slot)
+            .filter(|slot| slot.floating)
+            .and_then(|s| s.local_rect())
+        else {
+            return self.desktop.shift(dir);
+        };
+        let (dx, dy) = match dir {
+            Left => (-32, 0),
+            Right => (32, 0),
+            Up => (0, -32),
+            Down => (0, 32),
+        };
+        self.desktop
+            .set_position(rect.x.saturating_add(dx), rect.y.saturating_add(dy))
+    }
+
     fn apply_actions(&mut self) {
         while let Some(action) = self.pending.pop_front() {
             if self.locked || self.stopping {
@@ -109,7 +132,7 @@ impl State {
             self.dirty |= match action {
                 Action::Focus(id) => self.desktop.focus(id),
                 Action::Navigate(dir) => self.desktop.navigate(dir),
-                Action::Shift(dir) => self.desktop.shift(dir),
+                Action::Shift(dir) => self.shift(dir),
                 Action::Stack => self.desktop.stack_left(),
                 Action::Split => self.desktop.split_right(),
                 Action::Workspace { number, carry } => self.desktop.select(number, carry),
@@ -119,6 +142,8 @@ impl State {
                 Action::Resize(axis, delta) => self.resize(axis, delta),
                 Action::SetSize(axis, size) => self.set_size(axis, size),
                 Action::ResetSize => self.desktop.set_width(None) | self.desktop.set_height(None),
+                Action::ToggleFloating => self.desktop.toggle_floating(),
+                Action::SwitchLayer => self.desktop.switch_layer(),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
                         self.desktop.focused()
@@ -212,10 +237,16 @@ impl State {
                     self.desktop
                         .arrange(output.key, area, self.config.layout, |slot| {
                             if let Some(window) = self.windows.get_mut(&slot.id) {
-                                window.propose(slot);
+                                window.propose(slot, self.trace);
                             }
                         });
                 }
+            }
+            if focus != self.raised {
+                if let Some(window) = focus.and_then(|id| self.windows.get(&id)) {
+                    window.raise();
+                }
+                self.raised = focus;
             }
             self.dirty = false;
         }

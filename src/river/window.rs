@@ -15,6 +15,7 @@ pub(super) struct Window {
     presented: Option<Frame>,
     border: Option<(i32, bool)>,
     hidden: bool,
+    floating: Option<bool>,
     fullscreen: Option<RiverOutputV1>,
 }
 
@@ -29,8 +30,13 @@ impl Window {
             presented: None,
             border: None,
             hidden: false,
+            floating: None,
             fullscreen: None,
         }
+    }
+
+    pub fn raise(&self) {
+        self.node.place_top();
     }
 
     pub fn set_fullscreen(&mut self, output: Option<&RiverOutputV1>) {
@@ -65,13 +71,24 @@ impl Window {
         self.fullscreen = output.cloned();
     }
 
-    pub fn propose(&mut self, slot: Slot) {
-        if self.proposed.is_none() {
+    pub fn propose(&mut self, slot: Slot, trace: bool) {
+        if self.floating.is_none() {
             self.proxy.set_capabilities(Capabilities::Fullscreen);
-            self.proxy.set_tiled(Edges::all());
+
             self.proxy.use_ssd();
         }
+        if self.floating != Some(slot.floating) {
+            self.proxy.set_tiled(if slot.floating {
+                Edges::empty()
+            } else {
+                Edges::all()
+            });
+            self.floating = Some(slot.floating);
+        }
         if self.fullscreen.is_none() && self.proposed != Some((slot.width, slot.height)) {
+            if trace {
+                eprintln!("propose {:?} {}x{}", slot.id, slot.width, slot.height);
+            }
             self.proxy.propose_dimensions(slot.width, slot.height);
             self.proposed = Some((slot.width, slot.height));
         }

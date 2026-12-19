@@ -5,6 +5,7 @@ import os
 import sys
 import json
 import signal
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -75,12 +76,21 @@ def exercise(env, root):
             start("foot", "-d", "error", "-o", f"colors-dark.background={colors[n-1]}", "sleep", "60")
             expect(f"place WindowId({n})")
         expect("hide Some(WindowId(1))")
-        expect("content_width: 557", key("minus"))
-        expect("content_width: 621", key("0"))
-        expect("content_height: 341", key("comma"))
-        expect("content_height: 277", key("minus", shift=True))
-        expect("content_height: 696", key("period"))
+        expect("propose WindowId(3) 557x696", key("minus"))
+        expect("propose WindowId(3) 621x696", key("0"))
+        expect("propose WindowId(3) 621x341", key("comma"))
+        expect("propose WindowId(3) 621x277", key("minus", shift=True))
+        expect("propose WindowId(3) 621x696", key("period"))
         print("stack, resize and split passed")
+        offset = key("space", shift=True)
+        expect("propose WindowId(3) 764x428", offset)
+        expect("place WindowId(3)", offset)
+        match = re.search(r"place WindowId\(3\) Frame \{ x: (-?\d+)", path.read_text()[offset:])
+        expect(f"place WindowId(3) Frame {{ x: {int(match[1])-32},", key("h", shift=True))
+        expect("focus=Some(WindowId(2))", key("space"))
+        expect("focus=Some(WindowId(3))", key("space"))
+        expect("propose WindowId(3) 621x696", key("space", shift=True))
+        print("floating, movement and layer focus passed")
         check_view([2, 3])
         expect("focus=Some(WindowId(2))", key("h"))
         expect("focus=Some(WindowId(1))", key("h"))
@@ -135,7 +145,7 @@ def exercise(env, root):
         """)
         subprocess.run([WADI, "--check-config"], env=env, check=True, timeout=3)
         expect("configuration reloaded", key("r", shift=True))
-        expect("content_width: 496")
+        expect("propose WindowId(1) 496x696")
         expect("callback failed", key("y"))
         expect("focus=Some(WindowId(1))", key("u"))
         expect("focus=Some(WindowId(2))", key("l"))

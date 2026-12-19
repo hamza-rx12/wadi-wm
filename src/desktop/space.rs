@@ -1,0 +1,174 @@
+//! A workspace spans the scrolling strip and an ordered floating layer.
+use super::*;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Floating {
+    id: WindowId,
+    position: Option<(i32, i32)>,
+    width: Option<Size>,
+    height: Option<Size>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Space {
+    pub tiles: Workspace,
+    floats: Vec<Floating>,
+    float_focus: bool,
+}
+
+impl Space {
+    pub fn focused(&self) -> Option<WindowId> {
+        if self.float_focus {
+            self.floats.last().map(|f| f.id)
+        } else {
+            self.tiles.focused()
+        }
+    }
+
+    pub fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
+        self.tiles.windows().chain(self.floats.iter().map(|f| f.id))
+    }
+
+    pub fn insert(&mut self, id: WindowId) {
+        self.tiles.insert(id);
+        self.float_focus = false;
+    }
+
+    pub fn remove(&mut self, id: WindowId) -> bool {
+        if let Some(i) = self.floats.iter().position(|f| f.id == id) {
+            self.floats.remove(i);
+            self.float_focus &= !self.floats.is_empty();
+            true
+        } else if self.tiles.remove(id) {
+            if self.tiles.focused().is_none() {
+                self.float_focus = !self.floats.is_empty();
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn focus(&mut self, id: WindowId) -> bool {
+        if let Some(i) = self.floats.iter().position(|f| f.id == id) {
+            let window = self.floats.remove(i);
+            self.add_float(window);
+        } else if self.tiles.focused() == Some(id) || self.tiles.focus(id) {
+            self.float_focus = false;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub fn add_float(&mut self, window: Floating) {
+        self.floats.push(window);
+        self.float_focus = true;
+    }
+
+    pub fn floating(&self) -> Option<Floating> {
+        self.floats.last().copied().filter(|_| self.float_focus)
+    }
+
+    pub fn toggle_floating(&mut self) -> bool {
+        let Some(id) = self.focused() else {
+            return false;
+        };
+        let was_floating = self.float_focus;
+        self.remove(id);
+        if was_floating {
+            self.insert(id);
+        } else {
+            self.add_float(Floating {
+                id,
+                position: None,
+                width: None,
+                height: None,
+            });
+        }
+        true
+    }
+
+    pub fn switch_layer(&mut self) -> bool {
+        if self.floats.is_empty() || self.tiles.focused().is_none() {
+            return false;
+        }
+        self.float_focus = !self.float_focus;
+        true
+    }
+
+    pub fn navigate(&mut self, dir: Direction) -> bool {
+        if !self.float_focus {
+            return self.tiles.navigate(dir);
+        }
+        if self.floats.len() < 2 {
+            return false;
+        }
+        match dir {
+            Direction::Left | Direction::Up => self.floats.rotate_right(1),
+            Direction::Right | Direction::Down => self.floats.rotate_left(1),
+        }
+        true
+    }
+
+    pub fn set_position(&mut self, x: i32, y: i32) -> bool {
+        if !self.float_focus {
+            return false;
+        }
+        let Some(window) = self.floats.last_mut() else {
+            return false;
+        };
+        let changed = window.position != Some((x, y));
+        window.position = Some((x, y));
+        changed
+    }
+
+    pub fn set_width(&mut self, width: Option<Size>) -> bool {
+        if self.float_focus
+            && let Some(window) = self.floats.last_mut()
+        {
+            let changed = window.width != width;
+            window.width = width;
+            return changed;
+        }
+        self.tiles.set_width(width)
+    }
+
+    pub fn set_height(&mut self, height: Option<Size>) -> bool {
+        if self.float_focus
+            && let Some(window) = self.floats.last_mut()
+        {
+            let changed = window.height != height;
+            window.height = height;
+            return changed;
+        }
+        self.tiles.set_height(height)
+    }
+
+    pub fn arrange(&mut self, area: Rect, options: Options, mut emit: impl FnMut(Slot)) {
+        self.tiles.arrange(area, options, &mut emit);
+        if area.width <= 0 || area.height <= 0 {
+            return;
+        }
+        for f in &self.floats {
+            let width = f
+                .width
+                .unwrap_or(Size::Ratio(600))
+                .resolve(area.width.into(), 0) as i32;
+            let height = f
+                .height
+                .unwrap_or(Size::Ratio(600))
+                .resolve(area.height.into(), 0) as i32;
+            let max_x = area.width - width;
+            let max_y = area.height - height;
+            let (x, y) = f.position.unwrap_or((max_x / 2, max_y / 2));
+            let rect = Rect {
+                x: x.clamp(0, max_x),
+                y: y.clamp(0, max_y),
+                width,
+                height,
+            };
+            emit(Slot::floating(f.id, area, rect, options.border));
+        }
+    }
+}
