@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use wadi::{
-    desktop::{Desktop, OutputId as Out},
+    desktop::{Desktop, OutputId as Out, Placement},
     layout::{Direction, Options, Rect, WindowId as Id},
 };
 
@@ -91,7 +91,18 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
         let id = Id((state >> 27) % 32);
         let output = (state >> 8) % 4;
         match (state >> 56) % 18 {
-            0..=2 => assert_eq!(d.insert(id), windows.insert(id)),
+            0 => assert_eq!(d.insert(id), windows.insert(id)),
+            1..=2 => {
+                let placement = Placement {
+                    workspace: Some(1 + (state as u32 % 9)),
+                    floating: (state & 4 != 0).then_some(state & 2 != 0),
+                    ..Placement::default()
+                };
+                assert_eq!(
+                    d.open(id, Some(Id((state >> 16) % 32)), placement),
+                    windows.insert(id)
+                );
+            }
             3..=5 => assert_eq!(d.remove(id), windows.remove(&id)),
             6 => assert_eq!(d.connect(Out(output)), outputs.insert(output)),
             7 => assert_eq!(d.disconnect(Out(output)), outputs.remove(&output)),
@@ -189,4 +200,76 @@ fn floats_retain_geometry_when_transferred_and_remain_reachable() {
     assert_eq!(d.focused(), Some(Id(1)));
     d.toggle_floating();
     assert_eq!(d.focused(), Some(Id(1)));
+}
+
+#[test]
+fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
+    use wadi::layout::Size;
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    d.select(4, false);
+    d.insert(Id(1));
+    d.insert(Id(2));
+    d.select(1, false);
+    d.next_output(false);
+    d.insert(Id(3));
+
+    let size = Placement {
+        width: Some(Size::Ratio(500)),
+        height: Some(Size::Pixels(240)),
+        ..Placement::default()
+    };
+    assert!(d.open(Id(4), Some(Id(1)), size));
+    assert_eq!((d.active_output(), d.number()), (Some(Out(1)), 4));
+    assert_eq!(d.focused(), Some(Id(4)));
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    let mut slots = vec![];
+    d.arrange(Out(1), area, Options::default(), |s| slots.push(s));
+    assert_eq!(slots.len(), 3);
+    assert!(slots[2].floating);
+    assert_eq!(
+        slots[2].local_rect(),
+        Some(Rect {
+            x: 200,
+            y: 180,
+            width: 400,
+            height: 240
+        })
+    );
+    assert!(d.close(Id(4), Some(Id(1))));
+    assert_eq!(d.focused(), Some(Id(1)));
+
+    let explicit = Placement {
+        workspace: Some(7),
+        floating: Some(false),
+        ..size
+    };
+    assert!(d.open(Id(5), Some(Id(1)), explicit));
+    assert_eq!(d.number(), 7);
+    d.arrange(Out(1), area, Options::default(), |s| assert!(!s.floating));
+    assert!(!d.open(Id(5), Some(Id(3)), Placement::default()));
+    assert_eq!(d.active_output(), Some(Out(1)));
+    assert!(d.close(Id(5), Some(Id(1))));
+    assert_eq!(d.number(), 7);
+    assert_eq!(d.focused(), None);
+
+    assert!(d.open(Id(6), Some(Id(999)), Placement::default()));
+    assert_eq!(d.number(), 7);
+    assert_eq!(d.focused(), Some(Id(6)));
+    assert!(!d.open(
+        Id(7),
+        None,
+        Placement {
+            workspace: Some(0),
+            ..size
+        }
+    ));
+    assert!(d.close(Id(1), None));
+    assert_eq!(d.focused(), Some(Id(6)));
 }

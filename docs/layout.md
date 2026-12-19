@@ -46,3 +46,10 @@ cycles floats when that layer has focus. The focused window is raised.
 Floating offsets are measured from the work area origin. Clamp the emitted
 rectangle on smaller outputs and preserve the preference across transfers.
 Toggling back to tiled creates a new column.
+
+The desktop accepts one-time placement preferences for new windows. A live
+parent supplies the initial output and workspace, including when the parent
+was hidden. By default a child floats and a top-level window tiles. An explicit
+workspace or mode overrides the corresponding default. The new window takes
+focus. Closing a focused child returns focus to its parent only if the parent
+still belongs to the selected workspace. Missing parents are harmless.

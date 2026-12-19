@@ -7,6 +7,16 @@ use space::Space;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OutputId(pub u64);
 
+/// One-time preferences for a newly announced window. A live parent supplies
+/// the default screen, workspace and floating mode.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub struct Placement {
+    pub workspace: Option<u32>,
+    pub floating: Option<bool>,
+    pub width: Option<Size>,
+    pub height: Option<Size>,
+}
+
 #[derive(Debug)]
 struct Screen {
     output: Option<OutputId>,
@@ -61,6 +71,15 @@ impl Screen {
         self.current
             .windows()
             .chain(self.hidden.values().flat_map(Space::windows))
+    }
+
+    fn containing(&self, id: WindowId) -> Option<u32> {
+        if self.current.windows().any(|w| w == id) {
+            return Some(self.number);
+        }
+        self.hidden
+            .iter()
+            .find_map(|(&n, ws)| ws.windows().any(|w| w == id).then_some(n))
     }
 
     /// Preserve numbering where possible. On collision choose the lowest
@@ -155,15 +174,57 @@ impl Desktop {
     }
 
     pub fn insert(&mut self, id: WindowId) -> bool {
-        if self.windows().any(|w| w == id) {
+        self.open(id, None, Placement::default())
+    }
+
+    /// Insert and follow the new window. Resolve the parent before changing
+    /// selection so a duplicate or invalid request leaves the desktop intact.
+    pub fn open(&mut self, id: WindowId, parent: Option<WindowId>, placement: Placement) -> bool {
+        if placement.workspace == Some(0) || self.windows().any(|w| w == id) {
             return false;
         }
-        self.current().insert(id);
+        let location = parent.and_then(|p| {
+            self.screens
+                .iter()
+                .enumerate()
+                .find_map(|(i, s)| s.containing(p).map(|n| (i, n)))
+        });
+        if let Some((screen, number)) = location {
+            self.active = screen;
+            self.select(placement.workspace.unwrap_or(number), false);
+            if let Some(p) = parent {
+                self.current().focus(p);
+            }
+        } else if let Some(number) = placement.workspace {
+            self.select(number, false);
+        }
+        let space = self.current();
+        if placement.floating.unwrap_or(location.is_some()) {
+            space.insert_float(id);
+        } else {
+            space.insert(id);
+        }
+        if placement.width.is_some() {
+            space.set_width(placement.width);
+        }
+        if placement.height.is_some() {
+            space.set_height(placement.height);
+        }
         true
     }
 
     pub fn remove(&mut self, id: WindowId) -> bool {
         self.screens.iter_mut().any(|s| s.remove(id))
+    }
+
+    /// Return to a dialog's parent only if it still belongs to this workspace.
+    pub fn close(&mut self, id: WindowId, parent: Option<WindowId>) -> bool {
+        let selected = self.focused() == Some(id);
+        let removed = self.remove(id);
+        if selected && let Some(parent) = parent {
+            self.current().focus(parent);
+        }
+        removed
     }
 
     /// Only visible workspaces can be targeted by a pointer interaction.

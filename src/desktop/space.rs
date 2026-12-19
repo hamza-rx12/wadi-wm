@@ -66,6 +66,15 @@ impl Space {
         self.float_focus = true;
     }
 
+    pub fn insert_float(&mut self, id: WindowId) {
+        self.add_float(Floating {
+            id,
+            position: None,
+            width: None,
+            height: None,
+        });
+    }
+
     pub fn floating(&self) -> Option<Floating> {
         self.floats.last().copied().filter(|_| self.float_focus)
     }
@@ -79,12 +88,7 @@ impl Space {
         if was_floating {
             self.insert(id);
         } else {
-            self.add_float(Floating {
-                id,
-                position: None,
-                width: None,
-                height: None,
-            });
+            self.insert_float(id);
         }
         true
     }
