@@ -25,6 +25,80 @@ def exercise(env, root):
     if "river_window_manager_v1" not in probe:
         raise RuntimeError("missing manager interface")
 
+    path = root / "trace"
+    children = []
+
+    def start(*args):
+        with path.open("a") as log:
+            child = subprocess.Popen(args, env=dict(env, WADI_TRACE="1"), stderr=log)
+        children.append(child)
+        return child
+
+    def expect(line, start=0):
+        wait_for(lambda: line in path.read_text()[start:], line)
+
+    def key(name, shift=False):
+        offset = len(path.read_text())
+        mods = ["-M", "logo"]
+        if shift:
+            mods += ["-M", "shift"]
+        subprocess.run(["wtype", *mods, "-k", name], env=env, check=True, timeout=3)
+        return offset
+
+    colors = ["aa1122", "22bb33", "3344cc"]
+
+    def check_view(expected):
+        def matches():
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-"], env=env, timeout=3)
+            magic, dimensions, maximum, pixels = ppm.split(b"\n", 3)
+            if magic != b"P6" or maximum != b"255":
+                raise RuntimeError("unexpected grim output")
+            width, height = map(int, dimensions.split())
+            start = width * (height // 2) * 3
+            row = pixels[start:start + width * 3]
+            positions = [row.find(bytes.fromhex(color) * 80) for color in colors]
+            visible = sorted((x, i) for i, x in enumerate(positions, 1) if x >= 0)
+            return [i for _, i in visible] == expected
+
+        wait_for(matches, f"visible columns {expected}")
+
+    try:
+        wm = start(WADI)
+        expect("outputs=2 seats=1")
+        duplicate = subprocess.run([WADI], env=env, capture_output=True, text=True, timeout=3)
+        if duplicate.returncode != 1 or "unavailable" not in duplicate.stderr:
+            raise RuntimeError(f"duplicate manager result: {duplicate}")
+        for n in range(1, 4):
+            start("foot", "-d", "error", "-o", f"colors-dark.background={colors[n-1]}", "sleep", "60")
+            expect(f"place WindowId({n})")
+        expect("hide Some(WindowId(1))")
+        check_view([2, 3])
+        expect("focus=Some(WindowId(2))", key("h"))
+        expect("focus=Some(WindowId(1))", key("h"))
+        check_view([1, 2])
+        expect("windows=2", key("q"))
+        check_view([2, 3])
+        key("Escape", shift=True)
+        if wm.wait(timeout=3) != 0:
+            raise RuntimeError("unclean shutdown")
+        offset = len(path.read_text())
+        start(WADI)
+        expect("windows=2", offset)
+        expect("place WindowId(2)", offset)
+        print("manager handoff passed")
+    except Exception:
+        print(path.read_text()[-4000:])
+        raise
+    finally:
+        for child in reversed(children):
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix="wadi-") as tmp:

@@ -17,7 +17,26 @@ The probe only reads the registry. It can run alongside another manager.
 A successful probe means the display advertises a compatible protocol.
 It does not check whether the manager role is free.
 
-Run `python3 scripts/headless.py` after building to test with an isolated
+With [test dependencies](docs/testing.md), run `python3 scripts/headless.py` after building to test with an isolated
 two-output River, independent of the desktop. See the [protocol notes](docs/protocols.md),
 [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and
 [development checks](CONTRIBUTING.md).
+
+## First session
+
+For a manual experiment from a graphical session, use a nested River.
+This overrides River's normal init in the nested session only.
+
+```sh
+export WADI_BIN="$PWD/target/release/wadi"
+river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
+```
+
+Super+H/L moves focus between columns. Super+K/J selects a row. Add Shift
+to move the selected column or reorder a row. Super+Comma stacks left and
+Super+Period splits right. Click to focus. Super+Q requests close.
+Super+Shift+Escape stops **only Wadi**. Your outer WM may intercept shortcuts.
+Use WADI_TRACE=1 for transaction diagnostics.
+
+This is a development build. It places windows on the first logical output
+and shares focus between seats. Use it in a disposable session.

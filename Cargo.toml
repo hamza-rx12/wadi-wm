@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 bitflags = "2"
+xkeysym = "0.2.1"
 wayland-client = "0.31.15"
 wayland-backend = "0.3.17"
 wayland-scanner = "0.31.11"

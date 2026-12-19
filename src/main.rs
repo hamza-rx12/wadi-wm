@@ -21,10 +21,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     match arg.as_deref().and_then(|s| s.to_str()) {
         Some("--version" | "-V") => println!("wadi {}", env!("CARGO_PKG_VERSION")),
         Some("--help" | "-h") => println!(
-            "Usage: wadi --probe | --version | --help\n  --probe   Check River protocols without taking control"
+            "Usage: wadi [--probe | --version | --help]\n  --probe   Check River protocols without taking control"
         ),
-        Some("--probe") => river::probe()?,
-        _ => return Err("use wadi --probe to inspect the current Wayland display".into()),
+        Some("--probe") => river::run(true)?,
+        None if arg.is_none() => river::run(false)?,
+        _ => return Err("unknown option, see wadi --help".into()),
     }
     Ok(())
 }

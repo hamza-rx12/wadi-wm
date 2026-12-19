@@ -1,0 +1,243 @@
+//! Server observations accumulate here. Only the start events commit policy.
+use super::{protocol::*, seat::LayerFocus, *};
+use river_layer_shell_seat_v1::RiverLayerShellSeatV1;
+use river_seat_v1::RiverSeatV1;
+use river_window_v1::RiverWindowV1;
+use river_xkb_binding_v1::RiverXkbBindingV1;
+use std::sync::atomic::{AtomicU64, Ordering};
+use wayland_client::{Proxy, delegate_noop, event_created_child};
+
+delegate_noop!(State: river_node_v1::RiverNodeV1);
+delegate_noop!(State: RiverXkbBindingsV1);
+delegate_noop!(State: RiverLayerShellV1);
+
+// Child data is assigned before dispatch, without access to State.
+fn next_id() -> WindowId {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    WindowId(NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+impl Dispatch<Manager, ()> for State {
+    event_created_child!(State,Manager,[
+        river_window_manager_v1::EVT_WINDOW_OPCODE => (RiverWindowV1,next_id()),
+        river_window_manager_v1::EVT_OUTPUT_OPCODE => (RiverOutputV1,()),
+        river_window_manager_v1::EVT_SEAT_OPCODE => (RiverSeatV1,()),
+    ]);
+
+    fn event(
+        state: &mut Self,
+        manager: &Manager,
+        event: river_window_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        use river_window_manager_v1::Event::*;
+        match event {
+            Unavailable => {
+                state.finish(manager);
+                state.result = Some(Err(
+                    "River window management unavailable. Is another manager running?",
+                ));
+            }
+            Finished => {
+                state.finish(manager);
+                state.result = Some(Ok(()));
+            }
+            ManageStart => state.manage(manager, qh),
+            RenderStart => state.render(manager),
+            SessionLocked => {
+                state.locked = true;
+                for s in &mut state.seats {
+                    s.focused = None;
+                }
+            }
+            SessionUnlocked => state.locked = false,
+            Window { id } => {
+                if let Some(&key) = id.data::<WindowId>() {
+                    let node = id.get_node(qh, ());
+                    state.windows.insert(key, super::Window::new(id, node));
+                    state.dirty |= state.workspace.insert(key);
+                }
+            }
+            Output { id } => {
+                let layer = state.layer.as_ref().map(|l| l.get_output(&id, qh, ()));
+                state.outputs.push(super::Output {
+                    proxy: id,
+                    layer,
+                    area: Rect {
+                        x: 0,
+                        y: 0,
+                        width: 0,
+                        height: 0,
+                    },
+                    usable: None,
+                });
+                state.dirty = true;
+            }
+            Seat { id } => {
+                let layer = state.layer.as_ref().map(|l| l.get_seat(&id, qh, ()));
+                state.seats.push(super::Seat::new(id, layer));
+            }
+        }
+    }
+}
+
+impl Dispatch<RiverWindowV1, WindowId> for State {
+    fn event(
+        state: &mut Self,
+        _: &RiverWindowV1,
+        event: river_window_v1::Event,
+        id: &WindowId,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_window_v1::Event::*;
+        match event {
+            Closed => {
+                if let Some(window) = state.windows.remove(id) {
+                    state.dirty |= state.workspace.remove(*id);
+                    window.destroy();
+                }
+            }
+            Dimensions { width, height } => {
+                if let Some(window) = state.windows.get_mut(id) {
+                    window.actual = (width > 0 && height > 0).then_some((width, height));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<RiverOutputV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &RiverOutputV1,
+        event: river_output_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_output_v1::Event::*;
+        let Some(i) = state.outputs.iter().position(|o| o.proxy == *proxy) else {
+            return;
+        };
+        let output = &mut state.outputs[i];
+        match event {
+            Removed => state.outputs.remove(i).destroy(),
+            Position { x, y } => {
+                output.area.x = x;
+                output.area.y = y;
+            }
+            Dimensions { width, height } => {
+                output.area.width = width;
+                output.area.height = height;
+            }
+            _ => return,
+        }
+        state.dirty = true;
+    }
+}
+
+impl Dispatch<RiverLayerShellOutputV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &RiverLayerShellOutputV1,
+        event: river_layer_shell_output_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let river_layer_shell_output_v1::Event::NonExclusiveArea {
+            x,
+            y,
+            width,
+            height,
+        } = event;
+        if let Some(output) = state
+            .outputs
+            .iter_mut()
+            .find(|o| o.layer.as_ref() == Some(proxy))
+        {
+            output.usable = Some(Rect {
+                x,
+                y,
+                width,
+                height,
+            });
+            state.dirty = true;
+        }
+    }
+}
+
+impl Dispatch<RiverSeatV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &RiverSeatV1,
+        event: river_seat_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_seat_v1::Event::*;
+        let Some(i) = state.seats.iter().position(|s| s.proxy == *proxy) else {
+            return;
+        };
+        match event {
+            Removed => state.seats.remove(i).destroy(),
+            WindowInteraction { window } => {
+                if let Some(&id) = window.data::<WindowId>() {
+                    state.pending.push(Action::Focus(id));
+                    if state.seats[i].layer_focus == LayerFocus::NonExclusive {
+                        state.seats[i].layer_focus = LayerFocus::None;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<RiverLayerShellSeatV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &RiverLayerShellSeatV1,
+        event: river_layer_shell_seat_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_layer_shell_seat_v1::Event::*;
+        if let Some(seat) = state
+            .seats
+            .iter_mut()
+            .find(|s| s.layer.as_ref() == Some(proxy))
+        {
+            seat.layer_focus = match event {
+                FocusExclusive => LayerFocus::Exclusive,
+                FocusNonExclusive => LayerFocus::NonExclusive,
+                FocusNone => LayerFocus::None,
+            };
+            seat.focused = None;
+        }
+    }
+}
+
+impl Dispatch<RiverXkbBindingV1, Action> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &RiverXkbBindingV1,
+        event: river_xkb_binding_v1::Event,
+        action: &Action,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if matches!(event, river_xkb_binding_v1::Event::Pressed)
+            && proxy.is_alive()
+            && !state.locked
+        {
+            state.pending.push(*action);
+        }
+    }
+}

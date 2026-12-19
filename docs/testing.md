@@ -1,0 +1,23 @@
+# Testing Wadi
+
+Run [the CI commands](../CONTRIBUTING.md) first. The pure layout suite
+includes reproducible generated operation sequences. Its seed and failing
+step can be used to shrink a failure. It covers 32 seeds of 1000 transitions,
+changing dimensions and settings between steps.
+
+## Private integration session
+
+After `cargo build --release --locked`, run `python3 scripts/headless.py`.
+It requires River, Python 3, Foot with colors-dark support, wtype and grim.
+Use a machine where creating private Unix sockets is permitted. The test
+uses temporary HOME, XDG config and runtime directories, a minimal environment,
+a headless wlroots backend, pixman and no Xwayland. It passes the private
+display to every client. Never redirect synthetic input to a real session.
+
+The test probes the registry, rejects a second WM, opens three distinct
+terminal colors, changes focus using virtual keys and checks the visible
+order in a scanline of the compositor's PPM output. Closing a window must
+remove the correct color. Stopping and replacing Wadi must leave both other
+windows alive. Failures print the recent transaction trace. This exercises
+live negotiation and sequencing. It does not cover DRM, a physical keyboard,
+real lock surfaces, mixed DPI, Xwayland or power consumption.
