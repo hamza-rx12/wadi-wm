@@ -1,0 +1,275 @@
+//! Workspace ownership and focus across logical outputs.
+use crate::layout::{Direction, Options, Rect, Slot, Width, WindowId, Workspace};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OutputId(pub u64);
+
+#[derive(Debug)]
+struct Screen {
+    output: Option<OutputId>,
+    number: u32,
+    current: Workspace,
+    // Only nonempty inactive workspaces are retained.
+    hidden: BTreeMap<u32, Workspace>,
+}
+
+impl Screen {
+    fn new(output: Option<OutputId>) -> Self {
+        Self {
+            output,
+            number: 1,
+            current: Workspace::default(),
+            hidden: BTreeMap::new(),
+        }
+    }
+
+    fn select(&mut self, number: u32) -> bool {
+        if number == 0 || self.number == number {
+            return false;
+        }
+        let target = self.hidden.remove(&number).unwrap_or_default();
+        let old = std::mem::replace(&mut self.current, target);
+        if old.focused().is_some() {
+            self.hidden.insert(self.number, old);
+        }
+        self.number = number;
+        true
+    }
+
+    fn remove(&mut self, id: WindowId) -> bool {
+        if self.current.remove(id) {
+            return true;
+        }
+        let Some((&number, ws)) = self
+            .hidden
+            .iter_mut()
+            .find(|(_, ws)| ws.windows().any(|w| w == id))
+        else {
+            return false;
+        };
+        ws.remove(id);
+        if ws.focused().is_none() {
+            self.hidden.remove(&number);
+        }
+        true
+    }
+
+    fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
+        self.current
+            .windows()
+            .chain(self.hidden.values().flat_map(Workspace::windows))
+    }
+
+    /// Preserve numbering where possible. On collision choose the lowest
+    /// unused positive number. Transfer whole workspaces, including offset.
+    fn accept(&mut self, preferred: u32, ws: Workspace, select: bool) {
+        if ws.focused().is_none() {
+            return;
+        }
+        let free = |number: &u32| {
+            !self.hidden.contains_key(number)
+                && (*number != self.number || self.current.focused().is_none())
+        };
+        let number = if free(&preferred) {
+            preferred
+        } else {
+            (1..).find(free).unwrap_or(preferred)
+        };
+        if number == self.number {
+            self.current = ws;
+        } else {
+            self.hidden.insert(number, ws);
+            if select {
+                self.select(number);
+            }
+        }
+    }
+}
+
+/// The last screen is parked when its output disappears. This keeps window
+/// membership and local focus valid even while every monitor is disconnected.
+#[derive(Debug)]
+pub struct Desktop {
+    screens: Vec<Screen>,
+    active: usize,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            screens: vec![Screen::new(None)],
+            active: 0,
+        }
+    }
+}
+
+impl Desktop {
+    pub fn active_output(&self) -> Option<OutputId> {
+        self.screens[self.active].output
+    }
+    pub fn number(&self) -> u32 {
+        self.screens[self.active].number
+    }
+    pub fn focused(&self) -> Option<WindowId> {
+        self.screens[self.active].current.focused()
+    }
+
+    pub fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
+        self.screens.iter().flat_map(Screen::windows)
+    }
+
+    pub fn connect(&mut self, output: OutputId) -> bool {
+        if self.screens.iter().any(|s| s.output == Some(output)) {
+            return false;
+        }
+        if self.screens[0].output.is_none() {
+            self.screens[0].output = Some(output);
+        } else {
+            self.screens.push(Screen::new(Some(output)));
+        }
+        true
+    }
+
+    pub fn disconnect(&mut self, output: OutputId) -> bool {
+        let Some(i) = self.screens.iter().position(|s| s.output == Some(output)) else {
+            return false;
+        };
+        if self.screens.len() == 1 {
+            self.screens[0].output = None;
+            return true;
+        }
+        let was_active = i == self.active;
+        let removed = self.screens.remove(i);
+        if i < self.active || self.active == self.screens.len() {
+            self.active -= 1;
+        }
+        let destination = &mut self.screens[self.active];
+        destination.accept(removed.number, removed.current, was_active);
+        for (number, ws) in removed.hidden {
+            destination.accept(number, ws, false);
+        }
+        true
+    }
+
+    pub fn insert(&mut self, id: WindowId) -> bool {
+        if self.windows().any(|w| w == id) {
+            return false;
+        }
+        self.current().insert(id)
+    }
+
+    pub fn remove(&mut self, id: WindowId) -> bool {
+        self.screens.iter_mut().any(|s| s.remove(id))
+    }
+
+    /// Only visible workspaces can be targeted by a pointer interaction.
+    pub fn focus(&mut self, id: WindowId) -> bool {
+        let previous = self.focused();
+        for (i, screen) in self.screens.iter_mut().enumerate() {
+            if screen.current.focused() == Some(id) || screen.current.focus(id) {
+                let changed = previous != Some(id);
+                self.active = i;
+                return changed;
+            }
+        }
+        false
+    }
+
+    pub fn select(&mut self, number: u32, carry: bool) -> bool {
+        if number == 0 || number == self.number() {
+            return false;
+        }
+        self.switch_to(self.active, number, carry)
+    }
+
+    fn switch_to(&mut self, index: usize, number: u32, carry: bool) -> bool {
+        let carried = if carry {
+            let Some(id) = self.focused() else {
+                return false;
+            };
+            self.current().remove(id);
+            Some(id)
+        } else {
+            None
+        };
+        self.active = index;
+        self.screens[index].select(number);
+        if let Some(id) = carried {
+            self.current().insert(id);
+        }
+        true
+    }
+
+    pub fn cycle_workspace(&mut self, forward: bool) -> bool {
+        let screen = &self.screens[self.active];
+        if forward {
+            let next = screen
+                .hidden
+                .keys()
+                .copied()
+                .find(|n| *n > screen.number)
+                .or_else(|| screen.hidden.keys().next().copied());
+            next.is_some_and(|n| self.select(n, false))
+        } else {
+            let prev = screen
+                .hidden
+                .keys()
+                .rev()
+                .copied()
+                .find(|n| *n < screen.number)
+                .or_else(|| screen.hidden.keys().next_back().copied());
+            prev.is_some_and(|n| self.select(n, false))
+        }
+    }
+
+    pub fn next_output(&mut self, carry: bool) -> bool {
+        if self.screens.len() == 1 {
+            return false;
+        }
+        let index = (self.active + 1) % self.screens.len();
+        self.switch_to(index, self.screens[index].number, carry)
+    }
+
+    pub fn transfer_workspace(&mut self) -> bool {
+        if self.screens.len() == 1 || self.focused().is_none() {
+            return false;
+        }
+        let number = self.number();
+        let ws = std::mem::take(self.current());
+        self.active = (self.active + 1) % self.screens.len();
+        self.screens[self.active].accept(number, ws, true);
+        true
+    }
+
+    fn current(&mut self) -> &mut Workspace {
+        &mut self.screens[self.active].current
+    }
+    pub fn navigate(&mut self, dir: Direction) -> bool {
+        self.current().navigate(dir)
+    }
+    pub fn shift(&mut self, dir: Direction) -> bool {
+        self.current().shift(dir)
+    }
+    pub fn stack_left(&mut self) -> bool {
+        self.current().stack_left()
+    }
+    pub fn split_right(&mut self) -> bool {
+        self.current().split_right()
+    }
+    pub fn set_width(&mut self, width: Option<Width>) -> bool {
+        self.current().set_width(width)
+    }
+
+    pub fn arrange(
+        &mut self,
+        output: OutputId,
+        area: Rect,
+        options: Options,
+        emit: impl FnMut(Slot),
+    ) {
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.output == Some(output)) {
+            screen.current.arrange(area, options, emit);
+        }
+    }
+}

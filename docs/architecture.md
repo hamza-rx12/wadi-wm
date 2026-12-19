@@ -50,3 +50,20 @@ request a manager handoff. Launch requests are executed after flushing the
 manage response, with an argument vector and no implicit shell. rustix was
 already in the Wayland tree. signal-hook adds its small registry dependency
 and avoids writing unsafe signal handlers.
+
+## Workspace ownership
+
+The desktop owns an ordered set of logical screens. Each screen has one
+current numbered workspace and a sorted map of nonempty inactive ones.
+Switching swaps whole workspaces, preserving column order, row focus and
+offset. Window transfers follow the moved window and insert it as a fresh
+column. A whole-workspace transfer preserves the layout. If its number is
+taken, choose the lowest free positive number. Cycling populated workspaces
+keeps transferred numbers above nine accessible. An empty inactive workspace
+requires no storage.
+
+On unplug, transfer all nonempty workspaces to a surviving screen, preserving
+focus on the removed screen's current workspace if it was active. On final
+unplug, retain one screen without a logical output until the next connection.
+Window closures continue to apply there. Replugging does not attempt to
+recognize physical monitors. River logical output identities can change.

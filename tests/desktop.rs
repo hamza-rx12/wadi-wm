@@ -1,0 +1,130 @@
+use std::collections::BTreeSet;
+use wadi::{
+    desktop::{Desktop, OutputId as Out},
+    layout::{Direction, Options, Rect, WindowId as Id},
+};
+
+#[test]
+fn restore_viewports_and_focus_independently() {
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    let inspect = |d: &mut Desktop, output| {
+        let mut visible = vec![];
+        d.arrange(
+            output,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 800,
+            },
+            Options::default(),
+            |s| {
+                if s.frame((s.width, s.height)).is_some() {
+                    visible.push(s.id);
+                }
+            },
+        );
+        visible
+    };
+    for i in 1..=3 {
+        d.insert(Id(i));
+    }
+    assert_eq!(inspect(&mut d, Out(1)), [Id(2), Id(3)]);
+    d.navigate(Direction::Left);
+    d.select(4, false);
+    d.insert(Id(4));
+    assert_eq!(inspect(&mut d, Out(1)), [Id(4)]);
+    d.next_output(true);
+    assert_eq!(d.focused(), Some(Id(4)));
+    assert_eq!(inspect(&mut d, Out(2)), [Id(4)]);
+    assert!(inspect(&mut d, Out(1)).is_empty());
+    assert!(!d.focus(Id(1)));
+    d.next_output(false);
+    d.select(1, false);
+    assert_eq!(d.focused(), Some(Id(2)));
+    assert_eq!(inspect(&mut d, Out(1)), [Id(2), Id(3)]);
+    assert!(d.focus(Id(4)));
+    assert_eq!(d.active_output(), Some(Out(2)));
+    assert!(d.focus(Id(3)));
+    assert!(d.focus(Id(1)));
+    assert_eq!(inspect(&mut d, Out(1)), [Id(1), Id(2)]);
+}
+
+#[test]
+fn unplug_preserves_colliding_numbers_and_parks_last_output() {
+    let mut d = Desktop::default();
+    for n in 1..=2 {
+        d.connect(Out(n));
+        if n > 1 {
+            d.next_output(false);
+        }
+        d.insert(Id(n));
+        d.select(2, false);
+        d.insert(Id(n + 2));
+    }
+    assert!(d.disconnect(Out(2)));
+    assert_eq!(d.focused(), Some(Id(4)));
+    assert_eq!(d.number(), 3);
+    assert!(d.disconnect(Out(1)));
+    assert_eq!(d.active_output(), None);
+    assert!(d.remove(Id(1)));
+    assert!(d.connect(Out(5)));
+    assert_eq!(d.focused(), Some(Id(4)));
+    assert!(d.cycle_workspace(true));
+    assert_eq!(d.focused(), Some(Id(2)));
+    assert!(d.cycle_workspace(true));
+    assert_eq!(d.focused(), Some(Id(3)));
+    assert!(d.cycle_workspace(false));
+    assert_eq!(d.focused(), Some(Id(2)));
+}
+
+#[test]
+fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
+    let mut d = Desktop::default();
+    let mut windows = BTreeSet::new();
+    let mut outputs = BTreeSet::new();
+    let mut state = 47u64;
+    for step in 0..20_000 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let id = Id((state >> 27) % 32);
+        let output = (state >> 8) % 4;
+        match state >> 60 {
+            0..=2 => assert_eq!(d.insert(id), windows.insert(id)),
+            3..=5 => assert_eq!(d.remove(id), windows.remove(&id)),
+            6 => assert_eq!(d.connect(Out(output)), outputs.insert(output)),
+            7 => assert_eq!(d.disconnect(Out(output)), outputs.remove(&output)),
+            8 => {
+                d.next_output(false);
+            }
+            9 => {
+                d.next_output(true);
+            }
+            10 => {
+                d.transfer_workspace();
+            }
+            11 => {
+                d.focus(id);
+            }
+            12 => {
+                d.stack_left();
+            }
+            13 => {
+                d.split_right();
+            }
+            _ => {
+                d.select(1 + (state as u32 % 9), state & 2 != 0);
+            }
+        }
+        assert_eq!(d.windows().count(), windows.len(), "step {step}");
+        assert_eq!(d.windows().collect::<BTreeSet<_>>(), windows);
+        assert_eq!(d.active_output().is_none(), outputs.is_empty());
+        if let Some(o) = d.active_output() {
+            assert!(outputs.contains(&o.0));
+        }
+        if let Some(id) = d.focused() {
+            assert!(windows.contains(&id));
+        }
+    }
+}
