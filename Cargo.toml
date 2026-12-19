@@ -5,9 +5,10 @@ edition = "2024"
 
 [dependencies]
 bitflags = "2"
-rustix = { version = "1.1", features = ["event"] }
+rustix = { version = "1.1", features = ["event", "fs"] }
 signal-hook = "0.4.5"
-xkeysym = "0.2.1"
+xkbcommon = { version = "0.9", default-features = false }
+mlua = { version = "0.12.3", features = ["lua55", "vendored"] }
 wayland-client = "0.31.15"
 wayland-backend = "0.3.17"
 wayland-scanner = "0.31.11"

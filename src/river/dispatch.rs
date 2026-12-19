@@ -188,7 +188,7 @@ impl Dispatch<RiverSeatV1, ()> for State {
             Removed => state.seats.remove(i).destroy(),
             WindowInteraction { window } => {
                 if let Some(&id) = window.data::<WindowId>() {
-                    state.pending.push(Action::Focus(id));
+                    state.pending.push_back(Action::Focus(id));
                     if state.seats[i].layer_focus == LayerFocus::NonExclusive {
                         state.seats[i].layer_focus = LayerFocus::None;
                     }
@@ -237,7 +237,7 @@ impl Dispatch<RiverXkbBindingV1, Action> for State {
             && proxy.is_alive()
             && !state.locked
         {
-            state.pending.push(action.clone());
+            state.pending.push_back(action.clone());
         }
     }
 }

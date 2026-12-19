@@ -2,6 +2,7 @@
 """Run against a private compositor, never an inherited desktop socket."""
 
 import os
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -88,6 +89,27 @@ def exercise(env, root):
         print("manager handoff passed")
         expect("place WindowId(3)", key("Return"))
         expect("exited with", key("q"))
+        config = root / "wadi" / "init.lua"
+        config.parent.mkdir()
+        (config.parent / "keys.lua").write_text("return 'Super+U'")
+        config.write_text("""
+            local w = require('wadi')
+            w.layout {column_width_px = 500}
+            w.bind(require('keys'), function() w.focus_left() end)
+            w.bind('Super+Y', function() w.close_window() error('oops') end)
+        """)
+        subprocess.run([WADI, "--check-config"], env=env, check=True, timeout=3)
+        expect("configuration reloaded", key("r", shift=True))
+        expect("content_width: 496")
+        expect("callback failed", key("y"))
+        expect("focus=Some(WindowId(1))", key("u"))
+        expect("focus=Some(WindowId(2))", key("l"))
+        config.write_text("require('wadi').layout {gaps = -1}")
+        offset = len(path.read_text())
+        wm.send_signal(signal.SIGHUP)
+        expect("reload failed", offset)
+        expect("focus=Some(WindowId(1))", key("u"))
+        print("Lua modules, callback isolation and failed reload passed")
         wm.terminate()
         if wm.wait(timeout=3) != 0:
             raise RuntimeError("SIGTERM did not stop Wadi cleanly")

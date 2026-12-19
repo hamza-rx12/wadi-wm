@@ -5,7 +5,7 @@ use rustix::{
     io::Errno,
 };
 use signal_hook::{
-    consts::{SIGCHLD, SIGINT, SIGTERM},
+    consts::{SIGCHLD, SIGHUP, SIGINT, SIGTERM},
     iterator::{backend::SignalDelivery, exfiltrator::SignalOnly},
 };
 use std::{
@@ -22,7 +22,8 @@ pub(super) fn drive(
     state: &mut State,
 ) -> Result<(), Box<dyn Error>> {
     let (rx, tx) = UnixStream::pair()?;
-    let mut signals = SignalDelivery::with_pipe(rx, tx, SignalOnly, [SIGCHLD, SIGINT, SIGTERM])?;
+    let mut signals =
+        SignalDelivery::with_pipe(rx, tx, SignalOnly, [SIGCHLD, SIGHUP, SIGINT, SIGTERM])?;
     let mut children = Vec::new();
     let mut sent_stop = false;
     loop {
@@ -40,6 +41,18 @@ pub(super) fn drive(
         let mut interest = PollFlags::IN;
         match queue.flush() {
             Ok(()) => {
+                if std::mem::take(&mut state.reload) && !state.stopping {
+                    match super::Config::load() {
+                        Ok(config) => {
+                            state.replacement = Some(config);
+                            manager.manage_dirty();
+                            continue;
+                        }
+                        Err(e) => {
+                            eprintln!("wadi: reload failed, keeping previous configuration: {e}")
+                        }
+                    }
+                }
                 for argv in state.launches.drain(..) {
                     launch(&argv, &mut children);
                 }
@@ -75,6 +88,7 @@ pub(super) fn drive(
         if signaled {
             for signal in signals.pending() {
                 match signal {
+                    SIGHUP => state.reload = true,
                     SIGCHLD => reap(&mut children, state.trace),
                     SIGINT | SIGTERM => state.stopping = true,
                     _ => {}

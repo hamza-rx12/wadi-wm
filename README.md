@@ -5,7 +5,7 @@ written in Rust. River owns composition. Wadi owns window policy. This
 project targets river_window_manager_v1 v3 or newer. river-classic uses
 a different architecture.
 
-Build with stable Rust and a C toolchain. The protocol XML ships in this
+Build with stable Rust, a C toolchain and libxkbcommon development files. The protocol XML ships in this
 repository. River is only needed for the graphical path.
 
 ```sh
@@ -36,7 +36,7 @@ Super+Return launches Foot. Super+H/L moves focus between columns. Super+K/J sel
 to move the selected column or reorder a row. Super+Comma stacks left and
 Super+Period splits right. Click to focus. Super+Q requests close.
 Super+Shift+Escape stops **only Wadi**. Your outer WM may intercept shortcuts.
-Use WADI_TRACE=1 for transaction diagnostics.
+Use Super+Shift+R to reload [Lua configuration](docs/configuration.md). Use WADI_TRACE=1 for transaction diagnostics.
 
 This is a development build. It places windows on the first logical output
 and shares focus between seats. Use it in a disposable session.

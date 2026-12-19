@@ -7,43 +7,18 @@ use super::{
         river_xkb_bindings_v1::RiverXkbBindingsV1,
     },
 };
-use wadi::layout::{Direction, WindowId};
+use wadi::layout::WindowId;
 use wayland_client::{Proxy, QueueHandle};
 
-#[derive(Clone, Debug)]
-pub(super) enum Action {
-    Focus(WindowId),
-    Navigate(Direction),
-    Shift(Direction),
-    Stack,
-    Split,
-    Close,
-    Stop,
-    Spawn(Vec<String>),
-}
+use crate::{config::Config, input::Key};
 
-pub(super) fn defaults() -> Vec<(u32, Modifiers, Action)> {
-    use Direction::*;
-    use xkeysym::key;
-    let logo = Modifiers::Mod4;
-    let shift = logo | Modifiers::Shift;
-    let mut keys = vec![
-        (key::Return, logo, Action::Spawn(vec!["foot".into()])),
-        (key::q, logo, Action::Close),
-        (key::Escape, shift, Action::Stop),
-        (key::comma, logo, Action::Stack),
-        (key::period, logo, Action::Split),
-    ];
-    for (key, dir) in [
-        (key::h, Left),
-        (key::l, Right),
-        (key::k, Up),
-        (key::j, Down),
-    ] {
-        keys.push((key, logo, Action::Navigate(dir)));
-        keys.push((key, shift, Action::Shift(dir)));
-    }
-    keys
+fn modifiers(key: Key) -> Modifiers {
+    let mut mods = Modifiers::empty();
+    mods.set(Modifiers::Mod4, key.logo);
+    mods.set(Modifiers::Mod1, key.alt);
+    mods.set(Modifiers::Ctrl, key.ctrl);
+    mods.set(Modifiers::Shift, key.shift);
+    mods
 }
 
 #[derive(Default, PartialEq)]
@@ -75,10 +50,18 @@ impl Seat {
         }
     }
 
+    pub fn clear_bindings(&mut self) {
+        for key in self.keys.drain(..) {
+            key.destroy();
+        }
+        self.enabled = false;
+    }
+
     pub fn manage(
         &mut self,
         xkb: Option<&RiverXkbBindingsV1>,
         qh: &QueueHandle<State>,
+        config: &Config,
         locked: bool,
         target: Option<&Window>,
         changed: bool,
@@ -86,9 +69,14 @@ impl Seat {
         if self.keys.is_empty()
             && let Some(xkb) = xkb
         {
-            for (key, mods, action) in defaults() {
-                self.keys
-                    .push(xkb.get_xkb_binding(&self.proxy, key, mods, qh, action));
+            for (&key, action) in &config.keys {
+                self.keys.push(xkb.get_xkb_binding(
+                    &self.proxy,
+                    key.symbol,
+                    modifiers(key),
+                    qh,
+                    action.clone(),
+                ));
             }
         }
         if self.enabled == locked {

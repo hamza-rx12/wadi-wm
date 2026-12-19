@@ -1,0 +1,49 @@
+# Lua configuration
+
+Wadi reads the user's [XDG config home](https://specifications.freedesktop.org/basedir/latest/)
+at `$XDG_CONFIG_HOME/wadi/init.lua`. Empty, relative or absent XDG_CONFIG_HOME
+falls back to `$HOME/.config/wadi/init.lua`. A missing file selects defaults.
+Invalid startup configuration prints a diagnostic and falls back to defaults.
+Run this without a Wayland connection before trying the [example](../examples/init.lua).
+
+```sh
+target/release/wadi --check-config examples/init.lua
+target/release/wadi --check-config
+```
+
+Use `local wadi = require("wadi")`. Lua 5.5 modules alongside init.lua can
+be loaded with `require("keys")` from keys.lua or keys/init.lua. Use trusted
+files only. Super+Shift+R or SIGHUP reloads. A valid candidate takes effect
+in the next manage sequence. An invalid one leaves the previous bindings,
+closures and layout intact. Deleting the file restores defaults on reload.
+
+## During load
+
+- `wadi.layout { ... }` merges supplied fields. Unknown names fail validation.
+  Gaps between slots (`gaps`) and outer `margin` default to 10 and accept
+  0–4096 logical pixels. The `border` defaults to 2 and accepts 0–256.
+  `default_column_width` takes 0.001–1, rounded to thousandths, default 0.5.
+  Alternatively set `column_width_px` to 1–65535. Set the boolean
+  `center_focused_column` to true for centering. It defaults to false.
+- `wadi.bind("Super+H", wadi.focus_left)` adds or replaces a binding.
+  `wadi.unbind("Super+H")` removes it. Names are case insensitive. Combine
+  Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.
+  Wadi uses the active keyboard layout. Up to 512 bindings are supported.
+
+## During a key callback
+
+Pass a built-in directly to bind for native dispatch or pass a Lua function
+to combine actions. Call `wadi.focus_left()` inside a callback. Other built-ins
+are focus_right, focus_up, focus_down, move_left, move_right, move_up,
+move_down, stack_left, split_right, close_window, reload and stop.
+`wadi.spawn("foot", "-T", "two words")` passes separate arguments directly
+to the program. It never splits a shell command.
+
+Actions are buffered until the callback succeeds. An error discards that
+batch. Changes to Lua variables are not rolled back. The VM has a 16 MiB
+memory limit and instruction hooks for accidental loops (roughly one million
+instructions during load and 100,000 per callback). Limit each callback to
+64 actions. The main file limit is 1 MiB. These are guardrails for trusted
+scripts. Hooks cannot bound native functions or file access. Keep callbacks
+short and load modules during startup. The VM is dropped when no callbacks
+are registered.

@@ -1,0 +1,82 @@
+//! Actions and key descriptions shared by defaults, scripts and the adapter.
+use wadi::layout::{Direction, WindowId};
+use xkbcommon::xkb::{self, keysyms::*};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Action {
+    Focus(WindowId),
+    Navigate(Direction),
+    Shift(Direction),
+    Stack,
+    Split,
+    Close,
+    Stop,
+    Spawn(Vec<String>),
+    Reload,
+    Callback(usize),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Key {
+    pub symbol: u32,
+    pub logo: bool,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+impl Key {
+    pub fn parse(spec: &str) -> Result<Self, String> {
+        let mut key = Self::default();
+        let mut parts = spec.rsplit('+').map(str::trim);
+        let name = parts.next().unwrap_or_default();
+        // libxkbcommon's wrapper requires a valid C string.
+        if name.is_empty() || name.contains('\0') {
+            return Err(format!("invalid key in {spec:?}"));
+        }
+        key.symbol = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE).raw();
+        if key.symbol == 0 {
+            return Err(format!("unknown XKB key {name:?}"));
+        }
+        for part in parts {
+            let flag = match part.to_ascii_lowercase().as_str() {
+                "super" => &mut key.logo,
+                "shift" => &mut key.shift,
+                "ctrl" => &mut key.ctrl,
+                "alt" => &mut key.alt,
+                _ => return Err(format!("unknown modifier {part:?} in {spec:?}")),
+            };
+            if *flag {
+                return Err(format!("duplicate modifier {part:?} in {spec:?}"));
+            }
+            *flag = true;
+        }
+        Ok(key)
+    }
+}
+
+pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
+    use Direction::*;
+    let logo = |symbol| Key {
+        symbol,
+        logo: true,
+        ..Key::default()
+    };
+    let shifted = |symbol| Key {
+        shift: true,
+        ..logo(symbol)
+    };
+    let mut keys = std::collections::BTreeMap::from([
+        (logo(KEY_Return), Action::Spawn(vec!["foot".into()])),
+        (logo(KEY_q), Action::Close),
+        (shifted(KEY_Escape), Action::Stop),
+        (shifted(KEY_r), Action::Reload),
+        (logo(KEY_comma), Action::Stack),
+        (logo(KEY_period), Action::Split),
+    ]);
+    for (symbol, dir) in [(KEY_h, Left), (KEY_l, Right), (KEY_k, Up), (KEY_j, Down)] {
+        keys.insert(logo(symbol), Action::Navigate(dir));
+        keys.insert(shifted(symbol), Action::Shift(dir));
+    }
+    keys
+}

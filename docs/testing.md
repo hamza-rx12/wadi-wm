@@ -21,3 +21,8 @@ remove the correct color. Stopping and replacing Wadi must leave both other
 windows alive. A Super+Return launch must close and be reaped. SIGTERM must exit cleanly. Failures print the recent transaction trace. This exercises
 live negotiation and sequencing. It does not cover DRM, a physical keyboard,
 real lock surfaces, mixed DPI, Xwayland or power consumption.
+
+The headless script also loads a temporary Lua module, checks an applied
+width, verifies callback failure isolation, then rejects an invalid SIGHUP
+reload and uses a binding from the previous configuration. Use
+`cargo test config::tests` for path handling, validation and loop budgets.

@@ -4,14 +4,15 @@ mod runtime;
 mod seat;
 mod window;
 
+use crate::{config::Config, input::Action};
 use protocol::{
     river_layer_shell_output_v1::RiverLayerShellOutputV1, river_layer_shell_v1::RiverLayerShellV1,
     river_output_v1::RiverOutputV1, river_window_manager_v1::RiverWindowManagerV1 as Manager,
     river_xkb_bindings_v1::RiverXkbBindingsV1,
 };
-use seat::{Action, Seat};
-use std::collections::BTreeMap;
-use wadi::layout::{Options, Rect, WindowId, Workspace};
+use seat::Seat;
+use std::collections::{BTreeMap, VecDeque};
+use wadi::layout::{Rect, WindowId, Workspace};
 use window::Window;
 
 use std::error::Error;
@@ -29,7 +30,10 @@ struct State {
     workspace: Workspace,
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
-    pending: Vec<Action>,
+    pending: VecDeque<Action>,
+    config: Config,
+    reload: bool,
+    replacement: Option<Config>,
     launches: Vec<Vec<String>>,
     dirty: bool,
     locked: bool,
@@ -57,8 +61,9 @@ impl Output {
 impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         let before = self.workspace.focused();
-        for action in self.pending.drain(..) {
+        while let Some(action) = self.pending.pop_front() {
             if self.locked || self.stopping {
+                self.pending.clear();
                 break;
             }
             if self.trace {
@@ -80,6 +85,21 @@ impl State {
                     }
                     false
                 }
+                Action::Reload => {
+                    self.reload = true;
+                    false
+                }
+                Action::Callback(i) => {
+                    match self.config.callback(i) {
+                        Ok(actions) => {
+                            for command in actions.into_iter().rev() {
+                                self.pending.push_front(command);
+                            }
+                        }
+                        Err(e) => eprintln!("wadi: callback failed: {e}"),
+                    }
+                    false
+                }
                 Action::Spawn(argv) => {
                     self.launches.push(argv);
                     false
@@ -89,6 +109,15 @@ impl State {
                     false
                 }
             };
+        }
+        // Finish the old batch before replacing callback indices and bindings.
+        if let Some(config) = self.replacement.take() {
+            for seat in &mut self.seats {
+                seat.clear_bindings();
+            }
+            self.config = config;
+            self.dirty = true;
+            eprintln!("wadi: configuration reloaded");
         }
         let area = self
             .outputs
@@ -100,6 +129,7 @@ impl State {
             seat.manage(
                 self.xkb.as_ref(),
                 qh,
+                &self.config,
                 self.locked,
                 focus.and_then(|id| self.windows.get(&id)),
                 before != focus,
@@ -110,7 +140,7 @@ impl State {
                 window.slot = None;
             }
             if let Some(area) = area {
-                self.workspace.arrange(area, Options::default(), |slot| {
+                self.workspace.arrange(area, self.config.layout, |slot| {
                     if let Some(window) = self.windows.get_mut(&slot.id) {
                         window.propose(slot);
                     }
@@ -204,9 +234,14 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
     if probe {
         return Ok(());
     }
+    let config = Config::load().unwrap_or_else(|e| {
+        eprintln!("wadi: {e}. Using defaults");
+        Config::default()
+    });
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 3..=6, ())?;
     let mut state = State {
+        config,
         xkb: globals.bind(&qh, 1..=3, ()).ok(),
         layer: globals.bind(&qh, 1..=1, ()).ok(),
         trace: std::env::var_os("WADI_TRACE").is_some(),
