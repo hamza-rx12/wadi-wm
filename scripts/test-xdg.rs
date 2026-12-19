@@ -172,8 +172,12 @@ impl Dispatch<XdgSurface, Role> for Client {
         if let xdg_surface::Event::Configure { serial } = event {
             let shm = state.shm.clone();
             if let Some(pane) = state.pane(*role) {
+                let first = pane.painted.is_none();
                 surface.ack_configure(serial);
                 pane.paint(&shm, qh);
+                if first {
+                    println!("configured");
+                }
             }
         }
     }

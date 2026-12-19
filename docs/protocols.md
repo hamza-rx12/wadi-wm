@@ -49,6 +49,9 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   Later metadata updates do not reapply initial placement.
 - New windows need a proposal or fullscreen, actual dimensions and a finished
   render to appear. Zero proposal lets a client decide. Hints are optional.
+  If no slot is available, propose 0×0 once and hide the window until it can
+  be placed. Without that request, a client started while all outputs are
+  disconnected can wait indefinitely for its first configure.
   Even a positive proposal can be quantized, ignored or answered late.
   Keep stable slots and center smaller content. Clip larger content. Don't
   chase a terminal's cell rounding with a configure loop.

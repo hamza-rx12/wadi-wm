@@ -544,6 +544,45 @@ class Session:
             raise RuntimeError("client reported a protocol error")
         print("spawn, reap and SIGTERM passed")
 
+    def disconnected(self):
+        def randr(*args):
+            return subprocess.check_output(
+                ["wlr-randr", *args], env=self.env, timeout=3
+            )
+
+        offset = self.offset()
+        self.wm = self.start(WADI)
+        self.expect("windows=0 outputs=2", offset)
+        first, second = [o["name"] for o in json.loads(randr("--json"))]
+        randr("--output", first, "--off", "--output", second, "--off")
+        self.expect("windows=0 outputs=0", offset)
+        client = self.fixture("xdg")
+        self.expect("windows=1 outputs=0 seats=1 focus=None", offset)
+        ready, _, _ = select.select([client.stdout], [], [], 3)
+        if not ready or client.stdout.readline() != "configured\n":
+            raise RuntimeError("unplugged client stalled before its first configure")
+        offset = self.offset()
+        randr(
+            "--output",
+            first,
+            "--on",
+            "--scale",
+            "1",
+            "--transform",
+            "normal",
+            "--pos",
+            "0,0",
+        )
+        self.expect("windows=1 outputs=1 seats=1 focus=Some(WindowId(1))", offset)
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        self.expect("windows=0 outputs=1", self.key("q"))
+        if client.wait(timeout=3) != 0:
+            raise RuntimeError("client did not recover after reconnect")
+        self.wm.terminate()
+        if self.wm.wait(timeout=3) != 0:
+            raise RuntimeError("unclean stop after reconnect")
+        print("initial configure with no outputs and focus after reconnect passed")
+
     def cleanup(self):
         for child in reversed(self.children):
             if child.poll() is None:
@@ -577,6 +616,8 @@ class Session:
             if options.outputs:
                 self.output_loss()
             self.stop(options.outputs)
+            if options.outputs and options.xdg:
+                self.disconnected()
         except Exception:
             print(self.path.read_text()[-4000:])
             raise

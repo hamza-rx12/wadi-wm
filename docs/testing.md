@@ -67,6 +67,11 @@ It tests both orders of parent and child destruction. It also checks client
 fullscreen requests before the first configure and after mapping, followed
 by exit and restoration. Use `--xdg` to run this scenario.
 
+Combining `--outputs` and `--xdg` tests a client launched after disabling
+both outputs. The client must acknowledge its first configure while parked.
+Reconnecting an output must restore keyboard focus and display the client
+in the expected rectangle.
+
 For motion the harness temporarily enables centered scrolling and reverses
 direction before the first transition finishes. It checks for a final settle,
 no size proposals during motion and a quiet interval afterwards. Printed

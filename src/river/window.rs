@@ -56,7 +56,6 @@ impl Window {
         if let Some(output) = output {
             self.proxy.inform_fullscreen();
             self.proxy.fullscreen(output);
-            self.node.place_top();
             if self.hidden {
                 self.proxy.show();
                 self.hidden = false;
@@ -87,9 +86,20 @@ impl Window {
         animation: Option<(Instant, Animation)>,
         trace: bool,
     ) {
+        if self.proposed.is_none() && self.floating.is_none() {
+            self.proxy.set_capabilities(Capabilities::Fullscreen);
+            self.proxy.use_ssd();
+        }
         let previous_fullscreen = self.fullscreen.is_some();
         self.set_fullscreen(output);
         let Some(slot) = self.next.take() else {
+            // A window can open while outputs are disconnected, or become
+            // hidden in its first batch. River still needs an initial proposal
+            // before it will send the client's first configure.
+            if self.proposed.is_none() && output.is_none() {
+                self.proxy.propose_dimensions(0, 0);
+                self.proposed = Some((0, 0));
+            }
             self.motion = None;
             self.slot = None;
             return;
@@ -106,11 +116,6 @@ impl Window {
     }
 
     fn propose(&mut self, slot: Slot, trace: bool) {
-        if self.floating.is_none() {
-            self.proxy.set_capabilities(Capabilities::Fullscreen);
-
-            self.proxy.use_ssd();
-        }
         if self.floating != Some(slot.floating) {
             self.proxy.set_tiled(if slot.floating {
                 Edges::empty()
