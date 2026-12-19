@@ -47,3 +47,12 @@ instructions during load and 100,000 per callback). Limit each callback to
 scripts. Hooks cannot bound native functions or file access. Keep callbacks
 short and load modules during startup. The VM is dropped when no callbacks
 are registered.
+
+Use focus_next_output, move_to_next_output, move_workspace_to_next_output,
+next_workspace or previous_workspace as direct actions. To jump to an
+arbitrary positive number, bind a closure. Moving a window follows it.
+
+```lua
+wadi.bind("Super+F1", function() wadi.workspace(10) end)
+wadi.bind("Super+Shift+F1", function() wadi.move_to_workspace(10) end)
+```

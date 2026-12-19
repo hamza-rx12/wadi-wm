@@ -32,11 +32,21 @@ export WADI_BIN="$PWD/target/release/wadi"
 river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 ```
 
-Super+Return launches Foot. Super+H/L moves focus between columns. Super+K/J selects a row. Add Shift
-to move the selected column or reorder a row. Super+Comma stacks left and
-Super+Period splits right. Click to focus. Super+Q requests close. Super+F toggles fullscreen on the focused output. Changing focus exits fullscreen.
-Super+Shift+Escape stops **only Wadi**. Your outer WM may intercept shortcuts.
-Use Super+Shift+R to reload [Lua configuration](docs/configuration.md). Use WADI_TRACE=1 for transaction diagnostics.
+| Default shortcut | Action |
+|---|---|
+| Super+Return | Launch Foot |
+| Super+H / L | Focus left / right |
+| Super+K / J | Focus up / down in a stack |
+| Super+Shift+H / L / K / J | Move column or reorder row |
+| Super+Comma / Period | Stack left / split right |
+| Super+F | Toggle fullscreen until focus changes |
+| Super+1–9 | Select an output-local workspace, add Shift to carry the window |
+| Super+Page Up / Page Down | Cycle occupied workspaces |
+| Super+O | Focus the next output, add Shift to carry a window or Ctrl to carry a workspace |
+| Super+Q | Request close |
+| Super+Shift+R | Reload [Lua configuration](docs/configuration.md) |
+| Super+Shift+Escape | Stop Wadi, leaving River and its applications running |
 
-This is a development build. It places windows on the first logical output
-and shares focus between seats. Use it in a disposable session.
+Click to focus. Your outer WM may intercept shortcuts. Use WADI_TRACE=1 for
+transaction diagnostics. This development build shares focus between seats.
+Use it in a disposable session.

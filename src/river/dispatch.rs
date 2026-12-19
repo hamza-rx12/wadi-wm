@@ -57,12 +57,16 @@ impl Dispatch<Manager, ()> for State {
                 if let Some(&key) = id.data::<WindowId>() {
                     let node = id.get_node(qh, ());
                     state.windows.insert(key, super::Window::new(id, node));
-                    state.dirty |= state.workspace.insert(key);
+                    state.dirty |= state.desktop.insert(key);
                 }
             }
             Output { id } => {
                 let layer = state.layer.as_ref().map(|l| l.get_output(&id, qh, ()));
+                state.output_serial += 1;
+                let key = OutputId(state.output_serial);
+                state.desktop.connect(key);
                 state.outputs.push(super::Output {
+                    key,
                     proxy: id,
                     layer,
                     area: Rect {
@@ -96,11 +100,11 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
         match event {
             Closed => {
                 if let Some(window) = state.windows.remove(id) {
-                    state.dirty |= state.workspace.remove(*id);
+                    state.dirty |= state.desktop.remove(*id);
                     window.destroy();
                 }
             }
-            FullscreenRequested { .. } if state.workspace.focused() == Some(*id) => {
+            FullscreenRequested { .. } if state.desktop.focused() == Some(*id) => {
                 state.fullscreen = Some(*id);
                 state.dirty = true;
             }
@@ -134,9 +138,10 @@ impl Dispatch<RiverOutputV1, ()> for State {
         let output = &mut state.outputs[i];
         match event {
             Removed => {
-                if i == 0 {
+                if state.desktop.active_output() == Some(output.key) {
                     state.fullscreen = None;
                 }
+                state.desktop.disconnect(output.key);
                 state.outputs.remove(i).destroy();
             }
             Position { x, y } => {

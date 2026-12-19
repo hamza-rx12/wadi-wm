@@ -2,6 +2,8 @@
 """Run against a private compositor, never an inherited desktop socket."""
 
 import os
+import sys
+import json
 import signal
 from pathlib import Path
 import subprocess
@@ -87,6 +89,23 @@ def exercise(env, root):
         check_view([1, 2])
         expect("focus=Some(WindowId(1))", key("h"))
         print("fullscreen, restoration and focus exit passed")
+        expect("focus=None", key("2"))
+        check_view([])
+        expect("focus=Some(WindowId(1))", key("1"))
+        check_view([1, 2])
+        expect("workspace=2", key("2", shift=True))
+        check_view([1])
+        expect("workspace=1", key("1", shift=True))
+        check_view([2, 1])
+        expect("action Shift(Left)", key("h", shift=True))
+        check_view([1, 2])
+        expect("output=Some(OutputId(2))", key("o", shift=True))
+        expect("output=Some(OutputId(1))", key("o"))
+        expect("output=Some(OutputId(2))", key("o"))
+        expect("focus=Some(WindowId(1))", key("o", shift=True))
+        expect("action Shift(Left)", key("h", shift=True))
+        check_view([1, 2])
+        print("workspace and output transfers passed")
         expect("windows=2", key("q"))
         check_view([2, 3])
         key("Escape", shift=True)
@@ -120,6 +139,27 @@ def exercise(env, root):
         expect("reload failed", offset)
         expect("focus=Some(WindowId(1))", key("u"))
         print("Lua modules, callback isolation and failed reload passed")
+        if "--outputs" in sys.argv:
+            def randr(*args):
+                return subprocess.check_output(["wlr-randr", *args], env=env, timeout=3)
+
+            outputs = json.loads(randr("--json"))
+            offset = key("f")
+            expect("action Fullscreen", offset)
+            wait_for(lambda: any(bytes.fromhex(c)*1000 in subprocess.check_output(
+                ["grim", "-t", "ppm", "-"], env=env, timeout=3) for c in colors), "fullscreen")
+            active, = [o["name"] for o in outputs if any(bytes.fromhex(c)*1000 in
+                subprocess.check_output(["grim", "-o", o["name"], "-t", "ppm", "-"],
+                                        env=env, timeout=3) for c in colors)]
+            offset = len(path.read_text())
+            randr("--output", active, "--off")
+            expect("outputs=1", offset)
+            expect("place WindowId(1)", offset)
+            offset = len(path.read_text())
+            randr("--output", active, "--on", "--scale", "1.5", "--transform", "90")
+            expect("outputs=2", offset)
+            expect("place WindowId(1)", key("o", shift=True))
+            print("fullscreen output loss, reconnect, scale and rotation passed")
         wm.terminate()
         if wm.wait(timeout=3) != 0:
             raise RuntimeError("SIGTERM did not stop Wadi cleanly")

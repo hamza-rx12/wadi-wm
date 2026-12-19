@@ -12,7 +12,10 @@ use protocol::{
 };
 use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
-use wadi::layout::{Rect, WindowId, Workspace};
+use wadi::{
+    desktop::{Desktop, OutputId},
+    layout::{Rect, WindowId},
+};
 use window::Window;
 
 use std::error::Error;
@@ -27,7 +30,9 @@ struct State {
     windows: BTreeMap<WindowId, Window>,
     outputs: Vec<Output>,
     seats: Vec<Seat>,
-    workspace: Workspace,
+    desktop: Desktop,
+    output_serial: u64,
+    default_output: Option<OutputId>,
     fullscreen: Option<WindowId>,
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
@@ -44,6 +49,7 @@ struct State {
 }
 
 struct Output {
+    key: OutputId,
     proxy: RiverOutputV1,
     layer: Option<RiverLayerShellOutputV1>,
     area: Rect,
@@ -51,6 +57,11 @@ struct Output {
 }
 
 impl Output {
+    fn work_area(&self) -> Option<Rect> {
+        let area = self.usable.unwrap_or(self.area);
+        (area.width > 0 && area.height > 0).then_some(area)
+    }
+
     fn destroy(self) {
         if let Some(layer) = self.layer {
             layer.destroy();
@@ -60,8 +71,7 @@ impl Output {
 }
 
 impl State {
-    fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
-        let before = self.workspace.focused();
+    fn apply_actions(&mut self) {
         while let Some(action) = self.pending.pop_front() {
             if self.locked || self.stopping {
                 self.pending.clear();
@@ -71,24 +81,26 @@ impl State {
                 eprintln!("action {action:?}");
             }
             self.dirty |= match action {
-                Action::Focus(id) => self.workspace.focus(id),
-                Action::Navigate(dir) => self.workspace.navigate(dir),
-                Action::Shift(dir) => self.workspace.shift(dir),
-                Action::Stack => self.workspace.stack_left(),
-                Action::Split => self.workspace.split_right(),
+                Action::Focus(id) => self.desktop.focus(id),
+                Action::Navigate(dir) => self.desktop.navigate(dir),
+                Action::Shift(dir) => self.desktop.shift(dir),
+                Action::Stack => self.desktop.stack_left(),
+                Action::Split => self.desktop.split_right(),
+                Action::Workspace { number, carry } => self.desktop.select(number, carry),
+                Action::CycleWorkspace { forward } => self.desktop.cycle_workspace(forward),
+                Action::NextOutput { carry } => self.desktop.next_output(carry),
+                Action::TransferWorkspace => self.desktop.transfer_workspace(),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
-                        self.workspace.focused()
+                        self.desktop.focused()
                     } else {
                         None
                     };
                     true
                 }
                 Action::Close => {
-                    if let Some(window) = self
-                        .workspace
-                        .focused()
-                        .and_then(|id| self.windows.get(&id))
+                    if let Some(window) =
+                        self.desktop.focused().and_then(|id| self.windows.get(&id))
                     {
                         window.proxy.close();
                     }
@@ -119,6 +131,11 @@ impl State {
                 }
             };
         }
+    }
+
+    fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
+        let before = self.desktop.focused();
+        self.apply_actions();
         // Finish the old batch before replacing callback indices and bindings.
         if let Some(config) = self.replacement.take() {
             for seat in &mut self.seats {
@@ -128,12 +145,20 @@ impl State {
             self.dirty = true;
             eprintln!("wadi: configuration reloaded");
         }
-        let area = self
+        let active = self
             .outputs
-            .first()
-            .map(|o| o.usable.unwrap_or(o.area))
-            .filter(|r| r.width > 0 && r.height > 0);
-        let focus = self.workspace.focused().filter(|_| area.is_some());
+            .iter()
+            .find(|o| Some(o.key) == self.desktop.active_output());
+        if self.default_output != self.desktop.active_output() {
+            if let Some(layer) = active.and_then(|o| o.layer.as_ref()) {
+                layer.set_default();
+            }
+            self.default_output = self.desktop.active_output();
+        }
+        let focus = self
+            .desktop
+            .focused()
+            .filter(|_| active.and_then(Output::work_area).is_some());
         for seat in &mut self.seats {
             seat.manage(
                 self.xkb.as_ref(),
@@ -149,35 +174,37 @@ impl State {
                 self.fullscreen = None;
             }
             for (id, window) in &mut self.windows {
-                let target = self
-                    .outputs
-                    .first()
-                    .filter(|_| self.fullscreen == Some(*id));
+                let target = active.filter(|_| self.fullscreen == Some(*id));
                 window.set_fullscreen(target.map(|o| &o.proxy));
                 window.slot = None;
             }
-            if let Some(area) = area {
-                self.workspace.arrange(area, self.config.layout, |slot| {
-                    if let Some(window) = self.windows.get_mut(&slot.id) {
-                        window.propose(slot);
-                    }
-                });
+            for output in &self.outputs {
+                if let Some(area) = output.work_area() {
+                    self.desktop
+                        .arrange(output.key, area, self.config.layout, |slot| {
+                            if let Some(window) = self.windows.get_mut(&slot.id) {
+                                window.propose(slot);
+                            }
+                        });
+                }
             }
             self.dirty = false;
         }
         if self.trace {
             eprintln!(
-                "manage windows={} outputs={} seats={} focus={focus:?}",
+                "manage windows={} outputs={} seats={} focus={focus:?} output={:?} workspace={}",
                 self.windows.len(),
                 self.outputs.len(),
-                self.seats.len()
+                self.seats.len(),
+                self.desktop.active_output(),
+                self.desktop.number()
             );
         }
         manager.manage_finish();
     }
 
     fn render(&mut self, manager: &Manager) {
-        let focus = self.workspace.focused();
+        let focus = self.desktop.focused();
         for (id, window) in &mut self.windows {
             window.render(Some(*id) == focus, self.trace);
         }

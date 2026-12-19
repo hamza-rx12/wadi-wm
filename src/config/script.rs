@@ -60,6 +60,14 @@ impl Script {
             ("move_down", Action::Shift(Down)),
             ("stack_left", Action::Stack),
             ("split_right", Action::Split),
+            ("focus_next_output", Action::NextOutput { carry: false }),
+            ("move_to_next_output", Action::NextOutput { carry: true }),
+            ("move_workspace_to_next_output", Action::TransferWorkspace),
+            ("next_workspace", Action::CycleWorkspace { forward: true }),
+            (
+                "previous_workspace",
+                Action::CycleWorkspace { forward: false },
+            ),
             ("toggle_fullscreen", Action::Fullscreen),
             ("close_window", Action::Close),
             ("stop", Action::Stop),
@@ -78,6 +86,17 @@ impl Script {
                 Ok(())
             })?,
         )?;
+        for (name, carry) in [("workspace", false), ("move_to_workspace", true)] {
+            api.set(
+                name,
+                lua.create_function(move |lua, number: u32| {
+                    if number == 0 {
+                        return Err(Error::runtime("workspace numbers start at 1"));
+                    }
+                    enqueue(lua, Action::Workspace { number, carry })
+                })?,
+            )?;
+        }
         api.set("bind", lua.create_function(bind)?)?;
         api.set(
             "unbind",

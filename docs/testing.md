@@ -26,3 +26,8 @@ The headless script also loads a temporary Lua module, checks an applied
 width, verifies callback failure isolation, then rejects an invalid SIGHUP
 reload and uses a binding from the previous configuration. Use
 `cargo test config::tests` for path handling, validation and loop budgets.
+
+With wlr-randr 0.5, pass `--outputs` to the headless script to disable a
+fullscreen display, verify restoration, reconnect it with a quarter-turn and
+1.5 scale and transfer a window to it. The pure desktop suite also generates
+20,000 transitions including final output removal and conflicting numbers.

@@ -9,6 +9,10 @@ pub enum Action {
     Shift(Direction),
     Stack,
     Split,
+    Workspace { number: u32, carry: bool },
+    CycleWorkspace { forward: bool },
+    NextOutput { carry: bool },
+    TransferWorkspace,
     Fullscreen,
     Close,
     Stop,
@@ -69,6 +73,20 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
     };
     let mut keys = std::collections::BTreeMap::from([
         (logo(KEY_Return), Action::Spawn(vec!["foot".into()])),
+        (logo(KEY_o), Action::NextOutput { carry: false }),
+        (shifted(KEY_o), Action::NextOutput { carry: true }),
+        (
+            Key {
+                ctrl: true,
+                ..logo(KEY_o)
+            },
+            Action::TransferWorkspace,
+        ),
+        (logo(KEY_Page_Up), Action::CycleWorkspace { forward: false }),
+        (
+            logo(KEY_Page_Down),
+            Action::CycleWorkspace { forward: true },
+        ),
         (logo(KEY_f), Action::Fullscreen),
         (logo(KEY_q), Action::Close),
         (shifted(KEY_Escape), Action::Stop),
@@ -76,6 +94,23 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
         (logo(KEY_comma), Action::Stack),
         (logo(KEY_period), Action::Split),
     ]);
+    for number in 1..=9 {
+        let symbol = KEY_1 + number - 1;
+        keys.insert(
+            logo(symbol),
+            Action::Workspace {
+                number,
+                carry: false,
+            },
+        );
+        keys.insert(
+            shifted(symbol),
+            Action::Workspace {
+                number,
+                carry: true,
+            },
+        );
+    }
     for (symbol, dir) in [(KEY_h, Left), (KEY_l, Right), (KEY_k, Up), (KEY_j, Down)] {
         keys.insert(logo(symbol), Action::Navigate(dir));
         keys.insert(shifted(symbol), Action::Shift(dir));
