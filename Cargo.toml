@@ -22,3 +22,7 @@ wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 [[example]]
 name = "test-pointer"
 path = "scripts/test-pointer.rs"
+
+[[bench]]
+name = "layout"
+harness = false

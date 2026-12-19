@@ -277,7 +277,7 @@ def exercise(env, root):
                 child.wait()
 
 
-def main():
+def private_session(test):
     with tempfile.TemporaryDirectory(prefix="wadi-", dir="/tmp") as tmp:
         root = Path(tmp)
         env = dict(PATH=os.environ["PATH"], HOME=tmp, SHELL="/bin/sh", XDG_RUNTIME_DIR=tmp,
@@ -289,7 +289,7 @@ def main():
                          "private socket")
                 socket, = (p for p in root.glob("wayland-*") if p.is_socket())
                 env["WAYLAND_DISPLAY"] = socket.name
-                exercise(env, root)
+                test(env, root)
                 if river.poll() is not None:
                     raise RuntimeError("River exited unexpectedly")
             finally:
@@ -302,4 +302,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    private_session(exercise)
