@@ -1,0 +1,44 @@
+# Architecture
+
+Use one Cargo package with a pure Rust library and a binary. A library lets
+tests and simulations drive the same policy without constructing protocol
+objects. Split crates only if dependencies or consumers justify it.
+
+- **Transport** in src/river owns the connection-facing state. One event queue
+  dispatches server-created objects, stores proxies, observations (including
+  actual dimensions), and the last requests per object. Use wayland-client
+  object identity at this boundary and assign private monotonic window IDs
+  for policy. Never let a stale action acquire a replacement window.
+- **Policy** owns placement membership and focus. A workspace owns its
+  ordered columns, rows, preferred sizes and horizontal offset. Start with
+  one shared keyboard selection across seats. Separate workspaces per output
+  once the single-view path is tested. Keep windows while outputs are absent.
+- **Layout** takes a logical work area and validated options, and yields
+  target slots. Changes to focus reveal the selected column. Render reconciles
+  the actual content with the slot independently. Future animations interpolate
+  presentation only. Keep last sent values separate from observed values.
+- **Input** converts bindings and interactions to ordered actions. Apply only
+  to live targets at a transaction boundary. Rust handles built-ins directly.
+  Lua builds typed settings and actions at load time. A replacement must be
+  complete before changing bindings. No free-running script per frame.
+- **Runtime** dispatches pending events, flushes and blocks. Add file descriptor
+  multiplexing when signals, child reaping or active deadlines require it.
+  Keep expensive work away from the period River waits for a finish.
+
+## Dependencies considered
+
+[wayland-client](https://docs.rs/wayland-client/) supplies queues, registry
+helpers and proxy lifetimes. [wayland-scanner](https://docs.rs/wayland-scanner/)
+and wayland-backend generate typed bindings from pinned MIT XML at build
+time. This avoids writing a wire codec and requiring River headers in CI.
+Keep generated code out of policy. The Rust backend avoids a client library
+FFI requirement. Track the 0.31 client family together through Cargo.lock.
+
+[calloop](https://docs.rs/calloop/) is a good fit for many dynamic sources,
+at the cost of another dispatch layer. Start with the queue and evaluate
+a small poll set for a fixed number of descriptors. [mlua](https://docs.rs/mlua/)
+offers safe Lua integration, hooks and memory limits. Vendoring the interpreter
+costs C compilation and makes security updates our responsibility but gives
+consistent semantics across distros. Avoid async and serialization features
+until needed. Review the resolved tree and advisories when upgrading. No
+project license has been selected by the owner.

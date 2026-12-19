@@ -1,0 +1,90 @@
+# River feasibility and protocol notes
+
+## Target and evidence
+
+The starting tree was a Rust 2024 hello-world binary, with no commits,
+dependencies, tests or remote. This host has River 0.5.2. The stable protocol
+XML in /usr/share/river-protocols/stable matched the
+[0.5.2 source](https://github.com/riverwm/river/tree/v0.5.2/protocol) byte for
+byte. A two-output headless registry advertised management v6, XKB bindings v3
+and layer shell v1. The online reference can lag a release. Use interface
+versions at runtime, independent of River's package version.
+
+[River](https://github.com/riverwm/river) split policy into a separate process
+in 0.4. [river-classic](https://codeberg.org/river/river-classic) continues
+the older integrated tiler. Its riverctl and external layout generators
+cannot provide this contract. Modern River makes a scrolling WM feasible
+without building a compositor. Only one WM may be active. Discovery alone
+doesn't guarantee control. Handle unavailable, and stop → finished → destroy
+for a deliberate handoff. exit_session (v4) disconnects **all** clients.
+
+## The two transactions
+
+Read the [protocol](https://isaacfreund.com/docs/wayland/river-window-management-v1/),
+[design rationale](https://isaacfreund.com/blog/river-window-management/) and
+[WindowManager.zig](https://github.com/riverwm/river/blob/v0.5.2/river/WindowManager.zig).
+
+```text
+River → objects, changes, input → manage_start
+Wadi  → focus, bindings, proposals, fullscreen → manage_finish
+River → configure clients, wait, send available dimensions → render_start
+Wadi  → position, order, borders, visibility, clips → render_finish
+                       ↖ another render can occur without a manage
+```
+
+Each start requires exactly one corresponding finish. Rendering requests
+are also legal during manage and take effect on render_finish. Management
+requests during render are fatal. Internal work can request manage_dirty.
+River 0.5.2 waits up to 100 ms for tracked configures in its current
+implementation. That is neither a frame clock nor a guaranteed client deadline.
+
+- Window, output and seat are server-created children. Assign child dispatch
+  data when decoding the event. Get a window node once. Close is advisory.
+  Retire on closed or removed, including dependent objects and pending targets.
+  Never use a bare reusable wire ID as lasting identity.
+- New windows need a proposal or fullscreen, actual dimensions and a finished
+  render to appear. Zero proposal lets a client decide. Hints are optional.
+  Even a positive proposal can be quantized, ignored or answered late.
+  Keep stable slots and center smaller content. Clip larger content. Don't
+  chase a terminal's cell rounding with a configure loop.
+- Nodes take global signed logical coordinates. Output rectangles already
+  account for logical scaling and orientation. Window geometry excludes
+  borders. v2 set_clip_box is window-relative including decorations. Zero
+  disables clipping, so hide fully offscreen windows. v3 set_content_clip_box
+  independently crops content and changes where borders are drawn.
+  Use both for partial visibility and client overflow. Require v3 initially.
+- Fullscreen and inform_fullscreen are separate. River takes over geometry
+  and clipping. Restore both proposal and position during exit, including
+  when output loss implicitly exits fullscreen.
+- Each seat routes focus. window_interaction covers more than clicks.
+  [XKB bindings](https://isaacfreund.com/docs/wayland/river-xkb-bindings-v1/)
+  take keysyms and seat modifiers. Enable during manage, guard session locks,
+  handle press/release and consider stop_repeat for future repeat.
+  Pointer bindings take Linux button codes. op_start_pointer gives cumulative
+  motion and release, with explicit op_end. v6 adds touch operations.
+- [Layer shell](https://github.com/riverwm/river/blob/v0.5.2/protocol/river-layer-shell-v1.xml)
+  is opt-in. Binding implies supporting panels' global non-exclusive areas
+  and respecting exclusive and non-exclusive focus. Device and keymap setup
+  have separate input-management, libinput-config and xkb-config protocols.
+
+## Limits and precedents
+
+Scrolling is WM-side translation and clipping. No general scene transform,
+snapshot, opacity control or WM animation clock appears in this XML. Prototype
+interruptible position changes with active-only deadlines and coalesced
+manage_dirty. Measure missed frames before enabling. Resizing every frame
+involves clients and can stall. Prefer one resize with movement or clipping.
+[Touch gestures](https://github.com/riverwm/river/blob/v0.5.2/protocol/river-touch-gestures-v1.xml)
+target touchscreens and were absent from the installed stable set. The
+standard pointer gestures protocol delivers to focused clients. The presence
+of swipe processing in [Cursor.zig](https://github.com/riverwm/river/blob/v0.5.2/river/Cursor.zig)
+doesn't provide a global WM touchpad binding. Offer keys and pointer drags
+until a suitable extension exists.
+
+[River's tinyrwm](https://codeberg.org/river/tinyrwm) is the reference for
+minimal scope. [Canoe](https://github.com/roblillack/canoe) demonstrates an
+independent Rust stacking WM with click focus and output transfers.
+[Niri's scrolling layout](https://github.com/niri-wm/niri/blob/main/src/layout/scrolling.rs)
+suggests keeping column ordering, active selection and view offset explicit.
+Its compositor has direct rendering and gesture access that Wadi cannot assume.
+Implement Wadi's own policy and keep it testable without a display.

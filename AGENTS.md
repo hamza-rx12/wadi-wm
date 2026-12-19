@@ -1,0 +1,48 @@
+# Working on Wadi
+
+Wadi is an independent Rust window manager for modern River. River composites.
+Wadi owns policy. Long-term success means a daily driver its owner can debug
+and maintain for years. Teach through small experiments when the owner wants
+to learn. Explain consequential choices and ask before changing the project's
+identity, interaction model or long-term direction.
+
+## Priorities and boundaries
+
+1. Protect correctness and stability, then input latency, idle CPU and power,
+   memory, readability, extensibility and smoothness, in that order.
+2. Read docs/protocols.md and check official XML and upstream source before
+   depending on a compositor feature. Follow version, lifecycle and transaction
+   rules. Never exit the compositor as a side effect of stopping Wadi.
+3. Keep layout deterministic and usable without River, Wayland or Lua. Keep
+   reported state, policy, calculated geometry and presentation distinct.
+   Give mutable state one owner. Use stable IDs, explicit transitions and
+   typed actions. Prefer one blocking event loop, no periodic idle work,
+   no redundant requests and timers only while needed.
+4. Use stable idiomatic Rust, small interfaces, explicit errors and safe code.
+   Document invariants for any unavoidable unsafe operation. Avoid speculative
+   abstractions, shared mutability, hidden allocations and panic paths.
+   Review dependencies for maintenance, advisories, license, transitive cost,
+   overhead, stability and alternatives.
+5. Keep Lua first class. Use $XDG_CONFIG_HOME/wadi/init.lua, falling back to
+   ~/.config/wadi/init.lua. Supply defaults. Validate before swapping config.
+   Keep scripting off layout and frame paths. Isolate optional failures and
+   diagnose errors with context.
+
+## Workflow
+
+- Inspect status and existing work first. Preserve user edits. Work on
+  descriptive branches. Review and make small buildable Conventional Commits.
+  No history rewriting, pushing, releases or destructive cleanup without
+  explicit permission.
+- For each milestone define acceptance, research constraints, implement with
+  tests, verify practically, review, document and commit. Prioritize a small
+  usable end-to-end manager. Keep docs/roadmap.md honest about gaps.
+- Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` and `cargo build --release`. Never hide failures.
+  Add regression tests for fixes, generated sequences for layout invariants
+  and isolated headless River tests for protocol changes. Never test input
+  injection, session control or output changes against a personal desktop.
+- Measure before claiming performance. Record workload, environment and
+  limitations. Keep docs synchronized. Report milestones, reasoning, checks,
+  commits, remaining risks and next steps. Never submit generated content to
+  River upstream, including issues, per its contribution policy.
