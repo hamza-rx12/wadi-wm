@@ -20,7 +20,7 @@ pub(super) struct Window {
     pub motion: Option<Motion>,
     proposed: Option<(i32, i32)>,
     presented: Option<Frame>,
-    border: Option<(i32, bool)>,
+    border: Option<(i32, [u8; 3])>,
     hidden: bool,
     floating: Option<bool>,
     fullscreen: Option<RiverOutputV1>,
@@ -129,7 +129,7 @@ impl Window {
         self.slot = Some(slot);
     }
 
-    pub fn render(&mut self, focused: bool, trace: bool, now: Instant) {
+    pub fn render(&mut self, color: [u8; 3], trace: bool, now: Instant) {
         if self.fullscreen.is_some() {
             return;
         }
@@ -179,15 +179,13 @@ impl Window {
             }
             self.presented = Some(frame);
         }
-        if self.border != Some((slot.border, focused)) {
-            let (r, g, b) = if focused {
-                (0x70707070, 0xcacacaca, 0xc0c0c0c0)
-            } else {
-                (0x40404040, 0x46464646, 0x50505050)
-            };
+        let color = if slot.border == 0 { [0; 3] } else { color };
+        if self.border != Some((slot.border, color)) {
+            // River represents each channel as a fraction of u32::MAX.
+            let [r, g, b] = color.map(|c| u32::from(c) * 0x01010101);
             self.proxy
                 .set_borders(Edges::all(), slot.border, r, g, b, u32::MAX);
-            self.border = Some((slot.border, focused));
+            self.border = Some((slot.border, color));
         }
     }
 

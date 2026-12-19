@@ -18,6 +18,8 @@ use wadi::layout::Options;
 
 pub struct Config {
     pub layout: Options,
+    pub focused_border: [u8; 3],
+    pub inactive_border: [u8; 3],
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
     pub mouse: Mouse,
@@ -52,6 +54,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             layout: Options::default(),
+            focused_border: [0x70, 0xca, 0xc0],
+            inactive_border: [0x40, 0x46, 0x50],
             animation: Default::default(),
             keys: input::defaults(),
             mouse: Mouse::default(),
@@ -283,8 +287,26 @@ mod tests {
     }
 
     #[test]
+    fn border_colors_are_opaque_and_override_independently() {
+        let cfg = parse(
+            "w.appearance { focused_border='#FF0000' }
+             w.appearance { inactive_border='#1a00B2' }",
+        )
+        .unwrap();
+        assert_eq!(cfg.focused_border, [255, 0, 0]);
+        assert_eq!(cfg.inactive_border, [26, 0, 178]);
+        assert!(cfg.script.is_none());
+    }
+
+    #[test]
     fn reject_malformed_config_without_panics() {
         for source in [
+            "w.appearance{border='green'}",
+            "w.appearance{focused_border='FFFFFF'}",
+            "w.appearance{focused_border='#123'}",
+            "w.appearance{inactive_border='#01ffGG'}",
+            "w.appearance{inactive_border=42}",
+            "w.appearance{inactive_border='#+12345'}",
             "w.on('open',function() end)",
             "w.on('window_open',true)",
             "w.on('window_close',print) w.on('window_close',print)",

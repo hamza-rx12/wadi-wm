@@ -220,6 +220,7 @@ def exercise(env, root):
         config.write_text("""
             local w = require('wadi')
             w.layout {column_width_px = 500}
+            w.appearance {focused_border="#F36E28", inactive_border="#617AB3"}
             w.bind(require('keys'), function() w.focus_left() end)
             w.bind('Super+M', function() w.column_width_px(500) w.widen() w.widen() end)
             w.bind('Super+Z', function() w.focus_left() w.close_window() end)
@@ -232,6 +233,9 @@ def exercise(env, root):
         subprocess.run([WADI, "--check-config"], env=env, check=True, timeout=3)
         expect("configuration reloaded", key("r", shift=True))
         expect("propose WindowId(1) 496x696")
+        check_focus_border(True, "f36e28")
+        check_focus_border(True, "617ab3")
+        check_focus_border(False)
         offset = key("m")
         expect("propose WindowId(2) 624x696", offset)
         if path.read_text()[offset:].count("propose WindowId(2)") != 1:
@@ -248,6 +252,7 @@ def exercise(env, root):
         wm.send_signal(signal.SIGHUP)
         expect("reload failed", offset)
         expect("focus=Some(WindowId(1))", key("u"))
+        check_focus_border(True, "f36e28")
         print("Lua modules, callback isolation and failed reload passed")
         if "--pointer" in sys.argv:
             config.write_text("""

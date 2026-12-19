@@ -25,6 +25,9 @@ closures and layout intact. Deleting the file restores defaults on reload.
   `default_column_width` takes 0.001–1, rounded to thousandths, default 0.5.
   Alternatively set `column_width_px` to 1–65535. Set the boolean
   `center_focused_column` to true for centering. It defaults to false.
+- `wadi.appearance { focused_border = "#70CAC0", inactive_border = "#404650" }`
+  sets the two border colors. The example shows the defaults. Both accept
+  opaque `#RRGGBB`. Set `wadi.layout { border = 0 }` to hide borders.
 - `wadi.bind("Super+H", wadi.focus_left)` adds or replaces a binding.
   `wadi.unbind("Super+H")` removes it. Names are case insensitive. Combine
   Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.

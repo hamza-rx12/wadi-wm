@@ -211,7 +211,12 @@ impl State {
             if self.locked {
                 window.motion = None;
             }
-            window.render(Some(*id) == focus, self.trace, now);
+            let color = if Some(*id) == focus {
+                self.config.focused_border
+            } else {
+                self.config.inactive_border
+            };
+            window.render(color, self.trace, now);
             moving |= window.motion.is_some();
         }
         self.deadline = moving.then(|| now + Duration::from_nanos(16_666_667));

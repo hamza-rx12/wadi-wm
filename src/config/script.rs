@@ -164,6 +164,7 @@ impl Script {
             })?,
         )?;
         api.set("animation", lua.create_function(animation)?)?;
+        api.set("appearance", lua.create_function(appearance)?)?;
         api.set("mouse", lua.create_function(mouse)?)?;
         api.set("bind", lua.create_function(bind)?)?;
         api.set(
@@ -301,6 +302,29 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
         }
     }
     Ok(options)
+}
+
+fn appearance(lua: &Lua, table: Table) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    for pair in table.pairs::<String, String>() {
+        let (field, color) = pair?;
+        let rgb = color
+            .strip_prefix('#')
+            .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|s| u32::from_str_radix(s, 16).ok())
+            .ok_or_else(|| Error::runtime(format!("appearance.{field} must be #RRGGBB")))?;
+        let [_, r, g, b] = rgb.to_be_bytes();
+        match field.as_str() {
+            "focused_border" => builder.config.focused_border = [r, g, b],
+            "inactive_border" => builder.config.inactive_border = [r, g, b],
+            _ => {
+                return Err(Error::runtime(format!(
+                    "unknown appearance option {field:?}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn mouse(lua: &Lua, table: Table) -> Result<()> {
