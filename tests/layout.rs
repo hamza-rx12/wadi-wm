@@ -15,6 +15,32 @@ fn arrange(ws: &mut Workspace, area: Rect, options: Options) -> Vec<Slot> {
 }
 
 #[test]
+fn work_areas_intersect_in_global_coordinates_without_overflow() {
+    let hint = Rect {
+        x: -1200,
+        y: 68,
+        width: 1400,
+        height: 900,
+    };
+    let expected = Some(Rect {
+        y: 68,
+        height: 672,
+        ..AREA
+    });
+    assert_eq!(AREA.intersection(hint), expected);
+    assert_eq!(hint.intersection(AREA), expected);
+    assert_eq!(AREA.intersection(Rect { x: 0, ..AREA }), None);
+    assert_eq!(AREA.intersection(Rect { height: -1, ..AREA }), None);
+    let extreme = Rect {
+        x: i32::MAX - 10,
+        y: i32::MIN,
+        ..AREA
+    };
+    assert_eq!(extreme.intersection(extreme), Some(extreme));
+    assert_eq!(extreme.intersection(AREA), None);
+}
+
+#[test]
 fn opening_and_closing_preserve_order_and_neighbor_focus() {
     let mut ws = Workspace::default();
     assert!(!ws.navigate(Left));

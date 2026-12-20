@@ -47,6 +47,29 @@ pub struct Rect {
     pub height: i32,
 }
 
+impl Rect {
+    /// Return the shared positive area. Protocol origins and lengths fit in
+    /// i32 independently, but their sums can exceed the coordinate range.
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let right = |r: Self| i64::from(r.x) + i64::from(r.width);
+        let bottom = |r: Self| i64::from(r.y) + i64::from(r.height);
+        let width = right(self).min(right(other)) - i64::from(x);
+        let height = bottom(self).min(bottom(other)) - i64::from(y);
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        // A positive intersection is at most as large as either rectangle.
+        Some(Self {
+            x,
+            y,
+            width: width as i32,
+            height: height as i32,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Slot {
     pub id: WindowId,

@@ -540,9 +540,24 @@ class Session:
         self.expect("outputs=1", offset)
         self.expect("place WindowId(1)", offset)
         offset = self.offset()
-        randr("--output", active, "--on", "--scale", "1.5", "--transform", "90")
+        randr(
+            "--output",
+            active,
+            "--on",
+            "--scale",
+            "1.5",
+            "--transform",
+            "90",
+            "--pos",
+            "-600,-40",
+        )
         self.expect("outputs=2", offset)
         self.expect("place WindowId(1)", self.key("o", shift=True))
+        # 1280×720 rotated and scaled gives a logical width of 480.
+        if not -600 <= self.last_x(1) < -120:
+            raise RuntimeError(
+                "placement escaped the reconnected negative-origin output"
+            )
         print("fullscreen output loss, reconnect, scale and rotation passed")
 
     def stop(self, split_outputs):

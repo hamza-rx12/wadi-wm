@@ -43,8 +43,9 @@ requests and checks that reordering callback registrations still selects
 the correct functions.
 
 With wlr-randr 0.5, pass `--outputs` to the headless script to disable a
-fullscreen display, verify restoration, reconnect it with a quarter-turn and
-1.5 scale and transfer a window to it. The pure desktop suite also generates
+fullscreen display, verify restoration and reconnect it with a quarter-turn,
+1.5 scale and a global origin of (−600, −40). The transferred window must
+land within that output's 480 logical pixels of width. The pure desktop suite also generates
 20,000 transitions including final output removal and conflicting numbers.
 
 For pointer tests, first run `cargo build --release --locked --example test-pointer`

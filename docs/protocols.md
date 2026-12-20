@@ -76,7 +76,12 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   focus on entry only after collecting both observations.
 - [Layer shell](https://github.com/riverwm/river/blob/v0.5.2/protocol/river-layer-shell-v1.xml)
   is opt-in. Binding implies supporting panels' global non-exclusive areas
-  and respecting exclusive and non-exclusive focus. Device and keymap setup
+  and respecting exclusive and non-exclusive focus.
+  [River's panel arrangement](https://github.com/riverwm/river/blob/v0.5.2/river/LayerShellOutput.zig)
+  starts with the output box and applies reservations. Wadi intersects the
+  result with the current logical output bounds so even a stale or oversized
+  hint cannot place tiles on another screen. An empty intersection parks
+  affected windows until a valid work area returns. Device and keymap setup
   have separate input-management, libinput-config and xkb-config protocols.
 
 ## Limits and precedents

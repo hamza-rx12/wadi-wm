@@ -74,8 +74,8 @@ struct Output {
 
 impl Output {
     fn work_area(&self) -> Option<Rect> {
-        let area = self.usable.unwrap_or(self.area);
-        (area.width > 0 && area.height > 0).then_some(area)
+        // A layer-shell hint must never extend a workspace onto a neighbor.
+        self.area.intersection(self.usable.unwrap_or(self.area))
     }
 
     fn destroy(self) {
