@@ -88,17 +88,22 @@ with an invalid configuration and stderr connected to Linux's `/dev/full`.
 Configuration fallback, reload, close and shutdown must still work when
 every diagnostic write fails.
 
-### Deliberately delaying a configure
+### Deliberately delaying configures
 
 Run `python3 -B scripts/headless.py --late-configure` with the xdg fixture
-built. This optional test **intentionally causes a River configure timeout**.
-The client pauses before acknowledging one resize. While it is paused,
-Wadi must center its previous 320×240 buffer in the new slot. The harness
-checks the exact rectangle at (130, 240), releases the acknowledgement and
-restores the previous slot at (162, 240). It counts two proposals, one per
-resize, and verifies that close still works. River 0.5.2 logged its timeout
-and the check passed. This controlled case demonstrates recovery. It does
-not explain the separate timeouts observed under stress.
+built. This optional test **intentionally causes River configure timeouts**.
+The client continues dispatching events while it delays its reply to two
+successive resizes. Wadi must center the old 320×240 buffer at (130, 240)
+and then (98, 240). The client [acknowledges only the latest configure](https://wayland.app/protocols/xdg-shell#xdg_surface)
+and paints a 493×696 buffer. Reset must produce 621×696. The harness checks
+the rendered pixels, exactly one proposal per resize and a normal close.
+
+Timeout counts can exceed the number of requests. River 0.5.2's
+[XdgToplevel.configure](https://github.com/riverwm/river/blob/v0.5.2/river/XdgToplevel.zig)
+can track the same overdue serial in another transaction. Check the
+`propose_dimensions` requests and the client's `ack_configure` events
+before attributing a timeout to repeated proposals. This controlled case
+doesn't explain every timeout observed under stress.
 
 ### Output and motion checks
 

@@ -611,24 +611,34 @@ class Session:
         print("hold", file=client.stdin, flush=True)
         step("armed")
         print(
-            "deliberately delaying the next configure, expect a River timeout",
+            "deliberately delaying two configures, expect River timeouts",
             flush=True,
         )
         offset = self.key("minus")
-        step("holding")
+        step("holding 557x696")
         self.expect("557x696", offset)
-        self.expect("Frame { x: 130, y: 240", offset)
         self.check_rectangle("2266aa", 130, 240, 320, 240)
+        # Another resize can arrive while the app is still painting. Keep
+        # showing the old buffer in the latest slot until the app responds.
+        self.expect("493x696", self.key("minus"))
+        step("holding 493x696")
+        self.check_rectangle("2266aa", 98, 240, 320, 240)
         print("resume", file=client.stdin, flush=True)
+        self.check_rectangle("2266aa", 12, 12, 493, 696)
         self.expect("621x696", self.key("0"))
-        self.check_rectangle("2266aa", 162, 240, 320, 240)
-        if self.path.read_text()[offset:].count("propose ") != 2:
-            raise RuntimeError("unexpected size proposals during timeout recovery")
+        self.check_rectangle("2266aa", 12, 12, 621, 696)
+        proposed = re.findall(
+            r"propose WindowId\(\d+\) (\d+x\d+)", self.path.read_text()[offset:]
+        )
+        if proposed != ["557x696", "493x696", "621x696"]:
+            raise RuntimeError(
+                f"unexpected proposals during timeout recovery: {proposed}"
+            )
         self.expect("windows=2", self.key("q"))
         if client.wait(timeout=3) != 0:
             raise RuntimeError("slow client failed to close after recovery")
         self.expect("focus=Some(WindowId(1))", self.key("1"))
-        print("delayed configure, fallback frame and recovery passed")
+        print("coalesced configures, fallback frames and recovery passed")
 
     def output_loss(self):
         def randr(*args):
@@ -925,7 +935,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--late-configure",
         action="store_true",
-        help="deliberately trigger a River configure timeout with the xdg fixture",
+        help="deliberately trigger River configure timeouts with the xdg fixture",
     )
     parser.add_argument(
         "--pointer", action="store_true", help="use the virtual pointer fixture"
