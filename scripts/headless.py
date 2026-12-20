@@ -776,7 +776,7 @@ def exercise(env, root, options):
     Session(env, root).run(options)
 
 
-def private_session(test):
+def private_session(test, *, river_debug=False):
     with tempfile.TemporaryDirectory(prefix="wadi-", dir="/tmp") as tmp:
         root = Path(tmp)
         env = {
@@ -790,9 +790,10 @@ def private_session(test):
             "WLR_RENDERER": "pixman",
             "WLR_HEADLESS_OUTPUTS": "2",
         }
-        with subprocess.Popen(
-            ["river", "-no-xwayland", "-c", "true"], env=env
-        ) as river:
+        command = ["river", "-no-xwayland", "-c", "true"]
+        if river_debug:
+            command.extend(["-log-level", "debug"])
+        with subprocess.Popen(command, env=env) as river:
             try:
                 wait_for(
                     lambda: any(p.is_socket() for p in root.glob("wayland-*")),

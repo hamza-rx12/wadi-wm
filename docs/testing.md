@@ -160,3 +160,54 @@ configure timeout. A repeat checked each child exit status and registered
 six open Wadi file descriptors at each cycle boundary. The mixed run's
 first and last Wadi PSS samples were 1,712 and 1,736 KiB. Longer tests
 are needed to distinguish allocator retention from steady growth.
+
+### Correlating timeouts with client loss
+
+Use `--river-debug` to include River's transaction log on stderr. Logging
+changes timing. Keep both runs under the same instrumentation. Check the
+saved files for all warnings and errors as well as the counts below.
+
+```sh
+(
+set -e
+for mode in close mixed; do
+    python3 -B scripts/stress.py --client xdg --cycles 100 --windows 24 \
+        --exit-mode "$mode" --river-debug 2>"target/river-$mode.log"
+    awk '
+        /debug\(wm\): sent [0-9]+ tracked configure/ { seen++; sent = $3; gone = 0 }
+        /debug\(wm\): window .* unmapped/ { gone++ }
+        /error\(wm\): timeout occurred/ {
+            print "timeout after", sent, "tracked configure(s) and", gone, "unmap(s)"
+            total++
+        }
+        END { if (!seen) exit 1; print total+0, "timeouts" }
+    ' "target/river-$mode.log"
+done
+)
+```
+
+River 0.5.2 counts tracked configures at
+[management finish](https://github.com/riverwm/river/blob/v0.5.2/river/WindowManager.zig).
+A [commit after acknowledgement](https://github.com/riverwm/river/blob/v0.5.2/river/XdgToplevel.zig)
+decrements that count. A client can disappear between those points. The
+log reports the number of outstanding requests at the start of the wait
+and subsequent unmaps. It cannot identify which client owed a commit.
+
+On 2026-12-20 with Wadi 3b3805d and River 0.5.2, each run completed
+2,400 xdg client lifecycles and 1,000 reload attempts. Both close and mixed
+runs used the same fixture, with River debug logging enabled. In the first
+mixed trial a temporary wrapper supplied the debug flag. The repeat used
+the checked-in command above.
+
+| Exit mode | Elapsed | Configure timeouts | First → final RSS (KiB) |
+|---|---:|---:|---:|
+| Sequential close | 103.76 s | 0 | 4,412 → 4,460 |
+| Concurrent SIGTERM and SIGKILL | 70.80 s | 5 | 4,404 → 4,448 |
+| Concurrent repeat | 68.59 s | 1 | 4,356 → 4,400 |
+
+Each of the six timeouts followed one tracked configure and 16–18 unmaps
+during batch shutdown. The sequential run and the concurrent repeat both
+held six Wadi file descriptors at all 100 cycle boundaries. The timings
+include different shutdown operations, so they are unsuitable for comparing
+manager speed. The results are consistent with clients exiting before a
+commit. They do not establish the cause of every timeout.

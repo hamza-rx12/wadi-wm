@@ -62,7 +62,7 @@ def stress(env, root, cycles, count, exit_mode, client):
 
     started = time.monotonic()
     try:
-        expect("render finished", 0)
+        expect("manage windows=0 outputs=2 seats=1", 0)
         for cycle in range(cycles):
             mark = offset()
             for index in range(count):
@@ -168,6 +168,11 @@ if __name__ == "__main__":
     parser.add_argument("--windows", type=int, default=16)
     parser.add_argument("--client", choices=["foot", "xdg"], default="foot")
     parser.add_argument(
+        "--river-debug",
+        action="store_true",
+        help="emit River's transaction log on stderr for configure timeout analysis",
+    )
+    parser.add_argument(
         "--exit-mode", choices=["mixed", "kill", "close"], default="mixed"
     )
     args = parser.parse_args()
@@ -176,5 +181,6 @@ if __name__ == "__main__":
     private_session(
         lambda env, root: stress(
             env, root, args.cycles, args.windows, args.exit_mode, args.client
-        )
+        ),
+        river_debug=args.river_debug,
     )
