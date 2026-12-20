@@ -526,6 +526,39 @@ class Session:
         self.expect("focus=Some(WindowId(1))", self.key("1"))
         print("actual dimensions, parent focus, clipping and client fullscreen passed")
 
+    def late_configure(self):
+        self.expect("workspace=4", self.key("4"))
+        client = self.fixture("xdg")
+
+        def step(expected):
+            ready, _, _ = select.select([client.stdout], [], [], 5)
+            if not ready or client.stdout.readline().strip() != expected:
+                raise RuntimeError(f"slow client failed to reach {expected}")
+
+        step("configured")
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        print("hold", file=client.stdin, flush=True)
+        step("armed")
+        print(
+            "deliberately delaying the next configure, expect a River timeout",
+            flush=True,
+        )
+        offset = self.key("minus")
+        step("holding")
+        self.expect("557x696", offset)
+        self.expect("Frame { x: 130, y: 240", offset)
+        self.check_rectangle("2266aa", 130, 240, 320, 240)
+        print("resume", file=client.stdin, flush=True)
+        self.expect("621x696", self.key("0"))
+        self.check_rectangle("2266aa", 162, 240, 320, 240)
+        if self.path.read_text()[offset:].count("propose ") != 2:
+            raise RuntimeError("unexpected size proposals during timeout recovery")
+        self.expect("windows=2", self.key("q"))
+        if client.wait(timeout=3) != 0:
+            raise RuntimeError("slow client failed to close after recovery")
+        self.expect("focus=Some(WindowId(1))", self.key("1"))
+        print("delayed configure, fallback frame and recovery passed")
+
     def output_loss(self):
         def randr(*args):
             return subprocess.check_output(
@@ -718,6 +751,8 @@ class Session:
             self.observers()
             if options.xdg:
                 self.negotiation()
+            if options.late_configure:
+                self.late_configure()
             if options.outputs:
                 self.output_loss()
             self.stop(options.outputs)
@@ -781,6 +816,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--xdg", action="store_true", help="exercise xdg-shell negotiation and dialogs"
+    )
+    parser.add_argument(
+        "--late-configure",
+        action="store_true",
+        help="deliberately trigger a River configure timeout with the xdg fixture",
     )
     parser.add_argument(
         "--pointer", action="store_true", help="use the virtual pointer fixture"

@@ -88,6 +88,7 @@ struct Client {
     shm: WlShm,
     parent: Option<Pane>,
     dialog: Option<Pane>,
+    hold_next: bool,
 }
 
 impl Client {
@@ -100,6 +101,10 @@ impl Client {
 
     fn command(&mut self, command: &str, qh: &QueueHandle<Self>) -> Result<(), Box<dyn Error>> {
         match command {
+            "hold" => {
+                self.hold_next = true;
+                println!("armed");
+            }
             "dialog" if self.dialog.is_none() => {
                 self.dialog = Some(Pane::new(self, Role::Dialog, qh))
             }
@@ -176,6 +181,14 @@ impl Dispatch<XdgSurface, Role> for Client {
         qh: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
+            // Simulate a slow client only on an explicit harness command.
+            // The harness checks the fallback frame before allowing this ack.
+            if std::mem::take(&mut state.hold_next) {
+                println!("holding");
+                let mut line = String::new();
+                io::stdin().read_line(&mut line).unwrap();
+                assert_eq!(line.trim(), "resume");
+            }
             let shm = state.shm.clone();
             if let Some(pane) = state.pane(*role) {
                 let first = pane.painted.is_none();
@@ -233,6 +246,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         shm: globals.bind(&qh, 1..=1, ())?,
         parent: None,
         dialog: None,
+        hold_next: false,
     };
     client.parent = Some(Pane::new(&client, Role::Parent, &qh));
     let stdin = io::stdin();

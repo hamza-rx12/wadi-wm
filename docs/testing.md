@@ -55,7 +55,7 @@ River 0.5.2's Seat.matchPointerBinding checks a live keyboard for modifiers.
 The harness keeps one attached during motion. Verify cumulative motion,
 resize, release, a workspace change and closing a client during resize.
 
-For all optional checks, build the test clients and run
+For the normal integration suite, build the test clients and run
 
 ```sh
 cargo build --release --locked --examples
@@ -80,6 +80,20 @@ by exit and restoration. With `--xdg` the harness also starts a new manager
 with an invalid configuration and stderr connected to Linux's `/dev/full`.
 Configuration fallback, reload, close and shutdown must still work when
 every diagnostic write fails.
+
+### Deliberately delaying a configure
+
+Run `python3 -B scripts/headless.py --late-configure` with the xdg fixture
+built. This optional test **intentionally causes a River configure timeout**.
+The client pauses before acknowledging one resize. While it is paused,
+Wadi must center its previous 320×240 buffer in the new slot. The harness
+checks the exact rectangle at (130, 240), releases the acknowledgement and
+restores the previous slot at (162, 240). It counts two proposals, one per
+resize, and verifies that close still works. River 0.5.2 logged its timeout
+and the check passed. This controlled case demonstrates recovery. It does
+not explain the separate timeouts observed under stress.
+
+### Output and motion checks
 
 Combining `--outputs` and `--xdg` tests a client launched after disabling
 both outputs. The client must acknowledge its first configure while parked.
