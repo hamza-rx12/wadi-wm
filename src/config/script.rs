@@ -92,167 +92,12 @@ pub(super) fn budget(lua: &Lua, blocks: u32) -> Result<()> {
 
 impl Script {
     pub(super) fn parse(path: &Path, source: &str) -> Result<Config> {
-        let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::PACKAGE;
-        let lua = Lua::new_with(libs, LuaOptions::default())?;
-        lua.set_memory_limit(16 * 1024 * 1024)?;
-        lua.load(include_str!("prelude.lua"))
-            .set_name("=wadi prelude")
-            .exec()?;
-        let package: Table = lua.globals().get("package")?;
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let dir = dir
-            .to_str()
-            .ok_or_else(|| Error::runtime("module path must be UTF-8"))?;
-        package.set("path", format!("{dir}/?.lua;{dir}/?/init.lua"))?;
-        package.set("cpath", "")?;
-        let read = lua.create_function(|_, path: String| {
-            Ok(match super::read_source(Path::new(&path)) {
-                Ok(source) => (source, None),
-                Err(e) => (None, Some(format!("{path}: {e}"))),
-            })
-        })?;
-        lua.load(include_str!("loader.lua"))
-            .set_name("=wadi loader")
-            .call::<()>(read)?;
+        let lua = new_vm(path)?;
         let api = lua.create_table()?;
         let mut builder = Builder::default();
-        for (name, action) in [
-            ("focus_left", Action::Navigate(Left)),
-            ("focus_right", Action::Navigate(Right)),
-            ("focus_up", Action::Navigate(Up)),
-            ("focus_down", Action::Navigate(Down)),
-            ("move_left", Action::Shift(Left)),
-            ("move_right", Action::Shift(Right)),
-            ("move_up", Action::Shift(Up)),
-            ("move_down", Action::Shift(Down)),
-            ("stack_left", Action::Stack),
-            ("split_right", Action::Split),
-            ("focus_next_output", Action::NextOutput { carry: false }),
-            ("move_to_next_output", Action::NextOutput { carry: true }),
-            ("move_workspace_to_next_output", Action::TransferWorkspace),
-            ("next_workspace", Action::CycleWorkspace { forward: true }),
-            (
-                "previous_workspace",
-                Action::CycleWorkspace { forward: false },
-            ),
-            ("widen", Action::Resize(Axis::Horizontal, 64)),
-            ("narrow", Action::Resize(Axis::Horizontal, -64)),
-            ("grow", Action::Resize(Axis::Vertical, 64)),
-            ("shrink", Action::Resize(Axis::Vertical, -64)),
-            ("reset_size", Action::ResetSize),
-            ("toggle_floating", Action::ToggleFloating),
-            ("switch_layer", Action::SwitchLayer),
-            ("toggle_fullscreen", Action::Fullscreen),
-            ("close_window", Action::Close),
-            ("stop", Action::Stop),
-            ("reload", Action::Reload),
-        ] {
-            let command = action.clone();
-            let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
-            api.set(name, function.clone())?;
-            builder.builtins.push((function, action));
-        }
-        api.set(
-            "layout",
-            lua.create_function(|lua, table: Table| {
-                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-                builder.config.layout = layout(builder.config.layout, table)?;
-                Ok(())
-            })?,
-        )?;
-        for (name, carry) in [("workspace", false), ("move_to_workspace", true)] {
-            api.set(
-                name,
-                lua.create_function(move |lua, number: u32| {
-                    if number == 0 {
-                        return Err(Error::runtime("workspace numbers start at 1"));
-                    }
-                    enqueue(lua, Action::Workspace { number, carry })
-                })?,
-            )?;
-        }
-        for (name, axis) in [
-            ("column_width", Axis::Horizontal),
-            ("window_height", Axis::Vertical),
-        ] {
-            for field in [name.to_string(), format!("{name}_px")] {
-                api.set(
-                    field.clone(),
-                    lua.create_function(move |lua, value: Value| {
-                        enqueue(lua, Action::SetSize(axis, size(&field, value)?))
-                    })?,
-                )?;
-            }
-        }
-        api.set(
-            "rule",
-            lua.create_function(|lua, table: Table| {
-                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-                if builder.config.rules.len() >= 256 {
-                    return Err(Error::runtime("too many window rules"));
-                }
-                builder.config.rules.push(Rule::parse(table)?);
-                Ok(())
-            })?,
-        )?;
-        api.set(
-            "on",
-            lua.create_function(|lua, (name, handler): (String, Function)| {
-                lua.app_data_mut::<Builder>()
-                    .ok_or_else(load_only)?
-                    .observers
-                    .register(&name, handler)
-            })?,
-        )?;
-        api.set(
-            "focus_window",
-            lua.create_function(|lua, value: Value| match value {
-                Value::Integer(id) if id > 0 => {
-                    enqueue(lua, Action::Focus(wadi::layout::WindowId(id as u64)))
-                }
-                _ => Err(Error::runtime("focus_window expects a positive window ID")),
-            })?,
-        )?;
-        api.set("animation", lua.create_function(animation)?)?;
-        api.set("appearance", lua.create_function(appearance)?)?;
-        api.set("mouse", lua.create_function(mouse)?)?;
-        api.set(
-            "bind",
-            lua.create_function(|lua, (spec, action): (String, Function)| {
-                let key = Key::parse(&spec).map_err(Error::runtime)?;
-                lua.app_data_mut::<Builder>()
-                    .ok_or_else(load_only)?
-                    .bind(key, action)
-            })?,
-        )?;
-        api.set(
-            "unbind",
-            lua.create_function(|lua, spec: String| {
-                let key = Key::parse(&spec).map_err(Error::runtime)?;
-                lua.app_data_mut::<Builder>()
-                    .ok_or_else(load_only)?
-                    .unbind(key);
-                Ok(())
-            })?,
-        )?;
-        api.set(
-            "spawn",
-            lua.create_function(|lua, args: Variadic<String>| {
-                if args.is_empty()
-                    || args[0].is_empty()
-                    || args.len() > 128
-                    || args.iter().any(|a| a.contains('\0') || a.len() > 4096)
-                {
-                    return Err(Error::runtime(
-                        "spawn expects a program and optional arguments",
-                    ));
-                }
-                enqueue(lua, Action::Spawn(args.into_iter().collect()))
-            })?,
-        )?;
+        register_builtins(&lua, &api, &mut builder)?;
+        register_actions(&lua, &api)?;
+        register_settings(&lua, &api)?;
         lua.register_module("wadi", api)?;
         lua.set_app_data(builder);
         budget(&lua, 1000)?;
@@ -281,6 +126,183 @@ impl Script {
         result?;
         Ok(actions)
     }
+}
+
+fn new_vm(path: &Path) -> Result<Lua> {
+    let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::PACKAGE;
+    let lua = Lua::new_with(libs, LuaOptions::default())?;
+    lua.set_memory_limit(16 * 1024 * 1024)?;
+    lua.load(include_str!("prelude.lua"))
+        .set_name("=wadi prelude")
+        .exec()?;
+    let package: Table = lua.globals().get("package")?;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let dir = dir
+        .to_str()
+        .ok_or_else(|| Error::runtime("module path must be UTF-8"))?;
+    package.set("path", format!("{dir}/?.lua;{dir}/?/init.lua"))?;
+    package.set("cpath", "")?;
+    let read = lua.create_function(|_, path: String| {
+        Ok(match super::read_source(Path::new(&path)) {
+            Ok(source) => (source, None),
+            Err(e) => (None, Some(format!("{path}: {e}"))),
+        })
+    })?;
+    lua.load(include_str!("loader.lua"))
+        .set_name("=wadi loader")
+        .call::<()>(read)?;
+    Ok(lua)
+}
+
+// Keep each function identity so bind() can compile a direct reference to
+// an Action and a configuration with only native actions can release its VM.
+fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()> {
+    for (name, action) in [
+        ("focus_left", Action::Navigate(Left)),
+        ("focus_right", Action::Navigate(Right)),
+        ("focus_up", Action::Navigate(Up)),
+        ("focus_down", Action::Navigate(Down)),
+        ("move_left", Action::Shift(Left)),
+        ("move_right", Action::Shift(Right)),
+        ("move_up", Action::Shift(Up)),
+        ("move_down", Action::Shift(Down)),
+        ("stack_left", Action::Stack),
+        ("split_right", Action::Split),
+        ("focus_next_output", Action::NextOutput { carry: false }),
+        ("move_to_next_output", Action::NextOutput { carry: true }),
+        ("move_workspace_to_next_output", Action::TransferWorkspace),
+        ("next_workspace", Action::CycleWorkspace { forward: true }),
+        (
+            "previous_workspace",
+            Action::CycleWorkspace { forward: false },
+        ),
+        ("widen", Action::Resize(Axis::Horizontal, 64)),
+        ("narrow", Action::Resize(Axis::Horizontal, -64)),
+        ("grow", Action::Resize(Axis::Vertical, 64)),
+        ("shrink", Action::Resize(Axis::Vertical, -64)),
+        ("reset_size", Action::ResetSize),
+        ("toggle_floating", Action::ToggleFloating),
+        ("switch_layer", Action::SwitchLayer),
+        ("toggle_fullscreen", Action::Fullscreen),
+        ("close_window", Action::Close),
+        ("stop", Action::Stop),
+        ("reload", Action::Reload),
+    ] {
+        let command = action.clone();
+        let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
+        api.set(name, function.clone())?;
+        builder.builtins.push((function, action));
+    }
+    Ok(())
+}
+
+fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
+    for (name, carry) in [("workspace", false), ("move_to_workspace", true)] {
+        api.set(
+            name,
+            lua.create_function(move |lua, number: u32| {
+                if number == 0 {
+                    return Err(Error::runtime("workspace numbers start at 1"));
+                }
+                enqueue(lua, Action::Workspace { number, carry })
+            })?,
+        )?;
+    }
+    for (name, axis) in [
+        ("column_width", Axis::Horizontal),
+        ("window_height", Axis::Vertical),
+    ] {
+        for field in [name.to_string(), format!("{name}_px")] {
+            api.set(
+                field.clone(),
+                lua.create_function(move |lua, value: Value| {
+                    enqueue(lua, Action::SetSize(axis, size(&field, value)?))
+                })?,
+            )?;
+        }
+    }
+    api.set(
+        "focus_window",
+        lua.create_function(|lua, value: Value| match value {
+            Value::Integer(id) if id > 0 => {
+                enqueue(lua, Action::Focus(wadi::layout::WindowId(id as u64)))
+            }
+            _ => Err(Error::runtime("focus_window expects a positive window ID")),
+        })?,
+    )?;
+    api.set(
+        "spawn",
+        lua.create_function(|lua, args: Variadic<String>| {
+            if args.is_empty()
+                || args[0].is_empty()
+                || args.len() > 128
+                || args.iter().any(|a| a.contains('\0') || a.len() > 4096)
+            {
+                return Err(Error::runtime(
+                    "spawn expects a program and optional arguments",
+                ));
+            }
+            enqueue(lua, Action::Spawn(args.into_iter().collect()))
+        })?,
+    )?;
+    Ok(())
+}
+
+fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
+    api.set(
+        "layout",
+        lua.create_function(|lua, table: Table| {
+            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            builder.config.layout = layout(builder.config.layout, table)?;
+            Ok(())
+        })?,
+    )?;
+    api.set(
+        "rule",
+        lua.create_function(|lua, table: Table| {
+            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            if builder.config.rules.len() >= 256 {
+                return Err(Error::runtime("too many window rules"));
+            }
+            builder.config.rules.push(Rule::parse(table)?);
+            Ok(())
+        })?,
+    )?;
+    api.set(
+        "on",
+        lua.create_function(|lua, (name, handler): (String, Function)| {
+            lua.app_data_mut::<Builder>()
+                .ok_or_else(load_only)?
+                .observers
+                .register(&name, handler)
+        })?,
+    )?;
+    api.set("animation", lua.create_function(animation)?)?;
+    api.set("appearance", lua.create_function(appearance)?)?;
+    api.set("mouse", lua.create_function(mouse)?)?;
+    api.set(
+        "bind",
+        lua.create_function(|lua, (spec, action): (String, Function)| {
+            let key = Key::parse(&spec).map_err(Error::runtime)?;
+            lua.app_data_mut::<Builder>()
+                .ok_or_else(load_only)?
+                .bind(key, action)
+        })?,
+    )?;
+    api.set(
+        "unbind",
+        lua.create_function(|lua, spec: String| {
+            let key = Key::parse(&spec).map_err(Error::runtime)?;
+            lua.app_data_mut::<Builder>()
+                .ok_or_else(load_only)?
+                .unbind(key);
+            Ok(())
+        })?,
+    )?;
+    Ok(())
 }
 
 fn load_only() -> Error {
