@@ -35,6 +35,10 @@ clients, launching wtype to reading the matching render-finish trace took
 6.315 ms median, 8.679 ms p95 and 10.062 ms maximum. Both include subprocess
 startup and trace I/O. The trace records queuing a finish before socket flush.
 These are neither isolated WM handling times nor input-to-photon latency.
+River can issue a render-only sequence before announcing the desktop. The
+original startup sample used the first render trace, so it can precede
+management of the outputs and seat. The script now waits for their first
+management transaction and the following render.
 
 | Idle workload, tracing off | Seconds | CPU ticks at 100 Hz | Voluntary / involuntary switches | RSS / PSS (KiB) |
 |---|---:|---:|---:|---:|
@@ -53,6 +57,40 @@ does not establish refresh synchronization. Before enabling by default,
 measure presentation intervals on real displays, collect longer idle
 samples on battery and investigate allocations with heaptrack. Use perf
 stat or perf record on a controlled workload if CPU samples regress.
+
+## Timing a bound key
+
+The measurement script now runs the same 100 focus changes twice, first
+with full tracing and then with `WADI_TRACE=timing`. Both passes check the
+expected focus ID at every step. In timing mode the first accepted XKB
+press after startup in each management batch starts a monotonic clock.
+Wadi samples it after queuing `manage_finish` and again after queuing the
+corresponding `render_finish`. Only then does it print both intervals.
+Releases and additional render-only sequences do not generate samples.
+
+The first interval includes action execution, layout and queuing management
+requests. The second also includes the trip through River, client configure
+handling when needed, scheduling delays and queuing presentation requests.
+Neither includes physical input, time before dispatch, flushing the final
+request or actual display presentation. Trace I/O can affect subsequent
+work. Use the external measurement separately to include launching wtype
+and reading the trace. The two passes run at different times.
+
+Three repetitions on 2026-12-20, using the same machine and headless
+setup with the timing instrumentation added to 7fbaf2b, gave the following
+intervals. Each cell lists median, 95th percentile and maximum for the run.
+
+| Run | Dispatch to manage finish (µs) | Dispatch to render finish (ms) | wtype launch to render trace (ms) |
+|---|---:|---:|---:|
+| 1 | 7.004 / 22.002 / 54.432 | 1.792 / 3.785 / 6.604 | 6.319 / 8.732 / 10.103 |
+| 2 | 10.054 / 45.405 / 87.373 | 1.996 / 4.079 / 5.913 | 6.499 / 8.537 / 10.810 |
+| 3 | 7.799 / 22.673 / 256.700 | 1.837 / 4.021 / 5.475 | 5.704 / 8.688 / 10.547 |
+
+Startup through the first managed render trace took 2.177, 2.013 and
+2.383 ms respectively (medians of ten). All six five-second idle samples,
+empty and with three terminals, recorded zero CPU ticks and zero context
+switches. Three-terminal RSS ranged from 3,664 to 3,736 KiB and PSS from
+1,256 to 1,286 KiB. These are short samples with no power measurement.
 
 ## Allocation profile
 

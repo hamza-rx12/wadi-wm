@@ -58,10 +58,49 @@ struct State {
     redraw: bool,
     deadline: Option<Instant>,
     trace_motion_start: Option<Instant>,
+    timing: KeyTiming,
     locked: bool,
     stopping: bool,
     result: Option<Result<(), &'static str>>,
     trace: bool,
+}
+
+// Measure from the first bound press in a batch. Avoid writing any trace
+// output between dispatch and queuing both finishes.
+#[derive(Default)]
+enum KeyTiming {
+    #[default]
+    Disabled,
+    Starting,
+    Ready,
+    Pressed(Instant),
+    Managed(Instant, Duration),
+}
+
+impl KeyTiming {
+    fn manage_finished(&mut self, focus: Option<WindowId>) {
+        match *self {
+            // A render-only sequence can precede the first manage_start.
+            Self::Starting => {
+                diagnostic!("timing ready focus={focus:?}");
+                *self = Self::Ready;
+            }
+            Self::Pressed(start) => *self = Self::Managed(start, start.elapsed()),
+            _ => {}
+        }
+    }
+
+    fn render_finished(&mut self, focus: Option<WindowId>) {
+        if let Self::Managed(pressed, managed) = *self {
+            let rendered = pressed.elapsed();
+            diagnostic!(
+                "key timing focus={focus:?} manage_ns={} render_ns={}",
+                managed.as_nanos(),
+                rendered.as_nanos()
+            );
+            *self = Self::Ready;
+        }
+    }
 }
 
 struct Output {
@@ -211,6 +250,7 @@ impl State {
             );
         }
         manager.manage_finish();
+        self.timing.manage_finished(self.keyboard_focus);
     }
 
     fn render(&mut self, manager: &Manager) {
@@ -221,6 +261,7 @@ impl State {
             self.present();
         }
         manager.render_finish();
+        self.timing.render_finished(self.keyboard_focus);
         if self.trace {
             diagnostic!("render finished redraw={redraw}");
         }
@@ -329,11 +370,17 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
     });
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 3..=6, ())?;
+    let trace = std::env::var_os("WADI_TRACE");
     let mut state = State {
         config,
         xkb: globals.bind(&qh, 1..=3, ()).ok(),
         layer: globals.bind(&qh, 1..=1, ()).ok(),
-        trace: std::env::var_os("WADI_TRACE").is_some_and(|value| value == "1"),
+        trace: trace.as_deref().is_some_and(|value| value == "1"),
+        timing: if trace.is_some_and(|value| value == "timing") {
+            KeyTiming::Starting
+        } else {
+            KeyTiming::Disabled
+        },
         ..State::default()
     };
     if state.xkb.is_none() {

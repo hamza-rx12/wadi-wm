@@ -53,7 +53,8 @@ river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 | Super+Shift+Escape | Stop Wadi, leaving River and its applications running |
 
 Click to focus. Your outer WM may intercept shortcuts. Set `WADI_TRACE=1` for
-transaction diagnostics. Other values leave tracing off. Wadi omits launch
+transaction diagnostics or `WADI_TRACE=timing` for [bound key timings](docs/performance.md).
+Other values leave tracing off. Wadi omits launch
 arguments from action traces. Lua errors and child processes can still print
 private data. This development build shares focus between seats.
 Use it in a disposable session.

@@ -326,6 +326,9 @@ impl Dispatch<RiverXkbBindingV1, Key> for State {
             && !state.locked
             && let Some(action) = state.config.keys.get(key)
         {
+            if matches!(state.timing, KeyTiming::Ready) {
+                state.timing = KeyTiming::Pressed(Instant::now());
+            }
             state.pending.push_back(action.clone());
         }
     }
