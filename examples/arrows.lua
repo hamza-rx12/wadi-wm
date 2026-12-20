@@ -14,6 +14,10 @@ wadi.bind("Super+R", wadi.next_column_width)
 wadi.bind("Super+Shift+R", wadi.previous_column_width)
 wadi.bind("Super+Ctrl+R", wadi.reload)
 
+-- Join the neighboring column or split the selected row out of a stack.
+wadi.bind("Super+bracketleft", wadi.stack_or_split_left)
+wadi.bind("Super+bracketright", wadi.stack_or_split_right)
+
 -- Focus across columns and up or down through workspaces.
 wadi.bind("Super+Ctrl+Left", wadi.focus_left)
 wadi.bind("Super+Ctrl+Right", wadi.focus_right)

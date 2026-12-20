@@ -169,6 +169,42 @@ fn stacks_remember_focus_and_share_remainder_without_drift() {
 }
 
 #[test]
+fn joining_and_leaving_a_stack_works_on_either_side_and_keeps_focus() {
+    let mut ws = Workspace::default();
+    assert!(!ws.stack_or_split(Right));
+    for id in 1..=4 {
+        ws.insert(Id(id));
+    }
+    assert!(!ws.stack_or_split(Right));
+    assert!(ws.stack_left());
+    assert!(ws.navigate(Up));
+    assert!(ws.navigate(Left));
+    assert_eq!(ws.focused(), Some(Id(2)));
+    assert!(ws.stack_or_split(Right));
+    assert_eq!(ws.focused(), Some(Id(2)));
+    assert_eq!(
+        ws.windows().collect::<Vec<_>>(),
+        [Id(1), Id(3), Id(2), Id(4)]
+    );
+    assert!(!ws.stack_or_split(Up));
+    assert!(ws.stack_or_split(Left));
+    assert_eq!(ws.focused(), Some(Id(2)));
+    assert_eq!(
+        ws.windows().collect::<Vec<_>>(),
+        [Id(1), Id(2), Id(3), Id(4)]
+    );
+    assert!(!ws.navigate(Down));
+    assert!(ws.stack_or_split(Left));
+    assert_eq!(ws.focused(), Some(Id(2)));
+    assert!(ws.stack_or_split(Right));
+    assert_eq!(ws.focused(), Some(Id(2)));
+    assert!(!ws.navigate(Up));
+    assert!(ws.navigate(Left));
+    assert!(!ws.stack_or_split(Left));
+    assert_eq!(ws.focused(), Some(Id(1)));
+}
+
+#[test]
 fn wide_virtual_coordinates_never_wrap_or_leak() {
     let mut ws = Workspace::default();
     for id in 0..10 {
@@ -222,7 +258,10 @@ fn generated_transitions_preserve_membership_focus_and_geometry() {
                 10 => {
                     ws.set_width(Some(Size::Pixels(state as i32)));
                 }
-                11..=12 => {
+                11 => {
+                    ws.stack_or_split(dir);
+                }
+                12 => {
                     ws.shift(dir);
                 }
                 _ => {

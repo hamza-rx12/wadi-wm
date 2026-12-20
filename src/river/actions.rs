@@ -102,6 +102,7 @@ impl State {
                 Action::Shift(dir) => self.shift(dir),
                 Action::Stack => self.desktop.stack_left(),
                 Action::Split => self.desktop.split_right(),
+                Action::StackOrSplit(side) => self.desktop.stack_or_split(side),
                 Action::Workspace { number, carry } => self.desktop.select(number, carry),
                 Action::CycleWorkspace { forward } => self.desktop.cycle_workspace(forward),
                 Action::StepWorkspace { step, carry } => self.desktop.step_workspace(step, carry),

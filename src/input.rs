@@ -18,6 +18,7 @@ pub enum Action {
     Shift(Direction),
     Stack,
     Split,
+    StackOrSplit(Direction),
     Workspace { number: u32, carry: bool },
     CycleWorkspace { forward: bool },
     StepWorkspace { step: WorkspaceStep, carry: bool },

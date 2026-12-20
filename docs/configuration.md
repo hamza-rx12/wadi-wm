@@ -142,6 +142,13 @@ Within a callback use `wadi.column_width(0.67)` or `wadi.window_height(0.4)`
 for a ratio. The corresponding column_width_px and window_height_px take
 1–65535 logical pixels including the border.
 
+For a matching pair of join and split keys, bind `stack_or_split_left` and
+`stack_or_split_right`. A lone tile joins the adjacent column on that side.
+A stacked tile splits into a new column on that side, even at the edge.
+The [arrow example](../examples/arrows.lua) uses Super+[ and Super+] with
+the XKB key names `bracketleft` and `bracketright`. These follow the active
+keyboard layout. Pick different symbols if brackets need extra modifiers.
+
 Bind `next_column_width` and `previous_column_width` to step through the
 presets in either direction. Wadi compares the current column's outer
 width with the resolved presets. It skips equal sizes, wraps at each end

@@ -7,6 +7,11 @@ at the end. A new window opens immediately to the right. Horizontal moves
 exchange columns and vertical moves reorder the stack. Stacking transfers
 the focused row to its left neighbor and keeps its height preference.
 Splitting gives that row a new column with default dimensions.
+With the optional paired shortcuts, a single tile joins below the selected
+row of the requested neighbor. If there is no neighbor the tile stays put.
+A tile in a stack splits out on the requested side. In both cases the same
+window keeps focus. Each command runs to completion before layout, so
+intermediate changes in column order never reach River.
 
 Arrange uses logical pixels. Subtract margins, then resolve widths. A ratio
 of 500 thousandths allocates half of (usable width + gap), rounded down,

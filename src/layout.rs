@@ -193,6 +193,24 @@ impl Workspace {
         self.insert(id)
     }
 
+    /// A lone tile joins the neighboring column. A stacked tile becomes
+    /// its own column on the requested side. Both operations retain focus.
+    pub fn stack_or_split(&mut self, side: Direction) -> bool {
+        use Direction::*;
+        let Some(column) = self.columns.get(self.active) else {
+            return false;
+        };
+        // Moving a single-row column across its neighbor first lets either
+        // direction use the same insertion and row selection rules.
+        match (side, column.rows.len() == 1) {
+            (Left, true) => self.stack_left(),
+            (Right, true) => self.shift(Right) && self.stack_left(),
+            (Left, false) => self.split_right() && self.shift(Left),
+            (Right, false) => self.split_right(),
+            (Up | Down, _) => false,
+        }
+    }
+
     pub fn set_height(&mut self, height: Option<Size>) -> bool {
         let Some(col) = self.columns.get_mut(self.active) else {
             return false;

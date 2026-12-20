@@ -185,6 +185,8 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
     for (name, action) in [
         ("stack_left", Action::Stack),
         ("split_right", Action::Split),
+        ("stack_or_split_left", Action::StackOrSplit(Left)),
+        ("stack_or_split_right", Action::StackOrSplit(Right)),
         ("focus_next_output", Action::NextOutput(Focus)),
         ("move_to_next_output", Action::NextOutput(MoveWindow)),
         (

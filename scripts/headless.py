@@ -177,6 +177,8 @@ class Session:
         self.config.write_text(example.read_text())
         self.expect("configuration reloaded", self.key("r", shift=True))
         self.expect("focus=Some(WindowId(2))", self.key("Left", ctrl=True))
+        self.expect("propose WindowId(2) 621x341", self.key("bracketright"))
+        self.expect("propose WindowId(2) 621x696", self.key("bracketleft"))
         self.expect("focus=Some(WindowId(3))", self.key("Right", ctrl=True))
         self.expect("propose WindowId(3) 748x696", self.key("r"))
         self.expect("propose WindowId(3) 557x696", self.key("r", shift=True))

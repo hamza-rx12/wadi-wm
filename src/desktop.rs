@@ -340,6 +340,11 @@ impl Desktop {
             .selected_tiles()
             .is_some_and(Workspace::split_right)
     }
+    pub fn stack_or_split(&mut self, side: Direction) -> bool {
+        self.current()
+            .selected_tiles()
+            .is_some_and(|tiles| tiles.stack_or_split(side))
+    }
     pub fn set_height(&mut self, height: Option<Size>) -> bool {
         self.current().set_height(height)
     }
