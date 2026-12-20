@@ -34,7 +34,8 @@ untouched. No user configuration is required. Wadi reads
 `$XDG_CONFIG_HOME/wadi/init.lua`, defaulting to `~/.config/wadi/init.lua`.
 See the [example](examples/init.lua) and [Lua reference](docs/configuration.md).
 For centered columns and vertical navigation with Super+Ctrl+arrows, try
-the [alternate configuration](examples/arrows.lua).
+the [alternate configuration](examples/arrows.lua). It uses Super+R and
+Super+Shift+R to cycle column widths and Super+Ctrl+R to reload.
 
 ## Try it
 

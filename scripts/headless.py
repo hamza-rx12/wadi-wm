@@ -175,6 +175,10 @@ class Session:
         self.expect("configuration reloaded", self.key("r", shift=True))
         self.expect("focus=Some(WindowId(2))", self.key("Left", ctrl=True))
         self.expect("focus=Some(WindowId(3))", self.key("Right", ctrl=True))
+        self.expect("propose WindowId(3) 748x696", self.key("r"))
+        self.expect("propose WindowId(3) 557x696", self.key("r", shift=True))
+        self.expect("propose WindowId(3) 1256x696", self.key("r", shift=True))
+        self.expect("propose WindowId(3) 557x696", self.key("r"))
         for _ in range(2):
             self.expect(
                 "focus=None output=Some(OutputId(1)) workspace=2",
@@ -184,11 +188,13 @@ class Session:
         self.expect("focus=Some(WindowId(3))", self.key("Up", ctrl=True))
         self.expect("workspace=2", self.key("Down", shift=True, ctrl=True))
         self.check_view([3])
+        self.expect("propose WindowId(3) 748x696", self.key("r"))
         self.expect("workspace=1", self.key("Up", shift=True, ctrl=True))
+        self.expect("propose WindowId(3) 621x696", self.key("0"))
         self.config.unlink()
-        self.expect("configuration reloaded", self.key("r", shift=True))
+        self.expect("configuration reloaded", self.key("r", ctrl=True))
         self.check_view([2, 3])
-        print("arrow example, one empty workspace and moving a window passed")
+        print("arrow example, width presets and vertical workspace movement passed")
 
     def motion(self):
         self.config.write_text("""

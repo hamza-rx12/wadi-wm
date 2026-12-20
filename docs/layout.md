@@ -40,6 +40,13 @@ row has a fixed preference, unused space stays below the stack. Width and
 height include borders. Super+0 returns to the configured width and automatic
 height.
 
+Width presets use the same margin and gap calculation as arrangement. Compare
+the current slot including both borders with the preset widths in logical
+pixels. A drag, keyboard resize or transfer changes that starting point.
+There is no separate preset index to keep in sync. If multiple ratios resolve
+to one pixel width, a single step skips them. The selected preference remains
+a ratio for future output changes.
+
 Carrying a tile between workspaces or outputs preserves the source column's
 width preference and the row's own height preference. The new column resolves
 ratios against the destination work area. A pixel preference can shrink to

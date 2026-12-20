@@ -38,6 +38,17 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    /// Return the outer margin, usable strip width and inter-column gap for
+    /// a nonempty area. The same rounding applies to layout and preset steps.
+    fn strip(self, area: Rect) -> (i64, i64, i64) {
+        let margin = i64::from(self.margin.clamp(0, (area.width.min(area.height) - 1) / 2));
+        let width = i64::from(area.width) - 2 * margin;
+        let gap = i64::from(self.gap.max(0)).min(width - 1);
+        (margin, width, gap)
+    }
+}
+
 /// Global logical coordinates, except when explicitly used for a local clip.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rect {
@@ -97,6 +108,29 @@ pub struct Frame {
 }
 
 impl Slot {
+    /// Step to a wider or narrower column, wrapping at the ends. Presets
+    /// are increasing ratios in thousandths. Compare resolved slot widths
+    /// so manual resizes and client size rounding need no separate cursor.
+    pub fn width_preset(self, options: Options, presets: &[u16], forward: bool) -> Option<Size> {
+        if self.floating {
+            return None;
+        }
+        let (_, width, gap) = options.strip(self.area);
+        let outer = i64::from(self.width) + 2 * i64::from(self.border);
+        let resolve = |&ratio: &u16| Size::Ratio(ratio).resolve(width, gap);
+        let index = if forward {
+            presets.partition_point(|ratio| resolve(ratio) <= outer)
+        } else {
+            presets.partition_point(|ratio| resolve(ratio) < outer)
+        };
+        let target = if forward {
+            presets.get(index).or_else(|| presets.first())
+        } else {
+            presets[..index].last().or_else(|| presets.last())
+        }?;
+        (resolve(target) != outer).then_some(Size::Ratio(*target))
+    }
+
     pub(crate) fn floating(id: WindowId, area: Rect, rect: Rect, border: i32) -> Self {
         let border = border.clamp(0, (rect.width.min(rect.height) - 1) / 2);
         Self {
@@ -168,15 +202,8 @@ impl Workspace {
         if area.width <= 0 || area.height <= 0 || self.columns.is_empty() {
             return;
         }
-        let margin = i64::from(
-            options
-                .margin
-                .max(0)
-                .min((area.width.min(area.height) - 1) / 2),
-        );
-        let width = i64::from(area.width) - 2 * margin;
+        let (margin, width, gap) = options.strip(area);
         let height = i64::from(area.height) - 2 * margin;
-        let gap = i64::from(options.gap.max(0)).min(width - 1);
         let resolve = |size: Option<Size>| size.unwrap_or(options.width).resolve(width, gap);
         let mut total = 0;
         let mut left = 0;

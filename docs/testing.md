@@ -22,9 +22,10 @@ windows alive. A Super+Return launch must close and be reaped. SIGTERM must exit
 live negotiation and sequencing. It does not cover DRM, a physical keyboard,
 authentication, mixed-DPI hardware, Xwayland or power consumption.
 
-The script loads [the arrow example](../examples/arrows.lua), checks that
-two Down presses stop at the same empty workspace, then moves a terminal
-there and back. It also loads a temporary Lua module, checks an applied
+The script loads [the arrow example](../examples/arrows.lua), checks width
+presets in both directions and verifies that two Down presses stop at the
+same empty workspace. It moves a terminal there and back, then tests the
+remapped reload key. It also loads a temporary Lua module, checks an applied
 width and verifies callback failure isolation. It replaces the module with
 a named pipe and checks that the failed reload keeps the original shortcut
 working. It then rejects an invalid SIGHUP reload. It matches a

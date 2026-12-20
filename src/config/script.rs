@@ -1,7 +1,7 @@
 use super::{
     Action, Config, Key,
     events::Observers,
-    rules::{Rule, size, workspace_number},
+    rules::{Rule, ratio, size, workspace_number},
 };
 use crate::input::Axis;
 use mlua::{
@@ -9,7 +9,7 @@ use mlua::{
     VmState, chunk::ChunkMode,
 };
 use std::{cell::Cell, collections::BTreeMap, path::Path};
-use wadi::layout::{Direction::*, Options};
+use wadi::layout::Direction::*;
 
 pub(super) struct Script {
     pub(super) lua: Lua,
@@ -210,6 +210,11 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         ),
         ("widen", Action::Resize(Axis::Horizontal, 64)),
         ("narrow", Action::Resize(Axis::Horizontal, -64)),
+        ("next_column_width", Action::CycleWidth { forward: true }),
+        (
+            "previous_column_width",
+            Action::CycleWidth { forward: false },
+        ),
         ("grow", Action::Resize(Axis::Vertical, 64)),
         ("shrink", Action::Resize(Axis::Vertical, -64)),
         ("reset_size", Action::ResetSize),
@@ -301,8 +306,7 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
         "layout",
         lua.create_function(|lua, table: Table| {
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            builder.config.layout = layout(builder.config.layout, table)?;
-            Ok(())
+            layout(&mut builder.config, table)
         })?,
     )?;
     api.set(
@@ -365,7 +369,42 @@ fn enqueue(lua: &Lua, action: Action) -> Result<()> {
     Ok(())
 }
 
-fn layout(mut options: Options, table: Table) -> Result<Options> {
+fn column_widths(value: Value) -> Result<Vec<u16>> {
+    let invalid = || Error::runtime("layout.column_widths expects an array of 1 to 64 ratios");
+    let Value::Table(table) = value else {
+        return Err(invalid());
+    };
+    let len = table.raw_len();
+    if !(1..=64).contains(&len) {
+        return Err(invalid());
+    }
+    // Lua's length operator can skip holes. Check all keys and use zero
+    // (outside the accepted ratio range) to detect missing entries.
+    let mut widths = vec![0; len];
+    for pair in table.pairs::<Value, Value>() {
+        let (key, value) = pair?;
+        let Value::Integer(i) = key else {
+            return Err(invalid());
+        };
+        if !(1..=len as i64).contains(&i) {
+            return Err(invalid());
+        }
+        widths[i as usize - 1] = ratio(&format!("layout.column_widths[{i}]"), value)?;
+    }
+    if widths.contains(&0) {
+        return Err(invalid());
+    }
+    if !widths.is_sorted_by(|a, b| a < b) {
+        return Err(Error::runtime(
+            "layout.column_widths must increase strictly after rounding to thousandths",
+        ));
+    }
+    Ok(widths)
+}
+
+fn layout(config: &mut Config, table: Table) -> Result<()> {
+    let mut options = config.layout;
+    let mut presets = None;
     let mut width_set = false;
     for pair in table.pairs::<String, Value>() {
         let (name, value) = pair?;
@@ -379,6 +418,7 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
             "gaps" => options.gap = pixels(4096)?,
             "margin" => options.margin = pixels(4096)?,
             "border" => options.border = pixels(256)?,
+            "column_widths" => presets = Some(column_widths(value)?),
             "center_focused_column" => match value {
                 Value::Boolean(enabled) => options.center = enabled,
                 _ => {
@@ -399,7 +439,11 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
             _ => return Err(Error::runtime(format!("unknown layout option {name:?}"))),
         }
     }
-    Ok(options)
+    config.layout = options;
+    if let Some(widths) = presets {
+        config.column_widths = widths;
+    }
+    Ok(())
 }
 
 fn appearance(lua: &Lua, table: Table) -> Result<()> {

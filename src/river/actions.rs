@@ -91,6 +91,12 @@ impl State {
                 Action::NextOutput { carry } => self.desktop.next_output(carry),
                 Action::TransferWorkspace => self.desktop.transfer_workspace(),
                 Action::Resize(axis, delta) => self.resize(axis, delta),
+                Action::CycleWidth { forward } => self
+                    .selected_slot()
+                    .and_then(|slot| {
+                        slot.width_preset(self.config.layout, &self.config.column_widths, forward)
+                    })
+                    .is_some_and(|width| self.desktop.set_width(Some(width))),
                 Action::SetSize(axis, size) => self.set_size(axis, size),
                 Action::ResetSize => self.desktop.set_width(None) | self.desktop.set_height(None),
                 Action::ToggleFloating => self.drag.is_none() && self.desktop.toggle_floating(),

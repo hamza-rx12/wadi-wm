@@ -38,6 +38,10 @@ catches a setting error with `pcall`, the previous values stay in place.
   `default_column_width` takes 0.001–1, rounded to thousandths, default 0.5.
   Alternatively set `column_width_px` to 1–65535. Set the boolean
   `center_focused_column` to true for centering. It defaults to false.
+- `wadi.layout { column_widths = { 0.45, 0.6, 0.75, 0.9, 1 } }` sets the
+  width presets. Supply 1–64 ratios in increasing order, each distinct
+  after rounding to thousandths. The defaults are 0.333, 0.5, 0.667 and 1.
+  This list leaves the initial column width unchanged.
 - `wadi.appearance { focused_border = "#70CAC0", inactive_border = "#404650" }`
   sets the two border colors. The example shows the defaults. Both accept
   opaque `#RRGGBB`. Set `wadi.layout { border = 0 }` to hide borders.
@@ -129,6 +133,14 @@ Bind widen, narrow, grow, shrink and reset_size for keyboard resizing.
 Within a callback use `wadi.column_width(0.67)` or `wadi.window_height(0.4)`
 for a ratio. The corresponding column_width_px and window_height_px take
 1–65535 logical pixels including the border.
+
+Bind `next_column_width` and `previous_column_width` to step through the
+presets in either direction. Wadi compares the current column's outer
+width with the resolved presets. It skips equal sizes, wraps at each end
+and leaves floating windows alone. [The arrow example](../examples/arrows.lua)
+uses Super+R and Super+Shift+R for widths and moves reload to Super+Ctrl+R.
+With the initial half-width, stepping forward selects 60% and stepping
+backward from there selects 45%. Super+0 resets the column and row.
 
 The toggle_floating and switch_layer actions change window mode and layer
 focus respectively. Sizing and movement act on the selected layer.

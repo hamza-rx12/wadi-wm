@@ -80,6 +80,38 @@ fn two_half_widths_fit_and_focus_reveals_the_third() {
 }
 
 #[test]
+fn column_presets_follow_current_outer_width_and_wrap_at_either_end() {
+    let mut ws = Workspace::default();
+    ws.insert(Id(1));
+    ws.insert(Id(2));
+    ws.stack_left();
+    ws.set_height(Some(Size::Pixels(1)));
+    let options = Options::default();
+    let steps = [450, 600, 750, 900, 1000];
+    let step = |ws: &mut Workspace, forward| {
+        let slots = arrange(ws, AREA, options);
+        assert_ne!(slots[0].border, slots[1].border);
+        let next = slots[0].width_preset(options, &steps, forward);
+        assert_eq!(next, slots[1].width_preset(options, &steps, forward));
+        ws.set_width(next);
+        next
+    };
+    for ratio in [600, 750, 900, 1000, 450, 600] {
+        assert_eq!(step(&mut ws, true), Some(Size::Ratio(ratio)));
+    }
+    for ratio in [450, 1000, 900] {
+        assert_eq!(step(&mut ws, false), Some(Size::Ratio(ratio)));
+    }
+    ws.set_width(Some(Size::Pixels(590)));
+    assert_eq!(step(&mut ws, true), Some(Size::Ratio(750)));
+    ws.set_width(Some(Size::Pixels(590)));
+    assert_eq!(step(&mut ws, false), Some(Size::Ratio(600)));
+    let tiny = arrange(&mut ws, Rect { width: 1, ..AREA }, options)[0];
+    assert_eq!(tiny.width_preset(options, &steps, true), None);
+    assert_eq!(tiny.width_preset(options, &[], false), None);
+}
+
+#[test]
 fn center_clips_partial_neighbors_and_respects_actual_dimensions() {
     let mut ws = Workspace::default();
     for i in 1..=3 {

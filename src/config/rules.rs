@@ -99,6 +99,10 @@ pub(super) fn size(field: &str, value: Value) -> Result<Size> {
             ))),
         };
     }
+    ratio(field, value).map(Size::Ratio)
+}
+
+pub(super) fn ratio(field: &str, value: Value) -> Result<u16> {
     let ratio = match value {
         Value::Integer(n) => n as f64,
         Value::Number(n) => n,
@@ -107,5 +111,5 @@ pub(super) fn size(field: &str, value: Value) -> Result<Size> {
     if !(0.001..=1.0).contains(&ratio) {
         return Err(Error::runtime(format!("{field} must be in 0.001..=1")));
     }
-    Ok(Size::Ratio((ratio * 1000.0).round() as u16))
+    Ok((ratio * 1000.0).round() as u16)
 }

@@ -3,10 +3,16 @@ local wadi = require("wadi")
 
 wadi.layout {
     center_focused_column = true,
+    column_widths = { 0.45, 0.60, 0.75, 0.90, 1.0 },
 }
 
 wadi.bind("Super+T", function() wadi.spawn("foot") end)
 wadi.bind("Super+W", wadi.toggle_floating)
+
+-- Keep both directions next to each other and give reload its own key.
+wadi.bind("Super+R", wadi.next_column_width)
+wadi.bind("Super+Shift+R", wadi.previous_column_width)
+wadi.bind("Super+Ctrl+R", wadi.reload)
 
 -- Focus across columns and up or down through workspaces.
 wadi.bind("Super+Ctrl+Left", wadi.focus_left)

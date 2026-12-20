@@ -18,6 +18,7 @@ use wadi::layout::Options;
 
 pub struct Config {
     pub layout: Options,
+    pub column_widths: Vec<u16>,
     pub focused_border: [u8; 3],
     pub inactive_border: [u8; 3],
     pub animation: wadi::layout::motion::Animation,
@@ -55,6 +56,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             layout: Options::default(),
+            column_widths: vec![333, 500, 667, 1000],
             focused_border: [0x70, 0xca, 0xc0],
             inactive_border: [0x40, 0x46, 0x50],
             animation: Default::default(),
@@ -269,6 +271,42 @@ mod tests {
                 Action::Spawn(vec!["foot".into(), "-T".into(), "two words".into()])
             ]
         );
+    }
+
+    #[test]
+    fn column_presets_are_validated_and_dispatched_without_lua() {
+        let cfg = parse(
+            "w.layout {column_widths={0.3333,0.5,1}}
+             w.layout {margin=0}
+             w.bind('Super+R', w.next_column_width)
+             w.bind('Super+Shift+R', w.previous_column_width)",
+        )
+        .unwrap();
+        assert_eq!(cfg.column_widths, [333, 500, 1000]);
+        for (key, forward) in [("Super+R", true), ("Super+Shift+R", false)] {
+            assert_eq!(
+                cfg.keys[&Key::parse(key).unwrap()],
+                Action::CycleWidth { forward }
+            );
+        }
+        assert!(cfg.script.is_none());
+        for value in [
+            "1",
+            "{}",
+            "{0.5,0.4}",
+            "{0.5,0.5001}",
+            "{0}",
+            "{1.1}",
+            "{0/0}",
+            "{'0.5'}",
+            "{[0]=0.25,0.5}",
+            "{0.2,[3]=0.5}",
+            "{0.5,foo=0.7}",
+            "(function() local t={} for i=1,65 do t[i]=i/100 end return t end)()",
+        ] {
+            let source = format!("w.layout {{column_widths={value}}}");
+            assert!(parse(&source).is_err(), "{source}");
+        }
     }
 
     #[test]

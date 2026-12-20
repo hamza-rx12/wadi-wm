@@ -24,6 +24,7 @@ pub enum Action {
     NextOutput { carry: bool },
     TransferWorkspace,
     Resize(Axis, i32),
+    CycleWidth { forward: bool },
     SetSize(Axis, Size),
     ResetSize,
     ToggleFloating,
