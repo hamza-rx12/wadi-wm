@@ -240,6 +240,8 @@ impl Desktop {
         false
     }
 
+    /// Select a positive workspace number on the active output. Carrying
+    /// follows the focused window and fails if there is no selection.
     pub fn select(&mut self, number: u32, carry: bool) -> bool {
         if number == 0 || number == self.number() {
             return false;
@@ -294,6 +296,8 @@ impl Desktop {
         self.switch_to(index, self.screens[index].number, carry)
     }
 
+    /// Move the whole visible workspace to the next output. Its number may
+    /// change on collision, but column order, focus and viewport travel together.
     pub fn transfer_workspace(&mut self) -> bool {
         if self.screens.len() == 1 || self.focused().is_none() {
             return false;
@@ -342,6 +346,8 @@ impl Desktop {
         self.current().set_width(width)
     }
 
+    /// Emit slots for one output's selected workspace. The caller supplies
+    /// the global logical work area after any panel reservations.
     pub fn arrange(
         &mut self,
         output: OutputId,

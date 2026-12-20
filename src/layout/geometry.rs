@@ -70,6 +70,8 @@ impl Rect {
     }
 }
 
+/// A target for a single window in an arranged workspace. Width and height
+/// are the proposed content size. Call [Slot::frame] with the client's reply.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Slot {
     pub id: WindowId,
@@ -83,6 +85,8 @@ pub struct Slot {
     pub(super) area: Rect,
 }
 
+/// One visible placement. The origin is global. The clip is relative to the
+/// content origin, so its left and top can be negative to include a border.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame {
     pub x: i32,
