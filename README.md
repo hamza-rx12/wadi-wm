@@ -6,6 +6,11 @@ opening a third window moves the first out of view. Move focus left to
 bring it back. Stack windows vertically, float a dialog or move a whole
 workspace to another output.
 
+![Four Foot terminals on River with the left column focused and two terminals stacked in the middle](docs/images/scroll-left.png)
+
+Press Super+L twice to [reveal the right column](docs/images/scroll-right.png).
+Both captures come from the [same headless River session](docs/layout.md#try-the-layout-in-the-screenshots).
+
 **Development build.** Wadi has managed real Wayland applications in private
 River 0.5.2 sessions. Use a disposable session while hardware, suspend and
 long-running application tests remain open. See [known issues](docs/roadmap.md)

@@ -60,3 +60,22 @@ was hidden. By default a child floats and a top-level window tiles. An explicit
 workspace or mode overrides the corresponding default. The new window takes
 focus. Closing a focused child returns focus to its parent only if the parent
 still belongs to the selected workspace. Missing parents are harmless.
+
+## Try the layout in the screenshots
+
+The [left](images/scroll-left.png) and [right](images/scroll-right.png)
+views show one 1280×720 output. The first terminal displays the example
+config. The session itself used these rules to mix fixed and relative sizes.
+
+```lua
+local wadi = require("wadi")
+wadi.layout { gaps = 12, margin = 14, default_column_width = 0.45 }
+wadi.rule { app_id = "config", width_px = 620 }
+wadi.rule { app_id = "probe", width_px = 460 }
+```
+
+In a disposable River session, open `foot -a config`, then `foot -a probe`,
+then another Foot window. Press Super+Comma to stack the third below the
+second. Open one more window. Press Super+H twice, then Super+L twice.
+Watch the border follow focus and the middle stack move as a unit. The
+terminal backgrounds and text come from Foot and the programs inside it.

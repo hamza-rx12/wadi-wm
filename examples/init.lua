@@ -8,11 +8,18 @@ wadi.layout {
     center_focused_column = true,
 }
 
-wadi.animation { enabled = false, duration = 180, easing = "ease_out_cubic" }
-wadi.appearance { focused_border = "#70CAC0", inactive_border = "#404650" }
+wadi.animation {
+    enabled = false, duration = 180, easing = "ease_out_cubic",
+}
+wadi.appearance {
+    focused_border = "#70CAC0", inactive_border = "#404650",
+}
 
 -- Try opening a scratch terminal with foot -a wadi-scratch
-wadi.rule { app_id = "wadi-scratch", floating = true, width = 0.55, height_px = 420 }
+wadi.rule {
+    app_id = "wadi-scratch", floating = true,
+    width = 0.55, height_px = 420,
+}
 
 wadi.bind("Super+H", wadi.focus_left)
 wadi.bind("Super+L", wadi.focus_right)
