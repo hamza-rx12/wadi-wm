@@ -129,6 +129,37 @@ impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.deadline = None;
         let before = self.desktop.focused();
+        self.place_new_windows();
+        let stable_layout = !self.dirty
+            && self.replacement.is_none()
+            && self.drag.is_none()
+            && self.drag_request.is_none()
+            && !self.locked;
+        self.pointer_entries(stable_layout);
+        self.apply_actions();
+        self.pointer_input();
+
+        // Finish the old batch before replacing callback indices and bindings.
+        let reloaded = self.replace_config();
+        let focus = self.update_focus(qh, before, reloaded);
+        if self.dirty {
+            self.arrange(focus, stable_layout);
+        }
+        if self.trace {
+            diagnostic!(
+                "manage windows={} outputs={} seats={} focus={focus:?} output={:?} workspace={}",
+                self.windows.len(),
+                self.outputs.len(),
+                self.seats.len(),
+                self.desktop.active_output(),
+                self.desktop.number()
+            );
+        }
+        manager.manage_finish();
+        self.timing.manage_finished(self.keyboard_focus);
+    }
+
+    fn place_new_windows(&mut self) {
         // River announces the object before its app ID, title and parent.
         // Apply each rule once using the complete first management batch.
         for id in self.new_windows.drain(..) {
@@ -141,11 +172,9 @@ impl State {
                 }
             }
         }
-        let stable_layout = !self.dirty
-            && self.replacement.is_none()
-            && self.drag.is_none()
-            && self.drag_request.is_none()
-            && !self.locked;
+    }
+
+    fn pointer_entries(&mut self, stable_layout: bool) {
         for seat in &mut self.seats {
             if let Some(id) = seat.pointer.take_entry()
                 && self.config.mouse.focus_follows_mouse
@@ -157,21 +186,30 @@ impl State {
                 self.pending.push_back(Action::Focus(id));
             }
         }
-        self.apply_actions();
-        self.pointer_input();
-        // Finish the old batch before replacing callback indices and bindings.
-        let reloaded = self.replacement.is_some();
-        if let Some(config) = self.replacement.take() {
-            for seat in &mut self.seats {
-                seat.refresh_bindings();
-            }
-            self.dirty |=
-                self.config.layout != config.layout || self.config.animation != config.animation;
-            self.redraw |= self.config.focused_border != config.focused_border
-                || self.config.inactive_border != config.inactive_border;
-            self.config = config;
-            diagnostic!("wadi: configuration reloaded");
+    }
+
+    fn replace_config(&mut self) -> bool {
+        let Some(config) = self.replacement.take() else {
+            return false;
+        };
+        for seat in &mut self.seats {
+            seat.refresh_bindings();
         }
+        self.dirty |=
+            self.config.layout != config.layout || self.config.animation != config.animation;
+        self.redraw |= self.config.focused_border != config.focused_border
+            || self.config.inactive_border != config.inactive_border;
+        self.config = config;
+        diagnostic!("wadi: configuration reloaded");
+        true
+    }
+
+    fn update_focus(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        before: Option<WindowId>,
+        reloaded: bool,
+    ) -> Option<WindowId> {
         let active = self
             .outputs
             .iter()
@@ -207,50 +245,42 @@ impl State {
                 keyboard_focus.and_then(|id| self.windows.get(&id).map(|w| (id, &w.info))),
             );
         }
-        if self.dirty {
-            self.redraw = true;
-            if self.fullscreen != focus {
-                self.fullscreen = None;
-            }
+        focus
+    }
 
-            for output in &self.outputs {
-                if let Some(area) = output.work_area() {
-                    self.desktop
-                        .arrange(output.key, area, self.config.layout, |slot| {
-                            if let Some(window) = self.windows.get_mut(&slot.id) {
-                                window.next = Some(slot);
-                            }
-                        });
-                }
-            }
-            let animation = (stable_layout && self.config.animation.enabled)
-                .then(|| (Instant::now(), self.config.animation));
-            for (id, window) in &mut self.windows {
-                let output = active
-                    .filter(|_| self.fullscreen == Some(*id))
-                    .map(|o| &o.proxy);
-                window.arrange(output, animation, self.trace);
-            }
-            if focus != self.raised {
-                if let Some(window) = focus.and_then(|id| self.windows.get(&id)) {
-                    window.raise();
-                }
-                self.raised = focus;
-            }
-            self.dirty = false;
+    fn arrange(&mut self, focus: Option<WindowId>, stable_layout: bool) {
+        self.redraw = true;
+        if self.fullscreen != focus {
+            self.fullscreen = None;
         }
-        if self.trace {
-            diagnostic!(
-                "manage windows={} outputs={} seats={} focus={focus:?} output={:?} workspace={}",
-                self.windows.len(),
-                self.outputs.len(),
-                self.seats.len(),
-                self.desktop.active_output(),
-                self.desktop.number()
-            );
+
+        let mut fullscreen_output = None;
+        for output in &self.outputs {
+            if self.fullscreen.is_some() && Some(output.key) == self.desktop.active_output() {
+                fullscreen_output = Some(&output.proxy);
+            }
+            if let Some(area) = output.work_area() {
+                self.desktop
+                    .arrange(output.key, area, self.config.layout, |slot| {
+                        if let Some(window) = self.windows.get_mut(&slot.id) {
+                            window.next = Some(slot);
+                        }
+                    });
+            }
         }
-        manager.manage_finish();
-        self.timing.manage_finished(self.keyboard_focus);
+        let animation = (stable_layout && self.config.animation.enabled)
+            .then(|| (Instant::now(), self.config.animation));
+        for (id, window) in &mut self.windows {
+            let output = fullscreen_output.filter(|_| self.fullscreen == Some(*id));
+            window.arrange(output, animation, self.trace);
+        }
+        if focus != self.raised {
+            if let Some(window) = focus.and_then(|id| self.windows.get(&id)) {
+                window.raise();
+            }
+            self.raised = focus;
+        }
+        self.dirty = false;
     }
 
     fn render(&mut self, manager: &Manager) {
