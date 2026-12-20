@@ -220,9 +220,9 @@ impl Dispatch<XdgToplevel, Role> for Client {
             } => {
                 let full = (xdg_toplevel::State::Fullscreen as u32).to_ne_bytes();
                 if let Some(pane) = pane {
+                    let (states, _) = states.as_chunks::<4>();
                     pane.fullscreen = states
-                        .chunks_exact(4)
-                        .any(|s| s == full)
+                        .contains(&full)
                         .then_some((width as u32, height as u32));
                 }
             }
