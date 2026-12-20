@@ -84,8 +84,12 @@ are registered.
 
 The budget covers Lua instructions, including protected retry loops. The
 [Lua runtime](https://www.lua.org/source/5.5/lgc.c.html) can run finalizers
-without instruction hooks. Wadi rejects `__gc` and `__close` handlers when
-setting a metatable. Ordinary metatables and `pcall` work. Wadi's `xpcall`
+without instruction hooks. A [close handler](https://www.lua.org/manual/5.5/manual.html#3.3.8)
+can also run while an instruction limit error is unwinding. Wadi rejects
+`__gc` and `__close` and snapshots the metamethods when attaching a
+metatable. Updating a method inside an existing `__index` table works.
+To replace `__index` itself, call `setmetatable` again. The shared string
+metatable exposes a view of its methods. Wadi's `xpcall`
 runs the message handler after unwinding the protected call so its instructions
 are counted as well. These measures cannot make untrusted scripts safe.
 

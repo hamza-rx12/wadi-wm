@@ -178,6 +178,18 @@ mod tests {
             r#"
             local t = setmetatable({}, {__index={x=42}})
             assert(t.x == 42)
+            local mt = getmetatable(t)
+            mt.__index.x = 41
+            assert(t.x == 41)
+            mt.__index = {x=42}
+            assert(t.x == 41)
+            setmetatable(t, mt)
+            assert(getmetatable(t) == mt and t.x == 42)
+            local other = setmetatable({}, {__metatable='protected'})
+            assert(getmetatable(other) == 'protected')
+            assert(not pcall(setmetatable, other, nil))
+            assert(getmetatable(setmetatable({}, nil)) == nil)
+            assert(('word'):upper() == 'WORD')
             local ok, a, b, c = xpcall(function(x) return nil,x,7 end, tostring, t)
             assert(ok and a == nil and b == t and c == 7)
             local failed, err = xpcall(function() error(t) end, function(e) return e.x end)

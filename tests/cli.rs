@@ -53,6 +53,18 @@ fn config_check_survives_protected_loops_and_finalizers() {
             "local a <close> = setmetatable({}, {__close=function() while true do end end}) while true do end",
             "__close",
         ),
+        (
+            "local mt={} local t=setmetatable({},mt) mt.__close=function() while true do end end local x <close> = t while true do end",
+            "non-closable",
+        ),
+        (
+            "local t=setmetatable({},{}) getmetatable(t).__close=function() while true do end end local x <close> = t while true do end",
+            "non-closable",
+        ),
+        (
+            "getmetatable('').__close=function() while true do end end local x <close> = 'test' while true do end",
+            "non-closable",
+        ),
         ("string.rep('a', 30000000)", "memory"),
     ] {
         fs::write(&file, source).unwrap();
