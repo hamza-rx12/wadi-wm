@@ -3,8 +3,10 @@
 ## Target and evidence
 
 The starting tree was a Rust 2024 hello-world binary, with no commits,
-dependencies, tests or remote. This host has River 0.5.2. The stable protocol
-XML in /usr/share/river-protocols/stable matched the
+dependencies, tests or remote. The development host runs River 0.5.2. This was
+the latest tagged release on [Codeberg](https://codeberg.org/river/river/tags)
+and the GitHub mirror when checked on 2026-12-20. The stable protocol
+XML in `/usr/share/river-protocols/stable` matched the
 [0.5.2 source](https://github.com/riverwm/river/tree/v0.5.2/protocol) byte for
 byte. A two-output headless registry advertised management v6, XKB bindings v3
 and layer shell v1. The online reference can lag a release. Use interface
@@ -15,8 +17,20 @@ in 0.4. [river-classic](https://codeberg.org/river/river-classic) continues
 the older integrated tiler. Its riverctl and external layout generators
 cannot provide this contract. Modern River makes a scrolling WM feasible
 without building a compositor. Only one WM may be active. Discovery alone
-doesn't guarantee control. Handle unavailable, and stop → finished → destroy
-for a deliberate handoff. exit_session (v4) disconnects **all** clients.
+doesn't guarantee control. Wadi treats `unavailable` as a startup failure.
+For a deliberate handoff it requests `stop`, waits for `finished` and destroys
+its objects. It never requests `exit_session` (v4), which disconnects **all**
+clients.
+
+| Global | Wadi binds | If missing or too old |
+|---|---|---|
+| [river_window_manager_v1](../protocols/river-window-management-v1.xml) | v3–6 | Refuse startup because content clipping requires v3 |
+| [river_xkb_bindings_v1](../protocols/river-xkb-bindings-v1.xml) | v1–3 | Warn and continue without keyboard shortcuts |
+| [river_layer_shell_v1](../protocols/river-layer-shell-v1.xml) | v1 | Warn and use the full output rectangle |
+
+Newer advertisements are capped at the highest version compiled into
+Wadi. `--probe` lists advertised River versions without binding the manager.
+Only v6 management with v3 XKB and v1 layer shell has been tested live.
 
 ## The two transactions
 
@@ -35,6 +49,9 @@ Wadi  → position, order, borders, visibility, clips → render_finish
 Each start requires exactly one corresponding finish. Rendering requests
 are also legal during manage and take effect on render_finish. Management
 requests during render are fatal. Internal work can request manage_dirty.
+A manager handoff can start with a render-only sequence before the first
+window announcements. Treat the first manage and its following render as
+the initial desktop transaction.
 River 0.5.2 waits up to 100 ms for tracked configures in its current
 implementation. That is neither a frame clock nor a guaranteed client deadline.
 
@@ -60,14 +77,15 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   borders. v2 set_clip_box is window-relative including decorations. Zero
   disables clipping, so hide fully offscreen windows. v3 set_content_clip_box
   independently crops content and changes where borders are drawn.
-  Use both for partial visibility and client overflow. Require v3 initially.
+  Wadi uses both for partial visibility and client overflow.
 - Fullscreen and inform_fullscreen are separate. River takes over geometry
   and clipping. Restore both proposal and position during exit, including
   when output loss implicitly exits fullscreen.
 - Each seat routes focus. window_interaction covers more than clicks.
   [XKB bindings](https://isaacfreund.com/docs/wayland/river-xkb-bindings-v1/)
-  take keysyms and seat modifiers. Enable during manage, guard session locks,
-  handle press/release and consider stop_repeat for future repeat.
+  take keysyms and seat modifiers. Wadi enables bindings during manage,
+  disables them while locked and acts once per press. Repeat would require
+  tracking release and stop_repeat.
   Pointer bindings take Linux button codes. op_start_pointer gives cumulative
   motion and release, with explicit op_end. v6 adds touch operations.
   Position (v2) alone cannot trigger a manage sequence. River's
@@ -87,16 +105,18 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
 ## Limits and precedents
 
 Scrolling is WM-side translation and clipping. No general scene transform,
-snapshot, opacity control or WM animation clock appears in this XML. Prototype
-interruptible position changes with active-only deadlines and coalesced
-manage_dirty. Measure missed frames before enabling. Resizing every frame
-involves clients and can stall. Prefer one resize with movement or clipping.
+snapshot, opacity control or WM animation clock appears in this XML.
+Wadi implements
+[interruptible position changes](decisions/0003-presentation.md) with
+active-only deadlines and one outstanding motion request. Motion is opt-in.
+Resizing every frame involves clients and can stall. Size changes snap.
 [Touch gestures](https://github.com/riverwm/river/blob/v0.5.2/protocol/river-touch-gestures-v1.xml)
-target touchscreens and were absent from the installed stable set. The
-standard pointer gestures protocol delivers to focused clients. The presence
+target touchscreens. The headless registry advertised v1, but this XML was
+absent from the installed stable set. The standard pointer gestures protocol
+delivers to focused clients. The presence
 of swipe processing in [Cursor.zig](https://github.com/riverwm/river/blob/v0.5.2/river/Cursor.zig)
-doesn't provide a global WM touchpad binding. Offer keys and pointer drags
-until a suitable extension exists.
+doesn't provide a global WM touchpad binding. Wadi uses keyboard navigation
+and pointer drags.
 
 [River's tinyrwm](https://codeberg.org/river/tinyrwm) is the reference for
 minimal scope. [Canoe](https://github.com/roblillack/canoe) demonstrates an
@@ -104,4 +124,5 @@ independent Rust stacking WM with click focus and output transfers.
 [Niri's scrolling layout](https://github.com/niri-wm/niri/blob/main/src/layout/scrolling.rs)
 suggests keeping column ordering, active selection and view offset explicit.
 Its compositor has direct rendering and gesture access that Wadi cannot assume.
-Implement Wadi's own policy and keep it testable without a display.
+Wadi implements those state transitions independently in the [Rust layout
+engine](layout.md).

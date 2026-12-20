@@ -1,90 +1,124 @@
-# Architecture
+# How Wadi works
 
-Use one Cargo package with a pure Rust library and a binary. A library lets
-tests and simulations drive the same policy without constructing protocol
-objects. Split crates only if dependencies or consumers justify it.
+Wadi runs as a single Wayland client of modern River. One event queue owns
+the order in which changes reach the manager. A single mutable `State` applies
+them. River keeps compositing even when the manager hands control to another
+process. See [protocols](protocols.md) for the contract and version constraints.
 
-- **Transport** in src/river owns the connection-facing state. One event queue
-  dispatches server-created objects, stores proxies, observations (including
-  actual dimensions), and the last requests per object. Use wayland-client
-  object identity at this boundary and assign private monotonic window IDs
-  for policy. Never let a stale action acquire a replacement window.
-- **Policy** owns placement membership and focus. A workspace owns its
-  ordered columns, rows, preferred sizes and horizontal offset. Start with
-  one shared keyboard selection across seats. Separate workspaces per output
-  once the single-view path is tested. Keep windows while outputs are absent.
-- **Layout** takes a logical work area and validated options, and yields
-  target slots. Changes to focus reveal the selected column. Render reconciles
-  the actual content with the slot independently. Future animations interpolate
-  presentation only. Keep last sent values separate from observed values.
-- **Input** converts bindings and interactions to ordered actions. Apply only
-  to live targets at a transaction boundary. Rust handles built-ins directly.
-  Lua builds typed settings and actions at load time. A replacement must be
-  complete before changing bindings. No free-running script per frame.
-- **Runtime** dispatches pending events, flushes and blocks. Add file descriptor
-  multiplexing when signals, child reaping or active deadlines require it.
-  Keep expensive work away from the period River waits for a finish.
+## Where to start reading
 
-## Dependencies considered
+One Cargo package builds a Rust policy library and the `wadi` executable.
+The library imports only the standard library. Running its code needs no
+graphical session or Lua VM. Cargo still builds the package dependencies.
+Try `cargo test --doc` to step through a three-column layout.
 
-[wayland-client](https://docs.rs/wayland-client/) supplies queues, registry
-helpers and proxy lifetimes. [wayland-scanner](https://docs.rs/wayland-scanner/)
-and wayland-backend generate typed bindings from pinned MIT XML at build
-time. This avoids writing a wire codec and requiring River headers in CI.
-Keep generated code out of policy. The Rust backend avoids a client library
-FFI requirement. Track the 0.31 client family together through Cargo.lock.
+| Path | Responsibility |
+|---|---|
+| [src/layout.rs](../src/layout.rs) | Order columns and rows, keep selection valid and transfer tiles |
+| [src/layout/geometry.rs](../src/layout/geometry.rs) | Resolve sizes and scrolling, produce slots and clip actual content |
+| [src/layout/motion.rs](../src/layout/motion.rs) | Sample and interrupt position changes using explicit timestamps |
+| [src/desktop.rs](../src/desktop.rs) and [space.rs](../src/desktop/space.rs) | Own output-local workspaces, floating windows and focus policy |
+| [src/main.rs](../src/main.rs) | Parse CLI options and report failures |
+| [src/input.rs](../src/input.rs) | Define typed actions, XKB key descriptions and default shortcuts |
+| [src/config](../src/config/) | Load files, run Lua, validate settings, compile rules and dispatch observers |
+| [src/river/protocol.rs](../src/river/protocol.rs) and [dispatch.rs](../src/river/dispatch.rs) | Generate bindings from [XML](../protocols/) and collect server events |
+| [src/river/mod.rs](../src/river/mod.rs) | Coordinate management, rendering, timing and teardown |
+| [actions.rs](../src/river/actions.rs), [seat.rs](../src/river/seat.rs) and [pointer.rs](../src/river/pointer.rs) | Execute commands, synchronize bindings and control pointer operations |
+| [src/river/window.rs](../src/river/window.rs) | Compare proposals and frames with requests already sent for each window |
+| [src/river/runtime.rs](../src/river/runtime.rs) | Poll Wayland and signals, launch programs, reap children and reload configuration |
 
-[calloop](https://docs.rs/calloop/) is a good fit for many dynamic sources,
-at the cost of another dispatch layer. Start with the queue and evaluate
-a small poll set for a fixed number of descriptors. [mlua](https://docs.rs/mlua/)
-offers safe Lua integration, hooks and memory limits. Vendoring the interpreter
-costs C compilation and makes security updates our responsibility but gives
-consistent semantics across distros. Avoid async and serialization features
-until needed. Review the resolved tree and advisories when upgrading. No
-project license has been selected by the owner.
+[tests](../tests/) exercise the library and CLI. [scripts](../scripts/)
+contains the private compositor harness and dev-only Wayland clients.
+[benches](../benches/) measures layout without those processes.
 
-The runtime now waits on exactly two descriptors using rustix poll and
-signal-hook's self-pipe. This avoids blocking signals in launched programs.
-SIGCHLD prompts nonblocking waits on tracked children. SIGINT and SIGTERM
-request a manager handoff. Launch requests are executed after flushing the
-manage response, with an argument vector and no implicit shell. rustix was
-already in the Wayland tree. signal-hook adds its small registry dependency
-and avoids writing unsafe signal handlers.
+## Who owns what
 
-## Workspace ownership
+| Question | Source of truth |
+|---|---|
+| Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. |
+| Where should the window belong? | `Desktop` owns each window ID in exactly one workspace and layer. It keeps a selection even with no attached output. |
+| Which window can receive keys? | Each seat remembers its focus request. Layer focus and session lock can interrupt it. Seats currently share the desktop selection. |
+| Which size and position does the layout want? | A layout pass streams a `Slot` for each row and float on visible workspaces. A window consumes its `next` slot and retains the target in `slot`. |
+| What should be visible now? | `Motion` samples the target at render time. `Slot::frame` reconciles that sample with actual client content and the output. |
+| What has already been requested? | Each adapter window caches its last proposal, visibility, border and frame. The frame cache proves only that Wadi queued requests. River owns physical presentation. |
 
-The desktop owns an ordered set of logical screens. Each screen has one
-current numbered workspace and a sorted map of nonempty inactive ones.
-Switching swaps whole workspaces, preserving column order, row focus and
-offset. Window transfers follow the moved window and insert it as a fresh
-column. A whole-workspace transfer preserves the layout. If its number is
-taken, choose the lowest free positive number. Cycling populated workspaces
-keeps transferred numbers above nine accessible. An empty inactive workspace
-requires no storage.
+Window identity is independent of a reusable Wayland object ID. The
+wayland-client child factory runs before event dispatch, so it assigns a
+monotonic `WindowId` with a relaxed atomic counter. The event loop owns all
+later mutations. Output IDs come from a counter in `State`. Stale window IDs
+cannot select a new occupant of an old wire ID. A closed window loses its
+node and proxy, and any pending placement, action or drag must find a live
+target before proceeding.
 
-On unplug, transfer all nonempty workspaces to a surviving screen, preserving
-focus on the removed screen's current workspace if it was active. On final
-unplug, retain one screen without a logical output until the next connection.
-Window closures continue to apply there. Replugging does not attempt to
-recognize physical monitors. River logical output identities can change.
+A logical screen owns one selected workspace and a sorted map of nonempty
+inactive workspaces. Each has a tiled strip, floating order, focused layer
+and scroll position. See [layout](layout.md) for sizing and focus rules and
+[decision 2](decisions/0002-workspaces.md) for transfers and unplug behavior.
 
-## Position animation
+## Follow a key press
 
-Layout and presentation have independent change flags. Changes to layout
-invalidate presentation. New client dimensions or keyboard focus can change
-presentation alone. A render sequence with neither change still receives
-render_finish, without visiting each window. The xdg-shell fixture compares
-a title-only update with a client-driven resize.
+Open three half-width tiles. With the third focused, press Super+H.
 
-The layout target remains authoritative. Motion stores a starting slot,
-a monotonic timestamp and settings. Render samples the current position
-using elapsed time, including on render-only sequences. An interruption
-samples the old trajectory at the new start time. The same frame calculation
-handles partial clipping at every position. The compositor still controls
-presentation.
+```text
+XKB pressed → look up Key in the active Config → queue Navigate(Left)
+manage_start
+  place new windows using their first metadata batch
+  apply ordered actions and pointer operations
+  install a validated replacement configuration if one is pending
+  synchronize focus and bindings, arrange changed geometry
+  queue manage_finish
+River configures clients as needed and reports actual dimensions
+render_start
+  sample motion, clip and submit changed positions, borders and visibility
+  queue render_finish
+flush → run pending observers and deferred work → block for more events
+```
 
-Only a render with unfinished motion arms a deadline, about 16.67 ms later.
-An incoming manage sequence consumes that deadline. If the deadline expires
-first, request manage_dirty once and wait for River to respond. There is no
-catch-up loop. This is a scheduling target independent of monitor refresh.
-Resizing is client-dependent and stays outside this interpolation path.
+Both phases have their own finish even when every calculation can be skipped.
+River can send a render before the first manage or send several renders
+after one manage. `dirty` invalidates layout. `redraw` invalidates presentation
+alone, for example after a client resizes. A title-only update usually needs
+neither. A panel taking keyboard focus can change the border without changing
+the selected tile. A close action must still match the last keyboard target.
+
+A focus move within the visible pair keeps the offset. Moving again reveals
+the next column to the left. If all three tiles retain their sizes, Wadi can
+change visibility and positions without making new size proposals. See
+[decision 3](decisions/0003-presentation.md) for the optional motion path.
+
+## Lua and the event loop
+
+The [configuration API](configuration.md) compiles direct bindings, placement
+rules and options to Rust data. Configuration with only native actions can
+release the VM. A Lua key callback runs during management and produces a
+bounded sequence of actions. Failure discards that sequence. No script runs
+inside layout or animation sampling. Observers receive metadata snapshots
+after a successful flush and cannot enqueue commands. They can remember
+state for the next key callback.
+
+SIGHUP and the reload shortcut request a fresh configuration after the
+current responses are flushed. A valid candidate requests a management
+sequence. Commands already queued run with their original VM before the
+swap. Bindings are keyed by shortcut, so changing a callback can reuse a
+River binding object. A failed load preserves the live settings and script.
+
+The [runtime decision](decisions/0001-event-loop.md) describes why a single
+blocking loop is sufficient and where synchronous work still carries risk.
+Use `WADI_TRACE=1` to follow transactions or `WADI_TRACE=timing` to measure
+two intervals per bound key batch. See [performance](performance.md).
+
+## Dependencies and maintenance
+
+[wayland-client](https://docs.rs/wayland-client/) supplies registry helpers,
+object lifetimes and event queues. [wayland-scanner](https://docs.rs/wayland-scanner/)
+and wayland-backend generate bindings for the pinned MIT XML at build time.
+Using the Rust backend avoids a system libwayland-client dependency.
+[libxkbcommon](https://xkbcommon.org/) handles keysym names.
+[mlua](https://docs.rs/mlua/) provides memory limits and instruction hooks.
+Vendoring Lua 5.5 gives predictable semantics and adds a C build step. Lua
+updates and advisory checks are part of maintaining Wadi.
+
+Keep these dependencies at the binary boundary. Split out a separate
+package if a library consumer needs independently resolvable dependencies.
+Review lockfile changes and licenses before distribution. A license for
+Wadi itself has yet to be selected.
