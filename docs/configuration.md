@@ -129,6 +129,14 @@ offers one empty workspace below the last occupied one. Add
 `move_to_workspace_up` and `move_to_workspace_down` to carry the focused
 window along. Workspace numbers and width preferences stay stable.
 
+To choose an output by position, use `focus_output_left`,
+`move_to_output_left` or `move_workspace_to_output_left`. Replace `left`
+with `right`, `up` or `down` for the other directions. These actions
+stop at the edge. In the [arrow example](../examples/arrows.lua), press
+Super+Alt+Right to focus the screen on the right, add Shift to send one
+window or Ctrl+Shift to send the workspace. Wadi follows either transfer.
+See [how the destination is chosen](decisions/0002-workspaces.md).
+
 Bind widen, narrow, grow, shrink and reset_size for keyboard resizing.
 Within a callback use `wadi.column_width(0.67)` or `wadi.window_height(0.4)`
 for a ratio. The corresponding column_width_px and window_height_px take

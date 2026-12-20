@@ -18,6 +18,7 @@ Try `cargo test --doc` to step through a three-column layout.
 | [src/layout/geometry.rs](../src/layout/geometry.rs) | Resolve sizes and scrolling, produce slots and clip actual content |
 | [src/layout/motion.rs](../src/layout/motion.rs) | Sample and interrupt position changes using explicit timestamps |
 | [src/desktop.rs](../src/desktop.rs) and [space.rs](../src/desktop/space.rs) | Own output-local workspaces, floating windows and focus policy |
+| [src/desktop/output.rs](../src/desktop/output.rs) | Choose a neighboring screen from current logical rectangles and transfer focus, a window or a workspace |
 | [src/main.rs](../src/main.rs) | Parse CLI options and report failures |
 | [src/input.rs](../src/input.rs) | Define typed actions, XKB key descriptions and default shortcuts |
 | [src/config](../src/config/) | Load files, run Lua, validate settings, compile rules and dispatch observers |

@@ -1,11 +1,10 @@
 //! Workspace ownership and focus across logical outputs.
 use crate::layout::{Direction, Options, Rect, Size, Slot, WindowId, Workspace};
 use std::collections::BTreeMap;
+mod output;
 mod space;
+pub use output::{OutputAction, OutputId, neighboring_output};
 use space::Space;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct OutputId(pub u64);
 
 /// Move vertically through a screen's workspaces without wrapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -309,27 +308,6 @@ impl Desktop {
             WorkspaceStep::Down => None,
         });
         target.is_some_and(|n| self.select(n, carry))
-    }
-
-    pub fn next_output(&mut self, carry: bool) -> bool {
-        if self.screens.len() == 1 {
-            return false;
-        }
-        let index = (self.active + 1) % self.screens.len();
-        self.switch_to(index, self.screens[index].number, carry)
-    }
-
-    /// Move the whole visible workspace to the next output. Its number may
-    /// change on collision, but column order, focus and viewport travel together.
-    pub fn transfer_workspace(&mut self) -> bool {
-        if self.screens.len() == 1 || self.focused().is_none() {
-            return false;
-        }
-        let number = self.number();
-        let ws = std::mem::take(self.current());
-        self.active = (self.active + 1) % self.screens.len();
-        self.screens[self.active].accept(number, ws, true);
-        true
     }
 
     fn current(&mut self) -> &mut Space {

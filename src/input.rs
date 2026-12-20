@@ -1,6 +1,6 @@
 //! Actions and key descriptions shared by defaults, scripts and the adapter.
 use wadi::{
-    desktop::WorkspaceStep,
+    desktop::{OutputAction, WorkspaceStep},
     layout::{Direction, Size, WindowId},
 };
 use xkbcommon::xkb::{self, keysyms::*};
@@ -21,8 +21,8 @@ pub enum Action {
     Workspace { number: u32, carry: bool },
     CycleWorkspace { forward: bool },
     StepWorkspace { step: WorkspaceStep, carry: bool },
-    NextOutput { carry: bool },
-    TransferWorkspace,
+    NextOutput(OutputAction),
+    DirectionalOutput(Direction, OutputAction),
     Resize(Axis, i32),
     CycleWidth { forward: bool },
     SetSize(Axis, Size),
@@ -89,14 +89,14 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
     };
     let mut keys = std::collections::BTreeMap::from([
         (logo(KEY_Return), Action::Spawn(vec!["foot".into()])),
-        (logo(KEY_o), Action::NextOutput { carry: false }),
-        (shifted(KEY_o), Action::NextOutput { carry: true }),
+        (logo(KEY_o), Action::NextOutput(OutputAction::Focus)),
+        (shifted(KEY_o), Action::NextOutput(OutputAction::MoveWindow)),
         (
             Key {
                 ctrl: true,
                 ..logo(KEY_o)
             },
-            Action::TransferWorkspace,
+            Action::NextOutput(OutputAction::MoveWorkspace),
         ),
         (logo(KEY_Page_Up), Action::CycleWorkspace { forward: false }),
         (

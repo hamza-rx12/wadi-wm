@@ -160,21 +160,37 @@ fn new_vm(path: &Path) -> Result<Lua> {
 // Keep each function identity so bind() can compile a direct reference to
 // an Action and a configuration with only native actions can release its VM.
 fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()> {
-    use wadi::desktop::WorkspaceStep;
+    use wadi::desktop::{OutputAction::*, WorkspaceStep};
+    let mut register = |name: &str, action: Action| -> Result<()> {
+        let command = action.clone();
+        let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
+        api.set(name, function.clone())?;
+        builder.builtins.push((function, action));
+        Ok(())
+    };
+    for (suffix, direction) in [("left", Left), ("right", Right), ("up", Up), ("down", Down)] {
+        register(&format!("focus_{suffix}"), Action::Navigate(direction))?;
+        register(&format!("move_{suffix}"), Action::Shift(direction))?;
+        for (prefix, action) in [
+            ("focus_output", Focus),
+            ("move_to_output", MoveWindow),
+            ("move_workspace_to_output", MoveWorkspace),
+        ] {
+            register(
+                &format!("{prefix}_{suffix}"),
+                Action::DirectionalOutput(direction, action),
+            )?;
+        }
+    }
     for (name, action) in [
-        ("focus_left", Action::Navigate(Left)),
-        ("focus_right", Action::Navigate(Right)),
-        ("focus_up", Action::Navigate(Up)),
-        ("focus_down", Action::Navigate(Down)),
-        ("move_left", Action::Shift(Left)),
-        ("move_right", Action::Shift(Right)),
-        ("move_up", Action::Shift(Up)),
-        ("move_down", Action::Shift(Down)),
         ("stack_left", Action::Stack),
         ("split_right", Action::Split),
-        ("focus_next_output", Action::NextOutput { carry: false }),
-        ("move_to_next_output", Action::NextOutput { carry: true }),
-        ("move_workspace_to_next_output", Action::TransferWorkspace),
+        ("focus_next_output", Action::NextOutput(Focus)),
+        ("move_to_next_output", Action::NextOutput(MoveWindow)),
+        (
+            "move_workspace_to_next_output",
+            Action::NextOutput(MoveWorkspace),
+        ),
         ("next_workspace", Action::CycleWorkspace { forward: true }),
         (
             "previous_workspace",
@@ -225,10 +241,7 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         ("stop", Action::Stop),
         ("reload", Action::Reload),
     ] {
-        let command = action.clone();
-        let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
-        api.set(name, function.clone())?;
-        builder.builtins.push((function, action));
+        register(name, action)?;
     }
     Ok(())
 }

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from functools import partial
 from pathlib import Path
 
 WADI = str(Path(__file__).resolve().parents[1] / "target/release/wadi")
@@ -66,13 +67,15 @@ class Session:
     def expect(self, line, start=0):
         wait_for(lambda: line in self.path.read_text()[start:], line)
 
-    def key(self, name, shift=False, *, ctrl=False):
+    def key(self, name, shift=False, *, ctrl=False, alt=False):
         offset = self.offset()
         mods = ["-M", "logo"]
         if shift:
             mods += ["-M", "shift"]
         if ctrl:
             mods += ["-M", "ctrl"]
+        if alt:
+            mods += ["-M", "alt"]
         subprocess.run(
             ["wtype", *mods, "-k", name], env=self.env, check=True, timeout=3
         )
@@ -191,10 +194,47 @@ class Session:
         self.expect("propose WindowId(3) 748x696", self.key("r"))
         self.expect("workspace=1", self.key("Up", shift=True, ctrl=True))
         self.expect("propose WindowId(3) 621x696", self.key("0"))
+        self.output_arrows()
         self.config.unlink()
         self.expect("configuration reloaded", self.key("r", ctrl=True))
         self.check_view([2, 3])
         print("arrow example, width presets and vertical workspace movement passed")
+
+    def output_arrows(self):
+        def correct_pixels(right, ids):
+            _, dimensions, _, pixels = self.capture().split(b"\n", 3)
+            width, height = map(int, dimensions.split())
+            if width != 2560:
+                raise RuntimeError("expected two side-by-side 1280px outputs")
+            start = width * (height // 2) * 3
+            left_half = pixels[start : start + 1280 * 3]
+            right_half = pixels[start + 1280 * 3 : start + width * 3]
+            for window in ids:
+                color = bytes.fromhex(self.colors[window - 1]) * 80
+                if (color in right_half, color in left_half) != (right, not right):
+                    return False
+            return True
+
+        # River can enumerate the two 1280px outputs in either order.
+        right = self.last_x(3) >= 1280
+        away, back = ("Left", "Right") if right else ("Right", "Left")
+        self.expect("output=Some(OutputId(1))", self.key(back, alt=True))
+        self.expect("focus=None output=Some(OutputId(2))", self.key(away, alt=True))
+        self.expect("focus=Some(WindowId(3))", self.key(back, alt=True))
+        for carry_workspace in (False, True):
+            for name in (away, back):
+                offset = self.key(name, shift=True, ctrl=carry_workspace, alt=True)
+                self.expect("place WindowId(3)", offset)
+                right = not right
+                if (self.last_x(3) >= 1280) != right:
+                    raise RuntimeError("failed to move across logical output boundary")
+                # A partially visible column can have its origin on the
+                # neighboring output. Verify the actual clipped pixels.
+                ids = (2, 3) if carry_workspace else (3,)
+                wait_for(
+                    partial(correct_pixels, right, ids), f"window(s) {ids} moved {name}"
+                )
+        print("directional monitor focus, window and workspace transfers passed")
 
     def motion(self):
         self.config.write_text("""

@@ -1,8 +1,11 @@
 use std::collections::BTreeSet;
 use wadi::{
     desktop::{
-        Desktop, OutputId as Out, Placement,
+        Desktop,
+        OutputAction::{Focus, MoveWindow, MoveWorkspace},
+        OutputId as Out, Placement,
         WorkspaceStep::{Down, Up},
+        neighboring_output,
     },
     layout::{Direction, Options, Rect, WindowId as Id},
 };
@@ -39,12 +42,12 @@ fn restore_viewports_and_focus_independently() {
     d.select(4, false);
     d.insert(Id(4));
     assert_eq!(inspect(&mut d, Out(1)), [Id(4)]);
-    d.next_output(true);
+    d.next_output(MoveWindow);
     assert_eq!(d.focused(), Some(Id(4)));
     assert_eq!(inspect(&mut d, Out(2)), [Id(4)]);
     assert!(inspect(&mut d, Out(1)).is_empty());
     assert!(!d.focus(Id(1)));
-    d.next_output(false);
+    d.next_output(Focus);
     d.select(1, false);
     assert_eq!(d.focused(), Some(Id(2)));
     assert_eq!(inspect(&mut d, Out(1)), [Id(2), Id(3)]);
@@ -61,7 +64,7 @@ fn unplug_preserves_colliding_numbers_and_parks_last_output() {
     for n in 1..=2 {
         d.connect(Out(n));
         if n > 1 {
-            d.next_output(false);
+            d.next_output(Focus);
         }
         d.insert(Id(n));
         d.select(2, false);
@@ -81,6 +84,87 @@ fn unplug_preserves_colliding_numbers_and_parks_last_output() {
     assert_eq!(d.focused(), Some(Id(3)));
     assert!(d.cycle_workspace(false));
     assert_eq!(d.focused(), Some(Id(2)));
+}
+
+#[test]
+fn directional_outputs_use_edges_then_distance_and_alignment_without_wrap() {
+    use Direction::*;
+    let rect = |x, y, width, height| Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let origin = rect(-800, 0, 800, 600);
+    let screens = [
+        (Out(1), origin),
+        (Out(2), rect(0, 0, 400, 200)),
+        (Out(3), rect(0, 200, 400, 200)),
+        (Out(4), rect(-800, -900, 600, 900)),
+        (Out(5), rect(-1200, 100, 300, 500)),
+        (Out(6), rect(5, 605, 600, 600)),
+        (Out(7), rect(-1700, 0, 500, 600)),
+    ];
+    for (direction, expected) in [(Right, 3), (Up, 4), (Left, 5), (Down, 6)] {
+        assert_eq!(
+            neighboring_output(origin, direction, screens),
+            Some(Out(expected))
+        );
+        assert_eq!(
+            neighboring_output(origin, direction, screens.into_iter().rev()),
+            Some(Out(expected))
+        );
+    }
+    let below = rect(-800, 1800, 800, 600);
+    assert_eq!(
+        neighboring_output(origin, Down, [screens[5], (Out(8), below)]),
+        Some(Out(8))
+    );
+    assert_eq!(neighboring_output(below, Down, screens), None);
+    assert_eq!(
+        neighboring_output(origin, Right, [(Out(9), rect(0, 0, 0, 1))]),
+        None
+    );
+    let low = rect(i32::MIN, i32::MIN, 1, 1);
+    let high = rect(i32::MAX, i32::MAX, 1, 1);
+    assert_eq!(
+        neighboring_output(low, Right, [(Out(2), high)]),
+        Some(Out(2))
+    );
+    assert_eq!(
+        neighboring_output(high, Left, [(Out(1), low)]),
+        Some(Out(1))
+    );
+}
+
+#[test]
+fn targeting_a_monitor_rejects_stale_targets_and_transfers_whole_workspaces() {
+    let mut d = Desktop::default();
+    for i in 1..=3 {
+        d.connect(Out(i));
+    }
+    d.insert(Id(1));
+    d.insert(Id(2));
+    d.stack_left();
+    d.disconnect(Out(2));
+    assert!(!d.switch_output(Out(2), MoveWindow));
+    assert!(!d.switch_output(Out(1), MoveWorkspace));
+    assert_eq!(d.focused(), Some(Id(2)));
+    assert!(d.switch_output(Out(3), Focus));
+    assert!(!d.switch_output(Out(1), MoveWindow));
+    assert!(!d.switch_output(Out(1), MoveWorkspace));
+    d.insert(Id(3));
+    assert!(d.switch_output(Out(1), Focus));
+    assert!(d.switch_output(Out(3), MoveWorkspace));
+    assert_eq!((d.number(), d.focused()), (2, Some(Id(2))));
+    assert!(d.navigate(Direction::Up));
+    assert_eq!(d.focused(), Some(Id(1)));
+    assert!(d.switch_output(Out(1), MoveWindow));
+    assert_eq!(d.focused(), Some(Id(1)));
+    d.switch_output(Out(3), Focus);
+    assert_eq!(d.focused(), Some(Id(2)));
+    d.select(1, false);
+    assert_eq!(d.focused(), Some(Id(3)));
 }
 
 #[test]
@@ -106,14 +190,14 @@ fn vertical_navigation_stops_after_one_empty_space_and_keeps_numbers_stable() {
     d.select(3, false);
     assert!(d.step_workspace(Down, false));
     assert_eq!(d.number(), 5);
-    d.next_output(false);
+    d.next_output(Focus);
     assert!(!d.step_workspace(Down, false));
     d.insert(Id(3));
     assert!(d.step_workspace(Down, true));
     assert_eq!((d.number(), d.focused()), (2, Some(Id(3))));
     assert!(d.step_workspace(Up, true));
     assert_eq!((d.number(), d.focused()), (1, Some(Id(3))));
-    d.next_output(false);
+    d.next_output(Focus);
     assert_eq!((d.number(), d.focused()), (5, Some(Id(2))));
     d.select(u32::MAX, true);
     assert!(!d.step_workspace(Down, false));
@@ -150,13 +234,13 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
             6 => assert_eq!(d.connect(Out(output)), outputs.insert(output)),
             7 => assert_eq!(d.disconnect(Out(output)), outputs.remove(&output)),
             8 => {
-                d.next_output(false);
+                d.next_output(Focus);
             }
             9 => {
-                d.next_output(true);
+                d.next_output(MoveWindow);
             }
             10 => {
-                d.transfer_workspace();
+                d.next_output(MoveWorkspace);
             }
             11 => {
                 d.focus(id);
@@ -235,9 +319,9 @@ fn carrying_a_tile_preserves_preferences_across_stacks_workspaces_and_scales() {
     );
     assert!(d.select(2, true));
     assert_eq!(inspect(&mut d, 800, 600), [(Id(2), 600, 300)]);
-    assert!(d.next_output(true));
+    assert!(d.next_output(MoveWindow));
     assert_eq!(inspect(&mut d, 400, 200), [(Id(2), 300, 200)]);
-    assert!(d.next_output(true));
+    assert!(d.next_output(MoveWindow));
     assert_eq!(inspect(&mut d, 800, 600), [(Id(2), 600, 300)]);
     assert!(d.select(1, false));
     assert_eq!(inspect(&mut d, 800, 600), [(Id(1), 600, 600)]);
@@ -259,7 +343,7 @@ fn floats_retain_geometry_when_transferred_and_remain_reachable() {
     assert_eq!(d.focused(), Some(Id(1)));
     d.switch_layer();
     assert_eq!(d.focused(), Some(Id(2)));
-    d.next_output(true);
+    d.next_output(MoveWindow);
     let mut slots = vec![];
     let area = Rect {
         x: -500,
@@ -279,7 +363,7 @@ fn floats_retain_geometry_when_transferred_and_remain_reachable() {
             height: 300
         })
     );
-    d.next_output(true);
+    d.next_output(MoveWindow);
     d.arrange(
         Out(1),
         Rect {
@@ -309,7 +393,7 @@ fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
     d.insert(Id(1));
     d.insert(Id(2));
     d.select(1, false);
-    d.next_output(false);
+    d.next_output(Focus);
     d.insert(Id(3));
 
     let size = Placement {

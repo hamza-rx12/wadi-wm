@@ -25,3 +25,11 @@ wadi.bind("Super+Ctrl+Shift+Left", wadi.move_left)
 wadi.bind("Super+Ctrl+Shift+Right", wadi.move_right)
 wadi.bind("Super+Ctrl+Shift+Up", wadi.move_to_workspace_up)
 wadi.bind("Super+Ctrl+Shift+Down", wadi.move_to_workspace_down)
+
+-- Alt targets a monitor. Shift carries the window, Ctrl+Shift the workspace.
+for _, key in ipairs({ "Left", "Right", "Up", "Down" }) do
+    local side = key:lower()
+    wadi.bind("Super+Alt+" .. key, wadi["focus_output_" .. side])
+    wadi.bind("Super+Alt+Shift+" .. key, wadi["move_to_output_" .. side])
+    wadi.bind("Super+Alt+Ctrl+Shift+" .. key, wadi["move_workspace_to_output_" .. side])
+end

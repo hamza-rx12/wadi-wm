@@ -17,6 +17,14 @@ another monitor or takes its workspace. Here Super+O explicitly changes
 outputs in connection order. Add Shift to move a window or Ctrl to move
 a whole workspace. Movement follows the destination.
 
+The optional directional actions use the [logical rectangles](../protocols.md)
+reported before manage_start. Wadi looks beyond the requested edge, ignoring
+outputs with no usable area. A screen directly across from any part of the
+current screen takes priority over diagonal screens. Within each group the
+shortest distance between rectangles wins. Ties favor alignment of the centers
+across the travel axis and then the lower output ID. Panel reservations never
+shift an edge. If there is no candidate the action does nothing.
+
 Each screen retains nonempty workspaces with their own layout and scroll
 position. Leaving an empty workspace discards it. Moving a single tile
 creates a column with the source width and row height preferences. Moving
