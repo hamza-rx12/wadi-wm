@@ -182,6 +182,48 @@ mod tests {
     }
 
     #[test]
+    fn only_active_bindings_count_toward_limits_or_keep_lua_alive() {
+        let cfg = parse(
+            "for n=1,600 do w.bind('Super+A',function() w.workspace(n) end) end
+             w.bind('Super+B',function() w.stop() end)
+             w.unbind('Super+B')",
+        )
+        .unwrap();
+        assert_eq!(cfg.keys.len(), input::defaults().len() + 1);
+        assert_eq!(
+            cfg.callback(0).unwrap(),
+            [Action::Workspace {
+                number: 600,
+                carry: false
+            }]
+        );
+        assert!(cfg.callback(1).is_err());
+
+        let cfg = parse(
+            "w.bind('Super+B',function() w.stop() end)
+             w.unbind('Super+B')
+             w.bind('Super+H',function() w.stop() end)
+             w.bind('Super+H', w.focus_left)",
+        )
+        .unwrap();
+        assert!(cfg.script.is_none());
+        assert_eq!(cfg.keys, input::defaults());
+
+        let cfg = parse(&format!(
+            "for n=1,{} do w.bind(string.format('U%04X', 0x400+n),w.focus_left) end
+             w.bind('Super+H', function() w.focus_right() end)
+             assert(not pcall(w.bind, 'Super+B', w.stop))",
+            512 - input::defaults().len()
+        ))
+        .unwrap();
+        assert_eq!(cfg.keys.len(), 512);
+        assert_eq!(
+            cfg.callback(0).unwrap(),
+            [Action::Navigate(Direction::Right)]
+        );
+    }
+
+    #[test]
     fn protected_calls_preserve_values_and_ordinary_metatables() {
         parse(
             r#"

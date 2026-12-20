@@ -41,7 +41,8 @@ files on responsive local storage.
 - `wadi.bind("Super+H", wadi.focus_left)` adds or replaces a binding.
   `wadi.unbind("Super+H")` removes it. Names are case insensitive. Combine
   Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.
-  Wadi uses the active keyboard layout. Up to 512 bindings are supported.
+  Wadi uses the active keyboard layout. The limit is 512 active bindings
+  including defaults. Replacing a binding frees its previous callback.
 
 ## Window rules
 

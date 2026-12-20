@@ -8,7 +8,7 @@ use mlua::{
     Error, Function, HookTriggers, Lua, LuaOptions, Result, StdLib, Table, Value, Variadic,
     VmState, chunk::ChunkMode,
 };
-use std::{cell::Cell, path::Path};
+use std::{cell::Cell, collections::BTreeMap, path::Path};
 use wadi::layout::{Direction::*, Options};
 
 pub(super) struct Script {
@@ -22,7 +22,51 @@ struct Builder {
     config: Config,
     builtins: Vec<(Function, Action)>,
     observers: Observers,
-    callbacks: Vec<Function>,
+    // Keys belong to either config.keys (native) or this map. Assign dense
+    // callback indices only once the script is done replacing bindings.
+    custom: BTreeMap<Key, Function>,
+}
+
+impl Builder {
+    fn unbind(&mut self, key: Key) {
+        self.config.keys.remove(&key);
+        self.custom.remove(&key);
+    }
+
+    fn bind(&mut self, key: Key, action: Function) -> Result<()> {
+        self.unbind(key);
+        if self.custom.len() + self.config.keys.len() >= 512 {
+            return Err(Error::runtime("too many bindings"));
+        }
+        if let Some((_, builtin)) = self.builtins.iter().find(|(f, _)| *f == action) {
+            self.config.keys.insert(key, builtin.clone());
+        } else {
+            self.custom.insert(key, action);
+        }
+        Ok(())
+    }
+
+    fn finish(self, lua: Lua) -> Config {
+        let Self {
+            mut config,
+            custom,
+            observers,
+            ..
+        } = self;
+        if !custom.is_empty() || !observers.is_empty() {
+            let mut callbacks = Vec::with_capacity(custom.len());
+            for (key, function) in custom {
+                config.keys.insert(key, Action::Callback(callbacks.len()));
+                callbacks.push(function);
+            }
+            config.script = Some(Script {
+                lua,
+                callbacks,
+                observers,
+            });
+        }
+        config
+    }
 }
 
 pub(super) fn budget(lua: &Lua, blocks: u32) -> Result<()> {
@@ -175,16 +219,22 @@ impl Script {
         api.set("animation", lua.create_function(animation)?)?;
         api.set("appearance", lua.create_function(appearance)?)?;
         api.set("mouse", lua.create_function(mouse)?)?;
-        api.set("bind", lua.create_function(bind)?)?;
+        api.set(
+            "bind",
+            lua.create_function(|lua, (spec, action): (String, Function)| {
+                let key = Key::parse(&spec).map_err(Error::runtime)?;
+                lua.app_data_mut::<Builder>()
+                    .ok_or_else(load_only)?
+                    .bind(key, action)
+            })?,
+        )?;
         api.set(
             "unbind",
             lua.create_function(|lua, spec: String| {
                 let key = Key::parse(&spec).map_err(Error::runtime)?;
                 lua.app_data_mut::<Builder>()
                     .ok_or_else(load_only)?
-                    .config
-                    .keys
-                    .remove(&key);
+                    .unbind(key);
                 Ok(())
             })?,
         )?;
@@ -211,21 +261,9 @@ impl Script {
             .set_mode(ChunkMode::Text)
             .set_name(format!("@{}", path.display()))
             .exec();
-        let Builder {
-            mut config,
-            callbacks,
-            observers,
-            ..
-        } = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
+        let builder = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
         result?;
-        if !callbacks.is_empty() || !observers.is_empty() {
-            config.script = Some(Self {
-                lua,
-                callbacks,
-                observers,
-            });
-        }
-        Ok(config)
+        Ok(builder.finish(lua))
     }
 
     pub(super) fn call(&self, index: usize) -> Result<Vec<Action>> {
@@ -257,22 +295,6 @@ fn enqueue(lua: &Lua, action: Action) -> Result<()> {
         return Err(Error::runtime("too many actions in one callback"));
     }
     actions.push(action);
-    Ok(())
-}
-
-fn bind(lua: &Lua, (spec, action): (String, Function)) -> Result<()> {
-    let key = Key::parse(&spec).map_err(Error::runtime)?;
-    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-    if builder.callbacks.len() >= 512 || builder.config.keys.len() >= 512 {
-        return Err(Error::runtime("too many bindings"));
-    }
-    let command = if let Some((_, builtin)) = builder.builtins.iter().find(|(f, _)| *f == action) {
-        builtin.clone()
-    } else {
-        builder.callbacks.push(action);
-        Action::Callback(builder.callbacks.len() - 1)
-    };
-    builder.config.keys.insert(key, command);
     Ok(())
 }
 
