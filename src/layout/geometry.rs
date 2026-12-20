@@ -17,6 +17,50 @@ impl Size {
     }
 }
 
+/// Preferred content dimensions in logical pixels. A zero bound is absent.
+/// These are client hints, independent of a user's preferred outer size.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SizeHints {
+    pub min_width: i32,
+    pub min_height: i32,
+    pub max_width: i32,
+    pub max_height: i32,
+}
+
+impl SizeHints {
+    /// Fit a floating window's border-inclusive size into a nonempty work
+    /// area. If the minimum cannot fit, the work area wins. Inconsistent
+    /// upper bounds must never make clamping panic.
+    pub fn fit(self, width: i32, height: i32, area: Rect, border: i32) -> (i32, i32) {
+        let limit = area.width.min(area.height).max(1);
+        let edges = 2 * border.clamp(0, (limit - 1) / 2);
+        let floor = |size: i32, min: i32, available: i32| {
+            let lower = if min > 0 {
+                min.saturating_add(edges)
+            } else {
+                1
+            };
+            size.max(lower).min(available.max(1))
+        };
+        let width = floor(width, self.min_width, area.width);
+        let height = floor(height, self.min_height, area.height);
+        // A very small rectangle reduces the border on both axes. Compute
+        // the effective border before enforcing the maximum content size.
+        let edges = 2 * (edges / 2).min((width.min(height) - 1) / 2);
+        let ceiling = |size: i32, min: i32, max: i32| {
+            if max > 0 {
+                size.min(max.max(min).saturating_add(edges))
+            } else {
+                size
+            }
+        };
+        (
+            ceiling(width, self.min_width, self.max_width),
+            ceiling(height, self.min_height, self.max_height),
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Options {
     pub gap: i32,

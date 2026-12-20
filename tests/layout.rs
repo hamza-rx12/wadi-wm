@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use wadi::layout::{Direction::*, Options, Rect, Size, Slot, WindowId as Id, Workspace};
+use wadi::layout::{Direction::*, Options, Rect, Size, SizeHints, Slot, WindowId as Id, Workspace};
 
 const AREA: Rect = Rect {
     x: -1000,
@@ -12,6 +12,35 @@ fn arrange(ws: &mut Workspace, area: Rect, options: Options) -> Vec<Slot> {
     let mut slots = vec![];
     ws.arrange(area, options, |slot| slots.push(slot));
     slots
+}
+
+#[test]
+fn floating_limits_are_bounded_and_idempotent_even_for_conflicting_hints() {
+    let values = [i32::MIN, -1, 0, 1, 2, 3, 37, 1080, i32::MAX];
+    for min in values {
+        for max in values {
+            let hints = SizeHints {
+                min_width: min,
+                min_height: max,
+                max_width: max,
+                max_height: min,
+            };
+            for border in values {
+                for width in values {
+                    let (w, h) = hints.fit(width, 240, AREA, border);
+                    assert!((1..=AREA.width).contains(&w));
+                    assert!((1..=AREA.height).contains(&h));
+                    assert_eq!(hints.fit(w, h, AREA, border), (w, h));
+                }
+            }
+        }
+    }
+    let tiny = SizeHints {
+        max_height: 7,
+        ..SizeHints::default()
+    };
+    assert_eq!(tiny.fit(1, 800, AREA, 2), (1, 7));
+    assert_eq!(tiny.fit(5, 800, AREA, 2), (5, 11));
 }
 
 #[test]

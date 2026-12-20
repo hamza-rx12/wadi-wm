@@ -168,7 +168,13 @@ impl Space {
         self.tiles.set_height(height)
     }
 
-    pub fn arrange(&mut self, area: Rect, options: Options, mut emit: impl FnMut(Slot)) {
+    pub fn arrange(
+        &mut self,
+        area: Rect,
+        options: Options,
+        mut hints: impl FnMut(WindowId) -> SizeHints,
+        mut emit: impl FnMut(Slot),
+    ) {
         self.tiles.arrange(area, options, &mut emit);
         if area.width <= 0 || area.height <= 0 {
             return;
@@ -182,6 +188,7 @@ impl Space {
                 .height
                 .unwrap_or(Size::Ratio(600))
                 .resolve(area.height.into(), 0) as i32;
+            let (width, height) = hints(f.id).fit(width, height, area, options.border);
             let max_x = area.width - width;
             let max_y = area.height - height;
             let (x, y) = f.position.unwrap_or((max_x / 2, max_y / 2));

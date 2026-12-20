@@ -7,7 +7,7 @@ use wadi::{
         WorkspaceStep::{Down, Up},
         neighboring_output,
     },
-    layout::{Direction, Options, Rect, WindowId as Id},
+    layout::{Direction, Options, Rect, SizeHints, WindowId as Id},
 };
 
 #[test]
@@ -325,6 +325,76 @@ fn carrying_a_tile_preserves_preferences_across_stacks_workspaces_and_scales() {
     assert_eq!(inspect(&mut d, 800, 600), [(Id(2), 600, 300)]);
     assert!(d.select(1, false));
     assert_eq!(inspect(&mut d, 800, 600), [(Id(1), 600, 600)]);
+}
+
+#[test]
+fn hints_constrain_only_floats_and_preserve_the_preferred_rectangle() {
+    let mut desktop = Desktop::default();
+    desktop.connect(Out(1));
+    desktop.insert(Id(1));
+    desktop.open(Id(2), Some(Id(1)), Placement::default());
+    let area = Rect {
+        x: -1000,
+        y: 30,
+        width: 1000,
+        height: 700,
+    };
+    let hints = SizeHints {
+        min_width: 200,
+        min_height: 500,
+        max_width: 300,
+        max_height: 0,
+    };
+    let inspect = |d: &mut Desktop, area, hints| {
+        let mut slots = Vec::new();
+        d.arrange_with_hints(
+            Out(1),
+            area,
+            Options::default(),
+            |id| {
+                assert_eq!(id, Id(2));
+                hints
+            },
+            |slot| slots.push(slot),
+        );
+        assert_eq!(slots.len(), 2);
+        slots
+    };
+    let original = inspect(&mut desktop, area, SizeHints::default());
+    let limited = inspect(&mut desktop, area, hints);
+    assert_eq!(original[0], limited[0]);
+    assert_eq!(
+        limited[1].local_rect(),
+        Some(Rect {
+            x: 348,
+            y: 98,
+            width: 304,
+            height: 504
+        })
+    );
+    let frame = limited[1].frame((300, 500)).unwrap();
+    assert_eq!((frame.x, frame.y), (-650, 130));
+    assert_eq!(original, inspect(&mut desktop, area, SizeHints::default()));
+
+    desktop.set_position(690, 40);
+    let moved = inspect(&mut desktop, area, hints);
+    assert_eq!(moved[1].local_rect().unwrap().x, 690);
+    let small = Rect {
+        width: 190,
+        height: 120,
+        ..area
+    };
+    let clipped = inspect(&mut desktop, small, hints);
+    assert_eq!(
+        clipped[1].local_rect(),
+        Some(Rect {
+            x: 0,
+            y: 0,
+            width: 190,
+            height: 120
+        })
+    );
+    assert_eq!(moved, inspect(&mut desktop, area, hints));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! Workspace ownership and focus across logical outputs.
-use crate::layout::{Direction, Options, Rect, Size, Slot, WindowId, Workspace};
+use crate::layout::{Direction, Options, Rect, Size, SizeHints, Slot, WindowId, Workspace};
 use std::collections::BTreeMap;
 mod output;
 mod space;
@@ -361,8 +361,21 @@ impl Desktop {
         options: Options,
         emit: impl FnMut(Slot),
     ) {
+        self.arrange_with_hints(output, area, options, |_| SizeHints::default(), emit);
+    }
+
+    /// Floating sizes respect client hints. Tiled windows share a column's
+    /// width and retain their slots regardless of individual preferences.
+    pub fn arrange_with_hints(
+        &mut self,
+        output: OutputId,
+        area: Rect,
+        options: Options,
+        hints: impl FnMut(WindowId) -> SizeHints,
+        emit: impl FnMut(Slot),
+    ) {
         if let Some(screen) = self.screens.iter_mut().find(|s| s.output == Some(output)) {
-            screen.current.arrange(area, options, emit);
+            screen.current.arrange(area, options, hints, emit);
         }
     }
 }

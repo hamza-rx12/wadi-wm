@@ -66,6 +66,17 @@ Floating offsets are measured from the work area origin. Clamp the emitted
 rectangle on smaller outputs and preserve the preference across transfers.
 Toggling back to tiled creates a new column.
 
+Floating windows can advertise preferred minimum and maximum content
+dimensions. The layout adds borders when comparing those bounds with the
+requested outer size, fits the result inside the work area and then centers
+or clamps the position. A maximum width of 520 with a two-pixel border on
+each side permits an outer width of 524. When dragging a leading edge,
+apply the limit before moving that edge so the opposite side stays put.
+The application can change or remove its limits without replacing the
+workspace's saved size. A window larger than the available area can still
+be clipped. A tiled window keeps the column width and row allocation so
+its preferences cannot displace its neighbors.
+
 The desktop accepts one-time placement preferences for new windows. A live
 parent supplies the initial output and workspace, including when the parent
 was hidden. By default a child floats and a top-level window tiles. An explicit
