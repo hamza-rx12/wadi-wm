@@ -160,6 +160,7 @@ fn new_vm(path: &Path) -> Result<Lua> {
 // Keep each function identity so bind() can compile a direct reference to
 // an Action and a configuration with only native actions can release its VM.
 fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()> {
+    use wadi::desktop::WorkspaceStep;
     for (name, action) in [
         ("focus_left", Action::Navigate(Left)),
         ("focus_right", Action::Navigate(Right)),
@@ -178,6 +179,34 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         (
             "previous_workspace",
             Action::CycleWorkspace { forward: false },
+        ),
+        (
+            "workspace_up",
+            Action::StepWorkspace {
+                step: WorkspaceStep::Up,
+                carry: false,
+            },
+        ),
+        (
+            "workspace_down",
+            Action::StepWorkspace {
+                step: WorkspaceStep::Down,
+                carry: false,
+            },
+        ),
+        (
+            "move_to_workspace_up",
+            Action::StepWorkspace {
+                step: WorkspaceStep::Up,
+                carry: true,
+            },
+        ),
+        (
+            "move_to_workspace_down",
+            Action::StepWorkspace {
+                step: WorkspaceStep::Down,
+                carry: true,
+            },
         ),
         ("widen", Action::Resize(Axis::Horizontal, 64)),
         ("narrow", Action::Resize(Axis::Horizontal, -64)),

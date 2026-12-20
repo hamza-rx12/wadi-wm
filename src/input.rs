@@ -1,5 +1,8 @@
 //! Actions and key descriptions shared by defaults, scripts and the adapter.
-use wadi::layout::{Direction, Size, WindowId};
+use wadi::{
+    desktop::WorkspaceStep,
+    layout::{Direction, Size, WindowId},
+};
 use xkbcommon::xkb::{self, keysyms::*};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,6 +20,7 @@ pub enum Action {
     Split,
     Workspace { number: u32, carry: bool },
     CycleWorkspace { forward: bool },
+    StepWorkspace { step: WorkspaceStep, carry: bool },
     NextOutput { carry: bool },
     TransferWorkspace,
     Resize(Axis, i32),

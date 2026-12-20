@@ -118,6 +118,13 @@ wadi.bind("Super+F1", function() wadi.workspace(10) end)
 wadi.bind("Super+Shift+F1", function() wadi.move_to_workspace(10) end)
 ```
 
+Use `workspace_up` and `workspace_down` to navigate vertically without
+wrapping. They skip gaps between occupied numbers on the active output.
+Up goes back to workspace 1 if there is no lower occupied number. Down
+offers one empty workspace below the last occupied one. Add
+`move_to_workspace_up` and `move_to_workspace_down` to carry the focused
+window along. Workspace numbers and width preferences stay stable.
+
 Bind widen, narrow, grow, shrink and reset_size for keyboard resizing.
 Within a callback use `wadi.column_width(0.67)` or `wadi.window_height(0.4)`
 for a ratio. The corresponding column_width_px and window_height_px take

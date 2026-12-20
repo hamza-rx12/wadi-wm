@@ -16,6 +16,7 @@ cargo test --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo build --release --locked
 target/release/wadi --check-config examples/init.lua
+target/release/wadi --check-config examples/arrows.lua
 cargo build --release --examples --locked
 python3 -m compileall -q scripts
 ```

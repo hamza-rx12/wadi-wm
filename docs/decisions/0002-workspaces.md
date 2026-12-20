@@ -5,6 +5,12 @@ Shift carries the focused window. Super+Page Up and Super+Page Down cycle
 occupied workspaces in numeric order, wrapping at the ends. Lua can address
 higher positive numbers directly.
 
+Optional vertical navigation uses those same numbers. For example, when
+workspaces 1 and 4 contain windows, moving down from 1 visits 4 and then
+the empty workspace 5. Another step down stops there until a window opens.
+Moving up returns through 4 to 1. Leaving an empty workspace requires no
+renumbering. The bottom empty workspace exists only while selected.
+
 This keeps a workspace shortcut predictable when a second screen is attached.
 A global number would also need to decide whether a shortcut moves focus to
 another monitor or takes its workspace. Here Super+O explicitly changes

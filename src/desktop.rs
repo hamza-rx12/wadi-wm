@@ -7,6 +7,13 @@ use space::Space;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OutputId(pub u64);
 
+/// Move vertically through a screen's workspaces without wrapping.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkspaceStep {
+    Up,
+    Down,
+}
+
 /// One-time preferences for a newly announced window. A live parent supplies
 /// the default screen, workspace and floating mode.
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
@@ -47,6 +54,15 @@ impl Screen {
         }
         self.number = number;
         true
+    }
+
+    fn neighbor(&self, step: WorkspaceStep) -> Option<u32> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let entry = match step {
+            WorkspaceStep::Up => self.hidden.range(..self.number).next_back(),
+            WorkspaceStep::Down => self.hidden.range((Excluded(self.number), Unbounded)).next(),
+        };
+        entry.map(|(&number, _)| number)
     }
 
     fn remove(&mut self, id: WindowId) -> bool {
@@ -268,24 +284,31 @@ impl Desktop {
 
     pub fn cycle_workspace(&mut self, forward: bool) -> bool {
         let screen = &self.screens[self.active];
-        if forward {
-            let next = screen
-                .hidden
-                .keys()
-                .copied()
-                .find(|n| *n > screen.number)
-                .or_else(|| screen.hidden.keys().next().copied());
-            next.is_some_and(|n| self.select(n, false))
+        let target = if forward {
+            screen
+                .neighbor(WorkspaceStep::Down)
+                .or_else(|| screen.hidden.keys().next().copied())
         } else {
-            let prev = screen
-                .hidden
-                .keys()
-                .rev()
-                .copied()
-                .find(|n| *n < screen.number)
-                .or_else(|| screen.hidden.keys().next_back().copied());
-            prev.is_some_and(|n| self.select(n, false))
-        }
+            screen
+                .neighbor(WorkspaceStep::Up)
+                .or_else(|| screen.hidden.keys().next_back().copied())
+        };
+        target.is_some_and(|n| self.select(n, false))
+    }
+
+    /// Skip gaps between occupied workspaces. Keep workspace 1 reachable
+    /// and offer one empty destination after the last occupied workspace.
+    /// A direct jump to a higher empty number already fills that role.
+    pub fn step_workspace(&mut self, step: WorkspaceStep, carry: bool) -> bool {
+        let screen = &self.screens[self.active];
+        let target = screen.neighbor(step).or_else(|| match step {
+            WorkspaceStep::Up => Some(1),
+            WorkspaceStep::Down if screen.current.focused().is_some() => {
+                screen.number.checked_add(1)
+            }
+            WorkspaceStep::Down => None,
+        });
+        target.is_some_and(|n| self.select(n, carry))
     }
 
     pub fn next_output(&mut self, carry: bool) -> bool {

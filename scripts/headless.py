@@ -66,11 +66,13 @@ class Session:
     def expect(self, line, start=0):
         wait_for(lambda: line in self.path.read_text()[start:], line)
 
-    def key(self, name, shift=False):
+    def key(self, name, shift=False, *, ctrl=False):
         offset = self.offset()
         mods = ["-M", "logo"]
         if shift:
             mods += ["-M", "shift"]
+        if ctrl:
+            mods += ["-M", "ctrl"]
         subprocess.run(
             ["wtype", *mods, "-k", name], env=self.env, check=True, timeout=3
         )
@@ -166,6 +168,27 @@ class Session:
             )
             self.expect(f"place WindowId({n})")
         self.expect("hide Some(WindowId(1))")
+
+    def arrow_bindings(self):
+        example = Path(__file__).resolve().parents[1] / "examples/arrows.lua"
+        self.config.write_text(example.read_text())
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        self.expect("focus=Some(WindowId(2))", self.key("Left", ctrl=True))
+        self.expect("focus=Some(WindowId(3))", self.key("Right", ctrl=True))
+        for _ in range(2):
+            self.expect(
+                "focus=None output=Some(OutputId(1)) workspace=2",
+                self.key("Down", ctrl=True),
+            )
+            self.check_view([])
+        self.expect("focus=Some(WindowId(3))", self.key("Up", ctrl=True))
+        self.expect("workspace=2", self.key("Down", shift=True, ctrl=True))
+        self.check_view([3])
+        self.expect("workspace=1", self.key("Up", shift=True, ctrl=True))
+        self.config.unlink()
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        self.check_view([2, 3])
+        print("arrow example, one empty workspace and moving a window passed")
 
     def motion(self):
         self.config.write_text("""
@@ -737,6 +760,7 @@ class Session:
     def run(self, options):
         try:
             self.start_clients()
+            self.arrow_bindings()
             self.motion()
             self.stacks_and_floats()
             self.fullscreen()

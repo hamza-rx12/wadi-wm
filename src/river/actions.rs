@@ -87,6 +87,7 @@ impl State {
                 Action::Split => self.desktop.split_right(),
                 Action::Workspace { number, carry } => self.desktop.select(number, carry),
                 Action::CycleWorkspace { forward } => self.desktop.cycle_workspace(forward),
+                Action::StepWorkspace { step, carry } => self.desktop.step_workspace(step, carry),
                 Action::NextOutput { carry } => self.desktop.next_output(carry),
                 Action::TransferWorkspace => self.desktop.transfer_workspace(),
                 Action::Resize(axis, delta) => self.resize(axis, delta),

@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 use wadi::{
-    desktop::{Desktop, OutputId as Out, Placement},
+    desktop::{
+        Desktop, OutputId as Out, Placement,
+        WorkspaceStep::{Down, Up},
+    },
     layout::{Direction, Options, Rect, WindowId as Id},
 };
 
@@ -81,6 +84,46 @@ fn unplug_preserves_colliding_numbers_and_parks_last_output() {
 }
 
 #[test]
+fn vertical_navigation_stops_after_one_empty_space_and_keeps_numbers_stable() {
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    assert!(!d.step_workspace(Up, false));
+    assert!(!d.step_workspace(Down, false));
+    d.insert(Id(1));
+    d.select(5, false);
+    d.insert(Id(2));
+    assert!(d.step_workspace(Down, false));
+    assert_eq!((d.number(), d.focused()), (6, None));
+    assert!(!d.step_workspace(Down, false));
+    assert!(!d.step_workspace(Up, true));
+    assert_eq!(d.number(), 6);
+    assert!(d.step_workspace(Up, false));
+    assert_eq!(d.focused(), Some(Id(2)));
+    assert!(d.step_workspace(Up, false));
+    assert_eq!(d.focused(), Some(Id(1)));
+    assert!(!d.step_workspace(Up, false));
+    d.select(3, false);
+    assert!(d.step_workspace(Down, false));
+    assert_eq!(d.number(), 5);
+    d.next_output(false);
+    assert!(!d.step_workspace(Down, false));
+    d.insert(Id(3));
+    assert!(d.step_workspace(Down, true));
+    assert_eq!((d.number(), d.focused()), (2, Some(Id(3))));
+    assert!(d.step_workspace(Up, true));
+    assert_eq!((d.number(), d.focused()), (1, Some(Id(3))));
+    d.next_output(false);
+    assert_eq!((d.number(), d.focused()), (5, Some(Id(2))));
+    d.select(u32::MAX, true);
+    assert!(!d.step_workspace(Down, false));
+    assert!(d.cycle_workspace(true));
+    assert_eq!(d.number(), 1);
+    assert!(d.cycle_workspace(false));
+    assert_eq!(d.number(), u32::MAX);
+}
+
+#[test]
 fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
     let mut d = Desktop::default();
     let mut windows = BTreeSet::new();
@@ -90,7 +133,7 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
         let id = Id((state >> 27) % 32);
         let output = (state >> 8) % 4;
-        match (state >> 56) % 18 {
+        match (state >> 56) % 21 {
             0 => assert_eq!(d.insert(id), windows.insert(id)),
             1..=2 => {
                 let placement = Placement {
@@ -120,6 +163,13 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
             }
             12 => {
                 d.stack_left();
+            }
+            18 | 19 => {
+                let step = if state & 1 == 0 { Up } else { Down };
+                d.step_workspace(step, state & 2 != 0);
+            }
+            20 => {
+                d.cycle_workspace(state & 1 != 0);
             }
             16 => {
                 d.toggle_floating();
