@@ -55,10 +55,10 @@ class Session:
             ["grim", *args, "-t", "ppm", "-"], env=self.env, timeout=3
         )
 
-    def start(self, *args):
+    def start(self, *args, **extra_env):
         with self.path.open("a") as log:
             child = subprocess.Popen(
-                args, env=dict(self.env, WADI_TRACE="1"), stderr=log
+                args, env=dict(self.env, WADI_TRACE="1", **extra_env), stderr=log
             )
         self.children.append(child)
         return child
@@ -549,6 +549,55 @@ class Session:
             raise RuntimeError("client reported a protocol error")
         print("spawn, reap and SIGTERM passed")
 
+    def binding_reload(self):
+        prefix = "local w=require('wadi')\n"
+        self.config.write_text(
+            prefix + "w.bind('Super+B', function() w.workspace(2) end)"
+        )
+        offset = self.offset()
+        self.wm = self.start(WADI, WAYLAND_DEBUG="client")
+        # Check the trace format before making negative assertions about it.
+        self.expect(".get_xkb_binding(", offset)
+        self.expect(".get_pointer_binding(", offset)
+        self.expect("render finished", offset)
+        self.expect("workspace=2", self.key("b"))
+
+        def reload_and_count(source, expected):
+            self.config.write_text(prefix + source)
+            start = self.offset()
+            self.wm.send_signal(signal.SIGHUP)
+            self.expect("configuration reloaded", start)
+            marker = self.path.read_text().rindex("configuration reloaded")
+            self.expect("render finished redraw=false", marker)
+            requests = [
+                line
+                for line in self.path.read_text()[start:].splitlines()
+                if "-> " in line and "binding" in line
+            ]
+            if len(requests) != expected:
+                raise RuntimeError(
+                    f"expected {expected} binding requests, got {requests}"
+                )
+
+        shortcut = "w.bind('Super+B', function() w.workspace(3) end)"
+        reload_and_count(shortcut, 0)
+        self.expect("workspace=3", self.key("b"))
+        extra = "w.bind('Super+A', function() w.workspace(4) end)\n"
+        # Creating and enabling A shifts B's callback index in the new Lua VM.
+        reload_and_count(extra + shortcut, 2)
+        self.expect("workspace=4", self.key("a"))
+        self.expect("workspace=3", self.key("b"))
+        # Only the removed key and disabled button need destruction.
+        reload_and_count(extra + "w.mouse {move=false}", 2)
+        self.expect("workspace=4", self.key("a"))
+        self.wm.terminate()
+        if self.wm.wait(timeout=3) != 0:
+            raise RuntimeError("unclean stop after binding reload")
+        self.config.unlink()
+        print(
+            "callback replacement, index change and incremental binding requests passed"
+        )
+
     def disconnected(self):
         def randr(*args):
             return subprocess.check_output(
@@ -621,6 +670,7 @@ class Session:
             if options.outputs:
                 self.output_loss()
             self.stop(options.outputs)
+            self.binding_reload()
             if options.outputs and options.xdg:
                 self.disconnected()
         except Exception:

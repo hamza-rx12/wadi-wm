@@ -86,3 +86,14 @@ runs. The same stack appeared when profiling `wadi --check-config examples/init.
 on 46536dc, which recorded 784 allocation calls and peak heap of 119.01K.
 These short-lived process profiles cannot establish long-session memory
 behavior. Do not compare timings recorded under the profiler with bare runs.
+
+## Reload traffic
+
+In a single-seat headless River 0.5.2 session, replacing the body of the
+Super+B callback with the same 46 key combinations and two pointer buttons
+sent 144 binding requests on 9255673. The trace showed a destroy, create
+and enable per binding. With binding reuse, the same change sent zero.
+Adding one shortcut sent two requests and removing a shortcut and a pointer
+binding sent two. The harness checks these counts with
+`WAYLAND_DEBUG=client` on its private Wadi process and exercises the new
+callbacks. This measures request counts, independent of observed latency.

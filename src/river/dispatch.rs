@@ -1,5 +1,6 @@
 //! Server observations accumulate here. Only the start events commit policy.
 use super::{protocol::*, seat::LayerFocus, *};
+use crate::input::Key;
 use river_layer_shell_seat_v1::RiverLayerShellSeatV1;
 use river_seat_v1::RiverSeatV1;
 use river_window_v1::RiverWindowV1;
@@ -311,18 +312,19 @@ impl Dispatch<RiverLayerShellSeatV1, ()> for State {
     }
 }
 
-impl Dispatch<RiverXkbBindingV1, Action> for State {
+impl Dispatch<RiverXkbBindingV1, Key> for State {
     fn event(
         state: &mut Self,
         proxy: &RiverXkbBindingV1,
         event: river_xkb_binding_v1::Event,
-        action: &Action,
+        key: &Key,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if matches!(event, river_xkb_binding_v1::Event::Pressed)
             && proxy.is_alive()
             && !state.locked
+            && let Some(action) = state.config.keys.get(key)
         {
             state.pending.push_back(action.clone());
         }
@@ -330,23 +332,35 @@ impl Dispatch<RiverXkbBindingV1, Action> for State {
 }
 
 use river_pointer_binding_v1::RiverPointerBindingV1;
-impl Dispatch<RiverPointerBindingV1, pointer::Kind> for State {
+impl Dispatch<RiverPointerBindingV1, Key> for State {
     fn event(
         state: &mut Self,
         proxy: &RiverPointerBindingV1,
         event: river_pointer_binding_v1::Event,
-        kind: &pointer::Kind,
+        key: &Key,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if matches!(event, river_pointer_binding_v1::Event::Pressed)
-            && let Some(seat) = state.seats.iter().find(|s| s.buttons.contains(proxy))
+            && !state.locked
+            && let Some(seat) = state
+                .seats
+                .iter()
+                .find(|s| s.buttons.get(key) == Some(proxy))
             && let Some(id) = seat.pointer.hovered
         {
+            let kind = if state.config.mouse.move_window == Some(*key) {
+                pointer::Kind::Move
+            } else if state.config.mouse.resize == Some(*key) {
+                use river_window_v1::Edges;
+                pointer::Kind::Resize(Edges::Bottom | Edges::Right)
+            } else {
+                return;
+            };
             state.drag_request = Some(pointer::Request {
                 seat: seat.proxy.clone(),
                 id,
-                kind: *kind,
+                kind,
             });
         }
     }

@@ -33,6 +33,12 @@ effect and a close observer cannot issue a second close. Use
 `cargo test --test cli` runs protected loops and memory errors in isolated
 processes with a timeout.
 
+The binding reload scenario runs Wadi with protocol tracing. It verifies
+that changing a Lua function with the same shortcuts preserves all River
+binding objects. It then adds and removes shortcuts, counts outgoing
+requests and checks that reordering callback registrations still selects
+the correct functions.
+
 With wlr-randr 0.5, pass `--outputs` to the headless script to disable a
 fullscreen display, verify restoration, reconnect it with a quarter-turn and
 1.5 scale and transfer a window to it. The pure desktop suite also generates

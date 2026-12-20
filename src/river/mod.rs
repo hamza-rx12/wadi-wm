@@ -120,13 +120,16 @@ impl State {
         self.apply_actions();
         self.pointer_input();
         // Finish the old batch before replacing callback indices and bindings.
+        let reloaded = self.replacement.is_some();
         if let Some(config) = self.replacement.take() {
             for seat in &mut self.seats {
-                seat.clear_bindings();
+                seat.refresh_bindings();
             }
+            self.dirty |=
+                self.config.layout != config.layout || self.config.animation != config.animation;
+            self.redraw |= self.config.focused_border != config.focused_border
+                || self.config.inactive_border != config.inactive_border;
             self.config = config;
-            self.keyboard_focus = None;
-            self.dirty = true;
             eprintln!("wadi: configuration reloaded");
         }
         let active = self
@@ -155,8 +158,9 @@ impl State {
         }
         // A panel can take keyboard focus while the workspace retains its selection.
         let keyboard_focus = self.seats.iter().find_map(|s| s.focused);
-        if self.keyboard_focus != keyboard_focus {
-            self.redraw = true;
+        let changed = self.keyboard_focus != keyboard_focus;
+        if changed || (reloaded && keyboard_focus.is_some()) {
+            self.redraw |= changed;
             self.keyboard_focus = keyboard_focus;
             self.config.observe(
                 crate::config::Event::Focus,

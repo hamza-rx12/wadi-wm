@@ -1,14 +1,14 @@
 use super::{
     State, Window,
-    pointer::Kind,
     protocol::{
         river_layer_shell_seat_v1::RiverLayerShellSeatV1,
+        river_pointer_binding_v1::RiverPointerBindingV1,
         river_seat_v1::{Modifiers, RiverSeatV1},
         river_xkb_binding_v1::RiverXkbBindingV1,
         river_xkb_bindings_v1::RiverXkbBindingsV1,
     },
-    protocol::{river_pointer_binding_v1::RiverPointerBindingV1, river_window_v1::Edges},
 };
+use std::collections::BTreeMap;
 use wadi::layout::WindowId;
 use wayland_client::{Proxy, QueueHandle};
 
@@ -66,9 +66,9 @@ pub(super) struct Seat {
     pub layer: Option<RiverLayerShellSeatV1>,
     pub layer_focus: LayerFocus,
     pub focused: Option<WindowId>,
-    keys: Vec<RiverXkbBindingV1>,
+    keys: BTreeMap<Key, RiverXkbBindingV1>,
     pub pointer: Pointer,
-    pub buttons: Vec<RiverPointerBindingV1>,
+    pub buttons: BTreeMap<Key, RiverPointerBindingV1>,
     installed: bool,
     enabled: bool,
 }
@@ -80,23 +80,65 @@ impl Seat {
             layer,
             layer_focus: LayerFocus::None,
             focused: None,
-            keys: vec![],
+            keys: BTreeMap::new(),
             pointer: Pointer::default(),
-            buttons: vec![],
+            buttons: BTreeMap::new(),
             installed: false,
             enabled: false,
         }
     }
 
-    pub fn clear_bindings(&mut self) {
-        for key in self.keys.drain(..) {
-            key.destroy();
-        }
-        for button in self.buttons.drain(..) {
-            button.destroy();
-        }
+    pub fn refresh_bindings(&mut self) {
         self.installed = false;
-        self.enabled = false;
+    }
+
+    // Bind the shortcut, then resolve its command in the current
+    // config on press. A changed closure never requires a new protocol object.
+    fn sync_bindings(
+        &mut self,
+        xkb: Option<&RiverXkbBindingsV1>,
+        qh: &QueueHandle<State>,
+        config: &Config,
+    ) {
+        if let Some(xkb) = xkb {
+            self.keys.retain(|key, binding| {
+                let keep = config.keys.contains_key(key);
+                if !keep {
+                    binding.destroy();
+                }
+                keep
+            });
+            for &key in config.keys.keys() {
+                self.keys.entry(key).or_insert_with(|| {
+                    let binding =
+                        xkb.get_xkb_binding(&self.proxy, key.symbol, modifiers(key), qh, key);
+                    if self.enabled {
+                        binding.enable();
+                    }
+                    binding
+                });
+            }
+        }
+        let buttons = [config.mouse.move_window, config.mouse.resize];
+        self.buttons.retain(|key, binding| {
+            let keep = buttons.contains(&Some(*key));
+            if !keep {
+                binding.destroy();
+            }
+            keep
+        });
+        for key in buttons.into_iter().flatten() {
+            self.buttons.entry(key).or_insert_with(|| {
+                let binding = self
+                    .proxy
+                    .get_pointer_binding(key.symbol, modifiers(key), qh, key);
+                if self.enabled {
+                    binding.enable();
+                }
+                binding
+            });
+        }
+        self.installed = true;
     }
 
     pub fn manage(
@@ -108,47 +150,15 @@ impl Seat {
         target: Option<&Window>,
         changed: bool,
     ) {
-        if !self.installed
-            && let Some(xkb) = xkb
-        {
-            for (&key, action) in &config.keys {
-                self.keys.push(xkb.get_xkb_binding(
-                    &self.proxy,
-                    key.symbol,
-                    modifiers(key),
-                    qh,
-                    action.clone(),
-                ));
-            }
-        }
-        if !self.installed {
-            for (binding, kind) in [
-                (config.mouse.move_window, Kind::Move),
-                (
-                    config.mouse.resize,
-                    Kind::Resize(Edges::Bottom | Edges::Right),
-                ),
-            ] {
-                if let Some(key) = binding {
-                    self.buttons.push(self.proxy.get_pointer_binding(
-                        key.symbol,
-                        modifiers(key),
-                        qh,
-                        kind,
-                    ));
-                }
-            }
-            self.installed = true;
-        }
         if self.enabled == locked {
-            for button in &self.buttons {
+            for button in self.buttons.values() {
                 if locked {
                     button.disable();
                 } else {
                     button.enable();
                 }
             }
-            for key in &self.keys {
+            for key in self.keys.values() {
                 if locked {
                     key.disable();
                 } else {
@@ -156,6 +166,9 @@ impl Seat {
                 }
             }
             self.enabled = !locked;
+        }
+        if !self.installed {
+            self.sync_bindings(xkb, qh, config);
         }
         if locked
             || self.layer_focus == LayerFocus::Exclusive
@@ -174,8 +187,13 @@ impl Seat {
         }
     }
 
-    pub fn destroy(mut self) {
-        self.clear_bindings();
+    pub fn destroy(self) {
+        for key in self.keys.into_values() {
+            key.destroy();
+        }
+        for button in self.buttons.into_values() {
+            button.destroy();
+        }
         if let Some(layer) = self.layer {
             layer.destroy();
         }
