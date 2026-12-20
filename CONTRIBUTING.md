@@ -7,6 +7,17 @@ Use a feature or fix branch, include regression coverage and keep commits
 small enough to review independently. Explain protocol versions, user-visible
 changes and any untested environments. Keep Cargo.lock in version control.
 
+CI follows stable Rust. A new Clippy release can flag code that passed
+locally, including examples under `scripts/`. Compare `rustc -Vv` and
+`cargo clippy --version` with the workflow's **Report Rust tool versions**
+step. To reproduce the current stable checks without changing your default
+toolchain, run the following in a fresh shell.
+
+```sh
+rustup toolchain install stable --profile minimal --component rustfmt,clippy
+export RUSTUP_TOOLCHAIN=stable
+```
+
 Run the same checks as CI from the repository root.
 
 ```sh
