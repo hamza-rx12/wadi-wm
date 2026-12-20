@@ -97,3 +97,27 @@ Adding one shortcut sent two requests and removing a shortcut and a pointer
 binding sent two. The harness checks these counts with
 `WAYLAND_DEBUG=client` on its private Wadi process and exercises the new
 callbacks. This measures request counts, independent of observed latency.
+
+## Repeated reloads and sudden client loss
+
+On 2026-12-20 with f61d04f, River 0.5.2, two headless pixman outputs,
+WADI_TRACE enabled and the solid-color xdg-shell fixture, run
+
+```sh
+cargo build --release --locked --examples
+cargo build --release --locked
+python3 -B scripts/stress.py --client xdg --cycles 100 --windows 24 --exit-mode mixed
+```
+
+The run finished 2,400 client lifecycles and 1,000 reload attempts in
+70.47 seconds. Each cycle included six valid configurations and four
+deliberately malformed files. Wadi had six open file descriptors at all
+100 cycle boundaries. RSS rose from 4,500 KiB after cycle 1 to 4,536 KiB
+after cycle 22 and stayed there through cycle 100. PSS was 1,802 KiB at
+the first boundary and 1,838 KiB at the last.
+
+River reported six configure timeouts and warned of possible imperfect
+frames. There were no observed Wadi exits or failed test assertions. This
+checks short-run resource behavior under client and configuration churn.
+It leaves ordinary application shutdown, physical presentation and memory
+retention over a full workday open for longer trials.
