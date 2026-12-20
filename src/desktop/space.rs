@@ -1,7 +1,13 @@
 //! A workspace spans the scrolling strip and an ordered floating layer.
 use super::*;
+use crate::layout::DetachedTile;
 
-#[derive(Debug, Clone, Copy)]
+pub(super) enum Transfer {
+    Tiled(DetachedTile),
+    Floating(Floating),
+}
+
+#[derive(Debug)]
 pub(super) struct Floating {
     id: WindowId,
     position: Option<(i32, i32)>,
@@ -11,7 +17,7 @@ pub(super) struct Floating {
 
 #[derive(Debug, Default)]
 pub(super) struct Space {
-    pub tiles: Workspace,
+    tiles: Workspace,
     floats: Vec<Floating>,
     float_focus: bool,
 }
@@ -35,17 +41,30 @@ impl Space {
     }
 
     pub fn remove(&mut self, id: WindowId) -> bool {
+        self.take(id).is_some()
+    }
+
+    pub fn take(&mut self, id: WindowId) -> Option<Transfer> {
         if let Some(i) = self.floats.iter().position(|f| f.id == id) {
-            self.floats.remove(i);
+            let window = self.floats.remove(i);
             self.float_focus &= !self.floats.is_empty();
-            true
-        } else if self.tiles.remove(id) {
+            Some(Transfer::Floating(window))
+        } else {
+            let tile = self.tiles.detach(id)?;
             if self.tiles.focused().is_none() {
                 self.float_focus = !self.floats.is_empty();
             }
-            true
-        } else {
-            false
+            Some(Transfer::Tiled(tile))
+        }
+    }
+
+    pub fn receive(&mut self, window: Transfer) {
+        match window {
+            Transfer::Floating(window) => self.add_float(window),
+            Transfer::Tiled(tile) => {
+                self.tiles.attach(tile);
+                self.float_focus = false;
+            }
         }
     }
 
@@ -61,7 +80,7 @@ impl Space {
         true
     }
 
-    pub fn add_float(&mut self, window: Floating) {
+    fn add_float(&mut self, window: Floating) {
         self.floats.push(window);
         self.float_focus = true;
     }
@@ -75,8 +94,8 @@ impl Space {
         });
     }
 
-    pub fn floating(&self) -> Option<Floating> {
-        self.floats.last().copied().filter(|_| self.float_focus)
+    pub fn selected_tiles(&mut self) -> Option<&mut Workspace> {
+        (!self.float_focus).then_some(&mut self.tiles)
     }
 
     pub fn toggle_floating(&mut self) -> bool {

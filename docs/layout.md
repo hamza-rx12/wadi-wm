@@ -5,7 +5,8 @@ Each column remembers its selected row. The active column's row determines
 focus. Closing a selected item chooses the next sibling or the previous one
 at the end. A new window opens immediately to the right. Horizontal moves
 exchange columns and vertical moves reorder the stack. Stacking transfers
-the focused row to its left neighbor. Splitting gives that row a new column.
+the focused row to its left neighbor and keeps its height preference.
+Splitting gives that row a new column with default dimensions.
 
 Arrange uses logical pixels. Subtract margins, then resolve widths. A ratio
 of 500 thousandths allocates half of (usable width + gap), rounded down,
@@ -38,6 +39,12 @@ and carry integer division remainders into the next requested row. If every
 row has a fixed preference, unused space stays below the stack. Width and
 height include borders. Super+0 returns to the configured width and automatic
 height.
+
+Carrying a tile between workspaces or outputs preserves the source column's
+width preference and the row's own height preference. The new column resolves
+ratios against the destination work area. A pixel preference can shrink to
+fit a smaller output and recover its original size on return. Any remaining
+rows keep their column width.
 
 Each desktop workspace wraps the strip and an ordered list of floating
 windows. A window belongs to exactly one of the two. New floats start

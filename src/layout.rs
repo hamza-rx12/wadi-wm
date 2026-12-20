@@ -27,6 +27,13 @@ struct Column {
     width: Option<Size>,
 }
 
+/// A row in transit keeps its column's preferred width. Resolved geometry
+/// belongs to the source output and must never become a size preference.
+pub(crate) struct DetachedTile {
+    row: Row,
+    width: Option<Size>,
+}
+
 /// Empty collections have cursor zero. Every column contains at least one
 /// window and its cursor stays valid even when another column has focus.
 #[derive(Debug, Default)]
@@ -75,24 +82,36 @@ impl Workspace {
         if self.locate(id).is_some() {
             return false;
         }
+        self.attach(DetachedTile {
+            row: Row { id, height: None },
+            width: None,
+        });
+        true
+    }
+
+    pub(crate) fn attach(&mut self, tile: DetachedTile) {
         self.active = (self.active + 1).min(self.columns.len());
         self.columns.insert(
             self.active,
             Column {
-                rows: vec![Row { id, height: None }],
+                rows: vec![tile.row],
                 active: 0,
-                width: None,
+                width: tile.width,
             },
         );
-        true
     }
 
     pub fn remove(&mut self, id: WindowId) -> bool {
-        let Some((i, j)) = self.locate(id) else {
-            return false;
-        };
+        self.detach(id).is_some()
+    }
+
+    pub(crate) fn detach(&mut self, id: WindowId) -> Option<DetachedTile> {
+        let (i, j) = self.locate(id)?;
         let col = &mut self.columns[i];
-        col.rows.remove(j);
+        let tile = DetachedTile {
+            row: col.rows.remove(j),
+            width: col.width,
+        };
         if col.rows.is_empty() {
             self.columns.remove(i);
             self.active = after_removal(self.active, i, self.columns.len());
@@ -102,7 +121,7 @@ impl Workspace {
         } else {
             col.active = after_removal(col.active, j, col.rows.len());
         }
-        true
+        Some(tile)
     }
 
     pub fn focus(&mut self, id: WindowId) -> bool {
@@ -153,14 +172,12 @@ impl Workspace {
         let Some(left) = self.active.checked_sub(1) else {
             return false;
         };
-        let Some(id) = self.focused() else {
+        let Some(tile) = self.focused().and_then(|id| self.detach(id)) else {
             return false;
         };
-        let height = self.columns[self.active].rows[self.columns[self.active].active].height;
-        self.remove(id);
         let col = &mut self.columns[left];
         col.active += 1;
-        col.rows.insert(col.active, Row { id, height });
+        col.rows.insert(col.active, tile.row);
         self.active = left;
         true
     }

@@ -248,24 +248,18 @@ impl Desktop {
     }
 
     fn switch_to(&mut self, index: usize, number: u32, carry: bool) -> bool {
-        let floating = self.current().floating();
         let carried = if carry {
-            let Some(id) = self.focused() else {
+            let Some(window) = self.focused().and_then(|id| self.current().take(id)) else {
                 return false;
             };
-            self.current().remove(id);
-            Some(id)
+            Some(window)
         } else {
             None
         };
         self.active = index;
         self.screens[index].select(number);
-        if let Some(id) = carried {
-            if let Some(f) = floating {
-                self.current().add_float(f);
-            } else {
-                self.current().insert(id);
-            }
+        if let Some(window) = carried {
+            self.current().receive(window);
         }
         true
     }
@@ -327,13 +321,19 @@ impl Desktop {
         self.current().navigate(dir)
     }
     pub fn shift(&mut self, dir: Direction) -> bool {
-        self.current().floating().is_none() && self.current().tiles.shift(dir)
+        self.current()
+            .selected_tiles()
+            .is_some_and(|tiles| tiles.shift(dir))
     }
     pub fn stack_left(&mut self) -> bool {
-        self.current().floating().is_none() && self.current().tiles.stack_left()
+        self.current()
+            .selected_tiles()
+            .is_some_and(Workspace::stack_left)
     }
     pub fn split_right(&mut self) -> bool {
-        self.current().floating().is_none() && self.current().tiles.split_right()
+        self.current()
+            .selected_tiles()
+            .is_some_and(Workspace::split_right)
     }
     pub fn set_height(&mut self, height: Option<Size>) -> bool {
         self.current().set_height(height)

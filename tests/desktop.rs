@@ -147,6 +147,53 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
 }
 
 #[test]
+fn carrying_a_tile_preserves_preferences_across_stacks_workspaces_and_scales() {
+    use wadi::layout::Size;
+
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    d.insert(Id(1));
+    d.insert(Id(2));
+    d.stack_left();
+    d.set_width(Some(Size::Ratio(750)));
+    d.set_height(Some(Size::Pixels(300)));
+
+    let inspect = |d: &mut Desktop, width, height| {
+        let mut sizes = vec![];
+        d.arrange(
+            d.active_output().unwrap(),
+            Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            Options {
+                gap: 0,
+                margin: 0,
+                border: 0,
+                ..Options::default()
+            },
+            |s| sizes.push((s.id, s.width, s.height)),
+        );
+        sizes
+    };
+    assert_eq!(
+        inspect(&mut d, 800, 600),
+        [(Id(1), 600, 300), (Id(2), 600, 300)]
+    );
+    assert!(d.select(2, true));
+    assert_eq!(inspect(&mut d, 800, 600), [(Id(2), 600, 300)]);
+    assert!(d.next_output(true));
+    assert_eq!(inspect(&mut d, 400, 200), [(Id(2), 300, 200)]);
+    assert!(d.next_output(true));
+    assert_eq!(inspect(&mut d, 800, 600), [(Id(2), 600, 300)]);
+    assert!(d.select(1, false));
+    assert_eq!(inspect(&mut d, 800, 600), [(Id(1), 600, 600)]);
+}
+
+#[test]
 fn floats_retain_geometry_when_transferred_and_remain_reachable() {
     use wadi::layout::Size;
     let mut d = Desktop::default();
