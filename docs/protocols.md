@@ -104,6 +104,24 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
 
 ## Limits and precedents
 
+### Corners, transparency and blur
+
+The two clip requests take rectangles. A decoration surface can draw a
+curved border, but it cannot cut away the application's opaque corners.
+Apps can draw their own transparent corners. Rounding every window would
+need a compositor mask. Wadi can set border colors and thickness.
+
+The River 0.5.2 [server](https://github.com/riverwm/river/blob/v0.5.2/river/Server.zig)
+and a private `wayland-info` probe showed `wp_alpha_modifier_v1` and no
+`ext_background_effect_manager_v1`. Alpha changes a surface's opacity.
+It cannot blur the scene behind it. Even the Wayland
+[background effect protocol](https://wayland.app/protocols/ext-background-effect-v1)
+requires a client's own `wl_surface` and compositor support for blur.
+Wadi receives River window handles for other applications. There is no
+global blur or corner radius setting to apply on this version of River.
+
+### Motion and gestures
+
 Scrolling is WM-side translation and clipping. No general scene transform,
 snapshot, opacity control or WM animation clock appears in this XML.
 Wadi implements
@@ -117,6 +135,8 @@ delivers to focused clients. The presence
 of swipe processing in [Cursor.zig](https://github.com/riverwm/river/blob/v0.5.2/river/Cursor.zig)
 doesn't provide a global WM touchpad binding. Wadi uses keyboard navigation
 and pointer drags.
+
+### Related projects
 
 [River's tinyrwm](https://codeberg.org/river/tinyrwm) is the reference for
 minimal scope. [Canoe](https://github.com/roblillack/canoe) demonstrates an
