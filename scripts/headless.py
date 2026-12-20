@@ -858,7 +858,7 @@ def exercise(env, root, options):
     Session(env, root).run(options)
 
 
-def private_session(test, *, river_debug=False):
+def private_session(test, *, river_debug=False, xwayland=False):
     with tempfile.TemporaryDirectory(prefix="wadi-", dir="/tmp") as tmp:
         root = Path(tmp)
         env = {
@@ -872,7 +872,17 @@ def private_session(test, *, river_debug=False):
             "WLR_RENDERER": "pixman",
             "WLR_HEADLESS_OUTPUTS": "2",
         }
-        command = ["river", "-no-xwayland", "-c", "true"]
+        if xwayland:
+            # Only River's init child knows the new X display number. The
+            # environment above has no inherited DISPLAY or XAUTHORITY.
+            env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+            command = [
+                "river",
+                "-c",
+                'printf "%s\\n" "$DISPLAY" > "$XDG_RUNTIME_DIR/display"',
+            ]
+        else:
+            command = ["river", "-no-xwayland", "-c", "true"]
         if river_debug:
             command.extend(["-log-level", "debug"])
         with subprocess.Popen(command, env=env) as river:
@@ -883,6 +893,18 @@ def private_session(test, *, river_debug=False):
                 )
                 (socket,) = (p for p in root.glob("wayland-*") if p.is_socket())
                 env["WAYLAND_DISPLAY"] = socket.name
+                if xwayland:
+                    display = root / "display"
+                    wait_for(
+                        lambda: (
+                            display.is_file() and display.read_text().endswith("\n")
+                        ),
+                        "Xwayland display",
+                    )
+                    name = display.read_text().strip()
+                    if not re.fullmatch(r":[0-9]+", name):
+                        raise RuntimeError("River did not supply an Xwayland display")
+                    env["DISPLAY"] = name
                 test(env, root)
                 if river.poll() is not None:
                     raise RuntimeError("River exited unexpectedly")

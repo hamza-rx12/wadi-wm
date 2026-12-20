@@ -112,6 +112,37 @@ direction before the first transition finishes. It checks for a final settle,
 no size proposals during motion and a quiet interval afterwards. Printed
 timestamps measure WM render handling. They cannot measure pixel presentation.
 
+### GTK and Xwayland
+
+Build Wadi and the release examples first. Install PyGObject with GTK 3
+and Cairo bindings, US XKB data and grim. On Arch Linux these include
+`python-gobject`, `gtk3`, `python-cairo` and `xkeyboard-config`. The first
+command needs only Wayland. The second also needs Xwayland and a River
+build with Xwayland enabled.
+
+```sh
+python3 -B scripts/toolkits.py
+python3 -B scripts/toolkits.py --xwayland
+```
+
+The second command repeats the same test on a fresh X display supplied by
+the private River process. A title rule sets the initial width. Super+Minus
+resizes the window. Return opens a modal dialog whose parent relationship
+triggers another rule. The test checks both rectangles in a capture, types
+`a` into the dialog, closes it and types `a` into the parent. Neither close
+nor resize shortcuts should reach GTK. The virtual keyboard stays connected
+with a fixed US keymap so that both backends interpret the same keycodes.
+
+On River 0.5.2, GTK 3.24.52 and Xwayland 24.1.15 both backends passed
+five consecutive runs. The X11 run printed wlroots XCB window errors and
+`Failed to get window property` at close. For comparison, run
+`python3 -B scripts/toolkits.py --xwayland-control`. GTK destroys its own
+windows with no Wadi process or virtual keyboard. The control reproduced
+XCB errors for the just-destroyed XIDs, but didn't reproduce the property
+read error. Keep the compositor diagnostics visible while investigating.
+The test confirms final geometry and input delivery. X11 teardown still
+needs investigation.
+
 ## Stress and shutdown diagnostics
 
 ```sh

@@ -18,7 +18,7 @@ without restarting the desktop.
 | 2–4. First manager | Discover versions, manage objects, interact by keyboard and release the role without ending applications | Private session with real terminals, duplicate manager rejection and handoff |
 | 5–6. Scrolling | Preserve membership and focus under generated operations, reveal off-screen columns and clip real buffers | [Layout tests](../tests/layout.rs) and pixel checks with accepting, oversized and undersized clients |
 | 7. Lua | Start with defaults, validate settings, bind actions and reject a broken reload | [CLI tests](../tests/cli.rs) and live reload including a blocked module path |
-| 8. Interaction | Stack, split, float, resize, restore fullscreen and cancel interrupted drags | Virtual keyboard, pointer and xdg-shell fixtures |
+| 8. Interaction | Stack, split, float, resize, restore fullscreen and cancel interrupted drags | Virtual keyboard, pointer, xdg-shell and [GTK dialog tests](testing.md#gtk-and-xwayland) |
 | 9. Workspaces | Keep independent views and sizes across transfers and unplug events | [Desktop tests](../tests/desktop.rs), rotated and scaled virtual displays, zero-output startup of a client |
 | 10. Motion | Interrupt a translation, settle exactly and stop requesting work | Opt-in motion passed headless reversal and idle checks. Display pacing remains open. |
 | 11. Scripting | Compile rules, load modules, isolate observer errors and replace bindings atomically | [Lua scenarios](testing.md) including stale IDs and a protocol trace of a callback-only reload |
@@ -31,7 +31,8 @@ without restarting the desktop.
    configure timeouts during mass termination. Foot 1.28.0 has an intermittent
    protocol failure during concurrent termination, also seen in a separate
    Sway session. Keep the strict check and retest newer versions. Exercise
-   browser dialogs, popups, clients with size constraints and Xwayland.
+   browser dialogs, popups and clients with size constraints. Follow up on
+   the X11 property and window errors at GTK shutdown.
 2. **Verify on hardware.** In a disposable session, try a physical keyboard,
    mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume,
    repeated monitor power cycles and recovery after replacing Wadi. Confirm

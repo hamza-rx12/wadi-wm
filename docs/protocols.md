@@ -102,6 +102,21 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   affected windows until a valid work area returns. Device and keymap setup
   have separate input-management, libinput-config and xkb-config protocols.
 
+## X11 clients via Xwayland
+
+With Xwayland enabled, [River's Window](https://github.com/riverwm/river/blob/v0.5.2/river/Window.zig)
+exposes the X11 class as the app ID and forwards the title and managed
+parent through the same interfaces Wadi uses for native windows.
+An override-redirect parent can be absent. Wadi needs no X11 connection.
+
+[XwaylandWindow.configure](https://github.com/riverwm/river/blob/v0.5.2/river/XwaylandWindow.zig)
+can run at both management and rendering finish, since an X11 window needs
+its position as well as its size. River 0.5.2 substitutes the current size
+for a zero dimension, converts coordinates and sizes to 16-bit fields and
+doesn't wait for an acknowledgement. A configure therefore needn't mean
+updated pixels are available immediately. The [GTK test](testing.md#gtk-and-xwayland)
+checks final pixels and keyboard delivery for both backends.
+
 ## Limits and precedents
 
 ### Corners, transparency and blur
