@@ -27,6 +27,7 @@ pub struct Config {
     script: Option<Script>,
 }
 
+#[derive(Clone, Copy)]
 pub struct Mouse {
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
@@ -266,6 +267,66 @@ mod tests {
             [
                 Action::Navigate(Direction::Left),
                 Action::Spawn(vec!["foot".into(), "-T".into(), "two words".into()])
+            ]
+        );
+    }
+
+    #[test]
+    fn caught_setting_errors_cannot_partially_change_the_config() {
+        let cfg = parse(
+            r#"
+            w.mouse {move='Alt+Left'}
+            assert(not pcall(w.mouse, {move='Super+Right',focus_follows_mouse=true}))
+            local colors = {focused_border='#112233', inactive_border='#334455'}
+            local first = next(colors)
+            colors[next(colors, first)] = 'bad'
+            assert(not pcall(w.appearance, colors))
+            "#,
+        )
+        .unwrap();
+        assert_eq!(cfg.mouse.move_window.unwrap().symbol, 0x110);
+        assert!(cfg.mouse.move_window.unwrap().alt);
+        assert!(!cfg.mouse.focus_follows_mouse);
+        let defaults = Config::default();
+        assert_eq!(cfg.focused_border, defaults.focused_border);
+        assert_eq!(cfg.inactive_border, defaults.inactive_border);
+    }
+
+    #[test]
+    fn callbacks_validate_workspace_numbers_and_argument_types_before_enqueue() {
+        let cfg = parse(
+            r#"
+            local invalid = {'2', 2.0, 1.5, false, 0, -1, 4294967296}
+            for _, value in ipairs(invalid) do
+                assert(not pcall(w.rule, {app_id='term', workspace=value}))
+            end
+            w.bind('Super+A', function()
+                for _, value in ipairs(invalid) do
+                    assert(not pcall(w.workspace, value), tostring(value))
+                    assert(not pcall(w.move_to_workspace, value))
+                end
+                assert(not pcall(w.spawn, 123))
+                assert(not pcall(w.spawn, 'foot', 123))
+                assert(not pcall(w.spawn, 'foot', string.rep('a', 4097)))
+                w.workspace(1)
+                w.move_to_workspace(4294967295)
+                w.spawn('foot', '', 'two words')
+            end)
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.callback(0).unwrap(),
+            [
+                Action::Workspace {
+                    number: 1,
+                    carry: false
+                },
+                Action::Workspace {
+                    number: u32::MAX,
+                    carry: true
+                },
+                Action::Spawn(vec!["foot".into(), String::new(), "two words".into()]),
             ]
         );
     }

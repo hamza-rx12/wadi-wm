@@ -32,9 +32,7 @@ impl Rule {
                 ("title", Value::String(s)) => rule.title = Some(s.to_str()?.to_owned()),
                 ("has_parent", Value::Boolean(b)) => rule.has_parent = Some(b),
                 ("floating", Value::Boolean(b)) => p.floating = Some(b),
-                ("workspace", Value::Integer(n)) if (1..=u32::MAX as i64).contains(&n) => {
-                    p.workspace = Some(n as u32)
-                }
+                ("workspace", value) => p.workspace = Some(workspace_number(value)?),
                 ("width" | "width_px", value) if p.width.is_none() => {
                     p.width = Some(size(&key, value)?)
                 }
@@ -80,6 +78,15 @@ impl Config {
             result.height = p.height.or(result.height);
         }
         result
+    }
+}
+
+pub(super) fn workspace_number(value: Value) -> Result<u32> {
+    match value {
+        Value::Integer(n) if (1..=i64::from(u32::MAX)).contains(&n) => Ok(n as u32),
+        _ => Err(Error::runtime(
+            "workspace must be an integer in 1..=4294967295",
+        )),
     }
 }
 

@@ -1,7 +1,7 @@
 use super::{
     Action, Config, Key,
     events::Observers,
-    rules::{Rule, size},
+    rules::{Rule, size, workspace_number},
 };
 use crate::input::Axis;
 use mlua::{
@@ -203,10 +203,8 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
     for (name, carry) in [("workspace", false), ("move_to_workspace", true)] {
         api.set(
             name,
-            lua.create_function(move |lua, number: u32| {
-                if number == 0 {
-                    return Err(Error::runtime("workspace numbers start at 1"));
-                }
+            lua.create_function(move |lua, value: Value| {
+                let number = workspace_number(value)?;
                 enqueue(lua, Action::Workspace { number, carry })
             })?,
         )?;
@@ -235,17 +233,35 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
     )?;
     api.set(
         "spawn",
-        lua.create_function(|lua, args: Variadic<String>| {
-            if args.is_empty()
-                || args[0].is_empty()
-                || args.len() > 128
-                || args.iter().any(|a| a.contains('\0') || a.len() > 4096)
-            {
+        lua.create_function(|lua, args: Variadic<Value>| {
+            if !(1..=128).contains(&args.len()) {
                 return Err(Error::runtime(
-                    "spawn expects a program and optional arguments",
+                    "spawn expects a program and up to 127 arguments",
                 ));
             }
-            enqueue(lua, Action::Spawn(args.into_iter().collect()))
+            // Check the Lua strings before copying them into Rust. The same
+            // large Lua string can appear in many argument slots.
+            let mut argv = Vec::with_capacity(args.len());
+            for (i, value) in args.into_iter().enumerate() {
+                let Value::String(arg) = value else {
+                    return Err(Error::runtime(format!(
+                        "spawn argument {} must be a string",
+                        i + 1
+                    )));
+                };
+                let bytes = arg.as_bytes();
+                if i == 0 && bytes.is_empty() {
+                    return Err(Error::runtime("spawn requires a nonempty program name"));
+                }
+                if bytes.len() > 4096 || bytes.contains(&0) {
+                    return Err(Error::runtime(format!(
+                        "spawn argument {} exceeds 4096 bytes or contains a NUL",
+                        i + 1
+                    )));
+                }
+                argv.push(arg.to_str()?.to_owned());
+            }
+            enqueue(lua, Action::Spawn(argv))
         })?,
     )?;
     Ok(())
@@ -359,6 +375,8 @@ fn layout(mut options: Options, table: Table) -> Result<Options> {
 
 fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let mut focused = builder.config.focused_border;
+    let mut inactive = builder.config.inactive_border;
     for pair in table.pairs::<String, String>() {
         let (field, color) = pair?;
         let rgb = color
@@ -368,8 +386,8 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
             .ok_or_else(|| Error::runtime(format!("appearance.{field} must be #RRGGBB")))?;
         let [_, r, g, b] = rgb.to_be_bytes();
         match field.as_str() {
-            "focused_border" => builder.config.focused_border = [r, g, b],
-            "inactive_border" => builder.config.inactive_border = [r, g, b],
+            "focused_border" => focused = [r, g, b],
+            "inactive_border" => inactive = [r, g, b],
             _ => {
                 return Err(Error::runtime(format!(
                     "unknown appearance option {field:?}"
@@ -377,13 +395,15 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
             }
         }
     }
+    builder.config.focused_border = focused;
+    builder.config.inactive_border = inactive;
     Ok(())
 }
 
 fn mouse(lua: &Lua, table: Table) -> Result<()> {
     use xkbcommon::xkb::keysyms::{KEY_Left as LEFT, KEY_Right as RIGHT};
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-    let settings = &mut builder.config.mouse;
+    let mut settings = builder.config.mouse;
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
         if field == "focus_follows_mouse" {
@@ -417,6 +437,7 @@ fn mouse(lua: &Lua, table: Table) -> Result<()> {
             "move and resize cannot share a mouse binding",
         ));
     }
+    builder.config.mouse = settings;
     Ok(())
 }
 

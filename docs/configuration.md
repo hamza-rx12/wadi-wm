@@ -29,6 +29,9 @@ files on responsive local storage.
 
 ## During load
 
+Settings take effect only after the whole call passes validation. If Lua
+catches a setting error with `pcall`, the previous values stay in place.
+
 - `wadi.layout { ... }` merges supplied fields. Unknown names fail validation.
   Gaps between slots (`gaps`) and outer `margin` default to 10 and accept
   0–4096 logical pixels. The `border` defaults to 2 and accepts 0–256.
@@ -59,7 +62,7 @@ Use at least one of `app_id`, `title` or boolean `has_parent`. A missing
 string never matches. Clients supply these strings and may change them.
 Do not use them as proof of identity.
 
-Supply at least one placement field. Choose a positive workspace number,
+Supply at least one placement field. Choose a workspace number,
 a boolean `floating`, or sizes. For each axis use a ratio (`width` or
 `height`, 0.001–1) or pixels (`width_px` or `height_px`, 1–65535).
 The last matching rule wins for each field separately. Up to 256 rules
@@ -75,7 +78,9 @@ to combine actions. Call `wadi.focus_left()` inside a callback. Other built-ins
 are focus_right, focus_up, focus_down, move_left, move_right, move_up,
 move_down, stack_left, split_right, toggle_fullscreen, close_window, reload and stop.
 `wadi.spawn("foot", "-T", "two words")` passes separate arguments directly
-to the program. It never splits a shell command.
+to the program. It never splits a shell command. Supply a nonempty program
+name and up to 127 arguments as UTF-8 strings of at most 4096 bytes each,
+without NUL bytes. Use `tostring` to pass a number.
 
 Actions are buffered until the callback succeeds. An error discards that
 batch. Changes to Lua variables are not rolled back. Relative sizes and
@@ -105,7 +110,8 @@ are counted as well. These measures cannot make untrusted scripts safe.
 
 Use focus_next_output, move_to_next_output, move_workspace_to_next_output,
 next_workspace or previous_workspace as direct actions. To jump to an
-arbitrary positive number, bind a closure. Moving a window follows it.
+arbitrary workspace, bind a closure. Both rules and actions take a Lua
+integer from 1 to 4294967295. Moving a window follows it.
 
 ```lua
 wadi.bind("Super+F1", function() wadi.workspace(10) end)
