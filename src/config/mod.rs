@@ -78,6 +78,30 @@ pub fn path() -> Option<PathBuf> {
     )
 }
 
+// The main script and every module use the same open file for validation
+// and reading. Opening a FIFO without NONBLOCK could hang a live reload.
+fn read_source(path: &Path) -> io::Result<Option<String>> {
+    let file = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected a regular file"));
+    }
+    const MAX: u64 = 1024 * 1024;
+    let mut source = String::new();
+    file.take(MAX + 1).read_to_string(&mut source)?;
+    if source.len() as u64 > MAX {
+        return Err(io::Error::other("configuration exceeds 1 MiB"));
+    }
+    Ok(Some(source))
+}
+
 impl Config {
     pub fn load() -> Result<Self, String> {
         let Some(path) = path() else {
@@ -91,24 +115,9 @@ impl Config {
     }
 
     pub fn read(path: &Path) -> Result<Option<Self>, Box<dyn std::error::Error>> {
-        let file = match fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-            .open(path)
-        {
-            Ok(file) => file,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
+        let Some(source) = read_source(path)? else {
+            return Ok(None);
         };
-        if !file.metadata()?.is_file() {
-            return Err("expected a regular file".into());
-        }
-        const MAX: u64 = 1024 * 1024;
-        let mut source = String::new();
-        file.take(MAX + 1).read_to_string(&mut source)?;
-        if source.len() as u64 > MAX {
-            return Err("configuration exceeds 1 MiB".into());
-        }
         Ok(Some(Script::parse(path, &source)?))
     }
 

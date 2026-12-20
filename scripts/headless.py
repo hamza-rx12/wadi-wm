@@ -333,6 +333,13 @@ class Session:
             raise RuntimeError("spawn argument leaked to diagnostic output")
         self.expect("focus=Some(WindowId(1))", self.key("u"))
         self.expect("focus=Some(WindowId(2))", self.key("l"))
+        module = self.config.parent / "keys.lua"
+        module.unlink()
+        os.mkfifo(module)
+        self.expect("expected a regular file", self.key("r", shift=True))
+        self.expect("focus=Some(WindowId(1))", self.key("u"))
+        self.expect("focus=Some(WindowId(2))", self.key("l"))
+        module.unlink()
         self.config.write_text("require('wadi').layout {gaps = -1}")
         offset = self.offset()
         self.wm.send_signal(signal.SIGHUP)

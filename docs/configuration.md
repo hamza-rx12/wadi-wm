@@ -17,6 +17,16 @@ files only. Super+Shift+R or SIGHUP reloads. A valid candidate takes effect
 in the next manage sequence. An invalid one leaves the previous bindings,
 closures and layout intact. Deleting the file restores defaults on reload.
 
+The main script and module files must be regular UTF-8 text files up to
+1 MiB each. Dotted names such as `require("helpers.keys")` find
+`helpers/keys.lua` or `helpers/keys/init.lua`. Wadi replaces the default
+[Lua file searcher](https://www.lua.org/manual/5.5/manual.html#pdf-package.searchers)
+so probing a named pipe cannot wait for a writer. Module caching and
+`package.preload` still work. The same file checks apply to
+`package.searchpath`, `loadfile` and `dofile`. The last two require a file
+name. They never read stdin. Source is read synchronously, so keep configuration
+files on responsive local storage.
+
 ## During load
 
 - `wadi.layout { ... }` merges supplied fields. Unknown names fail validation.
@@ -74,11 +84,10 @@ keyboard target. Changing focus and closing the newly selected window
 requires two separate shortcuts. A panel holding focus protects the window
 behind it from Super+Q.
 
-The VM has a 16 MiB
-memory limit and instruction hooks for accidental loops (roughly one million
-instructions during load and 100,000 per callback). Limit each callback to
-64 actions. The main file limit is 1 MiB. These are guardrails for trusted
-scripts. Hooks cannot bound native functions or file access. Keep callbacks
+The VM has a 16 MiB memory limit and instruction hooks for accidental loops.
+Allow roughly one million instructions during load and 100,000 per callback.
+Limit each callback to 64 actions. These are guardrails for trusted scripts.
+Hooks cannot bound native functions or file access. Keep callbacks
 short and load modules during startup. The VM is dropped when no callbacks
 are registered.
 

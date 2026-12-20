@@ -3,6 +3,7 @@
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
+    path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -24,6 +25,35 @@ fn unwritable_streams_report_failure_without_panicking() {
             .status()
             .unwrap();
         assert_eq!(status.code(), Some(1), "{arg}");
+    }
+}
+
+fn check_config(file: &Path, source: &str, error_message: Option<&str>) {
+    fs::write(file, source).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wadi"))
+        .current_dir(file.parent().unwrap())
+        .env_clear()
+        .arg("--check-config")
+        .arg(file)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() >= Duration::from_secs(3) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("config check hung on {source}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    if let Some(message) = error_message {
+        assert_eq!(output.status.code(), Some(1), "{source}: {error}");
+        assert!(error.contains(message), "{source}: {error}");
+    } else {
+        assert!(output.status.success(), "{source}: {error}");
     }
 }
 
@@ -67,28 +97,62 @@ fn config_check_survives_protected_loops_and_finalizers() {
         ),
         ("string.rep('a', 30000000)", "memory"),
     ] {
-        fs::write(&file, source).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_wadi"))
-            .env_clear()
-            .arg("--check-config")
-            .arg(&file)
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let start = Instant::now();
-        while child.try_wait().unwrap().is_none() {
-            if start.elapsed() >= Duration::from_secs(3) {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("config check hung on {source}");
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let output = child.wait_with_output().unwrap();
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{source}: {error}");
-        assert!(error.contains(message), "{source}: {error}");
+        check_config(&file, source, Some(message));
     }
     fs::remove_file(file).unwrap();
     fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn module_loading_checks_files_and_preserves_require_semantics() {
+    use rustix::fs::{CWD, Mode, mkfifoat};
+
+    let dir = std::env::temp_dir().join(format!("wadi-modules-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let file = dir.join("init.lua");
+    let pipe = dir.join("pipe.lua");
+    mkfifoat(CWD, &pipe, Mode::RUSR | Mode::WUSR).unwrap();
+    for source in [
+        "require('pipe')",
+        "assert(loadfile('pipe.lua'))",
+        "dofile('pipe.lua')",
+        "assert(package.searchpath('pipe',package.path))",
+    ] {
+        check_config(&file, source, Some("expected a regular file"));
+    }
+    let nested = dir.join("helpers/keys");
+    fs::create_dir_all(&nested).unwrap();
+    let module = nested.join("init.lua");
+    fs::write(&module, "local name,file=... return {name=name,file=file}").unwrap();
+    fs::write(dir.join("extra.lua"), "return x, 2").unwrap();
+    check_config(
+        &file,
+        r#"
+        local keys, path = require("helpers.keys")
+        assert(keys.name == "helpers.keys" and keys.file == path)
+        assert(path == package.searchpath("helpers-keys", package.path, "-"))
+        assert(keys == require("helpers.keys"))
+        package.preload["demo"] = function() return 42 end
+        assert(require("demo") == 42)
+        local loader = assert(loadfile("extra.lua", "t", {x=1}))
+        local a, b = loader()
+        assert(a == 1 and b == 2)
+        x = 3
+        a, b = dofile("extra.lua")
+        assert(a == 3 and b == 2)
+        assert(not loadfile())
+        assert(not loadfile("extra.lua", "b"))
+    "#,
+        None,
+    );
+    check_config(
+        &file,
+        "require('no_such_module')",
+        Some("no_such_module.lua"),
+    );
+    fs::write(&module, "local x = ").unwrap();
+    check_config(&file, "require('helpers.keys')", Some("keys/init.lua:1"));
+    fs::write(&module, vec![b' '; 1024 * 1024 + 1]).unwrap();
+    check_config(&file, "require('helpers.keys')", Some("exceeds 1 MiB"));
+    fs::remove_dir_all(dir).unwrap();
 }

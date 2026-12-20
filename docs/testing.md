@@ -23,8 +23,9 @@ live negotiation and sequencing. It does not cover DRM, a physical keyboard,
 authentication, mixed-DPI hardware, Xwayland or power consumption.
 
 The headless script also loads a temporary Lua module, checks an applied
-width, verifies callback failure isolation, then rejects an invalid SIGHUP
-reload and uses a binding from the previous configuration. It matches a
+width and verifies callback failure isolation. It replaces the module with
+a named pipe and checks that the failed reload keeps the original shortcut
+working. It then rejects an invalid SIGHUP reload. It matches a
 terminal's app ID and title against two rules, verifies the composed size
 and workspace and checks that reload preserves a manual move. Event observers
 record focus and window IDs. A key can focus the live ID, a stale ID has no

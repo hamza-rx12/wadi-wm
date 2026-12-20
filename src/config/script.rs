@@ -64,6 +64,15 @@ impl Script {
             .ok_or_else(|| Error::runtime("module path must be UTF-8"))?;
         package.set("path", format!("{dir}/?.lua;{dir}/?/init.lua"))?;
         package.set("cpath", "")?;
+        let read = lua.create_function(|_, path: String| {
+            Ok(match super::read_source(Path::new(&path)) {
+                Ok(source) => (source, None),
+                Err(e) => (None, Some(format!("{path}: {e}"))),
+            })
+        })?;
+        lua.load(include_str!("loader.lua"))
+            .set_name("=wadi loader")
+            .call::<()>(read)?;
         let api = lua.create_table()?;
         let mut builder = Builder::default();
         for (name, action) in [
