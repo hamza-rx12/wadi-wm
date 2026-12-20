@@ -70,7 +70,7 @@ impl State {
                     w.proxy.inform_resize_end();
                 }
                 if self.trace {
-                    eprintln!("pointer end {:?} cancelled={cancelled}", request.id);
+                    diagnostic!("pointer end {:?} cancelled={cancelled}", request.id);
                 }
             } else {
                 self.drag = Some(drag);
@@ -112,7 +112,7 @@ impl State {
             _ => {}
         }
         if self.trace {
-            eprintln!("pointer start {:?} {:?}", request.id, request.kind);
+            diagnostic!("pointer start {:?} {:?}", request.id, request.kind);
         }
         request.seat.op_start_pointer();
         self.drag = Some(Drag {

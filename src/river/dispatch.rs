@@ -50,7 +50,7 @@ impl Dispatch<Manager, ()> for State {
             SessionLocked => {
                 state.locked = true;
                 if state.trace {
-                    eprintln!("session locked");
+                    diagnostic!("session locked");
                 }
                 for s in &mut state.seats {
                     s.focused = None;
@@ -59,7 +59,7 @@ impl Dispatch<Manager, ()> for State {
             SessionUnlocked => {
                 state.locked = false;
                 if state.trace {
-                    eprintln!("session unlocked");
+                    diagnostic!("session unlocked");
                 }
             }
             Window { id } => {
@@ -306,7 +306,7 @@ impl Dispatch<RiverLayerShellSeatV1, ()> for State {
             };
             seat.focused = None;
             if state.trace {
-                eprintln!("layer focus {:?}", seat.layer_focus);
+                diagnostic!("layer focus {:?}", seat.layer_focus);
             }
         }
     }

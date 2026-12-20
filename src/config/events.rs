@@ -56,7 +56,7 @@ impl Observers {
             if let Some(handler) = self.handlers.get(&event)
                 && let Err(error) = notify(lua, handler, notification.window)
             {
-                eprintln!("wadi: {} observer failed: {error}", event.name());
+                diagnostic!("wadi: {} observer failed: {error}", event.name());
             }
         }
     }

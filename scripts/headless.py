@@ -303,6 +303,7 @@ class Session:
             w.bind('Super+M', function() w.column_width_px(500) w.widen() w.widen() end)
             w.bind('Super+Z', function() w.focus_left() w.close_window() end)
             w.bind('Super+Y', function() w.close_window() error('oops') end)
+            w.bind('Super+N', function() w.spawn('/dev/null/wadi-test-command', 'secret-sentinel') end)
             w.bind('Super+B', function()
                 w.close_window()
                 while true do pcall(function() while true do end end) end
@@ -323,6 +324,10 @@ class Session:
         self.expect("focus=Some(WindowId(2))", self.key("l"))
         self.expect("callback failed", self.key("y"))
         self.expect("Lua instruction budget exceeded", self.key("b"))
+        offset = self.key("n")
+        self.expect('starting "/dev/null/wadi-test-command"', offset)
+        if "secret-sentinel" in self.path.read_text()[offset:]:
+            raise RuntimeError("spawn argument leaked to diagnostic output")
         self.expect("focus=Some(WindowId(1))", self.key("u"))
         self.expect("focus=Some(WindowId(2))", self.key("l"))
         self.config.write_text("require('wadi').layout {gaps = -1}")
@@ -598,6 +603,27 @@ class Session:
             "callback replacement, index change and incremental binding requests passed"
         )
 
+    def failed_log(self):
+        self.config.write_text("require('wadi').layout {gaps = -2}")
+        with open("/dev/full", "wb") as sink:
+            self.wm = subprocess.Popen(
+                [WADI], env=dict(self.env, WADI_TRACE="1"), stderr=sink
+            )
+        self.children.append(self.wm)
+        client = self.fixture("xdg")
+        ready, _, _ = select.select([client.stdout], [], [], 5)
+        if not ready or client.stdout.readline() != "configured\n":
+            raise RuntimeError("client stalled while diagnostics were unavailable")
+        self.wm.send_signal(signal.SIGHUP)
+        self.key("q")
+        if client.wait(timeout=3) != 0:
+            raise RuntimeError("close failed with unavailable diagnostics")
+        self.key("Escape", shift=True)
+        if self.wm.wait(timeout=3) != 0:
+            raise RuntimeError("unclean stop with unavailable diagnostics")
+        self.config.unlink()
+        print("startup fallback, failed reload and input with full log device passed")
+
     def disconnected(self):
         def randr(*args):
             return subprocess.check_output(
@@ -671,6 +697,8 @@ class Session:
                 self.output_loss()
             self.stop(options.outputs)
             self.binding_reload()
+            if options.xdg:
+                self.failed_log()
             if options.outputs and options.xdg:
                 self.disconnected()
         except Exception:

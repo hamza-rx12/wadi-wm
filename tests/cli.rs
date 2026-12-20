@@ -1,11 +1,31 @@
-//! Test potentially unbounded Lua failures out of process. A regression must
-//! fail the suite, never monopolize the test runner.
+//! Exercise CLI failures in isolated processes. A regression in a Lua
+//! instruction limit must fail the suite, never monopolize the test runner.
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+
+#[test]
+fn unwritable_streams_report_failure_without_panicking() {
+    let full = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap()
+    };
+    for arg in ["--unknown", "--version", "--help", "--check-config"] {
+        let status = Command::new(env!("CARGO_BIN_EXE_wadi"))
+            .env_clear()
+            .arg(arg)
+            .stdout(full())
+            .stderr(full())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(1), "{arg}");
+    }
+}
 
 #[test]
 fn config_check_survives_protected_loops_and_finalizers() {

@@ -52,7 +52,7 @@ pub(super) fn drive(
                             continue;
                         }
                         Err(e) => {
-                            eprintln!("wadi: reload failed, keeping previous configuration: {e}")
+                            diagnostic!("wadi: reload failed, keeping previous configuration: {e}")
                         }
                     }
                 }
@@ -126,7 +126,7 @@ fn launch(argv: &[String], children: &mut Vec<Child>) {
         .spawn()
     {
         Ok(child) => children.push(child),
-        Err(e) => eprintln!("wadi: starting {program:?}: {e}"),
+        Err(e) => diagnostic!("wadi: starting {program:?}: {e}"),
     }
 }
 
@@ -135,12 +135,12 @@ fn reap(children: &mut Vec<Child>, trace: bool) {
         Ok(None) => true,
         Ok(Some(status)) => {
             if trace || !status.success() {
-                eprintln!("wadi: child {} exited with {status}", child.id());
+                diagnostic!("wadi: child {} exited with {status}", child.id());
             }
             false
         }
         Err(e) => {
-            eprintln!("wadi: waiting for child {}: {e}", child.id());
+            diagnostic!("wadi: waiting for child {}: {e}", child.id());
             false
         }
     });

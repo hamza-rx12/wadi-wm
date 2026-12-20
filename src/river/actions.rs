@@ -71,7 +71,10 @@ impl State {
                 break;
             }
             if self.trace {
-                eprintln!("action {action:?}");
+                match &action {
+                    Action::Spawn(_) => diagnostic!("action Spawn"),
+                    _ => diagnostic!("action {action:?}"),
+                }
             }
             self.dirty |= match action {
                 Action::Focus(id) => {
@@ -106,7 +109,7 @@ impl State {
                     {
                         window.proxy.close();
                     } else if self.trace {
-                        eprintln!("ignored close without a stable keyboard target");
+                        diagnostic!("ignored close without a stable keyboard target");
                     }
                     false
                 }
@@ -121,7 +124,7 @@ impl State {
                                 self.pending.push_front(command);
                             }
                         }
-                        Err(e) => eprintln!("wadi: callback failed: {e}"),
+                        Err(e) => diagnostic!("wadi: callback failed: {e}"),
                     }
                     false
                 }

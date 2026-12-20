@@ -31,7 +31,10 @@ record focus and window IDs. A key can focus the live ID, a stale ID has no
 effect and a close observer cannot issue a second close. Use
 `cargo test config::tests` for path handling, validation and snapshots.
 `cargo test --test cli` runs protected loops and memory errors in isolated
-processes with a timeout.
+processes with a timeout. Other CLI cases check that a full output device
+returns an error without panicking. The headless script also runs a missing
+executable, checks that launch arguments stay out of action traces and
+continues to use the previous bindings.
 
 The binding reload scenario runs Wadi with protocol tracing. It verifies
 that changing a Lua function with the same shortcuts preserves all River
@@ -71,7 +74,10 @@ empty workspace. The harness compares exact pixel rectangles for centering,
 clipping and a client-driven shrink to 380×180 without another size proposal.
 It tests both orders of parent and child destruction. It also checks client
 fullscreen requests before the first configure and after mapping, followed
-by exit and restoration. Use `--xdg` to run this scenario.
+by exit and restoration. With `--xdg` the harness also starts a new manager
+with an invalid configuration and stderr connected to Linux's `/dev/full`.
+Configuration fallback, reload, close and shutdown must still work when
+every diagnostic write fails.
 
 Combining `--outputs` and `--xdg` tests a client launched after disabling
 both outputs. The client must acknowledge its first configure while parked.

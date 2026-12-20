@@ -126,7 +126,7 @@ impl Window {
         }
         if self.fullscreen.is_none() && self.proposed != Some((slot.width, slot.height)) {
             if trace {
-                eprintln!("propose {:?} {}x{}", slot.id, slot.width, slot.height);
+                diagnostic!("propose {:?} {}x{}", slot.id, slot.width, slot.height);
             }
             self.proxy.propose_dimensions(slot.width, slot.height);
             self.proposed = Some((slot.width, slot.height));
@@ -156,7 +156,7 @@ impl Window {
                 self.proxy.hide();
                 self.hidden = true;
                 if trace {
-                    eprintln!("hide {:?}", self.slot.map(|s| s.id));
+                    diagnostic!("hide {:?}", self.slot.map(|s| s.id));
                 }
             }
             return;
@@ -167,7 +167,7 @@ impl Window {
         }
         if self.presented != Some(frame) {
             if trace {
-                eprintln!("place {:?} {frame:?}", slot.id);
+                diagnostic!("place {:?} {frame:?}", slot.id);
             }
             if self.presented.map(|f| (f.x, f.y)) != Some((frame.x, frame.y)) {
                 self.node.set_position(frame.x, frame.y);

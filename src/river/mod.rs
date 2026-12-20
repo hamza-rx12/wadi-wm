@@ -22,6 +22,7 @@ use window::Window;
 
 use std::{
     error::Error,
+    io::{self, Write},
     time::{Duration, Instant},
 };
 use wayland_client::{
@@ -130,7 +131,7 @@ impl State {
             self.redraw |= self.config.focused_border != config.focused_border
                 || self.config.inactive_border != config.inactive_border;
             self.config = config;
-            eprintln!("wadi: configuration reloaded");
+            diagnostic!("wadi: configuration reloaded");
         }
         let active = self
             .outputs
@@ -200,7 +201,7 @@ impl State {
             self.dirty = false;
         }
         if self.trace {
-            eprintln!(
+            diagnostic!(
                 "manage windows={} outputs={} seats={} focus={focus:?} output={:?} workspace={}",
                 self.windows.len(),
                 self.outputs.len(),
@@ -221,7 +222,7 @@ impl State {
         }
         manager.render_finish();
         if self.trace {
-            eprintln!("render finished redraw={redraw}");
+            diagnostic!("render finished redraw={redraw}");
         }
     }
 
@@ -246,9 +247,9 @@ impl State {
         if self.trace {
             if moving {
                 let start = *self.trace_motion_start.get_or_insert(now);
-                eprintln!("motion frame {}us", now.duration_since(start).as_micros());
+                diagnostic!("motion frame {}us", now.duration_since(start).as_micros());
             } else if let Some(start) = self.trace_motion_start.take() {
-                eprintln!("motion settled {}us", now.duration_since(start).as_micros());
+                diagnostic!("motion settled {}us", now.duration_since(start).as_micros());
             }
         }
     }
@@ -301,24 +302,29 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
         format!("connecting to Wayland (check WAYLAND_DISPLAY and XDG_RUNTIME_DIR): {e}")
     })?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn)?;
-    let version = globals.contents().with_list(|list| {
+    let version = globals.contents().with_list(|list| -> io::Result<_> {
         let mut version = None;
         for global in list {
             if probe && global.interface.starts_with("river_") {
-                println!("{} v{}", global.interface, global.version);
+                writeln!(
+                    io::stdout().lock(),
+                    "{} v{}",
+                    global.interface,
+                    global.version
+                )?;
             }
             if global.interface == "river_window_manager_v1" {
                 version = Some(global.version);
             }
         }
-        version
-    });
+        Ok(version)
+    })?;
     check_version(version)?;
     if probe {
         return Ok(());
     }
     let config = Config::load().unwrap_or_else(|e| {
-        eprintln!("wadi: {e}. Using defaults");
+        diagnostic!("wadi: {e}. Using defaults");
         Config::default()
     });
     let qh = queue.handle();
@@ -327,14 +333,14 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
         config,
         xkb: globals.bind(&qh, 1..=3, ()).ok(),
         layer: globals.bind(&qh, 1..=1, ()).ok(),
-        trace: std::env::var_os("WADI_TRACE").is_some(),
+        trace: std::env::var_os("WADI_TRACE").is_some_and(|value| value == "1"),
         ..State::default()
     };
     if state.xkb.is_none() {
-        eprintln!("wadi: river_xkb_bindings_v1 missing, keyboard shortcuts unavailable");
+        diagnostic!("wadi: river_xkb_bindings_v1 missing, keyboard shortcuts unavailable");
     }
     if state.layer.is_none() {
-        eprintln!("wadi: river_layer_shell_v1 missing, panel reservations unavailable");
+        diagnostic!("wadi: river_layer_shell_v1 missing, panel reservations unavailable");
     }
     runtime::drive(&mut queue, &manager, &mut state)
 }
