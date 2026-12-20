@@ -24,12 +24,17 @@ impl State {
         let active = self.desktop.active_output()?;
         let area = self.outputs.iter().find(|o| o.key == active)?.work_area()?;
         let mut selected = None;
-        self.desktop
-            .arrange(active, area, self.config.layout, |slot| {
+        self.desktop.arrange_with_hints(
+            active,
+            area,
+            self.config.layout,
+            |id| self.hints.get(&id).copied().unwrap_or_default(),
+            |slot| {
                 if slot.id == id {
                     selected = Some(slot);
                 }
-            });
+            },
+        );
         selected
     }
 

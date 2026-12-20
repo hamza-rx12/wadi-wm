@@ -5,7 +5,7 @@ use super::{
 };
 use wadi::{
     desktop::OutputId,
-    layout::{Rect, Size, WindowId},
+    layout::{Rect, Size, SizeHints, WindowId},
 };
 use wayland_client::Proxy;
 
@@ -30,19 +30,46 @@ pub(super) struct Drag {
     pub released: bool,
 }
 
-fn resize_axis(start: i32, length: i32, delta: i32, leading: bool) -> (i32, i32) {
-    let target = if leading {
-        length.saturating_sub(delta)
-    } else {
-        length.saturating_add(delta)
+fn resize_rect(
+    original: Rect,
+    edges: Edges,
+    dx: i32,
+    dy: i32,
+    floating: Option<(Rect, SizeHints, i32)>,
+) -> Rect {
+    let mut rect = original;
+    if edges.contains(Edges::Left) {
+        rect.width = original.width.saturating_sub(dx).max(32);
+    } else if edges.contains(Edges::Right) {
+        rect.width = original.width.saturating_add(dx).max(32);
     }
-    .max(32);
-    let origin = if leading {
-        start.saturating_add(length - target)
-    } else {
-        start
-    };
-    (origin, target)
+    if edges.contains(Edges::Top) {
+        rect.height = original.height.saturating_sub(dy).max(32);
+    } else if edges.contains(Edges::Bottom) {
+        rect.height = original.height.saturating_add(dy).max(32);
+    }
+    if let Some((mut area, hints, border)) = floating {
+        // Keep the opposite edge anchored even when the pointer goes past
+        // a size limit or the work area boundary. Origins are output-local.
+        area.width = if edges.contains(Edges::Left) {
+            original.x.saturating_add(original.width).min(area.width)
+        } else {
+            area.width.saturating_sub(original.x)
+        };
+        area.height = if edges.contains(Edges::Top) {
+            original.y.saturating_add(original.height).min(area.height)
+        } else {
+            area.height.saturating_sub(original.y)
+        };
+        (rect.width, rect.height) = hints.fit(rect.width, rect.height, area, border);
+    }
+    if edges.contains(Edges::Left) {
+        rect.x = original.x.saturating_add(original.width - rect.width);
+    }
+    if edges.contains(Edges::Top) {
+        rect.y = original.y.saturating_add(original.height - rect.height);
+    }
+    rect
 }
 
 impl State {
@@ -134,19 +161,35 @@ impl State {
                     .set_position(r.x.saturating_add(dx), r.y.saturating_add(dy))
             }
             Kind::Resize(edges) => {
-                let mut x = r.x;
-                let mut y = r.y;
+                let id = drag.request.id;
+                let Some(slot) = self.windows.get(&id).and_then(|w| w.slot) else {
+                    return;
+                };
+                let bounds = if slot.floating {
+                    let Some(area) = self
+                        .outputs
+                        .iter()
+                        .find(|o| Some(o.key) == drag.output)
+                        .and_then(super::Output::work_area)
+                    else {
+                        return;
+                    };
+                    let hints = self.hints.get(&id).copied().unwrap_or_default();
+                    Some((area, hints, self.config.layout.border))
+                } else {
+                    None
+                };
+                let rect = resize_rect(r, edges, dx, dy, bounds);
+                if slot.floating && slot.local_rect() == Some(rect) {
+                    return;
+                }
                 if edges.intersects(Edges::Left | Edges::Right) {
-                    let (left, width) = resize_axis(r.x, r.width, dx, edges.contains(Edges::Left));
-                    x = left;
-                    self.dirty |= self.desktop.set_width(Some(Size::Pixels(width)));
+                    self.dirty |= self.desktop.set_width(Some(Size::Pixels(rect.width)));
                 }
                 if edges.intersects(Edges::Top | Edges::Bottom) {
-                    let (top, height) = resize_axis(r.y, r.height, dy, edges.contains(Edges::Top));
-                    y = top;
-                    self.dirty |= self.desktop.set_height(Some(Size::Pixels(height)));
+                    self.dirty |= self.desktop.set_height(Some(Size::Pixels(rect.height)));
                 }
-                self.dirty |= self.desktop.set_position(x, y);
+                self.dirty |= self.desktop.set_position(rect.x, rect.y);
             }
         }
     }
@@ -157,8 +200,60 @@ mod tests {
     use super::*;
     #[test]
     fn leading_edge_keeps_opposite_side_fixed_even_at_minimum() {
-        assert_eq!(resize_axis(100, 200, 40, true), (140, 160));
-        assert_eq!(resize_axis(100, 200, i32::MAX, true), (268, 32));
-        assert_eq!(resize_axis(100, 200, -20, false), (100, 180));
+        let original = Rect {
+            x: 100,
+            y: 80,
+            width: 200,
+            height: 180,
+        };
+        let horizontal = |edges, dx| {
+            let r = resize_rect(original, edges, dx, 0, None);
+            (r.x, r.width)
+        };
+        assert_eq!(horizontal(Edges::Left, 40), (140, 160));
+        assert_eq!(horizontal(Edges::Left, i32::MAX), (268, 32));
+        assert_eq!(horizontal(Edges::Right, -20), (100, 180));
+
+        let area = Rect {
+            x: -400,
+            y: 0,
+            width: 400,
+            height: 300,
+        };
+        let hints = SizeHints {
+            min_width: 160,
+            min_height: 100,
+            max_width: 220,
+            max_height: 0,
+        };
+        let drag =
+            |edges, delta| resize_rect(original, edges, delta, delta, Some((area, hints, 2)));
+        let edges = Edges::Left | Edges::Top;
+        assert_eq!(
+            drag(edges, i32::MAX),
+            Rect {
+                x: 136,
+                y: 156,
+                width: 164,
+                height: 104
+            }
+        );
+        assert_eq!(
+            drag(edges, i32::MIN),
+            Rect {
+                x: 76,
+                y: 0,
+                width: 224,
+                height: 260
+            }
+        );
+        assert_eq!(
+            drag(Edges::Right | Edges::Bottom, i32::MAX),
+            Rect {
+                width: 224,
+                height: 220,
+                ..original
+            }
+        );
     }
 }

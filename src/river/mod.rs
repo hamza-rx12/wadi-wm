@@ -16,7 +16,7 @@ use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
 use wadi::{
     desktop::{Desktop, OutputId},
-    layout::{Rect, WindowId},
+    layout::{Rect, SizeHints, WindowId},
 };
 use window::Window;
 
@@ -35,6 +35,9 @@ use wayland_client::{
 #[derive(Default)]
 struct State {
     windows: BTreeMap<WindowId, Window>,
+    // Keep only nonempty hints. Arrangement reads these while writing
+    // slots directly to windows, with no intermediate geometry list.
+    hints: BTreeMap<WindowId, SizeHints>,
     new_windows: Vec<WindowId>,
     outputs: Vec<Output>,
     seats: Vec<Seat>,
@@ -261,12 +264,17 @@ impl State {
                 fullscreen_output = Some(&output.proxy);
             }
             if let Some(area) = output.work_area() {
-                self.desktop
-                    .arrange(output.key, area, self.config.layout, |slot| {
+                self.desktop.arrange_with_hints(
+                    output.key,
+                    area,
+                    self.config.layout,
+                    |id| self.hints.get(&id).copied().unwrap_or_default(),
+                    |slot| {
                         if let Some(window) = self.windows.get_mut(&slot.id) {
                             window.next = Some(slot);
                         }
-                    });
+                    },
+                );
             }
         }
         let animation = (stable_layout && self.config.animation.enabled)
@@ -327,6 +335,7 @@ impl State {
     }
 
     fn finish(&mut self, manager: &Manager) {
+        self.hints.clear();
         for seat in self.seats.drain(..) {
             seat.destroy();
         }

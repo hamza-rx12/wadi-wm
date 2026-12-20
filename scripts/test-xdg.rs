@@ -130,6 +130,18 @@ impl Client {
                 dialog.normal = (380, 180);
                 dialog.paint(&self.shm, qh);
             }
+            "limits" | "clear-limits" => {
+                let dialog = self.dialog.as_mut().ok_or("missing dialog")?;
+                dialog.resize = Resize::Follow;
+                if command == "limits" {
+                    dialog.top.set_min_size(460, 470);
+                    dialog.top.set_max_size(520, 560);
+                } else {
+                    dialog.top.set_min_size(0, 0);
+                    dialog.top.set_max_size(0, 0);
+                }
+                dialog.surface.commit();
+            }
             "close-parent" => self.parent.take().ok_or("missing parent")?.destroy(),
             "retitle" => self
                 .parent

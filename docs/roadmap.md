@@ -31,8 +31,10 @@ without restarting the desktop.
    configure timeouts during mass termination. Foot 1.28.0 has an intermittent
    protocol failure during concurrent termination, also seen in a separate
    Sway session. Keep the strict check and retest newer versions. Exercise
-   browser dialogs, popups and clients with size constraints. Follow up on
-   the X11 property and window errors at GTK shutdown.
+   browser dialogs, popups and size-constrained applications on hardware.
+   The [xdg-shell fixture](testing.md) verifies changing dialog limits on
+   virtual outputs. Follow up on the X11 property and window errors at
+   GTK shutdown.
 2. **Verify on hardware.** In a disposable session, try a physical keyboard,
    mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume,
    repeated monitor power cycles and recovery after replacing Wadi. Confirm

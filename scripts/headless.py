@@ -574,6 +574,14 @@ class Session:
         self.check_rectangle("e08723", 450, 270, 380, 180)
         if "propose " in self.path.read_text()[offset:]:
             raise RuntimeError("unexpected proposal after client resize")
+        offset = send("limits")
+        self.expect("520x470", offset)
+        self.check_rectangle("e08723", 380, 125, 520, 470)
+        self.expect("764x428", send("clear-limits"))
+        self.check_rectangle("e08723", 258, 146, 764, 428)
+        if self.path.read_text()[offset:].count("propose ") != 2:
+            raise RuntimeError("size hint change caused extra proposals")
+        print("floating dialog min/max hints and restoring the preferred size passed")
         self.expect(f"focus=Some({parent})", self.key("q"))
         self.check_rectangle("2266aa", 162, 240, 320, 240)
         send("fullscreen")

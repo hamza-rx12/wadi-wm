@@ -36,7 +36,7 @@ contains the private compositor harness and dev-only Wayland clients.
 
 | Question | Source of truth |
 |---|---|
-| Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. |
+| Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. `State.hints` stores optional content bounds separately so layout can read them while writing slots. |
 | Where should the window belong? | `Desktop` owns each window ID in exactly one workspace and layer. It keeps a selection even with no attached output. |
 | Which window can receive keys? | Each seat remembers its focus request. Layer focus and session lock can interrupt it. Seats currently share the desktop selection. |
 | Which size and position does the layout want? | A layout pass streams a `Slot` for each row and float on visible workspaces. A window consumes its `next` slot and retains the target in `slot`. |

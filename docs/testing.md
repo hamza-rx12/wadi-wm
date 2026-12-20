@@ -81,7 +81,11 @@ It cannot protect a desktop. All fixtures require an explicit private socket.
 The xdg-shell fixture creates a 320×240 parent and a 1000×600 dialog on an
 empty workspace. The harness compares exact pixel rectangles for centering,
 clipping and a client-driven shrink to 380×180 without another size proposal.
-It tests both orders of parent and child destruction. It also checks client
+The dialog then requests a maximum width of 520 and minimum height of 470.
+Check that River displays exactly 520×470 and that clearing both hints
+restores 764×428. Only these two proposals should appear in the trace
+between setting and clearing the limits. The harness tests both orders of
+parent and child destruction. It also checks client
 fullscreen requests before the first configure and after mapping, followed
 by exit and restoration. With `--xdg` the harness also starts a new manager
 with an invalid configuration and stderr connected to Linux's `/dev/full`.

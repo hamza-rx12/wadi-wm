@@ -64,6 +64,11 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   Keep its ID pending until manage_start. Discard closed targets and apply
   placement rules there in announcement order. App ID and title may be null.
   Later metadata updates do not reapply initial placement.
+- `dimensions_hint` supplies preferred content bounds before management.
+  A zero bound means no preference. [XdgToplevel.handleCommit](https://github.com/riverwm/river/blob/v0.5.2/river/XdgToplevel.zig)
+  can change these during the window's lifetime. Wadi retains nonempty
+  hints by window ID and recomputes visible floating slots when they
+  change. Actual dimensions arrive separately during rendering.
 - New windows need a proposal or fullscreen, actual dimensions and a finished
   render to appear. Zero proposal lets a client decide. Hints are optional.
   If no slot is available, propose 0×0 once and hide the window until it can

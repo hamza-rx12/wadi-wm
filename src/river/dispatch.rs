@@ -110,6 +110,7 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
         use river_window_v1::Event::*;
         match event {
             Closed => {
+                state.hints.remove(id);
                 if let Some(window) = state.windows.remove(id) {
                     if state.desktop.close(*id, window.info.parent) {
                         state.dirty = true;
@@ -161,6 +162,29 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
             ExitFullscreenRequested if state.fullscreen == Some(*id) => {
                 state.fullscreen = None;
                 state.dirty = true;
+            }
+            DimensionsHint {
+                min_width,
+                min_height,
+                max_width,
+                max_height,
+            } => {
+                let Some(window) = state.windows.get(id) else {
+                    return;
+                };
+                let hints = SizeHints {
+                    min_width,
+                    min_height,
+                    max_width,
+                    max_height,
+                };
+                let previous = if hints == SizeHints::default() {
+                    state.hints.remove(id)
+                } else {
+                    state.hints.insert(*id, hints)
+                };
+                state.dirty |= previous.unwrap_or_default() != hints
+                    && window.slot.is_some_and(|slot| slot.floating);
             }
             Dimensions { width, height } => {
                 if let Some(window) = state.windows.get_mut(id) {
