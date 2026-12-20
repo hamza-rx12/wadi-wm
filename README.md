@@ -1,36 +1,61 @@
 # Wadi
 
-An experimental scrolling window manager for modern [River](https://github.com/riverwm/river),
-written in Rust. River owns composition. Wadi owns window policy. This
-project targets river_window_manager_v1 v3 or newer. river-classic uses
-a different architecture.
+Wadi is a scrolling window manager for modern [River](https://codeberg.org/river/river),
+written in Rust and configured in Lua. With the default half-width columns,
+opening a third window moves the first out of view. Move focus left to
+bring it back. Stack windows vertically, float a dialog or move a whole
+workspace to another output.
 
-Build with stable Rust, a C toolchain and libxkbcommon development files. The protocol XML ships in this
-repository. River is only needed for the graphical path.
+**Development build.** Wadi has managed real Wayland applications in private
+River 0.5.2 sessions. Use a disposable session while hardware, suspend and
+long-running application tests remain open. See [known issues](docs/roadmap.md)
+and [stress results](docs/testing.md).
+
+## Build and check
+
+Use stable Rust, a C compiler and the libxkbcommon development files on
+Linux. Cargo builds Lua from source. The River XML is bundled in this tree.
+These commands need no running compositor.
 
 ```sh
 cargo build --release --locked
-target/release/wadi --probe
+target/release/wadi --check-config examples/init.lua
+cargo test --doc --locked
 ```
 
-The probe only reads the registry. It can run alongside another manager.
-A successful probe means the display advertises a compatible protocol.
-It does not check whether the manager role is free.
+To install the executable into Cargo's binary directory, use
+`cargo install --locked --path .`. This leaves River's startup configuration
+untouched. No user configuration is required. Wadi reads
+`$XDG_CONFIG_HOME/wadi/init.lua`, defaulting to `~/.config/wadi/init.lua`.
+See the [example](examples/init.lua) and [Lua reference](docs/configuration.md).
 
-With [test dependencies](docs/testing.md), run `python3 scripts/headless.py` after building to test with an isolated
-two-output River, independent of the desktop. See the [protocol notes](docs/protocols.md),
-[architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and
-[development checks](CONTRIBUTING.md).
+## Try it
 
-## First session
+With River, Python 3, Foot, wtype and grim, run
+`python3 -B scripts/headless.py`. It creates its own temporary desktop,
+launches clients and verifies key actions against the pixels River outputs.
+[Testing](docs/testing.md) describes the extended suite and prerequisites.
 
-For a manual experiment from a graphical session, use a nested River.
-This overrides River's normal init in the nested session only.
+From a Wayland desktop with Foot installed, try a nested River. This
+overrides the init command only for the nested session. Save any work in
+that session before closing the nested compositor.
 
 ```sh
 export WADI_BIN="$PWD/target/release/wadi"
-river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
+WLR_BACKENDS=wayland river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 ```
+
+Click the nested window, then press Super+H twice to reveal the first column.
+Try Super+L, then Super+Comma to stack two terminals. Super+Period splits
+them again. The outer desktop may intercept some shortcuts.
+
+Inside a River session, `wadi --probe` reads the registry without taking
+control. Wadi requires `river_window_manager_v1` v3 or newer. Only one manager
+can be active. A successful probe reports capability even when another
+manager is running. The older [river-classic](https://codeberg.org/river/river-classic)
+uses a different [protocol model](docs/protocols.md).
+
+## Defaults
 
 | Default shortcut | Action |
 |---|---|
@@ -52,11 +77,19 @@ river -no-xwayland -c '"$WADI_BIN" & foot & foot & foot'
 | Super+Shift+R | Reload [Lua configuration](docs/configuration.md) |
 | Super+Shift+Escape | Stop Wadi, leaving River and its applications running |
 
-Click to focus. Your outer WM may intercept shortcuts. Set `WADI_TRACE=1` for
-transaction diagnostics or `WADI_TRACE=timing` for [bound key timings](docs/performance.md).
-Other values leave tracing off. Wadi omits launch
-arguments from action traces. Lua errors and child processes can still print
-private data. This development build shares focus between seats.
-Use it in a disposable session.
+Click to focus. Outputs have independent [numbered workspaces](docs/decisions/0002-workspaces.md).
+Seats currently share focus. Position animation is opt-in. Sending SIGHUP
+reloads configuration. A failed reload keeps the previous settings. SIGTERM
+or Super+Shift+Escape releases the manager role and leaves applications
+running. In a nested session, closing River itself ends that session.
 
-See [measurements](docs/performance.md) for timings and idle process counters.
+Set `WADI_TRACE=1` for transaction diagnostics or `WADI_TRACE=timing` for
+[bound key timings](docs/performance.md). Other values leave tracing off.
+Wadi omits launch arguments from action traces. Lua errors and child
+processes can still print private data.
+
+## Read the code
+
+Start with the [layout walkthrough](docs/layout.md), then follow a key press
+through the [architecture](docs/architecture.md). The [development guide](CONTRIBUTING.md)
+lists local checks and the [roadmap](docs/roadmap.md) tracks readiness.

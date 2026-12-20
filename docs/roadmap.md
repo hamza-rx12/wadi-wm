@@ -1,21 +1,52 @@
-# Acceptance milestones
+# Roadmap and acceptance criteria
 
-Each row is a verification gate. Keep the default branch suitable for testing
-and keep experimental work away from a personal session.
+Wadi is ready for experiments in an isolated River session. Development has
+reached an end-to-end scrolling desktop. Daily use on a physical machine
+remains a separate verification milestone.
 
-| Stage | Evidence required |
-|---|---|
-| 0. Feasibility | Compare installed and upstream XML, probe a private registry, document transactions and limits. Done on River 0.5.2. |
-| 1. Tooling | Stable Cargo checks on CI and locally, locked dependencies and contribution instructions. Configured, local checks passed. Remote run pending. |
-| 2–4. First WM | Discover versions, refuse duplicate ownership, manage real windows and seats, focus and close with keys, survive removal. Passed in a private session. |
-| 5–6. Scrolling | Test insertion, removal, focus, resizing and clipping in isolation, then drive more columns than fit on a headless display. Passed with pixel checks. |
-| 7. Configuration | Run without a file, validate XDG Lua settings and bindings, diagnose malformed input. Passed, including failed reload. |
-| 8. Window modes | Verify stacks, moving between columns, fullscreen restoration, floating and pointer operations. Passed headless with virtual input. Physical pointer testing pending. |
-| 9. Desktops | Independent workspace offsets and output transfers, no stranded windows after unplug or replug. Passed simulation and headless output disable and re-enable. Physical hardware pending. |
-| 10. Motion | Interruptible timed movement, no idle timers, measured pacing. Position animation passed interruption and idle checks. Real display pacing and gestures pending. |
-| 11. Scripting | Atomic reload, instruction-limited callbacks, custom modules, metadata rules and lifecycle observers passed headless. Add IPC only for a demonstrated need. |
-| 12. Readiness | Repeatable latency, allocation, memory and wake-up baselines, long stress runs, real mixed-DPI, lock, sleep and recovery trials. [First baselines](performance.md) and [stress results](testing.md) available. Panel focus and lock passed headless. Mixed termination has a known intermittent client failure. |
+## What runs today
 
-Bring independent geometry into the first WM if it avoids a disposable tiler.
-Test reload alongside configuration where possible. A successful headless run
-doesn't establish daily-driver readiness.
+The first functional manager used the standalone layout engine. This let us
+test the same geometry in a unit test and in a real River transaction.
+Reload shipped alongside the Lua loader so a malformed edit could be tested
+without restarting the desktop.
+
+| Stage | Acceptance criterion | Evidence |
+|---|---|---|
+| 0. Feasibility | Identify the protocol contract, differences from river-classic and compositor limits | [XML and source review](protocols.md), registry probe on River 0.5.2 |
+| 1. Tooling | Check a locked stable Rust build, tests, documentation and example configuration | [Local checks](../CONTRIBUTING.md) passed, CI workflow linted, remote run pending |
+| 2–4. First manager | Discover versions, manage objects, interact by keyboard and release the role without ending applications | Private session with real terminals, duplicate manager rejection and handoff |
+| 5–6. Scrolling | Preserve membership and focus under generated operations, reveal off-screen columns and clip real buffers | [Layout tests](../tests/layout.rs) and pixel checks with accepting, oversized and undersized clients |
+| 7. Lua | Start with defaults, validate settings, bind actions and reject a broken reload | [CLI tests](../tests/cli.rs) and live reload including a blocked module path |
+| 8. Interaction | Stack, split, float, resize, restore fullscreen and cancel interrupted drags | Virtual keyboard, pointer and xdg-shell fixtures |
+| 9. Workspaces | Keep independent views and sizes across transfers and unplug events | [Desktop tests](../tests/desktop.rs), rotated and scaled virtual displays, zero-output startup of a client |
+| 10. Motion | Interrupt a translation, settle exactly and stop requesting work | Opt-in motion passed headless reversal and idle checks. Display pacing remains open. |
+| 11. Scripting | Compile rules, load modules, isolate observer errors and replace bindings atomically | [Lua scenarios](testing.md) including stale IDs and a protocol trace of a callback-only reload |
+| 12. Readiness | Validate recovery, resource use and latency under sustained use | [First measurements](performance.md) and [stress results](testing.md) available. Hardware and longer trials remain open. |
+
+## Known issues and next trials
+
+1. **Recover from real client failures.** Keep testing simultaneous exits with
+   both the xdg-shell fixture and ordinary applications. River can report
+   configure timeouts during mass termination. Foot 1.28.0 has an intermittent
+   protocol failure during concurrent termination, also seen in a separate
+   Sway session. Keep the strict check and retest newer versions. Exercise
+   browser dialogs, popups, clients with size constraints and Xwayland.
+2. **Verify on hardware.** In a disposable session, try a physical keyboard,
+   mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume,
+   repeated monitor power cycles and recovery after replacing Wadi. Confirm
+   that no windows become inaccessible. Reconnected monitors get new logical
+   identities. Workspace placement is in memory for the current process.
+3. **Establish a longer baseline.** Compare idle and active samples over a
+   full working day, including memory, descriptors, CPU, battery use and
+   input latency. Measure displayed frame intervals on several refresh rates
+   before considering enabling animation by default.
+4. **Decide which extensions earn their cost.** All seats currently share
+   focus. Key actions run once per press. Evaluate independent seat policy
+   and key repeat with real input hardware. The tested River extensions
+   provide no global touchpad swipe binding or general WM animation clock.
+   Revisit gestures when protocol support changes. Add IPC only for a
+   concrete runtime control need.
+
+Before distributing Wadi, select a project license, review dependency and
+protocol notices and run CI on the intended hosting platform.
