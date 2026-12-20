@@ -686,18 +686,28 @@ class Session:
     def binding_reload(self):
         prefix = "local w=require('wadi')\n"
         self.config.write_text(
-            prefix + "w.bind('Super+B', function() w.workspace(2) end)"
+            prefix + "w.bind('Super+B', function() w.workspace(8) end)"
+        )
+        profile = self.root / "test profile" / "arrows.lua"
+        profile.parent.mkdir()
+        (profile.parent / "keys.lua").write_text("return 'Super+B'")
+        profile.write_text(
+            prefix + "w.bind(require('keys'), function() w.workspace(2) end)"
         )
         offset = self.offset()
-        self.wm = self.start(WADI, WAYLAND_DEBUG="client")
+        self.wm = self.start(WADI, "--config", profile, WAYLAND_DEBUG="client")
         # Check the trace format before making negative assertions about it.
         self.expect(".get_xkb_binding(", offset)
         self.expect(".get_pointer_binding(", offset)
         self.expect("render finished", offset)
         self.expect("workspace=2", self.key("b"))
+        profile.unlink()
+        self.expect(f"{profile} not found", self.key("r", shift=True))
+        self.expect("workspace=1", self.key("1"))
+        self.expect("workspace=2", self.key("b"))
 
         def reload_and_count(source, expected):
-            self.config.write_text(prefix + source)
+            profile.write_text(prefix + source)
             start = self.offset()
             self.wm.send_signal(signal.SIGHUP)
             self.expect("configuration reloaded", start)
@@ -729,7 +739,7 @@ class Session:
             raise RuntimeError("unclean stop after binding reload")
         self.config.unlink()
         print(
-            "callback replacement, index change and incremental binding requests passed"
+            "explicit config, reload recovery and incremental binding requests passed"
         )
 
     def failed_log(self):

@@ -14,6 +14,7 @@ use std::{
     env,
     error::Error,
     io::{self, Write},
+    path::Path,
     process::ExitCode,
 };
 
@@ -27,42 +28,38 @@ fn main() -> ExitCode {
     }
 }
 
+const HELP: &str =
+    "Usage: wadi [--config FILE | --check-config [FILE] | --probe | --version | --help]
+  --config FILE          Use this Lua script for startup and reload
+  --check-config [FILE]  Validate a script without a Wayland connection
+  --probe                Check River protocols without taking control";
+
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
-    let arg = args.next();
-    if arg.as_deref() == Some(std::ffi::OsStr::new("--check-config")) {
-        let path = args.next().map(std::path::PathBuf::from);
-        if args.next().is_some() {
-            return Err("expected --check-config [FILE]".into());
-        }
-        let config = if let Some(path) = path {
-            config::Config::read(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?
-                .ok_or_else(|| format!("{} not found", path.display()))?
-        } else {
-            config::Config::load()?
-        };
-        writeln!(
-            io::stdout().lock(),
-            "configuration valid ({} bindings)",
-            config.keys.len()
-        )?;
-        return Ok(());
-    }
+    let Some(arg) = args.next() else {
+        return river::run(None);
+    };
+    let file = args.next();
     if args.next().is_some() {
-        return Err("expected a single option, see wadi --help".into());
+        return Err("too many arguments, see wadi --help".into());
     }
-    match arg.as_deref().and_then(|s| s.to_str()) {
-        Some("--version" | "-V") => {
+    match (arg.to_str(), file.as_deref().map(Path::new)) {
+        (Some("--config"), Some(path)) => river::run(Some(path))?,
+        (Some("--config"), None) => return Err("expected --config FILE".into()),
+        (Some("--check-config"), path) => {
+            let config = config::Config::load(path)?;
+            writeln!(
+                io::stdout().lock(),
+                "configuration valid ({} bindings)",
+                config.keys.len()
+            )?;
+        }
+        (Some("--version" | "-V"), None) => {
             writeln!(io::stdout().lock(), "wadi {}", env!("CARGO_PKG_VERSION"))?
         }
-        Some("--help" | "-h") => writeln!(
-            io::stdout().lock(),
-            "Usage: wadi [--check-config [FILE] | --probe | --version | --help]\n  --probe   Check River protocols without taking control"
-        )?,
-        Some("--probe") => river::run(true)?,
-        None if arg.is_none() => river::run(false)?,
-        _ => return Err("unknown option, see wadi --help".into()),
+        (Some("--help" | "-h"), None) => writeln!(io::stdout().lock(), "{HELP}")?,
+        (Some("--probe"), None) => river::probe()?,
+        _ => return Err("invalid arguments, see wadi --help".into()),
     }
     Ok(())
 }

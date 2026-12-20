@@ -9,6 +9,43 @@ use std::{
 };
 
 #[test]
+fn an_explicit_config_is_checked_before_claiming_the_session() {
+    let dir = std::env::temp_dir().join(format!("wadi-source-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_wadi"))
+            .current_dir(&dir)
+            .env_clear()
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(dir.join("bad.lua"), "error('invalid profile')").unwrap();
+    for (args, message) in [
+        (vec!["--config"], "expected --config FILE"),
+        (vec!["--config", "missing.lua"], "missing.lua not found"),
+        (
+            vec!["--check-config", "missing.lua"],
+            "missing.lua not found",
+        ),
+        (vec!["--config", "bad.lua"], "invalid profile"),
+        (vec!["--probe", "bad.lua"], "invalid arguments"),
+        (vec!["--config", "a", "b"], "too many arguments"),
+    ] {
+        let output = run(&args);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {error}");
+        assert!(error.contains(message), "{args:?}: {error}");
+    }
+    fs::write(dir.join("good.lua"), "require('wadi').layout {margin=1}").unwrap();
+    assert!(run(&["--check-config", "good.lua"]).status.success());
+    let output = run(&["--config", "good.lua"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("connecting to Wayland"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn unwritable_streams_report_failure_without_panicking() {
     let full = || {
         fs::OpenOptions::new()

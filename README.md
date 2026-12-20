@@ -57,6 +57,15 @@ Click the nested window, then press Super+H twice to reveal the first column.
 Try Super+L, then Super+Comma to stack two terminals. Super+Period splits
 them again. The outer desktop may intercept some shortcuts.
 
+To try the arrow bindings without changing the user config, run this from
+the repository root. Super+Ctrl+Left and Right change the focused column.
+Super+Ctrl+Down opens an empty workspace. Add Shift to carry a terminal.
+
+```sh
+export WADI_BIN="$PWD/target/release/wadi" WADI_EXAMPLE="$PWD/examples/arrows.lua"
+WLR_BACKENDS=wayland river -no-xwayland -c '"$WADI_BIN" --config "$WADI_EXAMPLE" & foot & foot & foot'
+```
+
 Inside a River session, `wadi --probe` reads the registry without taking
 control. Wadi requires `river_window_manager_v1` v3 or newer. Only one manager
 can be active. A successful probe reports capability even when another

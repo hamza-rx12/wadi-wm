@@ -12,6 +12,7 @@ use std::{
     error::Error,
     io::ErrorKind,
     os::unix::net::UnixStream,
+    path::Path,
     process::{Child, Command, Stdio},
 };
 use wayland_client::{EventQueue, backend::WaylandError};
@@ -20,6 +21,7 @@ pub(super) fn drive(
     queue: &mut EventQueue<State>,
     manager: &Manager,
     state: &mut State,
+    file: Option<&Path>,
 ) -> Result<(), Box<dyn Error>> {
     let (rx, tx) = UnixStream::pair()?;
     let mut signals =
@@ -45,7 +47,7 @@ pub(super) fn drive(
                     .config
                     .dispatch_observers(!state.locked && !state.stopping);
                 if std::mem::take(&mut state.reload) && !state.stopping {
-                    match super::Config::load() {
+                    match super::Config::load(file) {
                         Ok(config) => {
                             state.replacement = Some(config);
                             manager.manage_dirty();

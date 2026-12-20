@@ -74,7 +74,7 @@ fn user_path(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
         .map(|p| p.join("wadi/init.lua"))
 }
 
-pub fn path() -> Option<PathBuf> {
+fn path() -> Option<PathBuf> {
     user_path(
         env::var_os("XDG_CONFIG_HOME").map(Into::into),
         env::var_os("HOME").map(Into::into),
@@ -106,18 +106,27 @@ fn read_source(path: &Path) -> io::Result<Option<String>> {
 }
 
 impl Config {
-    pub fn load() -> Result<Self, String> {
-        let Some(path) = path() else {
+    /// An explicit path is required to exist. Only the user config home
+    /// treats a missing file as a request for built-in defaults.
+    pub fn load(file: Option<&Path>) -> Result<Self, String> {
+        let default;
+        let path = if let Some(file) = file {
+            file
+        } else if let Some(user_config) = path() {
+            default = user_config;
+            &default
+        } else {
             return Ok(Self::default());
         };
-        match Self::read(&path) {
+        match Self::read(path) {
             Ok(Some(config)) => Ok(config),
+            Ok(None) if file.is_some() => Err(format!("{} not found", path.display())),
             Ok(None) => Ok(Self::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
     }
 
-    pub fn read(path: &Path) -> Result<Option<Self>, Box<dyn std::error::Error>> {
+    fn read(path: &Path) -> Result<Option<Self>, Box<dyn std::error::Error>> {
         let Some(source) = read_source(path)? else {
             return Ok(None);
         };

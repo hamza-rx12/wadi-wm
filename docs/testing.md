@@ -41,7 +41,10 @@ returns an error without panicking. The headless script also runs a missing
 executable, checks that launch arguments stay out of action traces and
 continues to use the previous bindings.
 
-The binding reload scenario runs Wadi with protocol tracing. It verifies
+The binding reload scenario runs Wadi with protocol tracing and an explicit
+config in a directory with spaces. It loads a sibling module, removes the
+config and checks that the previous key still works after reload, despite a
+conflicting shortcut in the default configuration. It verifies
 that changing a Lua function with the same shortcuts preserves all River
 binding objects. It then adds and removes shortcuts, counts outgoing
 requests and checks that reordering callback registrations still selects

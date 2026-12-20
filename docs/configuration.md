@@ -3,7 +3,7 @@
 Wadi reads the user's [XDG config home](https://specifications.freedesktop.org/basedir/latest/)
 at `$XDG_CONFIG_HOME/wadi/init.lua`. Empty, relative or absent XDG_CONFIG_HOME
 falls back to `$HOME/.config/wadi/init.lua`. A missing file selects defaults.
-Invalid startup configuration prints a diagnostic and falls back to defaults.
+An invalid file at this location prints a diagnostic and selects defaults at startup.
 Run this without a Wayland connection before trying the [example](../examples/init.lua).
 
 ```sh
@@ -15,7 +15,15 @@ Use `local wadi = require("wadi")`. Lua 5.5 modules alongside init.lua can
 be loaded with `require("keys")` from keys.lua or keys/init.lua. Use trusted
 files only. Super+Shift+R or SIGHUP reloads. A valid candidate takes effect
 in the next manage sequence. An invalid one leaves the previous bindings,
-closures and layout intact. Deleting the file restores defaults on reload.
+closures and layout intact. Deleting the default file restores defaults on reload.
+
+Use `wadi --config FILE` to run a particular configuration, such as
+`target/release/wadi --config examples/arrows.lua` in a private River
+session. Wadi checks an explicit file before taking control. A missing or
+invalid file at startup exits with an error. Both reload methods read that
+same path. If it disappears, Wadi keeps the last working configuration.
+Modules are relative to the chosen script. The [nested session example](../README.md#try-it)
+uses this option without changing the XDG environment for other apps.
 
 The main script and module files must be regular UTF-8 text files up to
 1 MiB each. Dotted names such as `require("helpers.keys")` find

@@ -23,11 +23,12 @@ use window::Window;
 use std::{
     error::Error,
     io::{self, Write},
+    path::Path,
     time::{Duration, Instant},
 };
 use wayland_client::{
-    Connection, Dispatch, QueueHandle,
-    globals::{GlobalListContents, registry_queue_init},
+    Connection, Dispatch, EventQueue, QueueHandle,
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::wl_registry,
 };
 
@@ -368,11 +369,11 @@ fn check_version(version: Option<u32>) -> Result<(), &'static str> {
     }
 }
 
-pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
+fn discover(probe: bool) -> Result<(GlobalList, EventQueue<State>), Box<dyn Error>> {
     let conn = Connection::connect_to_env().map_err(|e| {
         format!("connecting to Wayland (check WAYLAND_DISPLAY and XDG_RUNTIME_DIR): {e}")
     })?;
-    let (globals, mut queue) = registry_queue_init::<State>(&conn)?;
+    let (globals, queue) = registry_queue_init::<State>(&conn)?;
     let version = globals.contents().with_list(|list| -> io::Result<_> {
         let mut version = None;
         for global in list {
@@ -391,13 +392,24 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
         Ok(version)
     })?;
     check_version(version)?;
-    if probe {
-        return Ok(());
-    }
-    let config = Config::load().unwrap_or_else(|e| {
-        diagnostic!("wadi: {e}. Using defaults");
-        Config::default()
-    });
+    Ok((globals, queue))
+}
+
+pub fn probe() -> Result<(), Box<dyn Error>> {
+    discover(true)?;
+    Ok(())
+}
+
+pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
+    let config = match Config::load(file) {
+        Ok(config) => config,
+        Err(error) if file.is_some() => return Err(error.into()),
+        Err(error) => {
+            diagnostic!("wadi: {error}. Using defaults");
+            Config::default()
+        }
+    };
+    let (globals, mut queue) = discover(false)?;
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 3..=6, ())?;
     let trace = std::env::var_os("WADI_TRACE");
@@ -419,7 +431,7 @@ pub fn run(probe: bool) -> Result<(), Box<dyn Error>> {
     if state.layer.is_none() {
         diagnostic!("wadi: river_layer_shell_v1 missing, panel reservations unavailable");
     }
-    runtime::drive(&mut queue, &manager, &mut state)
+    runtime::drive(&mut queue, &manager, &mut state, file)
 }
 
 #[cfg(test)]
