@@ -13,8 +13,28 @@ Run the same checks as CI from the repository root.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo build --release --locked
+target/release/wadi --check-config examples/init.lua
+cargo build --release --examples --locked
+python3 -m compileall -q scripts
 ```
 
-Use an isolated session for protocol tests. Report observed behavior separately
-from expected behavior. Include reproducible measurements for performance claims.
+Open `target/doc/wadi/index.html` for the library API. Start with
+`cargo test --doc` to run the scrolling example without a compositor.
+Use `actionlint .github/workflows/ci.yml` to check workflow changes.
+When upgrading a pinned action, verify its commit against the upstream
+release tag and keep the version comment current.
+
+CI compiles the protocol fixtures. To run them, follow the
+[private River procedure](docs/testing.md). Include the compositor version,
+the exact failing scenario and a minimal reproduction in a bug report.
+Redact private titles, configuration and command arguments from logs.
+Report observed behavior separately from expected behavior. Include the
+[measurement procedure](docs/performance.md) for performance claims.
+
+For dependency changes, inspect `cargo tree --locked` and the licenses
+in `cargo metadata --locked --format-version 1`. Run `cargo audit` with
+a current advisory database when available. Review vendored Lua and pinned
+protocol XML separately. Follow [AGENTS.md](AGENTS.md) when using an agent.
+River upstream does not accept generated submissions, including issues.
