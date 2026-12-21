@@ -345,15 +345,35 @@ impl Dispatch<RiverXkbBindingV1, Key> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if matches!(event, river_xkb_binding_v1::Event::Pressed)
-            && proxy.is_alive()
-            && !state.locked
-            && let Some(action) = state.config.keys.get(key)
-        {
-            if matches!(state.timing, KeyTiming::Ready) {
-                state.timing = KeyTiming::Pressed(Instant::now());
+        use river_xkb_binding_v1::Event::*;
+        match event {
+            Pressed if proxy.is_alive() && !state.locked => {
+                state.held = None;
+                let Some(action) = state.config.keys.get(key) else {
+                    return;
+                };
+                if matches!(state.timing, KeyTiming::Ready) {
+                    state.timing = KeyTiming::Pressed(Instant::now());
+                }
+                // v1 cannot report an intervening unbound key press.
+                if proxy.version() >= 2
+                    && state.config.repeat.interval.is_some()
+                    && action.repeatable()
+                {
+                    state.held = Some(seat::HeldKey {
+                        binding: proxy.clone(),
+                        next: Instant::now() + state.config.repeat.delay,
+                    });
+                }
+                state.pending.push_back(action.clone());
             }
-            state.pending.push_back(action.clone());
+            Released | StopRepeat if state.held.as_ref().is_some_and(|k| k.binding == *proxy) => {
+                if state.trace {
+                    diagnostic!("repeat stopped {event:?}");
+                }
+                state.held = None;
+            }
+            _ => {}
         }
     }
 }

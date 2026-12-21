@@ -23,6 +23,9 @@ wadi.rule {
 
 wadi.bind("Super+H", wadi.focus_left)
 wadi.bind("Super+L", wadi.focus_right)
+-- Uncomment to repeat direct focus, move and resize shortcuts while held.
+-- wadi.keyboard { repeat_delay = 400, repeat_rate = 25 }
+
 wadi.bind("Super+Return", function()
     wadi.spawn("foot", "-T", "Wadi terminal")
 end)

@@ -60,7 +60,9 @@ struct State {
     // active motion can require presentation alone.
     dirty: bool,
     redraw: bool,
-    deadline: Option<Instant>,
+    held: Option<seat::HeldKey>,
+    motion_deadline: Option<Instant>,
+    manage_requested: bool,
     trace_motion_start: Option<Instant>,
     timing: KeyTiming,
     locked: bool,
@@ -131,7 +133,8 @@ impl Output {
 
 impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
-        self.deadline = None;
+        self.manage_requested = false;
+        self.motion_deadline = None;
         let before = self.desktop.focused();
         self.place_new_windows();
         let stable_layout = !self.dirty
@@ -140,7 +143,13 @@ impl State {
             && self.drag_request.is_none()
             && !self.locked;
         self.pointer_entries(stable_layout);
+        self.repeat_if_due(stable_layout);
+        let repeating = self.held.is_some() && !self.pending.is_empty();
         self.apply_actions();
+        if repeating && !self.dirty {
+            // A direction or size has reached its limit. Stop waking up.
+            self.held = None;
+        }
         self.pointer_input();
 
         // Finish the old batch before replacing callback indices and bindings.
@@ -323,7 +332,7 @@ impl State {
             moving |= window.motion.is_some();
         }
         self.redraw = moving;
-        self.deadline = moving.then(|| now + Duration::from_nanos(16_666_667));
+        self.motion_deadline = moving.then(|| now + Duration::from_nanos(16_666_667));
         if self.trace {
             if moving {
                 let start = *self.trace_motion_start.get_or_insert(now);

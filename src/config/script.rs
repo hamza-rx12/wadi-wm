@@ -346,6 +346,7 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     )?;
     api.set("animation", lua.create_function(animation)?)?;
     api.set("appearance", lua.create_function(appearance)?)?;
+    api.set("keyboard", lua.create_function(keyboard)?)?;
     api.set("mouse", lua.create_function(mouse)?)?;
     api.set(
         "bind",
@@ -485,6 +486,31 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     }
     builder.config.focused_border = focused;
     builder.config.inactive_border = inactive;
+    Ok(())
+}
+
+fn keyboard(lua: &Lua, table: Table) -> Result<()> {
+    use std::time::Duration;
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let mut repeat = builder.config.repeat;
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        match (field.as_str(), value) {
+            ("repeat_delay", Value::Integer(ms @ 100..=5000)) => {
+                repeat.delay = Duration::from_millis(ms as u64);
+            }
+            ("repeat_rate", Value::Integer(0)) => repeat.interval = None,
+            ("repeat_rate", Value::Integer(hz @ 1..=60)) => {
+                repeat.interval = Some(Duration::from_secs(1) / hz as u32);
+            }
+            _ => {
+                return Err(Error::runtime(format!(
+                    "invalid keyboard.{field} (expected integer repeat_rate 0..60 Hz or repeat_delay 100..5000 ms)"
+                )));
+            }
+        }
+    }
+    builder.config.repeat = repeat;
     Ok(())
 }
 

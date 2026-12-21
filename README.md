@@ -95,7 +95,8 @@ uses a different [protocol model](docs/protocols.md).
 | Super+Shift+Escape | Stop Wadi, leaving River and its applications running |
 
 Click to focus. Outputs have independent [numbered workspaces](docs/decisions/0002-workspaces.md).
-Seats currently share focus. Position animation is opt-in. Sending SIGHUP
+Seats currently share focus. Position animation and
+[key repeat](docs/configuration.md#repeating-held-keys) are opt-in. Sending SIGHUP
 reloads configuration. A failed reload keeps the previous settings. SIGTERM
 or Super+Shift+Escape releases the manager role and leaves applications
 running. In a nested session, closing River itself ends that session.

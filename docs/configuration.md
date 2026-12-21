@@ -59,6 +59,31 @@ catches a setting error with `pcall`, the previous values stay in place.
   Wadi uses the active keyboard layout. The limit is 512 active bindings
   including defaults. Replacing a binding frees its previous callback.
 
+### Repeating held keys
+
+Shortcuts run once per press by default. To enable repeat for direct
+focus, move and resize shortcuts, add this during configuration.
+
+```lua
+wadi.keyboard { repeat_delay = 400, repeat_rate = 25 }
+```
+
+Hold Super+H to move left immediately, again after 400 ms and then up to
+25 times per second. The delay is an integer from 100 to 5000 ms, default
+400. The rate accepts integers from 0 to 60 Hz. Zero disables repeat.
+These settings affect Wadi shortcuts only. They leave typing in apps alone.
+
+The eligible actions are `focus_left`, `focus_right`, `focus_up`,
+`focus_down`, the four corresponding `move_*` actions, `narrow`, `widen`,
+`grow` and `shrink`. Bind them directly. A Lua function wrapping one of
+these actions still runs only once per press. Launch, close, toggles,
+workspace and monitor changes also run once.
+
+Releasing the key, pressing another key, reaching a limit, changing the
+layout externally or installing a new configuration cancels repeat.
+The next key press starts a new delay. Wadi needs River XKB bindings v2
+or later to stop when an unbound key interrupts a shortcut.
+
 ## Window rules
 
 ```lua

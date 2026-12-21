@@ -14,8 +14,30 @@ use std::{
     os::unix::net::UnixStream,
     path::Path,
     process::{Child, Command, Stdio},
+    time::Instant,
 };
 use wayland_client::{EventQueue, backend::WaylandError};
+
+impl State {
+    fn next_deadline(&self) -> Option<Instant> {
+        if self.stopping || self.manage_requested {
+            return None;
+        }
+        self.motion_deadline
+            .into_iter()
+            .chain(self.held.as_ref().map(|k| k.next))
+            .min()
+    }
+
+    fn request_manage(&mut self, manager: &Manager) {
+        // One pending manage_start can serve a reload, a held key and
+        // animation together. Do not queue more work while River is busy.
+        if !self.manage_requested && !self.stopping {
+            manager.manage_dirty();
+            self.manage_requested = true;
+        }
+    }
+}
 
 pub(super) fn drive(
     queue: &mut EventQueue<State>,
@@ -50,7 +72,7 @@ pub(super) fn drive(
                     match super::Config::load(file) {
                         Ok(config) => {
                             state.replacement = Some(config);
-                            manager.manage_dirty();
+                            state.request_manage(manager);
                             continue;
                         }
                         Err(e) => {
@@ -76,19 +98,14 @@ pub(super) fn drive(
             PollFd::new(signals.get_read(), PollFlags::IN),
         ];
         let timeout = state
-            .deadline
-            .map(|deadline| {
-                Timespec::try_from(deadline.saturating_duration_since(std::time::Instant::now()))
-            })
+            .next_deadline()
+            .map(|deadline| Timespec::try_from(deadline.saturating_duration_since(Instant::now())))
             .transpose()?;
         match poll(&mut fds, timeout.as_ref()) {
             Ok(0) => {
-                // Consume the deadline before requesting work. Only render_start
-                // can rearm it, so a slow compositor cannot build a timer backlog.
-                state.deadline = None;
-                if !state.stopping {
-                    manager.manage_dirty();
-                }
+                // Don't enqueue an action here. Input that arrives before
+                // manage_start can still cancel a held shortcut.
+                state.request_manage(manager);
                 continue;
             }
             Ok(_) => {}
@@ -146,4 +163,36 @@ fn reap(children: &mut Vec<Child>, trace: bool) {
             false
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::river::{protocol::river_xkb_binding_v1::RiverXkbBindingV1, seat::HeldKey};
+    use std::time::Duration;
+    use wayland_client::{Connection, Proxy};
+
+    #[test]
+    fn share_a_timer_and_drop_a_retired_binding_before_it_can_repeat() {
+        let mut state = State::default();
+        assert_eq!(state.next_deadline(), None);
+        let now = Instant::now();
+        let later = now + Duration::from_millis(20);
+        state.motion_deadline = Some(later);
+        let (socket, _peer) = UnixStream::pair().unwrap();
+        let conn = Connection::from_socket(socket).unwrap();
+        state.held = Some(HeldKey {
+            binding: RiverXkbBindingV1::inert(conn.backend().downgrade()),
+            next: now,
+        });
+        assert_eq!(state.next_deadline(), Some(now));
+        state.manage_requested = true;
+        assert_eq!(state.next_deadline(), None);
+        state.manage_requested = false;
+        state.repeat_if_due(true);
+        assert!(state.held.is_none() && state.pending.is_empty());
+        assert_eq!(state.next_deadline(), Some(later));
+        state.stopping = true;
+        assert_eq!(state.next_deadline(), None);
+    }
 }

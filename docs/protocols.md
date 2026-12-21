@@ -97,8 +97,14 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
 - Each seat routes focus. window_interaction covers more than clicks.
   [XKB bindings](https://isaacfreund.com/docs/wayland/river-xkb-bindings-v1/)
   take keysyms and seat modifiers. Wadi enables bindings during manage,
-  disables them while locked and acts once per press. Repeat would require
-  tracking release and stop_repeat.
+  disables them while locked and acts once per press by default.
+  [Optional repeat](configuration.md#repeating-held-keys) requires v2 for
+  `stop_repeat`. [KeyboardGroup.handleKey](https://codeberg.org/river/river/src/tag/v0.5.2/river/KeyboardGroup.zig)
+  stops repeating held bindings on another physical key event, including
+  an unbound key. The main key generates `released` even if modifiers change.
+  [Seat.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/Seat.zig)
+  iterates bindings, so a release or stop must match the held binding before
+  cancelling it. Repeat never runs from a timer outside a manage sequence.
   Pointer bindings take Linux button codes. op_start_pointer gives cumulative
   motion and release, with explicit op_end. v6 adds touch operations.
   Position (v2) alone cannot trigger a manage sequence. River's

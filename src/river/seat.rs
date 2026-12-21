@@ -8,11 +8,58 @@ use super::{
         river_xkb_bindings_v1::RiverXkbBindingsV1,
     },
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Instant};
 use wadi::layout::WindowId;
 use wayland_client::{Proxy, QueueHandle};
 
 use crate::{config::Config, input::Key};
+
+pub(super) struct HeldKey {
+    pub binding: RiverXkbBindingV1,
+    pub next: Instant,
+}
+
+impl State {
+    pub(super) fn repeat_if_due(&mut self, stable_layout: bool) {
+        let Some(held) = &mut self.held else {
+            return;
+        };
+        // A new client or pointer interaction could redirect a resize or
+        // move. Require a fresh press after a change of input context.
+        if !stable_layout
+            || self.stopping
+            || !held.binding.is_alive()
+            || self.seats.iter().any(|s| s.layer_focus != LayerFocus::None)
+            || self.pending.iter().any(|action| !action.repeatable())
+        {
+            self.held = None;
+            return;
+        }
+        // The original press already queued one action. Release or stop_repeat
+        // can cancel an expired deadline before this manage_start arrives.
+        if !self.pending.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        if now < held.next {
+            return;
+        }
+        let action = held
+            .binding
+            .data::<Key>()
+            .and_then(|key| self.config.keys.get(key));
+        if let (Some(action), Some(interval)) = (
+            action.filter(|a| a.repeatable()),
+            self.config.repeat.interval,
+        ) {
+            self.pending.push_back(action.clone());
+            // Skip missed ticks after a slow client configure.
+            held.next = now + interval;
+        } else {
+            self.held = None;
+        }
+    }
+}
 
 fn modifiers(key: Key) -> Modifiers {
     let mut mods = Modifiers::empty();
@@ -101,6 +148,9 @@ impl Seat {
         config: &Config,
     ) {
         if let Some(xkb) = xkb {
+            if config.repeat.interval.is_some() && xkb.version() < 2 {
+                diagnostic!("wadi: keyboard repeat requires river_xkb_bindings_v1 v2 or newer");
+            }
             self.keys.retain(|key, binding| {
                 let keep = config.keys.contains_key(key);
                 if !keep {

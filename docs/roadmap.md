@@ -46,8 +46,9 @@ without restarting the desktop.
    input latency. Measure displayed frame intervals on several refresh rates
    before considering enabling animation by default.
 4. **Decide which extensions earn their cost.** All seats currently share
-   focus. Key actions run once per press. Evaluate independent seat policy
-   and key repeat with real input hardware. The tested River extensions
+   focus. Evaluate independent seat policy and the opt-in
+   [key repeat settings](configuration.md#repeating-held-keys) with real
+   input hardware. The tested River extensions
    provide no global touchpad swipe binding or general WM animation clock.
    Revisit gestures when protocol support changes. Add IPC only for a
    concrete runtime control need.

@@ -13,6 +13,7 @@ use std::{
     io::{self, Read},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    time::Duration,
 };
 use wadi::layout::Options;
 
@@ -23,9 +24,25 @@ pub struct Config {
     pub inactive_border: [u8; 3],
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
+    pub repeat: KeyRepeat,
     pub mouse: Mouse,
     rules: Vec<rules::Rule>,
     script: Option<Script>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyRepeat {
+    pub delay: Duration,
+    pub interval: Option<Duration>,
+}
+
+impl Default for KeyRepeat {
+    fn default() -> Self {
+        Self {
+            delay: Duration::from_millis(400),
+            interval: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -61,6 +78,7 @@ impl Default for Config {
             inactive_border: [0x40, 0x46, 0x50],
             animation: Default::default(),
             keys: input::defaults(),
+            repeat: KeyRepeat::default(),
             mouse: Mouse::default(),
             rules: Vec::new(),
             script: None,
@@ -337,6 +355,35 @@ mod tests {
         let defaults = Config::default();
         assert_eq!(cfg.focused_border, defaults.focused_border);
         assert_eq!(cfg.inactive_border, defaults.inactive_border);
+    }
+
+    #[test]
+    fn key_repeat_is_opt_in_and_settings_are_atomic() {
+        let defaults = Config::default().repeat;
+        assert!(defaults.interval.is_none());
+        let cfg = parse(
+            "w.keyboard {repeat_rate=20}
+             w.keyboard {repeat_delay=350}
+             assert(not pcall(w.keyboard,{repeat_rate=0,repeat_delay=-1}))",
+        )
+        .unwrap();
+        assert_eq!(cfg.repeat.delay, Duration::from_millis(350));
+        assert_eq!(cfg.repeat.interval, Some(Duration::from_millis(50)));
+        assert!(cfg.script.is_none());
+        let off = parse("w.keyboard {repeat_rate=25} w.keyboard {repeat_rate=0}").unwrap();
+        assert_eq!(off.repeat, defaults);
+        for setting in [
+            "repeat_rate=-1",
+            "repeat_rate=61",
+            "repeat_rate=2.5",
+            "repeat_delay=99",
+            "repeat_delay=5001",
+            "repeat_delay='300'",
+            "unknown=30",
+        ] {
+            let err = parse(&format!("w.keyboard {{{setting}}}")).err().unwrap();
+            assert!(err.to_string().contains("keyboard."), "{setting}: {err}");
+        }
     }
 
     #[test]

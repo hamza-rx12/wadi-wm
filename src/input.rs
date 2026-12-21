@@ -38,6 +38,14 @@ pub enum Action {
     Callback(usize),
 }
 
+impl Action {
+    /// Repeating a live shortcut must never invoke arbitrary Lua or launch,
+    /// close or toggle something while the user holds a key.
+    pub fn repeatable(&self) -> bool {
+        matches!(self, Self::Navigate(_) | Self::Shift(_) | Self::Resize(..))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Key {
     pub symbol: u32,
@@ -140,4 +148,37 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
         keys.insert(shifted(symbol), Action::Shift(dir));
     }
     keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_direct_focus_move_and_resize_shortcuts_can_repeat() {
+        let bindings = defaults();
+        for name in [
+            "Super+H",
+            "Super+Shift+J",
+            "Super+Minus",
+            "Super+Shift+Equal",
+        ] {
+            assert!(bindings[&Key::parse(name).unwrap()].repeatable(), "{name}");
+        }
+        for name in [
+            "Super+Return",
+            "Super+Q",
+            "Super+Shift+Escape",
+            "Super+Shift+R",
+            "Super+F",
+            "Super+Space",
+            "Super+O",
+            "Super+1",
+            "Super+Comma",
+            "Super+0",
+        ] {
+            assert!(!bindings[&Key::parse(name).unwrap()].repeatable(), "{name}");
+        }
+        assert!(!Action::Callback(0).repeatable());
+    }
 }
