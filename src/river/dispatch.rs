@@ -156,7 +156,7 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                 state.drag_request = Some(pointer::Request {
                     seat,
                     id: *id,
-                    kind: pointer::Kind::Resize(edges),
+                    kind: pointer::resize(edges),
                 })
             }
             FullscreenRequested { .. }
@@ -406,7 +406,7 @@ impl Dispatch<RiverPointerBindingV1, Key> for State {
                 pointer::Kind::Move
             } else if state.config.mouse.resize == Some(*key) {
                 use river_window_v1::Edges;
-                pointer::Kind::Resize(Edges::Bottom | Edges::Right)
+                pointer::resize(Edges::Bottom | Edges::Right)
             } else {
                 return;
             };

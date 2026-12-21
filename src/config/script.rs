@@ -9,7 +9,7 @@ use mlua::{
     VmState, chunk::ChunkMode,
 };
 use std::{cell::Cell, collections::BTreeMap, path::Path};
-use wadi::layout::Direction::*;
+use wadi::{desktop::Command, layout::Direction::*};
 
 pub(super) struct Script {
     pub(super) lua: Lua,
@@ -170,7 +170,10 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
     };
     for (suffix, direction) in [("left", Left), ("right", Right), ("up", Up), ("down", Down)] {
         register(&format!("focus_{suffix}"), Action::Navigate(direction))?;
-        register(&format!("move_{suffix}"), Action::Shift(direction))?;
+        register(
+            &format!("move_{suffix}"),
+            Action::Scroll(Command::Shift(direction)),
+        )?;
         for (prefix, action) in [
             ("focus_output", Focus),
             ("move_to_output", MoveWindow),
@@ -178,66 +181,93 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         ] {
             register(
                 &format!("{prefix}_{suffix}"),
-                Action::DirectionalOutput(direction, action),
+                Action::Scroll(Command::DirectionalOutput(direction, action)),
             )?;
         }
     }
     for (name, action) in [
-        ("stack_left", Action::Stack),
-        ("split_right", Action::Split),
-        ("stack_or_split_left", Action::StackOrSplit(Left)),
-        ("stack_or_split_right", Action::StackOrSplit(Right)),
-        ("focus_next_output", Action::NextOutput(Focus)),
-        ("move_to_next_output", Action::NextOutput(MoveWindow)),
+        ("stack_left", Action::Scroll(Command::Stack)),
+        ("split_right", Action::Scroll(Command::Split)),
+        (
+            "stack_or_split_left",
+            Action::Scroll(Command::StackOrSplit(Left)),
+        ),
+        (
+            "stack_or_split_right",
+            Action::Scroll(Command::StackOrSplit(Right)),
+        ),
+        (
+            "focus_next_output",
+            Action::Scroll(Command::NextOutput(Focus)),
+        ),
+        (
+            "move_to_next_output",
+            Action::Scroll(Command::NextOutput(MoveWindow)),
+        ),
         (
             "move_workspace_to_next_output",
-            Action::NextOutput(MoveWorkspace),
+            Action::Scroll(Command::NextOutput(MoveWorkspace)),
         ),
-        ("next_workspace", Action::CycleWorkspace { forward: true }),
+        (
+            "next_workspace",
+            Action::Scroll(Command::CycleWorkspace { forward: true }),
+        ),
         (
             "previous_workspace",
-            Action::CycleWorkspace { forward: false },
+            Action::Scroll(Command::CycleWorkspace { forward: false }),
         ),
         (
             "workspace_up",
-            Action::StepWorkspace {
+            Action::Scroll(Command::StepWorkspace {
                 step: WorkspaceStep::Up,
                 carry: false,
-            },
+            }),
         ),
         (
             "workspace_down",
-            Action::StepWorkspace {
+            Action::Scroll(Command::StepWorkspace {
                 step: WorkspaceStep::Down,
                 carry: false,
-            },
+            }),
         ),
         (
             "move_to_workspace_up",
-            Action::StepWorkspace {
+            Action::Scroll(Command::StepWorkspace {
                 step: WorkspaceStep::Up,
                 carry: true,
-            },
+            }),
         ),
         (
             "move_to_workspace_down",
-            Action::StepWorkspace {
+            Action::Scroll(Command::StepWorkspace {
                 step: WorkspaceStep::Down,
                 carry: true,
-            },
+            }),
         ),
-        ("widen", Action::Resize(Axis::Horizontal, 64)),
-        ("narrow", Action::Resize(Axis::Horizontal, -64)),
-        ("next_column_width", Action::CycleWidth { forward: true }),
+        (
+            "widen",
+            Action::Scroll(Command::Resize(Axis::Horizontal, 64)),
+        ),
+        (
+            "narrow",
+            Action::Scroll(Command::Resize(Axis::Horizontal, -64)),
+        ),
+        (
+            "next_column_width",
+            Action::Scroll(Command::CycleWidth { forward: true }),
+        ),
         (
             "previous_column_width",
-            Action::CycleWidth { forward: false },
+            Action::Scroll(Command::CycleWidth { forward: false }),
         ),
-        ("grow", Action::Resize(Axis::Vertical, 64)),
-        ("shrink", Action::Resize(Axis::Vertical, -64)),
-        ("reset_size", Action::ResetSize),
-        ("toggle_floating", Action::ToggleFloating),
-        ("switch_layer", Action::SwitchLayer),
+        ("grow", Action::Scroll(Command::Resize(Axis::Vertical, 64))),
+        (
+            "shrink",
+            Action::Scroll(Command::Resize(Axis::Vertical, -64)),
+        ),
+        ("reset_size", Action::Scroll(Command::ResetSize)),
+        ("toggle_floating", Action::Scroll(Command::ToggleFloating)),
+        ("switch_layer", Action::Scroll(Command::SwitchLayer)),
         ("toggle_fullscreen", Action::Fullscreen),
         ("close_window", Action::Close),
         ("stop", Action::Stop),
@@ -254,7 +284,7 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
             name,
             lua.create_function(move |lua, value: Value| {
                 let number = workspace_number(value)?;
-                enqueue(lua, Action::Workspace { number, carry })
+                enqueue(lua, Action::Scroll(Command::Workspace { number, carry }))
             })?,
         )?;
     }
@@ -266,7 +296,10 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
             api.set(
                 field.clone(),
                 lua.create_function(move |lua, value: Value| {
-                    enqueue(lua, Action::SetSize(axis, size(&field, value)?))
+                    enqueue(
+                        lua,
+                        Action::Scroll(Command::SetSize(axis, size(&field, value)?)),
+                    )
                 })?,
             )?;
         }

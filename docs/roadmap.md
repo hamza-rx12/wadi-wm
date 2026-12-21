@@ -38,6 +38,10 @@ R03 adds [atomic decision validation](architecture.md#live-facts-and-decisions).
 Pure tests cover rejected batches and 5,000 lifecycle steps including
 retirement with zero outputs.
 
+R04 moves [scrolling commands and drag geometry](architecture.md#scrolling-commands)
+into the display-independent desktop. Ordered edits and stale drags have
+direct regression coverage.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with

@@ -1,35 +1,17 @@
 //! Actions and key descriptions shared by defaults, scripts and the adapter.
 use wadi::{
-    desktop::{OutputAction, WorkspaceStep},
-    layout::{Direction, Size, WindowId},
+    desktop::{Command, OutputAction},
+    layout::{Direction, WindowId},
 };
 use xkbcommon::xkb::{self, keysyms::*};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Axis {
-    Horizontal,
-    Vertical,
-}
+pub use wadi::desktop::Axis;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
     Focus(WindowId),
     Navigate(Direction),
-    Shift(Direction),
-    Stack,
-    Split,
-    StackOrSplit(Direction),
-    Workspace { number: u32, carry: bool },
-    CycleWorkspace { forward: bool },
-    StepWorkspace { step: WorkspaceStep, carry: bool },
-    NextOutput(OutputAction),
-    DirectionalOutput(Direction, OutputAction),
-    Resize(Axis, i32),
-    CycleWidth { forward: bool },
-    SetSize(Axis, Size),
-    ResetSize,
-    ToggleFloating,
-    SwitchLayer,
+    Scroll(Command),
     Fullscreen,
     Close,
     Stop,
@@ -42,7 +24,10 @@ impl Action {
     /// Repeating a live shortcut must never invoke arbitrary Lua or launch,
     /// close or toggle something while the user holds a key.
     pub fn repeatable(&self) -> bool {
-        matches!(self, Self::Navigate(_) | Self::Shift(_) | Self::Resize(..))
+        matches!(
+            self,
+            Self::Navigate(_) | Self::Scroll(Command::Shift(_) | Command::Resize(..))
+        )
     }
 }
 
@@ -98,54 +83,75 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
     };
     let mut keys = std::collections::BTreeMap::from([
         (logo(KEY_Return), Action::Spawn(vec!["foot".into()])),
-        (logo(KEY_o), Action::NextOutput(OutputAction::Focus)),
-        (shifted(KEY_o), Action::NextOutput(OutputAction::MoveWindow)),
+        (
+            logo(KEY_o),
+            Action::Scroll(Command::NextOutput(OutputAction::Focus)),
+        ),
+        (
+            shifted(KEY_o),
+            Action::Scroll(Command::NextOutput(OutputAction::MoveWindow)),
+        ),
         (
             Key {
                 ctrl: true,
                 ..logo(KEY_o)
             },
-            Action::NextOutput(OutputAction::MoveWorkspace),
+            Action::Scroll(Command::NextOutput(OutputAction::MoveWorkspace)),
         ),
-        (logo(KEY_Page_Up), Action::CycleWorkspace { forward: false }),
+        (
+            logo(KEY_Page_Up),
+            Action::Scroll(Command::CycleWorkspace { forward: false }),
+        ),
         (
             logo(KEY_Page_Down),
-            Action::CycleWorkspace { forward: true },
+            Action::Scroll(Command::CycleWorkspace { forward: true }),
         ),
-        (logo(KEY_minus), Action::Resize(Axis::Horizontal, -64)),
-        (logo(KEY_equal), Action::Resize(Axis::Horizontal, 64)),
-        (shifted(KEY_minus), Action::Resize(Axis::Vertical, -64)),
-        (shifted(KEY_equal), Action::Resize(Axis::Vertical, 64)),
-        (logo(KEY_0), Action::ResetSize),
-        (logo(KEY_space), Action::SwitchLayer),
-        (shifted(KEY_space), Action::ToggleFloating),
+        (
+            logo(KEY_minus),
+            Action::Scroll(Command::Resize(Axis::Horizontal, -64)),
+        ),
+        (
+            logo(KEY_equal),
+            Action::Scroll(Command::Resize(Axis::Horizontal, 64)),
+        ),
+        (
+            shifted(KEY_minus),
+            Action::Scroll(Command::Resize(Axis::Vertical, -64)),
+        ),
+        (
+            shifted(KEY_equal),
+            Action::Scroll(Command::Resize(Axis::Vertical, 64)),
+        ),
+        (logo(KEY_0), Action::Scroll(Command::ResetSize)),
+        (logo(KEY_space), Action::Scroll(Command::SwitchLayer)),
+        (shifted(KEY_space), Action::Scroll(Command::ToggleFloating)),
         (logo(KEY_f), Action::Fullscreen),
         (logo(KEY_q), Action::Close),
         (shifted(KEY_Escape), Action::Stop),
         (shifted(KEY_r), Action::Reload),
-        (logo(KEY_comma), Action::Stack),
-        (logo(KEY_period), Action::Split),
+        (logo(KEY_comma), Action::Scroll(Command::Stack)),
+        (logo(KEY_period), Action::Scroll(Command::Split)),
     ]);
     for number in 1..=9 {
         let symbol = KEY_1 + number - 1;
         keys.insert(
             logo(symbol),
-            Action::Workspace {
+            Action::Scroll(Command::Workspace {
                 number,
                 carry: false,
-            },
+            }),
         );
         keys.insert(
             shifted(symbol),
-            Action::Workspace {
+            Action::Scroll(Command::Workspace {
                 number,
                 carry: true,
-            },
+            }),
         );
     }
     for (symbol, dir) in [(KEY_h, Left), (KEY_l, Right), (KEY_k, Up), (KEY_j, Down)] {
         keys.insert(logo(symbol), Action::Navigate(dir));
-        keys.insert(shifted(symbol), Action::Shift(dir));
+        keys.insert(shifted(symbol), Action::Scroll(Command::Shift(dir)));
     }
     keys
 }

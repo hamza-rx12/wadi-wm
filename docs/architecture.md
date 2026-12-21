@@ -146,3 +146,21 @@ bounded by peak inventory before committing any edit.
 Try `cargo test --locked --test decisions`. A valid hide followed by a bad
 last entry must leave the first window placed. A real close before that
 same rejection must still remove it.
+
+## Scrolling commands
+
+[Desktop::command](../src/desktop/actions.rs) interprets sizing, transfers,
+stacking and layer commands. Its caller supplies current output facts and
+hints. A clean target can answer a geometry query. After any edit the
+desktop resolves the selected slot locally before the next relative edit.
+Only the final arrangement reaches the host. A false result at an edge lets
+the host stop repeat. Run `cargo test --locked --test desktop ordered_edits`
+to follow a 400 px column through two widen steps and a preset wrap.
+
+[Desktop drag operations](../src/desktop/drag.rs) choose whether to detach
+a tile, preserve the grab origin and apply cumulative deltas. River supplies
+the last submitted sample and translates resize edges. Only the adapter
+knows whether a seat is alive, input is locked, a panel owns the keyboard
+or a close still belongs to the previous keyboard target. It controls
+pointer operations on the wire, fullscreen negotiation, repeat deadlines,
+callbacks, launches, reload and shutdown.

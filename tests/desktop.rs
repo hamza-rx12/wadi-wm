@@ -554,3 +554,93 @@ fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
     assert!(d.close(Id(1), None));
     assert_eq!(d.focused(), Some(Id(6)));
 }
+
+#[test]
+fn ordered_edits_use_current_geometry_and_cancel_stale_drags() {
+    use wadi::{
+        desktop::{Axis::Horizontal, Command::*, DragKind},
+        layout::Size,
+        wm::Output,
+    };
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 1280,
+        height: 720,
+    };
+    let right = Rect { x: 1280, ..area };
+    let outputs = [
+        Output {
+            id: Out(1),
+            area,
+            usable: Some(area),
+        },
+        Output {
+            id: Out(2),
+            area: right,
+            usable: Some(right),
+        },
+    ];
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    d.insert(Id(1));
+    d.insert(Id(2));
+    let apply = |d: &mut Desktop, cmd| {
+        d.command(
+            cmd,
+            Options::default(),
+            &[500, 750],
+            outputs.iter().copied(),
+            |_| SizeHints::default(),
+            None,
+        )
+    };
+    let selected = |d: &mut Desktop| {
+        let mut slot = None;
+        d.arrange(Out(1), area, Options::default(), |s| {
+            if s.id == Id(2) {
+                slot = Some(s)
+            }
+        });
+        slot.unwrap()
+    };
+    for cmd in [
+        SetSize(Horizontal, Size::Pixels(400)),
+        Resize(Horizontal, 64),
+        Resize(Horizontal, 64),
+    ] {
+        assert!(apply(&mut d, cmd));
+    }
+    assert_eq!(selected(&mut d).width, 524);
+    for width in [621, 938, 621] {
+        assert!(apply(&mut d, CycleWidth { forward: true }));
+        assert_eq!(selected(&mut d).width, width);
+    }
+    assert!(apply(&mut d, Stack));
+    assert!(apply(&mut d, Split));
+    assert!(!d.navigate(Direction::Right));
+    let start = selected(&mut d);
+    let (mut drag, changed) = d.begin_drag(start, false, DragKind::Move).unwrap();
+    assert!(changed);
+    assert!(apply(&mut d, Shift(Direction::Left)));
+    let slot = selected(&mut d);
+    assert_eq!(
+        slot.local_rect().unwrap().x,
+        start.local_rect().unwrap().x - 32
+    );
+    assert!(apply(
+        &mut d,
+        DirectionalOutput(Direction::Right, MoveWindow)
+    ));
+    assert_eq!(d.active_output(), Some(Out(2)));
+    assert!(!d.drag_valid(&drag));
+    assert!(!d.drag_motion(
+        &mut drag,
+        slot,
+        (50, 10),
+        Some(right),
+        SizeHints::default(),
+        2
+    ));
+}

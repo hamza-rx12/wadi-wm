@@ -162,6 +162,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wadi::desktop::Command;
     use wadi::layout::{Direction, Size};
 
     fn parse(script: &str) -> mlua::Result<Config> {
@@ -222,10 +223,10 @@ mod tests {
         assert_eq!(cfg.keys.len(), input::defaults().len() + 1);
         assert_eq!(
             cfg.callback(0).unwrap(),
-            [Action::Workspace {
+            [Action::Scroll(Command::Workspace {
                 number: 600,
                 carry: false
-            }]
+            })]
         );
         assert!(cfg.callback(1).is_err());
 
@@ -313,7 +314,7 @@ mod tests {
         for (key, forward) in [("Super+R", true), ("Super+Shift+R", false)] {
             assert_eq!(
                 cfg.keys[&Key::parse(key).unwrap()],
-                Action::CycleWidth { forward }
+                Action::Scroll(Command::CycleWidth { forward })
             );
         }
         assert!(cfg.script.is_none());
@@ -412,14 +413,14 @@ mod tests {
         assert_eq!(
             cfg.callback(0).unwrap(),
             [
-                Action::Workspace {
+                Action::Scroll(Command::Workspace {
                     number: 1,
                     carry: false
-                },
-                Action::Workspace {
+                }),
+                Action::Scroll(Command::Workspace {
                     number: u32::MAX,
                     carry: true
-                },
+                }),
                 Action::Spawn(vec!["foot".into(), String::new(), "two words".into()]),
             ]
         );

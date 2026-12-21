@@ -1,6 +1,10 @@
 //! Workspace ownership and focus across logical outputs.
 use crate::layout::{Direction, Options, Rect, Size, SizeHints, Slot, WindowId, Workspace};
 use std::collections::BTreeMap;
+mod actions;
+mod drag;
+pub use actions::{Axis, Command};
+pub use drag::{Drag, DragKind, Edges};
 mod output;
 mod space;
 pub use output::{OutputAction, OutputId, neighboring_output};
