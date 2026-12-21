@@ -3,6 +3,7 @@ use super::{
     State,
     protocol::{river_seat_v1::RiverSeatV1, river_window_v1::Edges},
 };
+use std::time::Instant;
 use wadi::{
     desktop::OutputId,
     layout::{Rect, Size, SizeHints, WindowId},
@@ -23,7 +24,7 @@ pub(super) struct Request {
 
 pub(super) struct Drag {
     pub request: Request,
-    original: Rect,
+    original: Option<Rect>,
     output: Option<OutputId>,
     number: u32,
     pub delta: Option<(i32, i32)>,
@@ -73,21 +74,21 @@ fn resize_rect(
 }
 
 impl State {
-    pub(super) fn pointer_input(&mut self) {
+    pub(super) fn pointer_input(&mut self, motion_frame: Option<Instant>) {
         if let Some(mut drag) = self.drag.take() {
-            let request = &drag.request;
             let cancelled = self.locked
                 || self.stopping
-                || !request.seat.is_alive()
-                || self.desktop.focused() != Some(request.id)
+                || !drag.request.seat.is_alive()
+                || self.desktop.focused() != Some(drag.request.id)
                 || self.desktop.active_output() != drag.output
                 || self.desktop.number() != drag.number
                 || self.fullscreen.is_some()
                 || self.replacement.is_some();
             if !cancelled && let Some((dx, dy)) = drag.delta.take() {
-                self.drag_motion(&drag, dx, dy);
+                self.drag_motion(&mut drag, dx, dy);
             }
             if cancelled || drag.released {
+                let request = &drag.request;
                 if request.seat.is_alive() {
                     request.seat.op_end();
                 }
@@ -120,12 +121,24 @@ impl State {
         let Some(slot) = window.slot else {
             return;
         };
+        // Reproduce the last frame sent to River. Sampling at button
+        // dispatch would advance the animation under a stationary pointer.
+        let slot = match (window.motion, motion_frame) {
+            (Some(motion), Some(at)) => motion.sample(slot, at).0,
+            _ => slot,
+        };
         let Some(original) = slot.local_rect() else {
             return;
         };
         self.dirty |= self.desktop.focus(request.id);
         if self.desktop.focused() != Some(request.id) {
             return;
+        }
+        if window.motion.is_some() {
+            if slot.floating {
+                self.desktop.set_position(original.x, original.y);
+            }
+            self.dirty = true;
         }
         match request.kind {
             Kind::Move if !slot.floating => {
@@ -144,7 +157,7 @@ impl State {
         request.seat.op_start_pointer();
         self.drag = Some(Drag {
             request,
-            original,
+            original: None,
             output: self.desktop.active_output(),
             number: self.desktop.number(),
             delta: None,
@@ -152,8 +165,17 @@ impl State {
         });
     }
 
-    fn drag_motion(&mut self, drag: &Drag, dx: i32, dy: i32) {
-        let r = drag.original;
+    fn drag_motion(&mut self, drag: &mut Drag, dx: i32, dy: i32) {
+        let id = drag.request.id;
+        let Some(slot) = self.windows.get(&id).and_then(|w| w.slot) else {
+            return;
+        };
+        // Detaching a clipped tile can constrain it to the work area.
+        // Anchor River's cumulative deltas to the resulting rectangle.
+        let Some(r) = drag.original.or_else(|| slot.local_rect()) else {
+            return;
+        };
+        drag.original = Some(r);
         match drag.request.kind {
             Kind::Move => {
                 self.dirty |= self
@@ -161,10 +183,6 @@ impl State {
                     .set_position(r.x.saturating_add(dx), r.y.saturating_add(dy))
             }
             Kind::Resize(edges) => {
-                let id = drag.request.id;
-                let Some(slot) = self.windows.get(&id).and_then(|w| w.slot) else {
-                    return;
-                };
                 let bounds = if slot.floating {
                     let Some(area) = self
                         .outputs

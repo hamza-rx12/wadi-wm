@@ -14,16 +14,19 @@ use std::{
     os::unix::net::UnixStream,
     path::Path,
     process::{Child, Command, Stdio},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use wayland_client::{EventQueue, backend::WaylandError};
+
+const FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 
 impl State {
     fn next_deadline(&self) -> Option<Instant> {
         if self.stopping || self.manage_requested {
             return None;
         }
-        self.motion_deadline
+        self.motion_frame
+            .map(|at| at + FRAME_INTERVAL)
             .into_iter()
             .chain(self.held.as_ref().map(|k| k.next))
             .min()
@@ -169,7 +172,6 @@ fn reap(children: &mut Vec<Child>, trace: bool) {
 mod tests {
     use super::*;
     use crate::river::{protocol::river_xkb_binding_v1::RiverXkbBindingV1, seat::HeldKey};
-    use std::time::Duration;
     use wayland_client::{Connection, Proxy};
 
     #[test]
@@ -177,8 +179,8 @@ mod tests {
         let mut state = State::default();
         assert_eq!(state.next_deadline(), None);
         let now = Instant::now();
-        let later = now + Duration::from_millis(20);
-        state.motion_deadline = Some(later);
+        let later = now + FRAME_INTERVAL;
+        state.motion_frame = Some(now);
         let (socket, _peer) = UnixStream::pair().unwrap();
         let conn = Connection::from_socket(socket).unwrap();
         state.held = Some(HeldKey {

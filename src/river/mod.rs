@@ -62,7 +62,7 @@ struct State {
     dirty: bool,
     redraw: bool,
     held: Option<seat::HeldKey>,
-    motion_deadline: Option<Instant>,
+    motion_frame: Option<Instant>,
     manage_requested: bool,
     trace_motion_start: Option<Instant>,
     timing: KeyTiming,
@@ -136,7 +136,7 @@ impl Output {
 impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.manage_requested = false;
-        self.motion_deadline = None;
+        let motion_frame = self.motion_frame.take();
         let before = self.desktop.focused();
         self.place_new_windows();
         let stable_layout = !self.dirty
@@ -152,7 +152,7 @@ impl State {
             // A direction or size has reached its limit. Stop waking up.
             self.held = None;
         }
-        self.pointer_input();
+        self.pointer_input(motion_frame);
 
         // Finish the old batch before replacing callback indices and bindings.
         let reloaded = self.replace_config();
@@ -334,7 +334,7 @@ impl State {
             moving |= window.motion.is_some();
         }
         self.redraw = moving;
-        self.motion_deadline = moving.then(|| now + Duration::from_nanos(16_666_667));
+        self.motion_frame = moving.then_some(now);
         if self.trace {
             if moving {
                 let start = *self.trace_motion_start.get_or_insert(now);

@@ -96,6 +96,11 @@ checks a live keyboard for modifiers. The test holds Super across pointer
 events and waits for a Wayland round trip on each modifier change. It
 checks cumulative motion, resize, release, cancellation on a workspace
 change, a plain click after release and closing a client during resize.
+With both `--pointer` and `--xdg`, grab a fixed-size client partway through
+a scroll, then start a resize during a keyboard move. Compare the last
+pre-press placement to pixels after the press. Detach the same window with
+only 166 pixels of content visible and check that the first 40-pixel move
+starts from its new position inside the output.
 
 For the normal integration suite, build the test clients and run
 

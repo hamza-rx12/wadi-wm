@@ -68,10 +68,11 @@ class Session:
     def offset(self):
         return len(self.path.read_text())
 
-    def last_x(self, window):
-        matches = re.findall(
-            rf"place WindowId\({window}\) Frame \{{ x: (-?\d+)", self.path.read_text()
-        )
+    def last_x(self, window, *, before=None):
+        trace = self.path.read_text()
+        if before:
+            trace = trace.rpartition(before)[0]
+        matches = re.findall(rf"place WindowId\({window}\) Frame \{{ x: (-?\d+)", trace)
         if not matches:
             raise RuntimeError(f"no placement for window {window}")
         return int(matches[-1])
@@ -556,7 +557,7 @@ class Session:
         self.check_border(True, "f36e28")
         print("Lua modules, callback isolation and failed reload passed")
 
-    def pointer(self):
+    def pointer(self, test_xdg):
         self.config.write_text("""
             local w=require("wadi")
             w.mouse {move="Super+Left", resize="Super+Right", focus_follows_mouse=true}
@@ -621,11 +622,68 @@ class Session:
         self.expect("pointer end WindowId(4) cancelled=true", offset)
         send("right up")
         keyboard.press("release-super")
-        keyboard.close()
         self.expect("focus=Some(WindowId(1))", offset)
         print(
             "pointer move, resize, release, workspace switch and mid-drag close passed"
         )
+        if test_xdg:
+            self.drag_during_motion(send, keyboard)
+        keyboard.close()
+
+    def drag_during_motion(self, send, keyboard):
+        centered = 'local w=require("wadi")\nw.layout {center_focused_column=true}\n'
+        self.config.write_text(
+            centered + 'w.animation {enabled=true, duration=1600, easing="linear"}'
+        )
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        client = self.fixture("xdg")
+        self.check_rectangle("2266aa", 479, 240, 320, 240)
+        send(f"warp {self.last_x(5) + 160} 320")
+
+        def interrupt(key, button):
+            start = self.key(key, shift=button == "right")
+            self.expect("motion frame", start)
+            keyboard.press("hold-super")
+            trigger = "pointer start WindowId(5)"
+            self.expect(trigger, send(f"{button} down"))
+            self.expect("motion settled", start)
+            # Compare the last placement before the press with real pixels
+            # after the press. Frame timing can vary between runs.
+            x = self.last_x(5, before=trigger) % 1280
+            self.check_rectangle("2266aa", x, 240, 320, 240)
+            return x
+
+        def release(button):
+            self.expect("cancelled=false", send(f"{button} up"))
+            keyboard.press("release-super")
+
+        x = interrupt("h", "left")
+        send("move -60 0")
+        self.check_rectangle("2266aa", x - 60, 240, 320, 240)
+        release("left")
+        x = interrupt("l", "right")
+        send("move -64 -64")
+        self.check_rectangle("2266aa", x - 32, 208, 320, 240)
+        release("right")
+
+        # Let the right edge of the work area constrain detachment.
+        # Even the first delta must move the newly visible window.
+        self.config.write_text(centered)
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        self.expect("action ToggleFloating", self.key("space", shift=True))
+        self.expect("place WindowId(5)", self.key("h"))
+        self.check_rectangle("2266aa", 1114, 240, 166, 240)
+        send(f"warp {self.last_x(5) + 75} 300")
+        keyboard.press("hold-super")
+        self.expect("pointer start WindowId(5) Move", send("left down"))
+        self.check_rectangle("2266aa", 807, 240, 320, 240)
+        send("move -40 0")
+        self.check_rectangle("2266aa", 767, 240, 320, 240)
+        release("left")
+        self.expect("windows=2", self.key("q"))
+        if client.wait(timeout=3) != 0:
+            raise RuntimeError("drag fixture failed")
+        print("mid-scroll move, interrupted floating resize and clipped drag passed")
 
     def window_rules(self):
         self.config.write_text("""
@@ -1009,7 +1067,7 @@ class Session:
                 self.panel_and_lock()
             self.lua_reload()
             if options.pointer:
-                self.pointer()
+                self.pointer(options.xdg)
             self.window_rules()
             self.observers()
             if options.xdg:
