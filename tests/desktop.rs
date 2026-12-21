@@ -398,6 +398,36 @@ fn hints_constrain_only_floats_and_preserve_the_preferred_rectangle() {
 }
 
 #[test]
+fn floating_navigation_preserves_the_selected_stack() {
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    for n in 1..=3 {
+        d.insert(Id(n));
+    }
+    assert!(d.stack_left()); // [1] [2, 3], with 3 selected
+    for n in 4..=6 {
+        d.insert(Id(n));
+        assert!(d.toggle_floating());
+    }
+
+    assert!(d.navigate(Direction::Left));
+    assert_eq!(d.focused(), Some(Id(5)));
+    assert!(!d.shift(Direction::Left));
+    assert!(!d.stack_left());
+    assert!(!d.split_right());
+    assert!(!d.stack_or_split(Direction::Right));
+
+    assert!(d.switch_layer());
+    assert_eq!(d.focused(), Some(Id(3)));
+    assert!(d.navigate(Direction::Up));
+    assert_eq!(d.focused(), Some(Id(2)));
+    assert!(d.switch_layer());
+    assert_eq!(d.focused(), Some(Id(5)));
+    assert!(d.navigate(Direction::Right));
+    assert_eq!(d.focused(), Some(Id(6)));
+}
+
+#[test]
 fn floats_retain_geometry_when_transferred_and_remain_reachable() {
     use wadi::layout::Size;
     let mut d = Desktop::default();

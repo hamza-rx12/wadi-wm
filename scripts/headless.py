@@ -512,7 +512,7 @@ class Session:
             w.layout {column_width_px = 500}
             w.appearance {focused_border="#F36E28", inactive_border="#617AB3"}
             w.bind(require('keys'), function() w.focus_left() end)
-            w.bind('Super+M', function() w.column_width_px(500) w.widen() w.widen() end)
+            w.bind('Super+M', function() w.column_width_px(400) w.widen() w.widen() end)
             w.bind('Super+Z', function() w.focus_left() w.close_window() end)
             w.bind('Super+Y', function() w.close_window() error('oops') end)
             w.bind('Super+N', function() w.spawn('/dev/null/wadi-test-command', 'secret-sentinel') end)
@@ -528,12 +528,17 @@ class Session:
         self.check_border(True, "617ab3")
         self.check_border(False)
         offset = self.key("m")
-        self.expect("propose WindowId(2) 624x696", offset)
+        # Start below the 500 px default. Each widen uses the previous
+        # action's result. Only 400 + 64 + 64 minus both borders reaches River.
+        self.expect("propose WindowId(2) 524x696", offset)
         if self.path.read_text()[offset:].count("propose WindowId(2)") != 1:
             raise RuntimeError("compound resize sent an intermediate proposal")
         self.expect("propose WindowId(2) 496x696", self.key("0"))
-        self.expect("ignored close without a stable keyboard target", self.key("z"))
+        offset = self.key("z")
+        self.expect("ignored close without a stable keyboard target", offset)
+        self.expect("focus=Some(WindowId(1))", offset)
         self.expect("focus=Some(WindowId(2))", self.key("l"))
+        self.check_view([2, 3])
         self.expect("callback failed", self.key("y"))
         self.expect("Lua instruction budget exceeded", self.key("b"))
         offset = self.key("n")
