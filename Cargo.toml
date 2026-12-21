@@ -32,6 +32,10 @@ path = "scripts/test-keyboard.rs"
 name = "layout"
 harness = false
 
+[[bench]]
+name = "scrolling"
+harness = false
+
 [[example]]
 name = "test-shell"
 path = "scripts/test-shell.rs"
