@@ -56,11 +56,13 @@ fullscreen display, verify restoration and reconnect it with a quarter-turn,
 land within that output's 480 logical pixels of width. The pure desktop suite also generates
 20,000 transitions including final output removal and conflicting numbers.
 
-For pointer tests, first run `cargo build --release --locked --example test-pointer`
-and pass `--pointer` to the script. This adds a dev-only wlr virtual pointer.
-River 0.5.2's Seat.matchPointerBinding checks a live keyboard for modifiers.
-The harness keeps one attached during motion. Verify cumulative motion,
-resize, release, a workspace change and closing a client during resize.
+For pointer tests, build the `test-pointer` and `test-keyboard` examples
+and pass `--pointer` to the script. The keyboard needs US XKB data.
+River 0.5.2's [Seat.matchPointerBinding](https://github.com/riverwm/river/blob/v0.5.2/river/Seat.zig)
+checks a live keyboard for modifiers. The test holds Super across pointer
+events and waits for a Wayland round trip on each modifier change. It
+checks cumulative motion, resize, release, cancellation on a workspace
+change, a plain click after release and closing a client during resize.
 
 For the normal integration suite, build the test clients and run
 
