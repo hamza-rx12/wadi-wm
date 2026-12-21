@@ -5,6 +5,65 @@ includes reproducible generated operation sequences. Its seed and failing
 step can be used to shrink a failure. It covers 32 seeds of 1000 transitions,
 changing dimensions and settings between steps.
 
+## Scrolling contract
+
+R01 takes `ed82edb450c7d581bb0aeeec65f19e71db96b833` as the reference for
+[policy extraction](decisions/0004-scrolling-contract.md). Run
+`cargo test --workspace --locked` and the full [private River suite](#private-integration-session).
+The last column names methods in [headless.py](../scripts/headless.py).
+
+| Interaction | Observable result | River scenario |
+|---|---|---|
+| Super+H twice from tile 3 with defaults | Focus moves to 2 without scrolling. Focusing 1 reveals the left pair | `fullscreen` |
+| Stack, split and cycle widths | Focus follows the row. Presets step from the current size and wrap | `stacks_and_floats`, `arrow_bindings` |
+| Set width and widen twice in one callback | Only the final size reaches River | `lua_reload` |
+| Switch layers or yield focus to a panel | Each layer remembers selection. An exclusive panel suppresses the focus border and close | `stacks_and_floats`, `panel_and_lock` |
+| Drag a tile, release or change workspace | It floats, follows cumulative motion and stops on release or cancellation | `pointer` |
+| Reverse motion or grab a moving window | Motion settles without resizing. Grabbing starts at the last submitted frame, including a clipped tile adjusting to fit | `motion`, `drag_during_motion` |
+| Super+Q or focus left then close in one callback | An ordinary close removes the intended color. Changing focus first leaves both terminals alive | `handoff`, `lua_reload` |
+| Move a window or workspace | Selection follows the transfer and sizing preferences survive | `workspaces`, `output_arrows` |
+| Lose the active output or the last one | Fullscreen clears, displaced tiles return and a client opened without outputs appears on reconnect | `output_loss`, `disconnected` |
+| Open and resize a dialog | Parent focus returns on close. Hints bound floats, smaller content centers and overflow clips | `negotiation` |
+| Reload existing Lua or reject a bad edit | Direct bindings and rules work. Failed reload keeps the old callbacks usable | `arrow_bindings`, `window_rules`, `lua_reload`, `binding_reload` |
+
+### Follow a change through the code
+
+[Dispatch](../src/river/dispatch.rs) queues bound actions and records lifecycle
+changes. At [manage](../src/river/mod.rs), Wadi places new windows, runs
+[actions](../src/river/actions.rs) and pointer operations, updates seat focus
+and arranges changed slots. [Window](../src/river/window.rs) proposes sizes.
+At render it fits actual client dimensions into sampled slots, hides empty
+intersections and submits changed frames. A client resize can need only this
+last step.
+
+- Super+H maps to `Navigate(Left)`. The selected layer interprets it.
+  Try `cargo test --locked --test layout two_half_widths` and inspect the
+  [positions](../tests/layout.rs) after each move. The first move changes
+  selection while both columns already fit. Only the second shifts the view.
+- In `lua_reload`, Super+M sets 400 px against a 500 px default. Each
+  `widen` reads updated geometry through `selected_slot`. Two 64 px steps
+  bring the width to 528 px. Subtracting both borders gives a single
+  524 px content proposal.
+- A [pointer grab](../src/river/pointer.rs) samples the previous render
+  timestamp. A move detaches the tile. Deltas use its fitted rectangle as
+  their origin, so the first motion still counts after clamping.
+- Close checks the last keyboard target against the current selection.
+  Only the later `closed` event removes the window and lets the desktop
+  restore focus and rearrange survivors.
+- Output removal calls `Desktop::disconnect` before management. Whole
+  workspaces migrate or park. On active output loss the adapter clears
+  fullscreen and restores proposals and positions for the surviving output.
+
+The [desktop tests](../tests/desktop.rs) cover cases that pixels alone can
+miss. See `floating_navigation_preserves_the_selected_stack`,
+`carrying_a_tile_preserves_preferences_across_stacks_workspaces_and_scales`
+and `unplug_preserves_colliding_numbers_and_parks_last_output`.
+In [config tests](../src/config/mod.rs),
+`bindings_override_defaults_and_resolve_without_a_vm` and
+`placement_uses_exact_metadata_and_combines_only_matching_fields` check that
+direct actions and rules can release Lua. The examples include callbacks,
+so validating those files alone cannot establish VM release.
+
 ## River in CI
 
 After the Rust checks, the [workflow](../.github/workflows/ci.yml) runs

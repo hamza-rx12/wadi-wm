@@ -24,6 +24,13 @@ without restarting the desktop.
 | 11. Scripting | Compile rules, load modules, isolate observer errors and replace bindings atomically | [Lua scenarios](testing.md) including stale IDs and a protocol trace of a callback-only reload |
 | 12. Readiness | Validate recovery, resource use and latency under sustained use | [First measurements](performance.md) and [stress results](testing.md) available. Hardware and longer trials remain open. |
 
+## Separating policy from the host
+
+R01 records the [scrolling contract](testing.md#scrolling-contract) on River.
+The next planned step is a reproducible replay and native cost baseline.
+The [engine, interchangeable policies and later Smithay host](decisions/0004-scrolling-contract.md)
+are planned. The running manager still uses the existing scrolling code.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with

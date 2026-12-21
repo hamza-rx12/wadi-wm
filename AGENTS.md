@@ -1,10 +1,16 @@
 # Working on Wadi
 
-Wadi is an independent Rust window manager for modern River. River composites.
-Wadi owns policy. Long-term success means a daily driver its owner can debug
-and maintain for years. Teach through small experiments when the owner wants
-to learn. Explain consequential choices and ask before changing the project's
-identity, interaction model or long-term direction.
+Today Wadi is an independent Rust window manager for modern River. River
+composites and remains the reference while we extract a display-independent
+engine with interchangeable Rust and Lua policies. Keep native scrolling as
+the default and recovery policy. A lightweight Smithay compositor is planned
+later. Wadi must work without a shell. See docs/decisions/0004-scrolling-contract.md.
+
+Aim for a minimal, reliable daily driver with low latency, power use and
+memory footprint that its owner can debug and maintain for years. Teach
+through small experiments when the owner wants to learn. Explain consequential
+choices and ask before changing the project's identity, interaction model or
+long-term direction.
 
 ## Priorities and boundaries
 
@@ -25,8 +31,10 @@ identity, interaction model or long-term direction.
    overhead, stability and alternatives.
 5. Keep Lua first class. Use $XDG_CONFIG_HOME/wadi/init.lua, falling back to
    ~/.config/wadi/init.lua. Supply defaults. Validate before swapping config.
-   Keep scripting off layout and frame paths. Isolate optional failures and
-   diagnose errors with context.
+   Keep native layout and all frame paths free of Lua. Once Lua policies
+   are supported, allow Lua to compute targets only for an explicitly
+   selected Lua WM on relevant policy events. Isolate optional failures
+   and diagnose errors with context.
 
 ## Workflow
 
