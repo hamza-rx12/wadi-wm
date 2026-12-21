@@ -478,6 +478,15 @@ class Session:
         self.expect(f"x: {x + 90},", send("move 90 5"))
         self.expect(f"x: {x + 100},", send("move 10 0"))
         self.expect("cancelled=false", send("left up"))
+        # The pointer is still inside the moved window. A plain click here
+        # must reach it without initiating a second move.
+        keyboard.press("release-super")
+        offset = send("left down")
+        self.expect("action Focus(WindowId(1))", offset)
+        send("left up")
+        if "pointer start" in self.path.read_text()[offset:]:
+            raise RuntimeError("plain click started a new drag after releasing Super")
+        keyboard.press("hold-super")
         self.expect("pointer start WindowId(1) Resize", send("right down"))
         self.expect("propose WindowId(1) 446x596", send("move -50 -100"))
         self.expect("cancelled=false", send("right up"))
@@ -486,13 +495,9 @@ class Session:
         send("left up")
         keyboard.press("release-super")
         self.expect("focus=Some(WindowId(1))", self.key("1"))
-        self.expect("action ToggleFloating", self.key("space", shift=True))
-        send(f"warp {self.last_x(1) + 150} 120")
-        offset = send("left down")
-        self.expect("action Focus(WindowId(1))", offset)
-        send("left up")
-        if "pointer start" in self.path.read_text()[offset:]:
-            raise RuntimeError("plain click started a new drag after releasing Super")
+        offset = self.key("space", shift=True)
+        self.expect("action ToggleFloating", offset)
+        self.expect("place WindowId(1)", offset)
         extra = self.start("foot", "-d", "error", "sleep", "60")
         self.expect("place WindowId(4)")
         x = self.last_x(4)
