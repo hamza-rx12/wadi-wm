@@ -5,6 +5,25 @@ includes reproducible generated operation sequences. Its seed and failing
 step can be used to shrink a failure. It covers 32 seeds of 1000 transitions,
 changing dimensions and settings between steps.
 
+## River in CI
+
+After the Rust checks, the [workflow](../.github/workflows/ci.yml) runs
+`scripts/headless.py --outputs --pointer --shell --xdg` with the same
+release binaries. The [container](../.github/river.Containerfile) supplies
+River, Foot, a font, XKB data and test tools from Fedora 45. This adds a
+package download to CI. The Fedora base is pinned by digest. Fedora and
+updates packages can change, so check the versions in the build log when
+investigating a failure.
+
+To reproduce this environment, build the release binary and examples,
+then run the two Docker commands in **Exercise Wadi on headless River**
+from the repository root. Only the image build needs network access.
+The test process runs as an unprivileged user with read-only mounts of
+the scripts, examples and release directory. Its display sockets and
+configurations live under a temporary `/tmp`. No host display is mounted.
+The deliberate timeout, GTK, Xwayland, browser and stress tests below
+remain separate local checks.
+
 ## Private integration session
 
 After `cargo build --release --locked`, run `python3 scripts/headless.py`.

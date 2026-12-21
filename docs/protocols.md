@@ -30,7 +30,8 @@ clients.
 
 Newer advertisements are capped at the highest version compiled into
 Wadi. `--probe` lists advertised River versions without binding the manager.
-Only v6 management with v3 XKB and v1 layer shell has been tested live.
+Only v6 management with v3 XKB and v1 layer shell has been tested live,
+on River 0.5.1 in a Fedora 45 container and 0.5.2 on the development host.
 
 ## The two transactions
 

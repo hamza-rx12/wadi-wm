@@ -38,8 +38,9 @@ Use `actionlint .github/workflows/ci.yml` to check workflow changes.
 When upgrading a pinned action, verify its commit against the upstream
 release tag and keep the version comment current.
 
-CI compiles the protocol fixtures. To run them, follow the
-[private River procedure](docs/testing.md). Include the compositor version,
+CI also runs the release binaries in [headless River](docs/testing.md#river-in-ci).
+Use the [private River procedure](docs/testing.md#private-integration-session)
+for a local run without a container. Include the compositor version,
 the exact failing scenario and a minimal reproduction in a bug report.
 Redact private titles, configuration and command arguments from logs.
 Report observed behavior separately from expected behavior. Include the
