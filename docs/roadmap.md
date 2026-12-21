@@ -32,9 +32,10 @@ without restarting the desktop.
    protocol failure during concurrent termination, also seen in a separate
    Sway session. Keep the strict check and retest newer versions. Exercise
    browser dialogs, popups and size-constrained applications on hardware.
-   The [xdg-shell fixture](testing.md) verifies changing dialog limits on
-   virtual outputs. Follow up on the X11 property and window errors at
-   GTK shutdown.
+   On virtual outputs the [xdg-shell fixture](testing.md) verifies changing
+   dialog limits and [Chromium](testing.md#chromium) exercises secondary
+   windows and native pickers. Follow up on the X11 property and window
+   errors at GTK shutdown.
 2. **Verify on hardware.** In a disposable session, try a physical keyboard,
    mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume,
    repeated monitor power cycles and recovery after replacing Wadi. Confirm

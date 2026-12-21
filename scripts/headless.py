@@ -25,6 +25,31 @@ def wait_for(condition, description, timeout=5):
     raise RuntimeError(f"timed out waiting for {description}")
 
 
+class Keyboard:
+    """Keep one keyboard and keymap attached while a client handles input."""
+
+    def __init__(self, session):
+        self.session = session
+        self.child = session.fixture("keyboard")
+        self.expect("ready")
+
+    def expect(self, reply):
+        ready, _, _ = select.select([self.child.stdout], [], [], 3)
+        if not ready or self.child.stdout.readline().strip() != reply:
+            raise RuntimeError(f"test keyboard did not respond with {reply}")
+
+    def press(self, key):
+        offset = self.session.offset()
+        print(key, file=self.child.stdin, flush=True)
+        self.expect("ok")
+        return offset
+
+    def close(self):
+        self.child.stdin.close()
+        if self.child.wait(timeout=3) != 0:
+            raise RuntimeError("test keyboard failed")
+
+
 class Session:
     """One disposable desktop. Scenarios intentionally build on earlier state."""
 
@@ -56,8 +81,8 @@ class Session:
             ["grim", *args, "-t", "ppm", "-"], env=self.env, timeout=3
         )
 
-    def start(self, *args, **extra_env):
-        with self.path.open("a") as log:
+    def start(self, *args, stderr_path=None, **extra_env):
+        with (stderr_path or self.path).open("a") as log:
             child = subprocess.Popen(
                 args, env=dict(self.env, WADI_TRACE="1", **extra_env), stderr=log
             )

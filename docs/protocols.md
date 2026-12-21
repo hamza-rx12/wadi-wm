@@ -107,6 +107,20 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   affected windows until a valid work area returns. Device and keymap setup
   have separate input-management, libinput-config and xkb-config protocols.
 
+## Browser windows and popups
+
+The web API name does not identify the Wayland role. In the
+[Chromium test](testing.md#chromium), `window.open()` with the popup option
+created an independent `xdg_toplevel`. Chromium 159 did not set a parent
+on that window. River announced it to Wadi, which gave it a column and
+focus. A parent rule would have no effect in this case. The first title
+can also be a file URL before the page sets its title.
+
+The select menu used an [xdg_popup](https://wayland.app/protocols/xdg-shell#xdg_popup).
+River's [handleNewPopup](https://github.com/riverwm/river/blob/v0.5.2/river/XdgToplevel.zig)
+attaches it to the owning [window's popup tree](https://github.com/riverwm/river/blob/v0.5.2/river/Window.zig).
+Wadi sees no new window and leaves workspace selection alone.
+
 ## X11 clients via Xwayland
 
 With Xwayland enabled, [River's Window](https://github.com/riverwm/river/blob/v0.5.2/river/Window.zig)

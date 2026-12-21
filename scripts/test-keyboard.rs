@@ -1,4 +1,4 @@
-//! A persistent PC keyboard for the GTK tests. Use real evdev codes so
+//! A persistent PC keyboard for the client tests. Use real evdev codes so
 //! Wayland and X11 clients agree on unbound input even with separate maps.
 #[path = "test-connection.rs"]
 mod connection;
@@ -95,6 +95,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "close" => (logo, 16),
             "return" => (0, 28),
             "a" => (0, 30),
+            "down" => (0, 108),
             _ => return Err("unknown test command".into()),
         };
         let time = start.elapsed().as_millis() as u32;

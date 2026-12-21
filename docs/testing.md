@@ -152,6 +152,29 @@ read error. Keep the compositor diagnostics visible while investigating.
 The test confirms final geometry and input delivery. X11 teardown still
 needs investigation.
 
+### Chromium
+
+Build Wadi and its release examples. Install Chromium, grim, US XKB data
+and util-linux. This optional Linux test needs unprivileged user and
+network namespaces. Run it as a regular user.
+
+```sh
+python3 -B scripts/browser.py
+```
+
+The script runs Wayland Chromium with a [temporary profile](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md)
+and two local pages. Only the browser enters an isolated network namespace.
+It uses its normal sandbox. The private compositor has no Xwayland.
+
+Return opens a second top-level window. Typing `a` changes its background,
+which the test checks in a capture. Super+Q closes it and restores focus
+to the first page. Typing `a` there opens a select menu. The test requires
+an `xdg_popup.configure` in the browser trace, selects the second option
+and checks the resulting page color. Wadi must keep one managed window,
+resize it and close it normally. The trace and profile disappear on exit.
+This checks Chromium's native picker behavior. Other versions or browsers
+can present their menus differently.
+
 ## Stress and shutdown diagnostics
 
 ```sh

@@ -2,12 +2,11 @@
 
 import argparse
 import os
-import select
 import subprocess
 import sys
 from pathlib import Path
 
-from headless import WADI, Session, private_session
+from headless import WADI, Keyboard, Session, private_session
 
 
 def gtk_client(control):
@@ -110,20 +109,8 @@ def exercise(env, root):
     try:
         s.wm = s.start(WADI)
         s.expect("windows=0 outputs=2 seats=1")
-        keyboard = s.fixture("keyboard")
-
-        def expect_keyboard(reply):
-            ready, _, _ = select.select([keyboard.stdout], [], [], 3)
-            if not ready or keyboard.stdout.readline().strip() != reply:
-                raise RuntimeError(f"test keyboard did not respond with {reply}")
-
-        def send(key):
-            offset = s.offset()
-            print(key, file=keyboard.stdin, flush=True)
-            expect_keyboard("ok")
-            return offset
-
-        expect_keyboard("ready")
+        keyboard = Keyboard(s)
+        send = keyboard.press
         client = s.start(
             sys.executable, "-B", __file__, "--client", "managed", **settings
         )
@@ -149,9 +136,7 @@ def exercise(env, root):
         ]
         if keys != ["GTK key parent Return", "GTK key dialog a", "GTK key parent a"]:
             raise RuntimeError(f"unexpected keys delivered to GTK: {keys}")
-        keyboard.stdin.close()
-        if keyboard.wait(timeout=3) != 0:
-            raise RuntimeError("test keyboard failed")
+        keyboard.close()
         s.wm.terminate()
         if s.wm.wait(timeout=3) != 0:
             raise RuntimeError("manager failed to release control")
