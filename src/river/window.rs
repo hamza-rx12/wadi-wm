@@ -8,7 +8,6 @@ use wadi::layout::{
     Frame, Slot,
     motion::{Animation, Motion},
 };
-use wayland_client::Proxy;
 
 pub(super) struct Window {
     pub proxy: RiverWindowV1,
@@ -61,11 +60,10 @@ impl Window {
                 self.hidden = false;
             }
         } else {
-            // An unplug implicitly exits fullscreen. Restore a valid fallback
-            // even if this transaction also moves us to a hidden workspace.
-            if self.fullscreen.as_ref().is_some_and(Proxy::is_alive) {
-                self.proxy.exit_fullscreen();
-            }
+            // River 0.5 can retire the output proxy while keeping a disabled
+            // output's fullscreen assignment. This request uses only the
+            // live window and is harmless after a physical unplug too.
+            self.proxy.exit_fullscreen();
             self.proxy.inform_not_fullscreen();
             if let Some(slot) = self.next.or(self.slot) {
                 self.proxy.propose_dimensions(slot.width, slot.height);

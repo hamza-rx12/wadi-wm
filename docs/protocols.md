@@ -85,8 +85,15 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   independently crops content and changes where borders are drawn.
   Wadi uses both for partial visibility and client overflow.
 - Fullscreen and inform_fullscreen are separate. River takes over geometry
-  and clipping. Restore both proposal and position during exit, including
-  when output loss implicitly exits fullscreen.
+  and clipping. On exit, restore both proposal and position during manage.
+  The XML specifies implicit exit on output removal. In 0.5.1 and 0.5.2
+  [Output.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/Output.zig)
+  sends removal for both disable and destruction, but only destruction
+  clears the window's fullscreen assignment. While that assignment remains,
+  [Window.manageFinish](https://codeberg.org/river/river/src/tag/v0.5.2/river/Window.zig)
+  ignores proposed dimensions. Wadi explicitly sends `exit_fullscreen`
+  to the live window even if the old output object is gone. This request
+  takes no output argument.
 - Each seat routes focus. window_interaction covers more than clicks.
   [XKB bindings](https://isaacfreund.com/docs/wayland/river-xkb-bindings-v1/)
   take keysyms and seat modifiers. Wadi enables bindings during manage,

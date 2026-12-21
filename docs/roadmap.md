@@ -14,7 +14,7 @@ without restarting the desktop.
 | Stage | Acceptance criterion | Evidence |
 |---|---|---|
 | 0. Feasibility | Identify the protocol contract, differences from river-classic and compositor limits | [XML and source review](protocols.md), registry probe on River 0.5.2 |
-| 1. Tooling | Check a locked stable Rust build, tests, documentation and example configuration | [Local checks](../CONTRIBUTING.md) and [GitHub Actions](https://github.com/hamza-rx12/wadi-wm/actions/runs/50669934334) passed after the Clippy 1.100 fix |
+| 1. Tooling | Check a locked stable Rust build, tests, documentation and example configuration | [Local checks](../CONTRIBUTING.md) and [GitHub Actions](https://github.com/hamza-rx12/wadi-wm/actions/runs/50702951112) passed including the headless River suite |
 | 2–4. First manager | Discover versions, manage objects, interact by keyboard and release the role without ending applications | Private session with real terminals, duplicate manager rejection and handoff |
 | 5–6. Scrolling | Preserve membership and focus under generated operations, reveal off-screen columns and clip real buffers | [Layout tests](../tests/layout.rs) and pixel checks with accepting, oversized and undersized clients |
 | 7. Lua | Start with defaults, validate settings, bind actions and reject a broken reload | [CLI tests](../tests/cli.rs) and live reload including a blocked module path |

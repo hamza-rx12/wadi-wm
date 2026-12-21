@@ -69,11 +69,16 @@ binding objects. It then adds and removes shortcuts, counts outgoing
 requests and checks that reordering callback registrations still selects
 the correct functions.
 
-With wlr-randr 0.5, pass `--outputs` to the headless script to disable a
-fullscreen display, verify restoration and reconnect it with a quarter-turn,
-1.5 scale and a global origin of (−600, −40). The transferred window must
-land within that output's 480 logical pixels of width. The pure desktop suite also generates
-20,000 transitions including final output removal and conflicting numbers.
+With wlr-randr 0.5, pass `--outputs` to disable a fullscreen display.
+The two remaining terminal colors must each cover about half the surviving
+display. Reconnect the display with a quarter-turn, 1.5 scale and origin
+(−600, −40). Move the previously fullscreen terminal back and check
+its color occupies a tile within the new 480 logical pixels of width.
+The scanline tolerances allow for terminal cells, borders and fractional
+resampling. Checking Wadi's trace alone missed a stale fullscreen
+assignment on both River 0.5.1 and 0.5.2. See the [protocol notes](protocols.md).
+The pure desktop suite also generates 20,000 transitions including final
+output removal and conflicting numbers.
 
 For pointer tests, build the `test-pointer` and `test-keyboard` examples
 and pass `--pointer` to the script. The keyboard needs US XKB data.

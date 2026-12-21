@@ -688,16 +688,31 @@ class Session:
         offset = self.key("f")
         self.expect("action Fullscreen", offset)
 
-        def contains_fullscreen(*args):
-            screenshot = self.capture(*args)
-            return any(bytes.fromhex(c) * 1000 in screenshot for c in self.colors)
+        def widths(*args):
+            _, dimensions, _, pixels = self.capture("-s", "1", *args).split(b"\n", 3)
+            width, height = map(int, dimensions.split())
+            stride = width * 3
+            start = (height // 2) * stride
+            row = pixels[start : start + stride]
+            return [row.count(bytes.fromhex(c)) for c in self.colors]
 
-        wait_for(contains_fullscreen, "fullscreen")
-        (active,) = [o["name"] for o in outputs if contains_fullscreen("-o", o["name"])]
+        wait_for(lambda: max(widths()) > 1000, "fullscreen")
+        [(active, color)] = [
+            (o["name"], i)
+            for o in outputs
+            for i, count in enumerate(widths("-o", o["name"]))
+            if count > 1000
+        ]
         offset = self.offset()
         randr("--output", active, "--off")
         self.expect("outputs=1", offset)
         self.expect("place WindowId(1)", offset)
+        # The old output may still exist inside River while disabled. Check
+        # the actual scene, since the WM's own position cache can look right.
+        wait_for(
+            lambda: all(600 <= w <= 621 for w in widths()[1:]),
+            "both half-width terminals on the remaining output",
+        )
         offset = self.offset()
         randr(
             "--output",
@@ -717,6 +732,10 @@ class Session:
             raise RuntimeError(
                 "placement escaped the reconnected negative-origin output"
             )
+        wait_for(
+            lambda: 200 <= widths("-o", active)[color] <= 225,
+            "restored tile on the rotated output",
+        )
         print("fullscreen output loss, reconnect, scale and rotation passed")
 
     def stop(self, split_outputs):
