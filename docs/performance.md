@@ -5,6 +5,7 @@ Run in the repository root on Linux with the [headless test tools](testing.md).
 ```sh
 cargo build --release --locked
 cargo bench --locked --bench layout
+cargo bench --locked --bench scrolling
 python3 -B scripts/measure.py
 ```
 
@@ -14,6 +15,132 @@ arranges a 1920×1080 workspace and computes a frame for every slot assuming
 the requested content size was accepted. No protocol dispatch, clients,
 animation or output rendering are timed. Compare like workloads and repeat
 on the same CPU and power profile before drawing conclusions.
+
+## R02 native baseline
+
+Measured 2026-12-21 at `ae4fe33cc9751528cdc6bfaa78b028a7e5a47072` before
+engine extraction. AMD Ryzen AI 9 HX 370, Linux 7.3.6-17-omarchy x86_64,
+rustc and Cargo 1.97.1, optimized Cargo bench and release profiles.
+The machine was discharging on the quiet platform profile. CPU 2 reported
+amd-pstate-epp, powersave, energy preference power and a 2 GHz ceiling.
+The profile and limits remained the same at the checks between runs.
+Frequency, temperature and other desktop activity were uncontrolled.
+
+### Compare the same workload across revisions
+
+The [scrolling workload](../benches/scrolling.rs) starts with IDs 1 through N
+on output 1 at (0, 0), 1920×1080, half widths, gap and margin 10, border 2,
+centering off. From the last column, go left N−1 times and right N−1 times,
+repeating continuously across batches. Each step navigates once, arranges
+once and consumes every slot and the focus ID through `black_box`.
+Before timing, check focus, slot order, count and outer rectangles for a
+full round trip. There are two 945×1060 columns in view, 955 px apart.
+Keep those inputs and checks when substituting the engine for `step`.
+
+Both benchmarks exclude construction, protocol traffic, Lua and display
+presentation. The original `layout` measures a tiled `Workspace` including
+frame calculation and failed moves at edges. The new `scrolling` measures
+`Desktop` navigation and target arrangement, excluding frame calculation
+and failed moves. Subtracting the two would mix several differences.
+
+Run in Bash with the same CPU affinity and power profile. Each process
+discards one warmup batch per size and reports the median of nine batches.
+The table gives the median of five process medians in ns/step, followed
+by their range. Each batch visits 1,048,576 slots.
+
+```sh
+unset WADI_BENCH_SCALE
+for run in 1 2 3 4 5; do
+  cat /sys/firmware/acpi/platform_profile /sys/devices/system/cpu/cpu2/cpufreq/{scaling_governor,energy_performance_preference,scaling_max_freq} /sys/class/power_supply/BAT1/status
+  taskset -c 2 cargo bench --locked --bench layout
+  taskset -c 2 cargo bench --locked --bench scrolling
+done
+```
+
+| Columns | Steps/batch | layout ns | scrolling ns |
+|---:|---:|---:|---:|
+| 8 | 131,072 | 273 (272–274) | 232 (230–233) |
+| 64 | 16,384 | 1,957 (1,949–1,984) | 1,640 (1,629–1,643) |
+| 512 | 2,048 | 15,112 (15,089–15,152) | 12,688 (12,623–12,808) |
+| 2,048 | 512 | 60,422 (60,195–61,398) | 50,631 (50,220–50,944) |
+
+### Allocations
+
+Profile the binaries directly with Heaptrack 1.5.0 to exclude Cargo and
+rustc. The command below assumes zstd output. Compare the folded stacks as
+well as the totals.
+
+```sh
+for name in layout scrolling; do
+  bin=$(cargo bench --locked --bench "$name" --no-run --message-format=json |
+    python3 -c 'import json,sys; print(next(a["executable"] for a in map(json.loads,sys.stdin) if a.get("target",{}).get("name")==sys.argv[1] and a.get("executable")))' "$name")
+  for scale in 1 4; do
+    out=target/r02-$name-$scale
+    WADI_BENCH_SCALE=$scale heaptrack --record-only -o "$out" "$bin"
+    heaptrack_print -f "$out.zst" -l1 -F "$out.stacks" > "$out.txt"
+    tail -9 "$out.txt"
+  done
+done
+```
+
+| Workload | Calls at 1× | Calls at 4× | Peak heap at both scales |
+|---|---:|---:|---:|
+| layout | 2,669 | 2,669 | 189.99K |
+| scrolling | 2,673 | 2,673 | 190.11K |
+
+These are whole-process counts. At both scales 2,657 calls came from
+inserting windows. Creating four desktops accounted for the extra four.
+No navigation, arrangement or frame allocations appeared in the stacks.
+Increasing post-warmup work from 37,748,736 to 150,994,944 slot visits
+added zero observed calls. Warmup also scales and the untimed verification
+sweep stays fixed. This is an indirect check for recurring allocation.
+Each profile reported 544 B outstanding at exit in Rust stack-overflow
+thread bookkeeping. Profiling timings are excluded from the table above.
+
+### Private River measurements
+
+After `cargo build --release --locked`, run
+`for run in 1 2 3; do timeout 90s python3 -B scripts/measure.py; done`.
+Use the [private session prerequisites](testing.md#private-integration-session).
+River 0.5.2, pixman, two headless 1280×720 outputs, Foot 1.28.0, wtype 0.4,
+defaults and no CPU pinning. Each run measured ten starts then two separate
+100-key passes with three terminals. Startup is the median to the first
+managed render trace. Other cells show median / p95 / max.
+
+| Run | Startup ms | Dispatch to manage finish µs | Dispatch to render finish µs | wtype launch to render trace ms |
+|---|---:|---:|---:|---:|
+| 1 | 2.062 | 9.733 / 47.729 / 84.958 | 2122 / 3894 / 4455 | 6.700 / 9.109 / 10.647 |
+| 2 | 2.180 | 8.921 / 36.909 / 102.672 | 1918 / 4538 / 5788 | 6.069 / 8.837 / 10.031 |
+| 3 | 1.903 | 8.055 / 23.794 / 37.841 | 1967 / 4464 / 5991 | 6.245 / 9.758 / 11.944 |
+
+[Finish timestamps](#timing-a-bound-key) measure queuing requests before
+the final flush. Actual presentation and physical input latency are unknown.
+After 500 ms settling, all six untraced idle samples (5.001–5.003 s) showed
+zero Wadi CPU ticks at 100 Hz and zero voluntary or involuntary context
+switches. Empty RSS/PSS ranged over 3,700–3,832 / 1,302–1,356 KiB, and
+three-terminal RSS/PSS over 3,716–3,844 / 1,315–1,364 KiB. These short
+process samples cannot establish system wakeups, power use or battery life.
+
+### Rerun before extraction
+
+Use a fresh directory even with uncommitted work. This Bash subshell
+exports tracked files at the measured revision and keeps build products
+separate. To compare timings, replace the two single benchmark runs with
+the five pinned pairs above.
+
+```sh
+(
+  set -eo pipefail
+  base=$(mktemp -d /tmp/wadi-baseline.XXXXXXXX)
+  git archive ae4fe33cc9751528cdc6bfaa78b028a7e5a47072 | tar -x -C "$base"
+  echo "$base"
+  cd "$base"
+  export CARGO_TARGET_DIR="$base/target"
+  cargo test --locked --test scrolling_replay
+  cargo bench --locked --bench layout
+  cargo bench --locked --bench scrolling
+)
+```
 
 ## First sample
 
@@ -122,19 +249,8 @@ system wake-up frequency or battery life.
 
 ## Allocation profile
 
-Heaptrack 1.5.0 can compare different step counts with identical window
-construction. Build the harness once and run the binary directly so Cargo
-and rustc allocations stay outside the profile. For a zstd build of Heaptrack
-the following produces two reports and folded stacks under target.
-
-```sh
-bench=$(cargo bench --locked --no-run --bench layout --message-format=json |
-    python3 -c 'import json,sys; print(next(a["executable"] for a in map(json.loads, sys.stdin) if a.get("target",{}).get("name") == "layout" and a.get("executable")))')
-for scale in 1 4; do
-    WADI_BENCH_SCALE=$scale heaptrack --record-only -o "target/layout-$scale" "$bench"
-    heaptrack_print -f "target/layout-$scale.zst" -l1 -F "target/stacks-$scale" > "target/allocations-$scale"
-done
-```
+Use the [Heaptrack commands](#allocations) with `layout` to repeat the
+original measurement with identical window construction at both scales.
 
 On 2026-12-19 using the same machine and Rust version, the 1× and 4×
 workloads evaluated 41,943,040 and 167,772,160 slots respectively across

@@ -64,6 +64,40 @@ In [config tests](../src/config/mod.rs),
 direct actions and rules can release Lua. The examples include callbacks,
 so validating those files alone cannot establish VM release.
 
+## Scrolling replay
+
+Run `cargo test --locked --test scrolling_replay`. The [fixture](../tests/scrolling_replay.rs)
+replays these inputs twice from fresh desktops without opening a display or
+starting Lua. One event per management batch, followed by one frame. The
+final tick uses the cached slots without navigation or arrangement. Time is
+logical, with 16 ms between ticks and animation disabled.
+
+Output 1 has work area (100, 40) at 1000×720. Use centered 600 px columns,
+10 px gaps and margins, and 2 px borders. Every outer target has local y=10
+and size 600×700. Each client reports 596×696. Centering gives x=200,
+with neighbors 610 px apart. Intersecting each target with [0, 1000)
+leaves 190 visible pixels on either side. A fully clipped window still
+has a target. An inactive workspace emits none.
+
+| ms | Event | Live IDs | Focus | Targets in slot order (ID @ local x) | Visible widths (ID / px) | Expected stack, bottom first |
+|---:|---|---|---|---|---|---|
+| 0 | Open 1 | 1 | 1 | 1 @ 200 | 1 / 600 | 1 |
+| 16 | Open 2 | 1 2 | 2 | 1 @ −410, 2 @ 200 | 1 / 190, 2 / 600 | 1 2 |
+| 32 | Open 3 | 1 2 3 | 3 | 1 @ −1020, 2 @ −410, 3 @ 200 | 2 / 190, 3 / 600 | 1 2 3 |
+| 48 | Left | 1 2 3 | 2 | 1 @ −410, 2 @ 200, 3 @ 810 | 1 / 190, 2 / 600, 3 / 190 | 1 3 2 |
+| 64 | Workspace 2 | 1 2 3 | — | — | — | 1 3 2 (hidden) |
+| 80 | Workspace 1 | 1 2 3 | 2 | 1 @ −410, 2 @ 200, 3 @ 810 | 1 / 190, 2 / 600, 3 / 190 | 1 3 2 |
+| 96 | Close 2 | 1 3 | 3 | 1 @ −410, 3 @ 200 | 1 / 190, 3 / 600 | 1 3 |
+| 112 | Redraw | 1 3 | 3 | 1 @ −410, 3 @ 200 | 1 / 190, 3 / 600 | 1 3 |
+
+The test checks slot order and actual frame geometry, including global
+origins and content-relative clips. For example, the left neighbor's
+content begins at local x=−408, so its clip starts at 408. The last column
+is a prediction from the [adapter's raise requests](../src/river/mod.rs).
+Only River has the node stack. At 48 ms, tile 2 rises above 3 even though
+the public desktop still emits 1, 2, 3. The replay cannot verify physical
+presentation or protocol request counts.
+
 ## River in CI
 
 After the Rust checks, the [workflow](../.github/workflows/ci.yml) runs

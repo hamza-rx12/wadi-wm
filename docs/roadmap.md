@@ -27,7 +27,10 @@ without restarting the desktop.
 ## Separating policy from the host
 
 R01 records the [scrolling contract](testing.md#scrolling-contract) on River.
-The next planned step is a reproducible replay and native cost baseline.
+R02 adds a [display-free replay](testing.md#scrolling-replay) and a
+[native cost baseline](performance.md#r02-native-baseline) for navigation
+and arrangement. The replay checks target and clip geometry. River node
+order and physical display timing remain outside that test.
 The [engine, interchangeable policies and later Smithay host](decisions/0004-scrolling-contract.md)
 are planned. The running manager still uses the existing scrolling code.
 
