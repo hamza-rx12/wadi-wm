@@ -266,15 +266,29 @@ impl<P: Policy> Engine<P> {
         if let Some(e) = out.invalid.take() {
             return Err(Error::Invalid(e));
         }
-        self.inventory
+        // A complete batch already in live order needs no scatter or
+        // duplicate bitmap. Recycle the previous buffer for the next batch.
+        let inventory = &mut self.inventory;
+        let windows = inventory.live.windows();
+        let ordered = out.targets.len() == windows.len()
+            && out.targets.iter().zip(windows).all(|(t, w)| t.id() == w.id);
+        if ordered {
+            std::mem::swap(&mut inventory.scratch, &mut out.targets);
+        } else {
+            inventory
+                .stage(&out.targets, out.hide_rest)
+                .map_err(Error::Invalid)?;
+        }
+        inventory
             .commit(
-                &out.targets,
                 out.replace_stack.then_some(&out.stack),
                 out.active,
                 out.focus,
-                out.hide_rest,
             )
             .map_err(Error::Invalid)?;
+        if ordered {
+            std::mem::swap(&mut inventory.scratch, &mut out.targets);
+        }
         if out.raise_focus
             && let Some(id) = out.focus
         {

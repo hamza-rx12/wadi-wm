@@ -266,25 +266,15 @@ impl Inventory {
         active: Option<OutputId>,
         focus: Option<WindowId>,
     ) -> Result<&Decisions, Invalid> {
-        self.commit(targets, stack, active, focus, false)
+        self.stage(targets, false)?;
+        self.commit(stack, active, focus)
     }
 
-    fn commit(
-        &mut self,
-        targets: &[Target],
-        stack: Option<&[WindowId]>,
-        active: Option<OutputId>,
-        focus: Option<WindowId>,
-        hide_rest: bool,
-    ) -> Result<&Decisions, Invalid> {
+    // Normalize partial or unordered input into one target per live ID.
+    fn stage(&mut self, targets: &[Target], hide_rest: bool) -> Result<(), Invalid> {
         let n = self.live.windows.len();
         if targets.len() > n {
             return Err(Invalid::TooManyTargets);
-        }
-        if let Some(id) = active
-            && self.live.output(id).is_none()
-        {
-            return Err(Invalid::Output(id));
         }
         self.seen.resize(n, false);
         self.seen.fill(false);
@@ -307,11 +297,31 @@ impl Inventory {
             }
             self.scratch[i] = target;
         }
-        for (i, &target) in self.scratch.iter().enumerate() {
-            let id = target.id();
-            if !hide_rest && i >= self.committed && !self.seen[i] {
-                return Err(Invalid::Missing(id));
-            }
+        if !hide_rest
+            && let Some(missing) = self.seen[self.committed..].iter().position(|&seen| !seen)
+        {
+            return Err(Invalid::Missing(
+                self.live.windows[self.committed + missing].id,
+            ));
+        }
+        Ok(())
+    }
+
+    // Scratch is complete and ordered. Check all geometry, focus and
+    // stacking before swapping any part of the accepted decision.
+    fn commit(
+        &mut self,
+        stack: Option<&[WindowId]>,
+        active: Option<OutputId>,
+        focus: Option<WindowId>,
+    ) -> Result<&Decisions, Invalid> {
+        let n = self.live.windows.len();
+        if let Some(id) = active
+            && self.live.output(id).is_none()
+        {
+            return Err(Invalid::Output(id));
+        }
+        for &target in &self.scratch {
             if let Target::Placed(output, slot) = target {
                 let area = self
                     .live
@@ -319,7 +329,7 @@ impl Inventory {
                     .and_then(|o| o.usable)
                     .ok_or(Invalid::Output(output))?;
                 if area != slot.work_area() || !slot.valid() {
-                    return Err(Invalid::Geometry(id));
+                    return Err(Invalid::Geometry(slot.id));
                 }
             }
         }
@@ -337,6 +347,7 @@ impl Inventory {
             if order.len() != n {
                 return Err(Invalid::Stack);
             }
+            self.seen.resize(n, false);
             self.seen.fill(false);
             for &id in order {
                 let i = self.live.index(id)?;

@@ -1,8 +1,9 @@
 //! One focus move and one arrangement per step. No frame calculation.
 use std::{hint::black_box, iter::repeat_n, time::Instant};
 use wadi::{
-    desktop::{Desktop, OutputId},
+    desktop::{Desktop, OutputId, Scrolling, Settings},
     layout::{Direction, Options, Rect, Size, Slot, WindowId},
+    wm::{Change, Engine, Event, Output, Target, Window},
 };
 
 const OUTPUT: OutputId = OutputId(1);
@@ -32,7 +33,10 @@ fn sweep(count: usize) -> impl Iterator<Item = Direction> + Clone {
 
 // Start at the right edge. Two 945 px columns and a 10 px gap fill the
 // viewport. Verify a full round trip before timing the same input stream.
-fn verify(desktop: &mut Desktop, count: usize) {
+fn verify(
+    count: usize,
+    mut advance: impl FnMut(Direction, &mut dyn FnMut(Slot)) -> Option<WindowId>,
+) {
     let mut selected = count - 1;
     for direction in sweep(count) {
         let left = if direction == Direction::Left {
@@ -43,7 +47,7 @@ fn verify(desktop: &mut Desktop, count: usize) {
             selected - 1
         };
         let mut seen = 0;
-        let focus = step(desktop, direction, |slot| {
+        let focus = advance(direction, &mut |slot| {
             assert_eq!(slot.id, WindowId(seen as u64 + 1));
             let rect = slot.local_rect().unwrap();
             assert_eq!(rect.x, 10 + (seen as i32 - left as i32) * 955);
@@ -64,32 +68,84 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let engine = std::env::var_os("WADI_BENCH_ENGINE").is_some();
     for count in [8, 64, 512, 2048] {
-        let mut desktop = Desktop::default();
-        desktop.connect(OUTPUT);
-        for id in 1..=count {
-            desktop.insert(WindowId(id as u64));
-        }
-        desktop.arrange(OUTPUT, AREA, OPTIONS, |_| {});
-        verify(&mut desktop, count);
-
-        let steps = scale * 1_048_576 / count;
-        let mut directions = sweep(count).cycle();
-        let mut samples = [0.0; 10];
-        for sample in &mut samples {
-            let start = Instant::now();
-            for direction in directions.by_ref().take(steps) {
-                black_box(step(&mut desktop, black_box(direction), |slot| {
-                    black_box(slot);
-                }));
+        if engine {
+            let mut wm = Engine::new(
+                Scrolling::default(),
+                Settings {
+                    layout: OPTIONS,
+                    ..Settings::default()
+                },
+            );
+            wm.push(Event::Change(Change::Connect(Output {
+                id: OUTPUT,
+                area: AREA,
+                usable: Some(AREA),
+            })))
+            .unwrap();
+            for id in 1..=count {
+                wm.push(Event::Change(Change::Open(Window::new(WindowId(
+                    id as u64,
+                )))))
+                .unwrap();
             }
-            *sample = start.elapsed().as_secs_f64() * 1e9 / steps as f64;
+            wm.finish().unwrap();
+            verify(count, |direction, emit| {
+                engine_step(&mut wm, direction, emit)
+            });
+            measure(count, scale, |direction| {
+                black_box(engine_step(&mut wm, direction, consume));
+            });
+        } else {
+            let mut desktop = Desktop::default();
+            desktop.connect(OUTPUT);
+            for id in 1..=count {
+                desktop.insert(WindowId(id as u64));
+            }
+            desktop.arrange(OUTPUT, AREA, OPTIONS, |_| {});
+            verify(count, |direction, emit| step(&mut desktop, direction, emit));
+            measure(count, scale, |direction| {
+                black_box(step(&mut desktop, direction, consume));
+            });
         }
-        let measured = &mut samples[1..];
-        measured.sort_by(f64::total_cmp);
-        println!(
-            "{count} columns, {steps} steps per batch: median {:.0} ns/step (range {:.0}..{:.0})",
-            measured[4], measured[0], measured[8]
-        );
     }
+}
+
+fn consume(slot: Slot) {
+    black_box(slot);
+}
+
+fn engine_step(
+    wm: &mut Engine<Scrolling>,
+    direction: Direction,
+    mut emit: impl FnMut(Slot),
+) -> Option<WindowId> {
+    let batch = wm.dispatch([Event::Navigate(direction)]).unwrap();
+    for &target in batch.targets() {
+        let Target::Placed(OUTPUT, slot) = target else {
+            panic!("unexpected target")
+        };
+        emit(slot);
+    }
+    batch.focus()
+}
+
+fn measure(count: usize, scale: usize, mut advance: impl FnMut(Direction)) {
+    let steps = scale * 1_048_576 / count;
+    let mut directions = sweep(count).cycle();
+    let mut samples = [0.0; 10];
+    for sample in &mut samples {
+        let start = Instant::now();
+        for direction in directions.by_ref().take(steps) {
+            advance(black_box(direction));
+        }
+        *sample = start.elapsed().as_secs_f64() * 1e9 / steps as f64;
+    }
+    let measured = &mut samples[1..];
+    measured.sort_by(f64::total_cmp);
+    println!(
+        "{count} columns, {steps} steps per batch: median {:.0} ns/step (range {:.0}..{:.0})",
+        measured[4], measured[0], measured[8]
+    );
 }

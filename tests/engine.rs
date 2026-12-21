@@ -97,6 +97,40 @@ fn coalesce_changes_and_quarantine_a_failed_policy() {
 }
 
 #[test]
+fn rejected_ordered_buffer_keeps_the_previous_placements_and_stack() {
+    let mut engine = Engine::<Scrolling>::default();
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 1200,
+        height: 800,
+    };
+    let batch = engine
+        .dispatch([
+            Event::Change(Change::Connect(Output {
+                id: OutputId(1),
+                area,
+                usable: Some(area),
+            })),
+            Event::Change(Change::Open(Window::new(WindowId(1)))),
+            Event::Change(Change::Open(Window::new(WindowId(2)))),
+            Event::Navigate(Direction::Left),
+        ])
+        .unwrap();
+    let targets = batch.targets().to_vec();
+    assert_eq!(batch.stack(), &[WindowId(2), WindowId(1)]);
+    // Probe replaces both targets in ID order, then asks to focus a hidden one.
+    let mut invalid = Engine::from_inventory(Probe::default(), true, engine.into_inventory());
+    assert_eq!(
+        invalid.finish(),
+        Err(Error::Invalid(Invalid::Focus(WindowId(1))))
+    );
+    assert_eq!(invalid.decisions().targets(), targets);
+    assert_eq!(invalid.decisions().focus(), Some(WindowId(1)));
+    assert_eq!(invalid.decisions().stack(), &[WindowId(2), WindowId(1)]);
+}
+
+#[test]
 fn failed_update_still_consumes_later_facts() {
     let mut engine = Engine::new(Probe::default(), false);
     let result = engine.dispatch([
