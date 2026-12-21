@@ -197,6 +197,81 @@ class Session:
             self.expect(f"place WindowId({n})")
         self.expect("hide Some(WindowId(1))")
 
+    def key_repeat(self, test_lock):
+        keyboard = Keyboard(self)
+
+        def quiet(start, interval=0.28):
+            # Leave time for more than two repeat periods. Any extra action
+            # indicates the old key is still driving a timer.
+            time.sleep(interval)
+            if "action " in self.path.read_text()[start:]:
+                raise RuntimeError("unexpected repeated shortcut")
+
+        self.expect("focus=Some(WindowId(2))", keyboard.press("hold-left"))
+        quiet(self.offset(), 0.55)
+        keyboard.press("release")
+        self.expect("focus=Some(WindowId(3))", self.key("l"))
+
+        settings = """
+            local w = require('wadi')
+            w.keyboard {repeat_delay=150, repeat_rate=10}
+            w.animation {enabled=true, duration=250}
+            w.layout {center_focused_column=true}
+        """
+        self.config.write_text(settings)
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        offset = keyboard.press("hold-left")
+        self.expect("focus=Some(WindowId(1))", offset)
+        self.expect("motion settled", offset)
+        quiet(self.offset())
+        keyboard.press("release")
+
+        def hold_resize():
+            offset = keyboard.press("hold-shrink")
+            self.expect("propose WindowId(1) 557x696", offset)
+            self.expect("propose WindowId(1) 493x696", offset)
+
+        for interrupt, event in [("release", "Released"), ("interrupt", "StopRepeat")]:
+            hold_resize()
+            self.expect(f"repeat stopped {event}", keyboard.press(interrupt))
+            quiet(self.offset())
+            if interrupt != "release":
+                keyboard.press("release")
+            self.expect("propose WindowId(1) 621x696", self.key("0"))
+
+        if test_lock:
+            hold_resize()
+            lock, offset = self.shell("lock")
+            self.expect("session locked", offset)
+            quiet(self.offset())
+            self.expect("session unlocked", self.dismiss(lock))
+            quiet(self.offset())
+            keyboard.press("release")
+            self.expect("propose WindowId(1) 621x696", self.key("0"))
+
+        # Replace a repeatable shortcut with a callback on the same binding.
+        hold_resize()
+        self.config.write_text(
+            settings + "w.bind('Super+Minus', function() w.narrow() end)"
+        )
+        offset = self.offset()
+        self.wm.send_signal(signal.SIGHUP)
+        self.expect("configuration reloaded", offset)
+        quiet(self.offset())
+        keyboard.press("release")
+        self.expect("propose WindowId(1) 621x696", self.key("0"))
+        self.expect("propose WindowId(1) 557x696", keyboard.press("hold-shrink"))
+        quiet(self.offset())
+        keyboard.press("release")
+        keyboard.close()
+        self.expect("propose WindowId(1) 621x696", self.key("0"))
+        self.config.unlink()
+        self.expect("configuration reloaded", self.key("r", shift=True))
+        self.expect("focus=Some(WindowId(2))", self.key("l"))
+        self.expect("focus=Some(WindowId(3))", self.key("l"))
+        self.check_view([2, 3])
+        print("key repeat, motion, release, interruption and reload passed")
+
     def arrow_bindings(self):
         example = Path(__file__).resolve().parents[1] / "examples/arrows.lua"
         self.config.write_text(example.read_text())
@@ -885,6 +960,8 @@ class Session:
     def run(self, options):
         try:
             self.start_clients()
+            if options.keyboard:
+                self.key_repeat(options.shell)
             self.arrow_bindings()
             self.motion()
             self.stacks_and_floats()
@@ -993,6 +1070,9 @@ if __name__ == "__main__":
         "--late-configure",
         action="store_true",
         help="deliberately trigger River configure timeouts with the xdg fixture",
+    )
+    parser.add_argument(
+        "--keyboard", action="store_true", help="hold and interrupt repeating shortcuts"
     )
     parser.add_argument(
         "--pointer", action="store_true", help="use the virtual pointer fixture"

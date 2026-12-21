@@ -8,7 +8,7 @@ changing dimensions and settings between steps.
 ## River in CI
 
 After the Rust checks, the [workflow](../.github/workflows/ci.yml) runs
-`scripts/headless.py --outputs --pointer --shell --xdg` with the same
+`scripts/headless.py --outputs --keyboard --pointer --shell --xdg` with the same
 release binaries. The [container](../.github/river.Containerfile) supplies
 River, Foot, a font, XKB data and test tools from Fedora 45. This adds a
 package download to CI. The Fedora base is pinned by digest. Fedora and
@@ -80,6 +80,15 @@ assignment on both River 0.5.1 and 0.5.2. See the [protocol notes](protocols.md)
 The pure desktop suite also generates 20,000 transitions including final
 output removal and conflicting numbers.
 
+For `--keyboard`, build `test-keyboard` with US XKB data installed.
+Holding Super+H first verifies the default single step, then repeats
+during an animation until the strip reaches its edge. Holding Super+Minus
+must resize several times. Release it or press an unbound key and check
+that no more actions arrive. Replacing the binding with a Lua callback
+while it is held must cancel repeat and leave the new callback single-shot.
+With `--shell`, locking and unlocking while Super+Minus remains down
+must also stop the resize until a fresh press.
+
 For pointer tests, build the `test-pointer` and `test-keyboard` examples
 and pass `--pointer` to the script. The keyboard needs US XKB data.
 River 0.5.2's [Seat.matchPointerBinding](https://github.com/riverwm/river/blob/v0.5.2/river/Seat.zig)
@@ -92,7 +101,7 @@ For the normal integration suite, build the test clients and run
 
 ```sh
 cargo build --release --locked --examples
-python3 -B scripts/headless.py --outputs --pointer --shell --xdg
+python3 -B scripts/headless.py --outputs --keyboard --pointer --shell --xdg
 ```
 
 The shell fixture maps an exclusive panel on the default output. Check that

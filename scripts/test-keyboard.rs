@@ -88,24 +88,38 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("ready");
 
     let start = Instant::now();
+    let mut held = None;
     for line in io::stdin().lock().lines() {
         // Linux input-event-codes.h. Only expose the keys this test needs.
-        let (mods, key) = match line?.as_str() {
-            "hold-super" => (logo, None),
-            "release-super" => (0, None),
-            "shrink" => (logo, Some(12)),
-            "close" => (logo, Some(16)),
-            "return" => (0, Some(28)),
-            "a" => (0, Some(30)),
-            "down" => (0, Some(108)),
-            _ => return Err("unknown test command".into()),
-        };
-        keyboard.modifiers(mods, 0, 0, 0);
-        if let Some(key) = key {
-            let time = start.elapsed().as_millis() as u32;
+        let time = start.elapsed().as_millis() as u32;
+        let tap = |mods, key| {
+            keyboard.modifiers(mods, 0, 0, 0);
             keyboard.key(time, key, KeyState::Pressed.into());
             keyboard.key(time, key, KeyState::Released.into());
-            keyboard.modifiers(0, 0, 0, 0);
+            keyboard.modifiers(if held.is_some() { logo } else { 0 }, 0, 0, 0);
+        };
+        let command = line?;
+        match command.as_str() {
+            "hold-super" => keyboard.modifiers(logo, 0, 0, 0),
+            "release-super" => keyboard.modifiers(0, 0, 0, 0),
+            "hold-left" | "hold-shrink" if held.is_none() => {
+                let key = if command == "hold-left" { 35 } else { 12 };
+                keyboard.modifiers(logo, 0, 0, 0);
+                keyboard.key(time, key, KeyState::Pressed.into());
+                held = Some(key);
+            }
+            "release" => {
+                let key = held.take().ok_or("no held key")?;
+                keyboard.key(time, key, KeyState::Released.into());
+                keyboard.modifiers(0, 0, 0, 0);
+            }
+            "interrupt" if held.is_some() => tap(logo, 30),
+            "shrink" => tap(logo, 12),
+            "close" => tap(logo, 16),
+            "return" => tap(0, 28),
+            "a" => tap(0, 30),
+            "down" => tap(0, 108),
+            _ => return Err("unknown test command or key already held".into()),
         }
         queue.roundtrip(&mut Client)?;
         println!("ok");

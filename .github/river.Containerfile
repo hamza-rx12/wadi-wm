@@ -7,4 +7,4 @@ RUN dnf -y --repo=fedora --repo=updates --setopt=install_weak_deps=False install
     && dnf clean all
 USER 65534:65534
 WORKDIR /wadi
-CMD ["python3", "-B", "scripts/headless.py", "--outputs", "--pointer", "--shell", "--xdg"]
+CMD ["python3", "-B", "scripts/headless.py", "--outputs", "--keyboard", "--pointer", "--shell", "--xdg"]
