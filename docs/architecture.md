@@ -17,6 +17,7 @@ Try `cargo test --doc` to step through a three-column layout.
 | [src/layout.rs](../src/layout.rs) | Order columns and rows, keep selection valid and transfer tiles |
 | [src/layout/geometry.rs](../src/layout/geometry.rs) | Resolve sizes and scrolling, produce slots and clip actual content |
 | [src/layout/motion.rs](../src/layout/motion.rs) | Sample and interrupt position changes using explicit timestamps |
+| [src/wm.rs](../src/wm.rs) and [engine.rs](../src/wm/engine.rs) | Maintain the logical inventory, dispatch events and validate one decision batch |
 | [src/desktop.rs](../src/desktop.rs) and [space.rs](../src/desktop/space.rs) | Own output-local workspaces, floating windows and focus policy |
 | [src/desktop/output.rs](../src/desktop/output.rs) | Choose a neighboring screen from current logical rectangles and transfer focus, a window or a workspace |
 | [src/main.rs](../src/main.rs) | Parse CLI options and report failures |
@@ -36,8 +37,8 @@ contains the private compositor harness and dev-only Wayland clients.
 
 | Question | Source of truth |
 |---|---|
-| Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. `State.hints` stores optional content bounds separately so layout can read them while writing slots. |
-| Where should the window belong? | `Desktop` owns each window ID in exactly one workspace and layer. It keeps a selection even with no attached output. |
+| Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. The engine inventory stores content bounds and live logical IDs. |
+| Where should the window belong? | The engine's single scrolling `Desktop` groups each ID in exactly one workspace and layer. It keeps a selection even with no attached output. |
 | Which window can receive keys? | Each seat remembers its focus request. Layer focus and session lock can interrupt it. Seats currently share the desktop selection. |
 | Which size and position does the layout want? | A layout pass streams a `Slot` for each row and float on visible workspaces. A window consumes its `next` slot and retains the target in `slot`. |
 | What should be visible now? | `Motion` samples the target at render time. `Slot::frame` reconciles that sample with actual client content and the output. |
@@ -66,7 +67,7 @@ manage_start
   place new windows using their first metadata batch
   apply ordered actions and pointer operations
   install a validated replacement configuration if one is pending
-  synchronize focus and bindings, arrange changed geometry
+  finish one policy batch, validate targets, synchronize focus and bindings
   queue manage_finish
 River configures clients as needed and reports actual dimensions
 render_start
@@ -77,7 +78,8 @@ flush → run pending observers and deferred work → block for more events
 
 Both phases have their own finish even when every calculation can be skipped.
 River can send a render before the first manage or send several renders
-after one manage. `dirty` invalidates layout. `redraw` invalidates presentation
+after one manage. Engine dirtiness requires a proposal. Adapter `refresh`
+handles fullscreen and motion settings. `redraw` invalidates presentation
 alone, for example after a client resizes. A title-only update usually needs
 neither. A panel taking keyboard focus can change the border without changing
 the selected tile. A close action must still match the last keyboard target.

@@ -1,6 +1,6 @@
 //! Apply ordered commands only during a management transaction.
 use super::{Action, State};
-use wadi::{desktop::Command, wm::Output};
+use wadi::wm::Event;
 
 impl State {
     pub(super) fn apply_actions(&mut self) {
@@ -20,75 +20,47 @@ impl State {
                     _ => diagnostic!("action {action:?}"),
                 }
             }
-            self.dirty |= match action {
+            match action {
                 Action::Focus(id) => {
                     close_target = close_target.filter(|target| *target == id);
-                    self.desktop.focus(id)
+                    self.input(Event::Focus(id))
                 }
-                Action::Navigate(dir) => self.desktop.navigate(dir),
-                Action::Scroll(Command::ToggleFloating) if self.drag.is_some() => false,
-                Action::Scroll(command) => {
-                    let cached = if self.dirty {
-                        None
-                    } else {
-                        self.desktop
-                            .focused()
-                            .and_then(|id| self.windows.get(&id)?.slot)
-                    };
-                    self.desktop.command(
-                        command,
-                        self.config.layout,
-                        &self.config.column_widths,
-                        self.outputs.iter().map(|o| Output {
-                            id: o.key,
-                            area: o.area,
-                            usable: o.work_area(),
-                        }),
-                        |id| self.hints.get(&id).copied().unwrap_or_default(),
-                        cached,
-                    )
-                }
+                Action::Navigate(dir) => self.input(Event::Navigate(dir)),
+                Action::Scroll(command) => self.input(Event::Command(command)),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
-                        self.desktop.focused()
+                        self.engine.policy().selected()
                     } else {
                         None
                     };
-                    true
+                    self.refresh = true;
                 }
                 Action::Close => {
                     if let Some(id) = close_target.take()
-                        && self.desktop.focused() == Some(id)
+                        && self.engine.policy().selected() == Some(id)
                         && let Some(window) = self.windows.get(&id)
                     {
                         window.proxy.close();
                     } else if self.trace {
                         diagnostic!("ignored close without a stable keyboard target");
                     }
-                    false
                 }
                 Action::Reload => {
                     self.reload = true;
-                    false
                 }
-                Action::Callback(i) => {
-                    match self.config.callback(i) {
-                        Ok(actions) => {
-                            for command in actions.into_iter().rev() {
-                                self.pending.push_front(command);
-                            }
+                Action::Callback(i) => match self.config.callback(i) {
+                    Ok(actions) => {
+                        for command in actions.into_iter().rev() {
+                            self.pending.push_front(command);
                         }
-                        Err(e) => diagnostic!("wadi: callback failed: {e}"),
                     }
-                    false
-                }
+                    Err(e) => diagnostic!("wadi: callback failed: {e}"),
+                },
                 Action::Spawn(argv) => {
                     self.launches.push(argv);
-                    false
                 }
                 Action::Stop => {
                     self.stopping = true;
-                    false
                 }
             };
         }

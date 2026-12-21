@@ -43,7 +43,11 @@ impl Dispatch<Manager, ()> for State {
             }
             Finished => {
                 state.finish(manager);
-                state.result = Some(Ok(()));
+                state.result = Some(if state.engine.failed() {
+                    Err("policy failure during window management")
+                } else {
+                    Ok(())
+                });
             }
             ManageStart => state.manage(manager, qh),
             RenderStart => state.render(manager),
@@ -72,7 +76,7 @@ impl Dispatch<Manager, ()> for State {
                 if let Some(&key) = id.data::<WindowId>() {
                     let node = id.get_node(qh, ());
                     state.windows.insert(key, super::Window::new(id, node));
-                    state.new_windows.push(key);
+                    state.new_windows.push(wm::Window::new(key));
                     // River appends the new node to the top of its render list.
                     state.raised = None;
                 }
@@ -81,8 +85,7 @@ impl Dispatch<Manager, ()> for State {
                 let layer = state.layer.as_ref().map(|l| l.get_output(&id, qh, ()));
                 state.output_serial += 1;
                 let key = OutputId(state.output_serial);
-                state.desktop.connect(key);
-                state.outputs.push(super::Output {
+                let output = super::Output {
                     key,
                     proxy: id,
                     layer,
@@ -93,8 +96,10 @@ impl Dispatch<Manager, ()> for State {
                         height: 0,
                     },
                     usable: None,
-                });
-                state.dirty = true;
+                    changed: false,
+                };
+                state.input(Event::Change(Change::Connect(output.facts())));
+                state.outputs.push(output);
             }
             Seat { id } => {
                 let layer = state.layer.as_ref().map(|l| l.get_seat(&id, qh, ()));
@@ -116,10 +121,9 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
         use river_window_v1::Event::*;
         match event {
             Closed => {
-                state.hints.remove(id);
                 if let Some(window) = state.windows.remove(id) {
-                    if state.desktop.close(*id, window.info.parent) {
-                        state.dirty = true;
+                    if state.engine.live().window(*id).is_some() {
+                        state.input(Event::Change(Change::Close(*id)));
                         state
                             .config
                             .observe(crate::config::Event::Close, Some((*id, &window.info)));
@@ -140,6 +144,10 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
             Parent { parent } => {
                 if let Some(window) = state.windows.get_mut(id) {
                     window.info.parent = parent.and_then(|p| p.data::<WindowId>().copied());
+                    if let Some(mut facts) = state.engine.live().window(*id).copied() {
+                        facts.parent = window.info.parent;
+                        state.input(Event::Change(Change::Update(facts)));
+                    }
                 }
             }
             PointerMoveRequested { seat } => {
@@ -160,14 +168,15 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                 })
             }
             FullscreenRequested { .. }
-                if state.desktop.focused() == Some(*id) || state.new_windows.last() == Some(id) =>
+                if state.engine.policy().selected() == Some(*id)
+                    || state.new_windows.last().is_some_and(|w| w.id == *id) =>
             {
                 state.fullscreen = Some(*id);
-                state.dirty = true;
+                state.refresh = true;
             }
             ExitFullscreenRequested if state.fullscreen == Some(*id) => {
                 state.fullscreen = None;
-                state.dirty = true;
+                state.refresh = true;
             }
             DimensionsHint {
                 min_width,
@@ -175,22 +184,20 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                 max_width,
                 max_height,
             } => {
-                let Some(window) = state.windows.get(id) else {
-                    return;
-                };
                 let hints = SizeHints {
                     min_width,
                     min_height,
                     max_width,
                     max_height,
                 };
-                let previous = if hints == SizeHints::default() {
-                    state.hints.remove(id)
-                } else {
-                    state.hints.insert(*id, hints)
-                };
-                state.dirty |= previous.unwrap_or_default() != hints
-                    && window.slot.is_some_and(|slot| slot.floating);
+                if let Some(mut facts) = state.engine.live().window(*id).copied() {
+                    facts.hints = hints;
+                    state.input(Event::Change(Change::Update(facts)));
+                } else if let Some(pending) =
+                    state.new_windows.iter_mut().rev().find(|w| w.id == *id)
+                {
+                    pending.hints = hints;
+                }
             }
             Dimensions { width, height } => {
                 if let Some(window) = state.windows.get_mut(id) {
@@ -220,11 +227,13 @@ impl Dispatch<RiverOutputV1, ()> for State {
         let output = &mut state.outputs[i];
         match event {
             Removed => {
-                if state.desktop.active_output() == Some(output.key) {
+                if state.engine.decisions().active() == Some(output.key) {
                     state.fullscreen = None;
                 }
-                state.desktop.disconnect(output.key);
+                let key = output.key;
+                state.input(Event::Change(Change::Disconnect(key)));
                 state.outputs.remove(i).destroy();
+                return;
             }
             Position { x, y } => {
                 output.area.x = x;
@@ -236,7 +245,7 @@ impl Dispatch<RiverOutputV1, ()> for State {
             }
             _ => return,
         }
-        state.dirty = true;
+        output.changed = true;
     }
 }
 
@@ -266,7 +275,7 @@ impl Dispatch<RiverLayerShellOutputV1, ()> for State {
                 width,
                 height,
             });
-            state.dirty = true;
+            output.changed = true;
         }
     }
 }

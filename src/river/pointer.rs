@@ -2,10 +2,7 @@
 use super::{State, protocol::river_seat_v1::RiverSeatV1};
 use std::time::Instant;
 pub(super) use wadi::desktop::DragKind as Kind;
-use wadi::{
-    desktop::{self, Edges},
-    layout::WindowId,
-};
+use wadi::{desktop::Edges, layout::WindowId, wm::Event};
 use wayland_client::Proxy;
 
 pub(super) fn resize(edges: super::protocol::river_window_v1::Edges) -> Kind {
@@ -26,7 +23,6 @@ pub(super) struct Request {
 
 pub(super) struct Drag {
     pub request: Request,
-    operation: desktop::Drag,
     pub delta: Option<(i32, i32)>,
     pub released: bool,
 }
@@ -37,28 +33,17 @@ impl State {
             let cancelled = self.locked
                 || self.stopping
                 || !drag.request.seat.is_alive()
-                || !self.desktop.drag_valid(&drag.operation)
+                || !self.engine.policy().dragging(drag.request.id)
                 || self.fullscreen.is_some()
                 || self.replacement.is_some();
-            if !cancelled
-                && let Some(delta) = drag.delta.take()
-                && let Some(slot) = self.windows.get(&drag.request.id).and_then(|w| w.slot)
-            {
-                let area = self
-                    .outputs
-                    .iter()
-                    .find(|o| Some(o.key) == self.desktop.active_output())
-                    .and_then(super::Output::work_area);
-                self.dirty |= self.desktop.drag_motion(
-                    &mut drag.operation,
-                    slot,
+            if !cancelled && let Some(delta) = drag.delta.take() {
+                self.input(Event::Drag {
+                    id: drag.request.id,
                     delta,
-                    area,
-                    self.hints.get(&slot.id).copied().unwrap_or_default(),
-                    self.config.layout.border,
-                );
+                });
             }
             if cancelled || drag.released {
+                self.input(Event::EndDrag(drag.request.id));
                 let request = &drag.request;
                 if request.seat.is_alive() {
                     request.seat.op_end();
@@ -98,13 +83,17 @@ impl State {
             (Some(motion), Some(at)) => motion.sample(slot, at).0,
             _ => slot,
         };
-        let Some((operation, changed)) =
-            self.desktop
-                .begin_drag(slot, window.motion.is_some(), request.kind)
-        else {
+        self.input(Event::BeginDrag {
+            sample: slot,
+            moving: window.motion.is_some(),
+            kind: request.kind,
+        });
+        if !self.engine.policy().dragging(request.id) {
+            return;
+        }
+        let Some(window) = self.windows.get(&request.id) else {
             return;
         };
-        self.dirty |= changed;
         if let Kind::Resize(_) = request.kind {
             window.proxy.inform_resize_start();
         }
@@ -114,7 +103,6 @@ impl State {
         request.seat.op_start_pointer();
         self.drag = Some(Drag {
             request,
-            operation,
             delta: None,
             released: false,
         });

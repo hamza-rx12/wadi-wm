@@ -13,6 +13,7 @@ struct Probe {
 }
 impl Policy for Probe {
     type Command = ();
+    type Placement = ();
     type Settings = bool;
     fn initialize(&mut self, _: &Live, _: &bool) -> Result<(), &'static str> {
         Ok(())
@@ -106,4 +107,84 @@ fn failed_update_still_consumes_later_facts() {
     assert_eq!(engine.live().windows().len(), 1);
     assert_eq!(engine.policy().updates, 1);
     assert_eq!(engine.policy().proposals, 0);
+}
+
+#[test]
+fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
+    use wadi::desktop::{DragKind, Placement};
+    let mut engine = Engine::<Scrolling>::default();
+    let output = |id, x| {
+        let area = Rect {
+            x,
+            y: 0,
+            width: 1000,
+            height: 700,
+        };
+        Output {
+            id: OutputId(id),
+            area,
+            usable: Some(area),
+        }
+    };
+    let parent = Window::new(WindowId(1));
+    let mut dialog = Window::new(WindowId(2));
+    dialog.parent = Some(parent.id);
+    dialog.hints.max_width = 250;
+    let batch = engine
+        .dispatch([
+            Event::Change(Change::Connect(output(1, 0))),
+            Event::Change(Change::Connect(output(2, 1000))),
+            Event::Change(Change::Open(parent)),
+            Event::OpenWith(
+                dialog,
+                Placement {
+                    workspace: Some(1),
+                    ..Placement::default()
+                },
+            ),
+        ])
+        .unwrap();
+    let Some(Target::Placed(_, sample)) = batch.target(dialog.id) else {
+        panic!("missing dialog")
+    };
+    assert!(sample.floating);
+    assert_eq!(sample.width, 250);
+    let begin = Event::BeginDrag {
+        sample,
+        moving: false,
+        kind: DragKind::Move,
+    };
+    engine.push(begin).unwrap();
+    assert!(engine.policy().dragging(dialog.id));
+    engine
+        .push(Event::Change(Change::Disconnect(OutputId(1))))
+        .unwrap();
+    assert!(!engine.policy().dragging(dialog.id));
+    let delta = Event::Drag {
+        id: dialog.id,
+        delta: (25, 50),
+    };
+    assert!(!engine.push(delta).unwrap());
+    let batch = engine.dispatch([Event::EndDrag(dialog.id), begin]).unwrap();
+    let Some(Target::Placed(output, sample)) = batch.target(dialog.id) else {
+        panic!("dialog lost on unplug")
+    };
+    assert_eq!(output, OutputId(2));
+    assert!(!engine.policy().dragging(dialog.id));
+    engine
+        .push(Event::BeginDrag {
+            sample,
+            moving: false,
+            kind: DragKind::Move,
+        })
+        .unwrap();
+    assert!(engine.policy().dragging(dialog.id));
+    engine
+        .push(Event::Change(Change::Close(dialog.id)))
+        .unwrap();
+    assert!(!engine.push(delta).unwrap());
+    let batch = engine.dispatch([Event::EndDrag(dialog.id)]).unwrap();
+    assert_eq!(batch.focus(), Some(parent.id));
+    assert_eq!(batch.stack(), [parent.id]);
+    assert_eq!(engine.live().windows(), [parent]);
 }

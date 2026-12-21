@@ -456,8 +456,13 @@ class Session:
             "both tiles after manager replacement",
         )
         self.check_view([2, 3])
-        self.expect("focus=Some(WindowId(1))", self.key("h"))
-        self.expect("focus=Some(WindowId(2))", self.key("l"))
+        for key, target, requests in [("h", 1, 1), ("h", 1, 0), ("l", 2, 1)]:
+            start = self.key(key)
+            self.expect("action Navigate", start)
+            self.expect(f"focus=Some(WindowId({target}))", start)
+            trace = self.path.read_text()[start:]
+            if trace.count(".focus_window(") != requests:
+                raise RuntimeError(f"unexpected focus requests after {key}: {trace}")
         print("locked restart, shortcut suppression and recovery of both tiles passed")
 
     def handoff(self, test_lock):

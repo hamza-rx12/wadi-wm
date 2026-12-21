@@ -3,7 +3,20 @@ use crate::layout::Direction;
 
 /// Semantic inputs. A policy with no extra commands can use `C = ()`.
 #[derive(Debug, Clone, Copy)]
-pub enum Event<C> {
+pub enum Event<C, Placement = ()> {
+    /// Open after the host has compiled the initial metadata batch.
+    OpenWith(Window, Placement),
+    /// A grab uses the last submitted sample and cumulative logical deltas.
+    BeginDrag {
+        sample: Slot,
+        moving: bool,
+        kind: crate::desktop::DragKind,
+    },
+    Drag {
+        id: WindowId,
+        delta: (i32, i32),
+    },
+    EndDrag(WindowId),
     Change(Change),
     Focus(WindowId),
     Navigate(Direction),
@@ -32,12 +45,13 @@ pub struct View<'a, S> {
 /// needs a new decision. Settings changes also trigger a proposal.
 pub trait Policy {
     type Command;
+    type Placement;
     type Settings: PartialEq;
     fn initialize(&mut self, live: &Live, settings: &Self::Settings) -> Result<(), &'static str>;
     fn update(
         &mut self,
         view: View<'_, Self::Settings>,
-        event: Event<Self::Command>,
+        event: Event<Self::Command, Self::Placement>,
     ) -> Result<bool, &'static str>;
     fn propose(
         &mut self,
@@ -185,24 +199,20 @@ impl<P: Policy> Engine<P> {
         }
     }
 
-    pub fn push(&mut self, event: Event<P::Command>) -> Result<bool, Error> {
+    pub fn push(&mut self, event: Event<P::Command, P::Placement>) -> Result<bool, Error> {
         let initialization = self.initialize();
         let mut old_window = None;
-        let lifecycle = matches!(
-            event,
-            Event::Change(
-                Change::Open(_)
-                    | Change::Close(_)
-                    | Change::Connect(_)
-                    | Change::Disconnect(_)
-                    | Change::Output(_)
-            )
-        );
-        if let Event::Change(change) = &event {
-            if let Change::Close(id) | Change::Update(Window { id, .. }) = change {
+        let change = match &event {
+            Event::Change(change) => Some(*change),
+            Event::OpenWith(window, _) => Some(Change::Open(*window)),
+            _ => None,
+        };
+        let lifecycle = change.is_some_and(|c| !matches!(c, Change::Update(_)));
+        if let Some(change) = change {
+            if let Change::Close(id) | Change::Update(Window { id, .. }) = &change {
                 old_window = self.live().window(*id).copied();
             }
-            match self.inventory.apply(*change) {
+            match self.inventory.apply(change) {
                 Err(e) => {
                     self.failed = true;
                     return Err(Error::Invalid(e));
@@ -281,7 +291,7 @@ impl<P: Policy> Engine<P> {
     /// Consume all facts even if an earlier update fails.
     pub fn dispatch(
         &mut self,
-        events: impl IntoIterator<Item = Event<P::Command>>,
+        events: impl IntoIterator<Item = Event<P::Command, P::Placement>>,
     ) -> Result<&Decisions, Error> {
         let mut error = None;
         for event in events {
@@ -293,5 +303,14 @@ impl<P: Policy> Engine<P> {
             return Err(e);
         }
         self.finish()
+    }
+}
+
+impl<P: Policy + Default> Default for Engine<P>
+where
+    P::Settings: Default,
+{
+    fn default() -> Self {
+        Self::new(P::default(), P::Settings::default())
     }
 }

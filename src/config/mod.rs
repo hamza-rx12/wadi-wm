@@ -73,7 +73,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             layout: Options::default(),
-            column_widths: vec![333, 500, 667, 1000],
+            column_widths: wadi::desktop::Settings::default().column_widths,
             focused_border: [0x70, 0xca, 0xc0],
             inactive_border: [0x40, 0x46, 0x50],
             animation: Default::default(),
@@ -124,6 +124,13 @@ fn read_source(path: &Path) -> io::Result<Option<String>> {
 }
 
 impl Config {
+    pub fn scrolling(&self) -> wadi::desktop::Settings {
+        wadi::desktop::Settings {
+            layout: self.layout,
+            column_widths: self.column_widths.clone(),
+        }
+    }
+
     /// An explicit path is required to exist. Only the user config home
     /// treats a missing file as a request for built-in defaults.
     pub fn load(file: Option<&Path>) -> Result<Self, String> {

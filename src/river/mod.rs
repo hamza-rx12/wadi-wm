@@ -16,8 +16,9 @@ use protocol::{
 use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
 use wadi::{
-    desktop::{Desktop, OutputId},
+    desktop::{Command, OutputId, Placement, Scrolling},
     layout::{Rect, SizeHints, WindowId},
+    wm::{self, Change, Engine, Event, Target},
 };
 use window::Window;
 
@@ -36,13 +37,11 @@ use wayland_client::{
 #[derive(Default)]
 struct State {
     windows: BTreeMap<WindowId, Window>,
-    // Keep only nonempty hints. Arrangement reads these while writing
-    // slots directly to windows, with no intermediate geometry list.
-    hints: BTreeMap<WindowId, SizeHints>,
-    new_windows: Vec<WindowId>,
+    // Announcements await the complete first metadata batch.
+    new_windows: Vec<wm::Window>,
     outputs: Vec<Output>,
     seats: Vec<Seat>,
-    desktop: Desktop,
+    engine: Engine<Scrolling>,
     output_serial: u64,
     default_output: Option<OutputId>,
     fullscreen: Option<WindowId>,
@@ -57,9 +56,8 @@ struct State {
     reload: bool,
     replacement: Option<Config>,
     launches: Vec<Vec<String>>,
-    // Policy changes require arrangement. Actual client dimensions and
-    // active motion can require presentation alone.
-    dirty: bool,
+    // Fullscreen and motion settings can change without a new policy decision.
+    refresh: bool,
     redraw: bool,
     held: Option<seat::HeldKey>,
     motion_frame: Option<Instant>,
@@ -117,9 +115,18 @@ struct Output {
     layer: Option<RiverLayerShellOutputV1>,
     area: Rect,
     usable: Option<Rect>,
+    changed: bool,
 }
 
 impl Output {
+    fn facts(&self) -> wm::Output {
+        wm::Output {
+            id: self.key,
+            area: self.area,
+            usable: self.work_area(),
+        }
+    }
+
     fn work_area(&self) -> Option<Rect> {
         // A layer-shell hint must never extend a workspace onto a neighbor.
         self.area.intersection(self.usable.unwrap_or(self.area))
@@ -134,12 +141,26 @@ impl Output {
 }
 
 impl State {
+    fn input(&mut self, event: Event<Command, Placement>) {
+        if let Err(e) = self.engine.push(event) {
+            diagnostic!("wadi: policy input failed: {e:?}");
+            self.stopping = true;
+        }
+    }
+
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.manage_requested = false;
         let motion_frame = self.motion_frame.take();
-        let before = self.desktop.focused();
+        let before = self.engine.policy().selected();
+        // Position, dimensions and reservations may all arrive together.
+        for i in 0..self.outputs.len() {
+            if std::mem::take(&mut self.outputs[i].changed) {
+                self.input(Event::Change(Change::Output(self.outputs[i].facts())));
+            }
+        }
         self.place_new_windows();
-        let stable_layout = !self.dirty
+        let stable_layout = !self.engine.dirty()
+            && !self.refresh
             && self.replacement.is_none()
             && self.drag.is_none()
             && self.drag_request.is_none()
@@ -148,7 +169,7 @@ impl State {
         self.repeat_if_due(stable_layout);
         let repeating = self.held.is_some() && !self.pending.is_empty();
         self.apply_actions();
-        if repeating && !self.dirty {
+        if repeating && !self.engine.dirty() && !self.refresh {
             // A direction or size has reached its limit. Stop waking up.
             self.held = None;
         }
@@ -156,8 +177,16 @@ impl State {
 
         // Finish the old batch before replacing callback indices and bindings.
         let reloaded = self.replace_config();
+        let arrange = self.engine.dirty() || self.refresh;
+        if let Err(e) = self.engine.finish() {
+            // Keep the last submitted scene and honor the protocol finish.
+            diagnostic!("wadi: policy batch failed: {e:?}. Releasing manager role");
+            self.stopping = true;
+            manager.manage_finish();
+            return;
+        }
         let focus = self.update_focus(qh, before, reloaded);
-        if self.dirty {
+        if arrange {
             self.arrange(focus, stable_layout);
         }
         if self.trace {
@@ -166,8 +195,8 @@ impl State {
                 self.windows.len(),
                 self.outputs.len(),
                 self.seats.len(),
-                self.desktop.active_output(),
-                self.desktop.number()
+                self.engine.decisions().active(),
+                self.engine.policy().workspace()
             );
         }
         manager.manage_finish();
@@ -177,16 +206,18 @@ impl State {
     fn place_new_windows(&mut self) {
         // River announces the object before its app ID, title and parent.
         // Apply each rule once using the complete first management batch.
-        for id in self.new_windows.drain(..) {
-            if let Some(window) = self.windows.get(&id) {
-                let placement = self.config.placement(&window.info);
-                if self.desktop.open(id, window.info.parent, placement) {
-                    self.dirty = true;
-                    self.config
-                        .observe(crate::config::Event::Open, Some((id, &window.info)));
-                }
-            }
+        for i in 0..self.new_windows.len() {
+            let mut facts = self.new_windows[i];
+            let Some(window) = self.windows.get(&facts.id) else {
+                continue;
+            };
+            facts.parent = window.info.parent;
+            let placement = self.config.placement(&window.info);
+            self.config
+                .observe(crate::config::Event::Open, Some((facts.id, &window.info)));
+            self.input(Event::OpenWith(facts, placement));
         }
+        self.new_windows.clear();
     }
 
     fn pointer_entries(&mut self, stable_layout: bool) {
@@ -210,8 +241,8 @@ impl State {
         for seat in &mut self.seats {
             seat.refresh_bindings();
         }
-        self.dirty |=
-            self.config.layout != config.layout || self.config.animation != config.animation;
+        self.refresh |= self.config.animation != config.animation;
+        self.engine.configure(config.scrolling());
         self.redraw |= self.config.focused_border != config.focused_border
             || self.config.inactive_border != config.inactive_border;
         self.config = config;
@@ -228,17 +259,14 @@ impl State {
         let active = self
             .outputs
             .iter()
-            .find(|o| Some(o.key) == self.desktop.active_output());
-        if self.default_output != self.desktop.active_output() {
+            .find(|o| Some(o.key) == self.engine.decisions().active());
+        if self.default_output != self.engine.decisions().active() {
             if let Some(layer) = active.and_then(|o| o.layer.as_ref()) {
                 layer.set_default();
             }
-            self.default_output = self.desktop.active_output();
+            self.default_output = self.engine.decisions().active();
         }
-        let focus = self
-            .desktop
-            .focused()
-            .filter(|_| active.and_then(Output::work_area).is_some());
+        let focus = self.engine.decisions().focus();
         for seat in &mut self.seats {
             seat.manage(
                 self.xkb.as_ref(),
@@ -269,23 +297,17 @@ impl State {
             self.fullscreen = None;
         }
 
-        let mut fullscreen_output = None;
-        for output in &self.outputs {
-            if self.fullscreen.is_some() && Some(output.key) == self.desktop.active_output() {
-                fullscreen_output = Some(&output.proxy);
-            }
-            if let Some(area) = output.work_area() {
-                self.desktop.arrange_with_hints(
-                    output.key,
-                    area,
-                    self.config.layout,
-                    |id| self.hints.get(&id).copied().unwrap_or_default(),
-                    |slot| {
-                        if let Some(window) = self.windows.get_mut(&slot.id) {
-                            window.next = Some(slot);
-                        }
-                    },
-                );
+        let decisions = self.engine.decisions();
+        let fullscreen_output = self
+            .outputs
+            .iter()
+            .find(|o| Some(o.key) == decisions.active())
+            .map(|o| &o.proxy);
+        for &target in decisions.targets() {
+            if let Target::Placed(_, slot) = target
+                && let Some(window) = self.windows.get_mut(&slot.id)
+            {
+                window.next = Some(slot);
             }
         }
         let animation = (stable_layout && self.config.animation.enabled)
@@ -300,7 +322,7 @@ impl State {
             }
             self.raised = focus;
         }
-        self.dirty = false;
+        self.refresh = false;
     }
 
     fn render(&mut self, manager: &Manager) {
@@ -346,7 +368,6 @@ impl State {
     }
 
     fn finish(&mut self, manager: &Manager) {
-        self.hints.clear();
         for seat in self.seats.drain(..) {
             seat.destroy();
         }
@@ -441,6 +462,7 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
     };
     let trace = std::env::var_os("WADI_TRACE");
     let mut state = State {
+        engine: Engine::new(Scrolling::default(), config.scrolling()),
         config,
         locked: lock_marker.as_ref().is_some_and(lock::LockMarker::present),
         lock_marker,

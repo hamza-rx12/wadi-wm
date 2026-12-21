@@ -17,7 +17,7 @@ pub enum DragKind {
 
 #[derive(Debug)]
 pub struct Drag {
-    id: WindowId,
+    pub(super) id: WindowId,
     kind: DragKind,
     output: Option<OutputId>,
     number: u32,

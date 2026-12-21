@@ -232,3 +232,27 @@ suggests keeping column ordering, active selection and view offset explicit.
 Its compositor has direct rendering and gesture access that Wadi cannot assume.
 Wadi implements those state transitions independently in the [Rust layout
 engine](layout.md).
+
+## River events entering the engine
+
+Rechecked the bundled XML against the tagged 0.5.2 source and installed
+files for R06. [WindowManager.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/WindowManager.zig)
+visits outputs, windows and seats before sending the boundary. The adapter
+records output connections and retirements immediately, combines geometry
+reports at manage start and opens surviving newcomers in announcement order.
+Only that first open carries compiled placement rules. Later parent and hint
+changes update facts. Title and app ID changes update observer metadata only.
+
+- Super+H queues one navigation event. The engine resolves the selection,
+  validates one proposal and supplies focus to the seat. The private
+  restart test counts one focus request, zero at the edge, then one back.
+- Output removal retires the logical ID and parks old placements. Scrolling
+  transfers or parks workspaces once. The adapter exits fullscreen even if
+  the old proxy is gone and proposes the newly accepted targets.
+- A close during a drag retires its target before processing any pending
+  delta. The policy invalidates the grab. The adapter ends the operation on
+  a surviving seat and skips resize requests on the dead window.
+
+A rejected native batch diagnoses the error, finishes management and
+releases the manager role. Clients stay with River. Automatic recovery is
+a later milestone.

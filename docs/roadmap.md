@@ -43,8 +43,11 @@ into the display-independent desktop. Ordered edits and stale drags have
 direct regression coverage.
 
 R05 drives the replay through the [Rust engine](architecture.md#dispatching-a-policy-batch).
-It checks the accepted stack as well as focus and geometry. The live adapter
-still calls the desktop directly.
+It checks the accepted stack as well as focus and geometry.
+
+R06 feeds River lifecycle and actions into one engine. The private suite
+checks exact focus request counts, lock interruption, output loss and
+client survival. Presentation still raises the focused node directly.
 
 ## Known issues and next trials
 

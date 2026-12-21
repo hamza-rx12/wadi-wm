@@ -20,9 +20,19 @@ impl Default for Settings {
 #[derive(Default)]
 pub struct Scrolling {
     desktop: Desktop,
+    drag: Option<Drag>,
 }
 
 impl Scrolling {
+    /// Selection during an ordered command batch, before seat authorization.
+    pub fn selected(&self) -> Option<WindowId> {
+        self.desktop.focused()
+    }
+    pub fn dragging(&self, id: WindowId) -> bool {
+        self.drag
+            .as_ref()
+            .is_some_and(|drag| self.desktop.drag_valid(drag) && self.selected() == Some(id))
+    }
     pub fn workspace(&self) -> u32 {
         self.desktop.number()
     }
@@ -30,6 +40,7 @@ impl Scrolling {
 
 impl Policy for Scrolling {
     type Command = Command;
+    type Placement = Placement;
     type Settings = Settings;
 
     fn initialize(&mut self, live: &Live, _: &Settings) -> Result<(), &'static str> {
@@ -45,10 +56,64 @@ impl Policy for Scrolling {
     fn update(
         &mut self,
         view: View<'_, Settings>,
-        event: Event<Command>,
+        event: Event<Command, Placement>,
     ) -> Result<bool, &'static str> {
         let d = &mut self.desktop;
         let changed = match event {
+            Event::OpenWith(w, placement) => {
+                if !d.open(w.id, w.parent, placement) {
+                    return Err("invalid opening placement");
+                }
+                true
+            }
+            Event::BeginDrag {
+                sample,
+                moving,
+                kind,
+            } => {
+                let Some(Target::Placed(output, slot)) = view.previous.target(sample.id) else {
+                    return Ok(false);
+                };
+                if self.drag.is_some()
+                    || slot.work_area() != sample.work_area()
+                    || slot.floating != sample.floating
+                    || slot.width != sample.width
+                    || slot.height != sample.height
+                    || slot.border != sample.border
+                    || view.live.output(output).is_none()
+                {
+                    return Ok(false);
+                }
+                let Some((drag, changed)) = d.begin_drag(sample, moving, kind) else {
+                    return Ok(false);
+                };
+                self.drag = Some(drag);
+                changed
+            }
+            Event::Drag { id, delta } => {
+                let (Some(drag), Some(Target::Placed(output, slot)), Some(window)) = (
+                    self.drag.as_mut(),
+                    view.previous.target(id),
+                    view.live.window(id),
+                ) else {
+                    return Ok(false);
+                };
+                d.drag_motion(
+                    drag,
+                    slot,
+                    delta,
+                    view.live.output(output).and_then(|o| o.usable),
+                    window.hints,
+                    view.settings.layout.border,
+                )
+            }
+            Event::EndDrag(id) => {
+                if self.drag.as_ref().is_some_and(|drag| drag.id == id) {
+                    self.drag = None;
+                }
+                false
+            }
+            Event::Command(Command::ToggleFloating) if self.drag.is_some() => false,
             Event::Change(change) => match change {
                 Change::Connect(o) => d.connect(o.id),
                 Change::Output(_) => true,
