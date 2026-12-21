@@ -92,6 +92,34 @@ empty and with three terminals, recorded zero CPU ticks and zero context
 switches. Three-terminal RSS ranged from 3,664 to 3,736 KiB and PSS from
 1,256 to 1,286 KiB. These are short samples with no power measurement.
 
+## Holding a shortcut at the edge
+
+After reaching the leftmost column a key may stay down for several seconds.
+Check that the manager stops scheduling work even when repeat and scrolling
+animations are enabled. Use the [private River prerequisites](testing.md)
+and US XKB data.
+
+```sh
+cargo build --release --locked
+cargo build --release --locked --example test-keyboard
+python3 -B scripts/measure.py --held-key
+```
+
+This starts three centered terminals and holds Super+H with a 150 ms
+delay, 25 Hz repeat and 180 ms motion. The harness checks that focus
+reaches the first terminal, waits for motion to settle and samples the
+manager for five seconds after a further 500 ms. It releases the key
+only after reading the counters. Wadi tracing is on for this test.
+
+On 2026-12-21, three trials with a75445d, release Rust 1.100.1 and the
+same River 0.5.2 headless setup each recorded three navigation actions.
+Two moved focus and the third reached the limit. The trials recorded
+21, 23 and 23 motion samples. All three 5.001 s intervals had zero CPU
+ticks at 100 Hz and zero voluntary or involuntary context switches.
+RSS ranged from 4,212 to 4,268 KiB and PSS from 1,716 to 1,772 KiB.
+These short, traced samples measure Wadi alone. They cannot establish
+system wake-up frequency or battery life.
+
 ## Allocation profile
 
 Heaptrack 1.5.0 can compare different step counts with identical window

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Linux process counters, startup and virtual key round trips on private River."""
 
+import argparse
 import math
 import os
 import signal
@@ -9,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from headless import WADI, private_session
+from headless import WADI, Keyboard, Session, private_session
 
 
 def snapshot(pid):
@@ -168,5 +169,42 @@ def measure(env, _root):
                 p.stderr.close()
 
 
+def measure_held_key(env, root):
+    s = Session(env, root)
+    try:
+        s.config.write_text("""
+            local w = require("wadi")
+            w.keyboard {repeat_rate=25, repeat_delay=150}
+            w.animation {enabled=true, duration=180}
+            w.layout {center_focused_column=true}
+        """)
+        s.start_clients()
+        keyboard = Keyboard(s)
+        start = keyboard.press("hold-left")
+        s.expect("focus=Some(WindowId(1))", start)
+        s.expect("motion settled", start)
+        idle(s.wm, "left edge with Super+H held")
+        trace = s.path.read_text()[start:]
+        print(
+            f"{trace.count('motion frame')} motion samples, "
+            f"{trace.count('action Navigate')} navigation actions including the edge"
+        )
+        keyboard.press("release")
+        keyboard.close()
+        for remaining in [2, 1, 0]:
+            s.expect(f"windows={remaining}", s.key("q"))
+        s.wm.terminate()
+        if s.wm.wait(timeout=3) != 0:
+            raise RuntimeError("manager did not stop")
+    finally:
+        s.cleanup()
+
+
 if __name__ == "__main__":
-    private_session(measure)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--held-key",
+        action="store_true",
+        help="measure idle at the strip's edge with Super+H held",
+    )
+    private_session(measure_held_key if parser.parse_args().held_key else measure)
