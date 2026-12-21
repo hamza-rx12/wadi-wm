@@ -58,6 +58,9 @@ R08 adds [local policy definitions](architecture.md#local-policy-definitions).
 The loader uses scrolling metadata and keeps existing Lua names. Policy
 selection and editor generation remain future work.
 
+R09 registers [floating_rust](floating.md) in a local development example.
+The public API replay checks geometry, stacking, snapping and output loss.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with
