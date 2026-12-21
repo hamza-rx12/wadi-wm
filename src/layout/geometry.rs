@@ -152,6 +152,41 @@ pub struct Frame {
 }
 
 impl Slot {
+    /// A global, border-inclusive target. Offscreen placement is allowed.
+    pub fn new(id: WindowId, area: Rect, outer: Rect, border: i32, floating: bool) -> Option<Self> {
+        let edges = border.checked_mul(2)?;
+        if border < 0 || outer.width <= edges || outer.height <= edges {
+            return None;
+        }
+        outer.x.checked_add(outer.width)?;
+        outer.y.checked_add(outer.height)?;
+        Some(Self {
+            id,
+            area,
+            floating,
+            border,
+            x: i64::from(outer.x) + i64::from(border),
+            y: i64::from(outer.y) + i64::from(border),
+            width: outer.width - edges,
+            height: outer.height - edges,
+        })
+    }
+
+    pub fn work_area(self) -> Rect {
+        self.area
+    }
+
+    pub(crate) fn valid(self) -> bool {
+        self.border >= 0
+            && self.width > 0
+            && self.height > 0
+            && self
+                .border
+                .checked_mul(2)
+                .and_then(|edges| self.width.max(self.height).checked_add(edges))
+                .is_some()
+    }
+
     /// Step to a wider or narrower column, wrapping at the ends. Presets
     /// are increasing ratios in thousandths. Compare resolved slot widths
     /// so manual resizes and client size rounding need no separate cursor.
@@ -191,6 +226,9 @@ impl Slot {
 
     /// Border-inclusive rectangle relative to the work area.
     pub fn local_rect(self) -> Option<Rect> {
+        if !self.valid() {
+            return None;
+        }
         Some(Rect {
             x: (self.x - i64::from(self.area.x) - i64::from(self.border))
                 .try_into()

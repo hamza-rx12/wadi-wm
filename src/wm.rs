@@ -1,0 +1,336 @@
+//! Logical inventory and atomic window decisions. No display handles or wire IDs.
+use crate::desktop::OutputId;
+use crate::layout::{Rect, SizeHints, Slot, WindowId};
+
+/// Full logical bounds and the usable intersection after reservations.
+/// A connected output may temporarily have no usable area.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Output {
+    pub id: OutputId,
+    pub area: Rect,
+    pub usable: Option<Rect>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Window {
+    pub id: WindowId,
+    /// A parent can disappear independently. Resolve it against live IDs.
+    pub parent: Option<WindowId>,
+    /// Preferred content bounds, not mandatory size limits for tiled layouts.
+    pub hints: SizeHints,
+    pub focusable: bool,
+}
+
+impl Window {
+    pub fn new(id: WindowId) -> Self {
+        Self {
+            id,
+            parent: None,
+            hints: SizeHints::default(),
+            focusable: true,
+        }
+    }
+}
+
+/// Apply in delivery order. IDs increase within each object kind, even
+/// when a compositor reuses a wire ID. Updates never create missing objects.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Change {
+    Open(Window),
+    Update(Window),
+    Close(WindowId),
+    Connect(Output),
+    Output(Output),
+    Disconnect(OutputId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Target {
+    Hidden(WindowId),
+    /// Offscreen slots remain placed, even if clipping produces no frame.
+    Placed(OutputId, Slot),
+}
+
+impl Target {
+    pub fn id(self) -> WindowId {
+        match self {
+            Self::Hidden(id) => id,
+            Self::Placed(_, slot) => slot.id,
+        }
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Invalid {
+    Window(WindowId),
+    Output(OutputId),
+    Duplicate(WindowId),
+    Missing(WindowId),
+    Geometry(WindowId),
+    Focus(WindowId),
+    Stack,
+    TooManyTargets,
+}
+
+#[derive(Default)]
+pub struct Live {
+    windows: Vec<Window>,
+    outputs: Vec<Output>,
+    last_window: Option<WindowId>,
+    last_output: Option<OutputId>,
+}
+
+impl Live {
+    pub fn windows(&self) -> &[Window] {
+        &self.windows
+    }
+    pub fn outputs(&self) -> &[Output] {
+        &self.outputs
+    }
+    fn index(&self, id: WindowId) -> Result<usize, Invalid> {
+        self.windows
+            .binary_search_by_key(&id, |w| w.id)
+            .map_err(|_| Invalid::Window(id))
+    }
+    pub fn window(&self, id: WindowId) -> Option<&Window> {
+        self.index(id).ok().map(|i| &self.windows[i])
+    }
+    pub fn output(&self, id: OutputId) -> Option<&Output> {
+        self.outputs.iter().find(|o| o.id == id)
+    }
+}
+
+/// Targets are in stable ID order. Stacking includes hidden windows, bottom first.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Decisions {
+    targets: Vec<Target>,
+    stack: Vec<WindowId>,
+    active: Option<OutputId>,
+    focus: Option<WindowId>,
+}
+
+impl Decisions {
+    pub fn targets(&self) -> &[Target] {
+        &self.targets
+    }
+    pub fn stack(&self) -> &[WindowId] {
+        &self.stack
+    }
+    pub fn active(&self) -> Option<OutputId> {
+        self.active
+    }
+    pub fn focus(&self) -> Option<WindowId> {
+        self.focus
+    }
+    pub fn target(&self, id: WindowId) -> Option<Target> {
+        self.targets
+            .binary_search_by_key(&id, |t| t.id())
+            .ok()
+            .map(|i| self.targets[i])
+    }
+}
+
+/// Each live window has exactly one target, regardless of private policy
+/// groups. Lifecycle invalidation is immediate and survives a rejected batch.
+#[derive(Default)]
+pub struct Inventory {
+    live: Live,
+    accepted: Decisions,
+    // Opens append to both sorted lists. Only the committed prefix may
+    // omit a target. New entries stay safely hidden pending publication.
+    committed: usize,
+    scratch: Vec<Target>,
+    seen: Vec<bool>,
+}
+
+fn check_output(output: Output) -> Result<(), Invalid> {
+    let r = output.area;
+    if r.width < 0
+        || r.height < 0
+        || r.x.checked_add(r.width).is_none()
+        || r.y.checked_add(r.height).is_none()
+        || output.usable.is_some_and(|u| r.intersection(u) != Some(u))
+    {
+        return Err(Invalid::Output(output.id));
+    }
+    Ok(())
+}
+
+impl Inventory {
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
+    pub fn decisions(&self) -> &Decisions {
+        &self.accepted
+    }
+
+    /// Returns false for an identical report. Retirement and loss of usable
+    /// geometry take precedence over an old focus or placement.
+    pub fn apply(&mut self, change: Change) -> Result<bool, Invalid> {
+        let live = &mut self.live;
+        let accepted = &mut self.accepted;
+        match change {
+            Change::Open(w) => {
+                if live.last_window.is_some_and(|last| last >= w.id) {
+                    return Err(Invalid::Window(w.id));
+                }
+                live.last_window = Some(w.id);
+                live.windows.push(w);
+                accepted.targets.push(Target::Hidden(w.id));
+                accepted.stack.push(w.id);
+            }
+            Change::Update(w) => {
+                let i = live.index(w.id)?;
+                if live.windows[i] == w {
+                    return Ok(false);
+                }
+                live.windows[i] = w;
+                if !w.focusable && accepted.focus == Some(w.id) {
+                    accepted.focus = None;
+                }
+            }
+            Change::Close(id) => {
+                let i = live.index(id)?;
+                live.windows.remove(i);
+                accepted.targets.remove(i);
+                accepted.stack.retain(|&w| w != id);
+                if i < self.committed {
+                    self.committed -= 1;
+                }
+                if accepted.focus == Some(id) {
+                    accepted.focus = None;
+                }
+            }
+            Change::Connect(o) => {
+                check_output(o)?;
+                if live.last_output.is_some_and(|last| last.0 >= o.id.0) {
+                    return Err(Invalid::Output(o.id));
+                }
+                live.last_output = Some(o.id);
+                live.outputs.push(o);
+            }
+            Change::Output(o) => {
+                check_output(o)?;
+                let old = live
+                    .outputs
+                    .iter_mut()
+                    .find(|p| p.id == o.id)
+                    .ok_or(Invalid::Output(o.id))?;
+                if *old == o {
+                    return Ok(false);
+                }
+                let invalidate = old.usable != o.usable;
+                *old = o;
+                if invalidate {
+                    self.park(o.id);
+                }
+            }
+            Change::Disconnect(id) => {
+                let i = live
+                    .outputs
+                    .iter()
+                    .position(|p| p.id == id)
+                    .ok_or(Invalid::Output(id))?;
+                live.outputs.remove(i);
+                if accepted.active == Some(id) {
+                    accepted.active = None;
+                }
+                self.park(id);
+            }
+        }
+        Ok(true)
+    }
+
+    fn park(&mut self, id: OutputId) {
+        for target in &mut self.accepted.targets {
+            if let Target::Placed(output, slot) = *target
+                && output == id
+            {
+                *target = Target::Hidden(slot.id);
+                if self.accepted.focus == Some(slot.id) {
+                    self.accepted.focus = None;
+                }
+            }
+        }
+    }
+
+    /// An omitted existing target retains its placement. Omit the entire stack
+    /// to keep its lifecycle-adjusted order. Focus and active output are explicit.
+    /// The host can still deny keyboard focus e.g. during a lock.
+    pub fn publish(
+        &mut self,
+        targets: &[Target],
+        stack: Option<&[WindowId]>,
+        active: Option<OutputId>,
+        focus: Option<WindowId>,
+    ) -> Result<&Decisions, Invalid> {
+        let n = self.live.windows.len();
+        if targets.len() > n {
+            return Err(Invalid::TooManyTargets);
+        }
+        if let Some(id) = active
+            && self.live.output(id).is_none()
+        {
+            return Err(Invalid::Output(id));
+        }
+        self.seen.resize(n, false);
+        self.seen.fill(false);
+        self.scratch.clone_from(&self.accepted.targets);
+        for (pos, &target) in targets.iter().enumerate() {
+            let id = target.id();
+            let i = if self.live.windows[pos].id == id {
+                pos
+            } else {
+                self.live.index(id)?
+            };
+            if std::mem::replace(&mut self.seen[i], true) {
+                return Err(Invalid::Duplicate(id));
+            }
+            self.scratch[i] = target;
+        }
+        for (i, &target) in self.scratch.iter().enumerate() {
+            let id = target.id();
+            if i >= self.committed && !self.seen[i] {
+                return Err(Invalid::Missing(id));
+            }
+            if let Target::Placed(output, slot) = target {
+                let area = self
+                    .live
+                    .output(output)
+                    .and_then(|o| o.usable)
+                    .ok_or(Invalid::Output(output))?;
+                if area != slot.work_area() || !slot.valid() {
+                    return Err(Invalid::Geometry(id));
+                }
+            }
+        }
+        if let Some(id) = focus {
+            let i = self.live.index(id)?;
+            if !self.live.windows[i].focusable
+                || !matches!(self.scratch[i],
+                    Target::Placed(output, slot) if Some(output) == active && slot.frame((slot.width, slot.height)).is_some()
+                )
+            {
+                return Err(Invalid::Focus(id));
+            }
+        }
+        if let Some(order) = stack {
+            if order.len() != n {
+                return Err(Invalid::Stack);
+            }
+            self.seen.fill(false);
+            for &id in order {
+                let i = self.live.index(id)?;
+                if std::mem::replace(&mut self.seen[i], true) {
+                    return Err(Invalid::Stack);
+                }
+            }
+            self.accepted.stack.copy_from_slice(order);
+        }
+        std::mem::swap(&mut self.accepted.targets, &mut self.scratch);
+        self.accepted.focus = focus;
+        self.accepted.active = active;
+        self.committed = n;
+        Ok(&self.accepted)
+    }
+}

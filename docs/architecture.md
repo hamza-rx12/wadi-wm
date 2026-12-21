@@ -123,3 +123,26 @@ Keep these dependencies at the binary boundary. Split out a separate
 package if a library consumer needs independently resolvable dependencies.
 Review lockfile changes and licenses before distribution. A license for
 Wadi itself has yet to be selected.
+
+## Live facts and decisions
+
+[Inventory](../src/wm.rs) consumes changes in order. Allocate increasing
+IDs per kind, independent of reusable wire numbers. Open appends a hidden
+placeholder on top, close retires it immediately (even in the same batch),
+and output loss or a changed work area parks affected targets. Parent
+references are weak. Resolve them against live windows. A rejected proposal
+cannot resurrect retired objects.
+
+Publish at most one target per live ID, even if a policy groups that window
+several ways. New windows need an explicit target. Omitting an existing
+target or the entire stacking list keeps its lifecycle-adjusted value.
+Supply active output and focus each time. A replacement stack must list
+every live ID once, bottom first. Focus requires a focusable, intersecting
+placement on the active output. Seats and locks can still veto it.
+Hints are preferences. Overlap and offscreen slots are legal. Hidden windows
+have no slot. The validator checks the merged result in reusable storage
+bounded by peak inventory before committing any edit.
+
+Try `cargo test --locked --test decisions`. A valid hide followed by a bad
+last entry must leave the first window placed. A real close before that
+same rejection must still remove it.

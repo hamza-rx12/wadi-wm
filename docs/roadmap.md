@@ -34,6 +34,10 @@ order and physical display timing remain outside that test.
 The [engine, interchangeable policies and later Smithay host](decisions/0004-scrolling-contract.md)
 are planned. The running manager still uses the existing scrolling code.
 
+R03 adds [atomic decision validation](architecture.md#live-facts-and-decisions).
+Pure tests cover rejected batches and 5,000 lifecycle steps including
+retirement with zero outputs.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with
