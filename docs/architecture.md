@@ -164,3 +164,21 @@ knows whether a seat is alive, input is locked, a panel owns the keyboard
 or a close still belongs to the previous keyboard target. It controls
 pointer operations on the wire, fullscreen negotiation, repeat deadlines,
 callbacks, launches, reload and shutdown.
+
+## Dispatching a policy batch
+
+The [Engine example](../src/wm/engine.rs) compiles under `cargo test --doc`.
+Supply a policy and settings. The first dispatch initializes it from live
+facts. Use `dispatch` for an ordered batch or `push` per event followed by
+`finish` at the management boundary. Identical reports are filtered.
+Changes coalesce into one proposal. Read `decisions()` directly on redraw.
+An explicit `hide_rest` covers every omitted ID, including new windows.
+Raising the validated focus preserves the order of all other nodes.
+
+Common navigation and focus carry no scrolling assumptions. [Scrolling](../src/desktop/scrolling.rs)
+uses its own commands and settings. A failed update, proposal or validation
+quarantines that policy. Lifecycle input still updates the inventory.
+`into_inventory` and `from_inventory` provide a fresh start from facts,
+without preserving private groups. Automatic replacement remains planned.
+Run `cargo test --locked --test engine` to see 100 redraws and 100
+unchanged output reports add zero updates or proposals.

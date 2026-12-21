@@ -1,6 +1,8 @@
 //! Logical inventory and atomic window decisions. No display handles or wire IDs.
+mod engine;
 use crate::desktop::OutputId;
 use crate::layout::{Rect, SizeHints, Slot, WindowId};
+pub use engine::{Engine, Error, Event, Policy, Proposal, View};
 
 /// Full logical bounds and the usable intersection after reservations.
 /// A connected output may temporarily have no usable area.
@@ -264,6 +266,17 @@ impl Inventory {
         active: Option<OutputId>,
         focus: Option<WindowId>,
     ) -> Result<&Decisions, Invalid> {
+        self.commit(targets, stack, active, focus, false)
+    }
+
+    fn commit(
+        &mut self,
+        targets: &[Target],
+        stack: Option<&[WindowId]>,
+        active: Option<OutputId>,
+        focus: Option<WindowId>,
+        hide_rest: bool,
+    ) -> Result<&Decisions, Invalid> {
         let n = self.live.windows.len();
         if targets.len() > n {
             return Err(Invalid::TooManyTargets);
@@ -275,7 +288,13 @@ impl Inventory {
         }
         self.seen.resize(n, false);
         self.seen.fill(false);
-        self.scratch.clone_from(&self.accepted.targets);
+        if hide_rest {
+            self.scratch.clear();
+            self.scratch
+                .extend(self.live.windows.iter().map(|w| Target::Hidden(w.id)));
+        } else {
+            self.scratch.clone_from(&self.accepted.targets);
+        }
         for (pos, &target) in targets.iter().enumerate() {
             let id = target.id();
             let i = if self.live.windows[pos].id == id {
@@ -290,7 +309,7 @@ impl Inventory {
         }
         for (i, &target) in self.scratch.iter().enumerate() {
             let id = target.id();
-            if i >= self.committed && !self.seen[i] {
+            if !hide_rest && i >= self.committed && !self.seen[i] {
                 return Err(Invalid::Missing(id));
             }
             if let Target::Placed(output, slot) = target {

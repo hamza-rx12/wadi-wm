@@ -1,0 +1,297 @@
+use super::*;
+use crate::layout::Direction;
+
+/// Semantic inputs. A policy with no extra commands can use `C = ()`.
+#[derive(Debug, Clone, Copy)]
+pub enum Event<C> {
+    Change(Change),
+    Focus(WindowId),
+    Navigate(Direction),
+    Command(C),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid(Invalid),
+    Policy(&'static str),
+    Failed,
+}
+
+/// Facts after the current change, plus the previous window on update/close.
+/// Prior targets are safe to reuse for relative edits only while clean.
+pub struct View<'a, S> {
+    pub live: &'a Live,
+    pub previous: &'a Decisions,
+    pub settings: &'a S,
+    pub dirty: bool,
+    pub old_window: Option<Window>,
+}
+
+/// A single policy owns its private grouping and selection. Initialization
+/// rebuilds from all current facts. Each ordered update returns whether it
+/// needs a new decision. Settings changes also trigger a proposal.
+pub trait Policy {
+    type Command;
+    type Settings: PartialEq;
+    fn initialize(&mut self, live: &Live, settings: &Self::Settings) -> Result<(), &'static str>;
+    fn update(
+        &mut self,
+        view: View<'_, Self::Settings>,
+        event: Event<Self::Command>,
+    ) -> Result<bool, &'static str>;
+    fn propose(
+        &mut self,
+        view: View<'_, Self::Settings>,
+        out: &mut Proposal,
+    ) -> Result<(), &'static str>;
+}
+
+/// Reused, bounded output for a single proposal. By default omitted targets
+/// and stack order are retained. Explicitly set active output and focus.
+#[derive(Default)]
+pub struct Proposal {
+    pub active: Option<OutputId>,
+    pub focus: Option<WindowId>,
+    pub hide_rest: bool,
+    /// Raise the validated focus after any explicit restacking.
+    pub raise_focus: bool,
+    targets: Vec<Target>,
+    stack: Vec<WindowId>,
+    replace_stack: bool,
+    limit: usize,
+    invalid: Option<Invalid>,
+}
+
+impl Proposal {
+    fn reset(&mut self, limit: usize) {
+        *self = Self {
+            targets: std::mem::take(&mut self.targets),
+            stack: std::mem::take(&mut self.stack),
+            limit,
+            ..Self::default()
+        };
+        self.targets.clear();
+        self.stack.clear();
+    }
+
+    pub fn target(&mut self, target: Target) {
+        if self.targets.len() == self.limit {
+            self.invalid = Some(Invalid::TooManyTargets);
+        } else {
+            self.targets.push(target);
+        }
+    }
+
+    pub fn restack(&mut self, order: &[WindowId]) {
+        if order.len() != self.limit {
+            self.invalid = Some(Invalid::Stack);
+        } else {
+            self.replace_stack = true;
+            self.stack.clear();
+            self.stack.extend_from_slice(order);
+        }
+    }
+}
+
+/// Apply input in order and publish at most once per batch. An empty batch
+/// reuses the cache. On failure keep feeding lifecycle facts, then extract
+/// the inventory to initialize a fresh policy. Never resume a failed policy.
+///
+/// ```
+/// use wadi::desktop::{OutputId, Scrolling, Settings};
+/// use wadi::layout::{Direction, Rect, WindowId};
+/// use wadi::wm::{Change, Engine, Event, Output, Window};
+/// let mut wm = Engine::new(Scrolling::default(), Settings::default());
+/// let area = Rect { x: 0, y: 0, width: 800, height: 600 };
+/// let output = Output { id: OutputId(1), area, usable: Some(area) };
+/// let batch = wm.dispatch([
+///     Event::Change(Change::Connect(output)),
+///     Event::Change(Change::Open(Window::new(WindowId(1)))),
+///     Event::Change(Change::Open(Window::new(WindowId(2)))),
+///     Event::Navigate(Direction::Left),
+/// ]).unwrap();
+/// assert_eq!(batch.focus(), Some(WindowId(1)));
+/// assert_eq!(wm.decisions().stack(), &[WindowId(2), WindowId(1)]);
+/// ```
+pub struct Engine<P: Policy> {
+    inventory: Inventory,
+    policy: P,
+    settings: P::Settings,
+    proposal: Proposal,
+    dirty: bool,
+    failed: bool,
+    initialized: bool,
+}
+
+impl<P: Policy> Engine<P> {
+    /// Begin empty. Initialization is fallible and leaves the inventory
+    /// available even on error. Use `from_inventory` for existing clients.
+    pub fn new(policy: P, settings: P::Settings) -> Self {
+        Self::from_inventory(policy, settings, Inventory::default())
+    }
+
+    pub fn from_inventory(policy: P, settings: P::Settings, inventory: Inventory) -> Self {
+        Self {
+            inventory,
+            policy,
+            settings,
+            proposal: Proposal::default(),
+            dirty: false,
+            failed: false,
+            initialized: false,
+        }
+    }
+
+    fn initialize(&mut self) -> Result<(), Error> {
+        if self.initialized || self.failed {
+            return Ok(());
+        }
+        self.failed = true;
+        self.policy
+            .initialize(self.inventory.live(), &self.settings)
+            .map_err(Error::Policy)?;
+        self.dirty |= !self.live().windows().is_empty() || !self.live().outputs().is_empty();
+        self.initialized = true;
+        self.failed = false;
+        Ok(())
+    }
+
+    pub fn live(&self) -> &Live {
+        self.inventory.live()
+    }
+    pub fn decisions(&self) -> &Decisions {
+        self.inventory.decisions()
+    }
+    pub fn into_inventory(self) -> Inventory {
+        self.inventory
+    }
+    pub fn settings(&self) -> &P::Settings {
+        &self.settings
+    }
+    pub fn dirty(&self) -> bool {
+        self.dirty
+    }
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+    pub fn policy(&self) -> &P {
+        &self.policy
+    }
+
+    pub fn configure(&mut self, settings: P::Settings) {
+        if self.settings != settings {
+            self.settings = settings;
+            self.dirty = true;
+        }
+    }
+
+    pub fn push(&mut self, event: Event<P::Command>) -> Result<bool, Error> {
+        let initialization = self.initialize();
+        let mut old_window = None;
+        let lifecycle = matches!(
+            event,
+            Event::Change(
+                Change::Open(_)
+                    | Change::Close(_)
+                    | Change::Connect(_)
+                    | Change::Disconnect(_)
+                    | Change::Output(_)
+            )
+        );
+        if let Event::Change(change) = &event {
+            if let Change::Close(id) | Change::Update(Window { id, .. }) = change {
+                old_window = self.live().window(*id).copied();
+            }
+            match self.inventory.apply(*change) {
+                Err(e) => {
+                    self.failed = true;
+                    return Err(Error::Invalid(e));
+                }
+                Ok(false) if !self.failed => return Ok(false),
+                _ => {}
+            }
+        }
+        initialization?;
+        if self.failed {
+            return Err(Error::Failed);
+        }
+        let view = View {
+            live: self.inventory.live(),
+            previous: self.inventory.decisions(),
+            settings: &self.settings,
+            dirty: self.dirty,
+            old_window,
+        };
+        match self.policy.update(view, event) {
+            Ok(changed) => {
+                self.dirty |= changed || lifecycle;
+                Ok(changed || lifecycle)
+            }
+            Err(e) => {
+                self.failed = true;
+                Err(Error::Policy(e))
+            }
+        }
+    }
+
+    pub fn finish(&mut self) -> Result<&Decisions, Error> {
+        if self.failed {
+            return Err(Error::Failed);
+        }
+        self.initialize()?;
+        if !self.dirty {
+            return Ok(self.decisions());
+        }
+        self.failed = true;
+        let out = &mut self.proposal;
+        out.reset(self.inventory.live.windows.len());
+        let view = View {
+            live: self.inventory.live(),
+            previous: self.inventory.decisions(),
+            settings: &self.settings,
+            dirty: self.dirty,
+            old_window: None,
+        };
+        self.policy.propose(view, out).map_err(Error::Policy)?;
+        if let Some(e) = out.invalid.take() {
+            return Err(Error::Invalid(e));
+        }
+        self.inventory
+            .commit(
+                &out.targets,
+                out.replace_stack.then_some(&out.stack),
+                out.active,
+                out.focus,
+                out.hide_rest,
+            )
+            .map_err(Error::Invalid)?;
+        if out.raise_focus
+            && let Some(id) = out.focus
+        {
+            let order = &mut self.inventory.accepted.stack;
+            if let Some(pos) = order.iter().rposition(|&w| w == id) {
+                order[pos..].rotate_left(1);
+            }
+        }
+        self.dirty = false;
+        self.failed = false;
+        Ok(self.decisions())
+    }
+
+    /// Consume all facts even if an earlier update fails.
+    pub fn dispatch(
+        &mut self,
+        events: impl IntoIterator<Item = Event<P::Command>>,
+    ) -> Result<&Decisions, Error> {
+        let mut error = None;
+        for event in events {
+            if let Err(e) = self.push(event) {
+                error.get_or_insert(e);
+            }
+        }
+        if let Some(e) = error {
+            return Err(e);
+        }
+        self.finish()
+    }
+}

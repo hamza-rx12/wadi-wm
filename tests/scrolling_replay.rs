@@ -1,8 +1,9 @@
 //! One management batch per event, followed by one presentation. No wall clock
 //! or animation. The last tick only presents the previously arranged slots.
 use wadi::{
-    desktop::{Desktop, OutputId},
-    layout::{Direction, Frame, Options, Rect, Size, Slot, WindowId},
+    desktop::{Command, OutputId, Scrolling, Settings},
+    layout::{Direction, Frame, Options, Rect, Size, WindowId},
+    wm::{Change, Engine, Event as Input, Output, Target, Window},
 };
 
 const OUTPUT: OutputId = OutputId(1);
@@ -30,20 +31,20 @@ enum Event {
 
 // (ID, local outer x, visible clip x and width relative to content).
 // A centered tile starts at 200. Its neighbors are 610 px apart.
-type Target = (u64, i32, Option<(i32, i32)>);
-const FIRST: Target = (1, 200, Some((-2, 600)));
-const PAIR: &[Target] = &[(1, -410, Some((408, 190))), (2, 200, Some((-2, 600)))];
-const THIRD: &[Target] = &[
+type Expected = (u64, i32, Option<(i32, i32)>);
+const FIRST: Expected = (1, 200, Some((-2, 600)));
+const PAIR: &[Expected] = &[(1, -410, Some((408, 190))), (2, 200, Some((-2, 600)))];
+const THIRD: &[Expected] = &[
     (1, -1020, None),
     (2, -410, Some((408, 190))),
     (3, 200, Some((-2, 600))),
 ];
-const MIDDLE: &[Target] = &[
+const MIDDLE: &[Expected] = &[
     (1, -410, Some((408, 190))),
     (2, 200, Some((-2, 600))),
     (3, 810, Some((-2, 190))),
 ];
-const SURVIVORS: &[Target] = &[(1, -410, Some((408, 190))), (3, 200, Some((-2, 600)))];
+const SURVIVORS: &[Expected] = &[(1, -410, Some((408, 190))), (3, 200, Some((-2, 600)))];
 
 #[test]
 fn scrolling_replay() {
@@ -59,35 +60,61 @@ fn scrolling_replay() {
         (Redraw, &[1, 3], Some(3), SURVIVORS),
     ];
     for _ in 0..2 {
-        let mut desktop = Desktop::default();
-        desktop.connect(OUTPUT);
-        let mut slots = Vec::<Slot>::new();
+        let mut engine = Engine::new(
+            Scrolling::default(),
+            Settings {
+                layout: OPTIONS,
+                ..Settings::default()
+            },
+        );
+        engine
+            .push(Input::Change(Change::Connect(Output {
+                id: OUTPUT,
+                area: AREA,
+                usable: Some(AREA),
+            })))
+            .unwrap();
         for (tick, (event, live, focus, targets)) in steps.iter().enumerate() {
             let at = tick * 16;
-            let changed = match *event {
-                Open(id) => desktop.insert(WindowId(id)),
-                Left => desktop.navigate(Direction::Left),
-                Select(number) => {
-                    let switched = desktop.select(number, false);
-                    assert_eq!(desktop.number(), number, "workspace at {at} ms");
-                    switched
-                }
-                Close(id) => desktop.close(WindowId(id), None),
-                Redraw => false,
+            let input = match *event {
+                Open(id) => Some(Input::Change(Change::Open(Window::new(WindowId(id))))),
+                Left => Some(Input::Navigate(Direction::Left)),
+                Select(number) => Some(Input::Command(Command::Workspace {
+                    number,
+                    carry: false,
+                })),
+                Close(id) => Some(Input::Change(Change::Close(WindowId(id)))),
+                Redraw => None,
             };
-            if !matches!(event, Redraw) {
-                assert!(changed, "event at {at} ms");
-                slots.clear();
-                desktop.arrange(OUTPUT, AREA, OPTIONS, |slot| slots.push(slot));
-            }
-
-            let mut ids: Vec<_> = desktop.windows().map(|id| id.0).collect();
-            ids.sort_unstable();
-            assert_eq!(desktop.active_output(), Some(OUTPUT), "output at {at} ms");
+            let batch = engine.dispatch(input).unwrap();
+            let ids: Vec<_> = batch.targets().iter().map(|t| t.id().0).collect();
+            assert_eq!(batch.active(), Some(OUTPUT), "output at {at} ms");
+            let stack: &[u64] = match tick {
+                3..=5 => &[1, 3, 2],
+                _ => live,
+            };
+            assert!(
+                batch
+                    .stack()
+                    .iter()
+                    .map(|id| id.0)
+                    .eq(stack.iter().copied()),
+                "stack at {at} ms"
+            );
+            let slots: Vec<_> = batch
+                .targets()
+                .iter()
+                .filter_map(|t| match *t {
+                    Target::Hidden(_) => None,
+                    Target::Placed(output, slot) => {
+                        assert_eq!(output, OUTPUT);
+                        Some(slot)
+                    }
+                })
+                .collect();
             assert_eq!(ids, *live, "live at {at} ms");
-            assert_eq!(desktop.focused(), focus.map(WindowId), "focus at {at} ms");
+            assert_eq!(batch.focus(), focus.map(WindowId), "focus at {at} ms");
             assert_eq!(slots.len(), targets.len(), "slot count at {at} ms");
-            // Slot emission order is observable here. River owns node stacking.
             for (slot, &(id, x, clip)) in slots.iter().zip(*targets) {
                 assert_eq!(slot.id, WindowId(id), "slot order at {at} ms");
                 assert!(!slot.floating);
@@ -112,6 +139,17 @@ fn scrolling_replay() {
                     content_height: 696,
                 });
                 assert_eq!(slot.frame((596, 696)), expected, "frame {id} at {at} ms");
+            }
+            assert!(
+                engine
+                    .live()
+                    .windows()
+                    .iter()
+                    .map(|w| w.id.0)
+                    .eq(live.iter().copied())
+            );
+            if let Select(number) = event {
+                assert_eq!(engine.policy().workspace(), *number);
             }
         }
     }

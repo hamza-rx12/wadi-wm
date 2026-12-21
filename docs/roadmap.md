@@ -31,8 +31,8 @@ R02 adds a [display-free replay](testing.md#scrolling-replay) and a
 [native cost baseline](performance.md#r02-native-baseline) for navigation
 and arrangement. The replay checks target and clip geometry. River node
 order and physical display timing remain outside that test.
-The [engine, interchangeable policies and later Smithay host](decisions/0004-scrolling-contract.md)
-are planned. The running manager still uses the existing scrolling code.
+[Interchangeable policies and a later Smithay host](decisions/0004-scrolling-contract.md)
+remain planned.
 
 R03 adds [atomic decision validation](architecture.md#live-facts-and-decisions).
 Pure tests cover rejected batches and 5,000 lifecycle steps including
@@ -41,6 +41,10 @@ retirement with zero outputs.
 R04 moves [scrolling commands and drag geometry](architecture.md#scrolling-commands)
 into the display-independent desktop. Ordered edits and stale drags have
 direct regression coverage.
+
+R05 drives the replay through the [Rust engine](architecture.md#dispatching-a-policy-batch).
+It checks the accepted stack as well as focus and geometry. The live adapter
+still calls the desktop directly.
 
 ## Known issues and next trials
 

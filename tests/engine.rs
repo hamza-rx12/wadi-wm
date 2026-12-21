@@ -1,0 +1,109 @@
+use wadi::{
+    desktop::{OutputId, Scrolling, Settings},
+    layout::{Direction, Rect, WindowId},
+    wm::{
+        Change, Engine, Error, Event, Invalid, Live, Output, Policy, Proposal, Target, View, Window,
+    },
+};
+
+#[derive(Default)]
+struct Probe {
+    updates: usize,
+    proposals: usize,
+}
+impl Policy for Probe {
+    type Command = ();
+    type Settings = bool;
+    fn initialize(&mut self, _: &Live, _: &bool) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn update(&mut self, _: View<'_, bool>, event: Event<()>) -> Result<bool, &'static str> {
+        self.updates += 1;
+        if matches!(event, Event::Command(())) {
+            return Err("aborted update");
+        }
+        Ok(true)
+    }
+    fn propose(&mut self, view: View<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
+        self.proposals += 1;
+        for window in view.live.windows() {
+            out.target(Target::Hidden(window.id));
+        }
+        if *view.settings {
+            out.focus = Some(WindowId(1));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn coalesce_changes_and_quarantine_a_failed_policy() {
+    let mut engine = Engine::new(Probe::default(), false);
+    let r = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    let mut output = Output {
+        id: OutputId(1),
+        area: r,
+        usable: Some(r),
+    };
+    engine
+        .dispatch([
+            Event::Change(Change::Connect(output)),
+            Event::Change(Change::Open(Window::new(WindowId(1)))),
+            Event::Navigate(Direction::Left),
+        ])
+        .unwrap();
+    let calls = |e: &Engine<Probe>| (e.policy().updates, e.policy().proposals);
+    assert_eq!(calls(&engine), (3, 1));
+    engine.configure(false);
+    for _ in 0..100 {
+        engine.dispatch([]).unwrap();
+        engine
+            .dispatch([Event::Change(Change::Output(output))])
+            .unwrap();
+    }
+    assert_eq!(calls(&engine), (3, 1));
+    output.usable = Some(Rect { height: 500, ..r });
+    engine
+        .dispatch([Event::Change(Change::Output(output)); 2])
+        .unwrap();
+    assert_eq!(calls(&engine), (4, 2));
+    engine.configure(true);
+    assert_eq!(
+        engine.dispatch([]),
+        Err(Error::Invalid(Invalid::Focus(WindowId(1))))
+    );
+    assert!(engine.failed());
+    assert_eq!(engine.decisions().focus(), None);
+    assert_eq!(
+        engine.dispatch([
+            Event::Change(Change::Close(WindowId(1))),
+            Event::Change(Change::Open(Window::new(WindowId(2))))
+        ]),
+        Err(Error::Failed)
+    );
+    assert_eq!(calls(&engine), (4, 3));
+    let mut fresh = Engine::from_inventory(
+        Scrolling::default(),
+        Settings::default(),
+        engine.into_inventory(),
+    );
+    assert_eq!(fresh.dispatch([]).unwrap().focus(), Some(WindowId(2)));
+}
+
+#[test]
+fn failed_update_still_consumes_later_facts() {
+    let mut engine = Engine::new(Probe::default(), false);
+    let result = engine.dispatch([
+        Event::Command(()),
+        Event::Change(Change::Open(Window::new(WindowId(1)))),
+    ]);
+    assert_eq!(result, Err(Error::Policy("aborted update")));
+    assert_eq!(engine.live().windows().len(), 1);
+    assert_eq!(engine.policy().updates, 1);
+    assert_eq!(engine.policy().proposals, 0);
+}

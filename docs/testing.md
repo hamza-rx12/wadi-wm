@@ -90,12 +90,13 @@ has a target. An inactive workspace emits none.
 | 96 | Close 2 | 1 3 | 3 | 1 @ −410, 3 @ 200 | 1 / 190, 3 / 600 | 1 3 |
 | 112 | Redraw | 1 3 | 3 | 1 @ −410, 3 @ 200 | 1 / 190, 3 / 600 | 1 3 |
 
-The test checks slot order and actual frame geometry, including global
+The engine replay checks targets by ID and calculated frame geometry, including global
 origins and content-relative clips. For example, the left neighbor's
 content begins at local x=−408, so its clip starts at 408. The last column
-is a prediction from the [adapter's raise requests](../src/river/mod.rs).
-Only River has the node stack. At 48 ms, tile 2 rises above 3 even though
-the public desktop still emits 1, 2, 3. The replay cannot verify physical
+records expected bottom-to-top order, originally inferred from the
+[adapter's raise requests](../src/river/mod.rs). The replay now checks
+the accepted stack. At 48 ms, tile 2 rises above 3 even though target
+IDs remain 1, 2, 3. Only River can confirm the actual node stack. The replay cannot verify physical
 presentation or protocol request counts.
 
 ## River in CI

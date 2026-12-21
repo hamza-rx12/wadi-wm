@@ -6,8 +6,10 @@ mod drag;
 pub use actions::{Axis, Command};
 pub use drag::{Drag, DragKind, Edges};
 mod output;
+mod scrolling;
 mod space;
 pub use output::{OutputAction, OutputId, neighboring_output};
+pub use scrolling::{Scrolling, Settings};
 use space::Space;
 
 /// Move vertically through a screen's workspaces without wrapping.
