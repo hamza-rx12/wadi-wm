@@ -196,6 +196,27 @@ mod tests {
     }
 
     #[test]
+    fn recovery_is_reserved_and_handoff_is_unchanged() {
+        for source in [
+            "w.unbind('Super+Shift+Ctrl+Escape')",
+            "w.bind('Ctrl+Super+Shift+Escape',w.stop)",
+        ] {
+            assert!(
+                parse(source)
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains("reserved for native recovery")
+            );
+        }
+        assert_eq!(
+            input::defaults()[&Key::parse("Super+Shift+Escape").unwrap()],
+            Action::Stop
+        );
+        assert!(!input::defaults().contains_key(&Key::RECOVERY));
+    }
+
+    #[test]
     fn bindings_override_defaults_and_resolve_without_a_vm() {
         let cfg = parse(
             "w.layout{gaps=12,default_column_width=0.333,center_focused_column=true}

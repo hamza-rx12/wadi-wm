@@ -9,7 +9,7 @@ impl State {
         let mut close_target = self.seats.iter().find_map(|seat| seat.focused);
 
         while let Some(action) = self.pending.pop_front() {
-            if self.locked || self.stopping {
+            if self.locked || self.stopping || self.engine.failed() {
                 self.pending.clear();
                 break;
             }

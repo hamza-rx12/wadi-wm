@@ -135,6 +135,10 @@ impl Seat {
         }
     }
 
+    pub fn owns_recovery(&self, binding: &RiverXkbBindingV1) -> bool {
+        self.enabled && self.keys.get(&Key::RECOVERY) == Some(binding)
+    }
+
     pub fn refresh_bindings(&mut self) {
         self.installed = false;
     }
@@ -152,13 +156,13 @@ impl Seat {
                 diagnostic!("wadi: keyboard repeat requires river_xkb_bindings_v1 v2 or newer");
             }
             self.keys.retain(|key, binding| {
-                let keep = config.keys.contains_key(key);
+                let keep = *key == Key::RECOVERY || config.keys.contains_key(key);
                 if !keep {
                     binding.destroy();
                 }
                 keep
             });
-            for &key in config.keys.keys() {
+            for key in config.keys.keys().copied().chain([Key::RECOVERY]) {
                 self.keys.entry(key).or_insert_with(|| {
                     let binding =
                         xkb.get_xkb_binding(&self.proxy, key.symbol, modifiers(key), qh, key);

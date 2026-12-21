@@ -28,6 +28,27 @@ pub(super) struct Drag {
 }
 
 impl State {
+    fn end_pointer(&self, request: &Request, cancelled: bool) {
+        if request.seat.is_alive() {
+            request.seat.op_end();
+        }
+        if let Kind::Resize(_) = request.kind
+            && let Some(w) = self.windows.get(&request.id)
+        {
+            w.proxy.inform_resize_end();
+        }
+        if self.trace {
+            diagnostic!("pointer end {:?} cancelled={cancelled}", request.id);
+        }
+    }
+
+    pub(super) fn cancel_pointer(&mut self) {
+        self.drag_request = None;
+        if let Some(drag) = self.drag.take() {
+            self.end_pointer(&drag.request, true);
+        }
+    }
+
     pub(super) fn pointer_input(&mut self, motion_frame: Option<Instant>) {
         if let Some(mut drag) = self.drag.take() {
             let cancelled = self.locked
@@ -44,18 +65,7 @@ impl State {
             }
             if cancelled || drag.released {
                 self.input(Event::EndDrag(drag.request.id));
-                let request = &drag.request;
-                if request.seat.is_alive() {
-                    request.seat.op_end();
-                }
-                if let Kind::Resize(_) = request.kind
-                    && let Some(w) = self.windows.get(&request.id)
-                {
-                    w.proxy.inform_resize_end();
-                }
-                if self.trace {
-                    diagnostic!("pointer end {:?} cancelled={cancelled}", request.id);
-                }
+                self.end_pointer(&drag.request, cancelled);
             } else {
                 self.drag = Some(drag);
             }
@@ -88,7 +98,7 @@ impl State {
             moving: window.motion.is_some(),
             kind: request.kind,
         });
-        if !self.engine.policy().dragging(request.id) {
+        if self.engine.failed() || !self.engine.policy().dragging(request.id) {
             return;
         }
         let Some(window) = self.windows.get(&request.id) else {

@@ -96,6 +96,7 @@ uses a different [protocol model](docs/protocols.md).
 | Super+O | Focus the next output, add Shift to carry a window or Ctrl to carry a workspace |
 | Super+Q | Request close |
 | Super+Shift+R | Reload [Lua configuration](docs/configuration.md) |
+| Super+Ctrl+Shift+Escape | Rebuild native scrolling from all open windows |
 | Super+Shift+Escape | Stop Wadi, leaving River and its applications running |
 
 Click to focus. Outputs have independent [numbered workspaces](docs/decisions/0002-workspaces.md).

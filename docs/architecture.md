@@ -203,7 +203,7 @@ Common navigation and focus carry no scrolling assumptions. [Scrolling](../src/d
 uses its own commands and settings. A failed update, proposal or validation
 quarantines that policy. Lifecycle input still updates the inventory.
 `into_inventory` and `from_inventory` provide a fresh start from facts,
-without preserving private groups. Automatic replacement remains planned.
+without preserving private groups. [Recovery](configuration.md#native-recovery) uses this boundary.
 Run `cargo test --locked --test engine` to see 100 redraws and 100
 unchanged output reports add zero updates or proposals.
 

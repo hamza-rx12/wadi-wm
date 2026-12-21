@@ -53,6 +53,7 @@ impl Dispatch<Manager, ()> for State {
             RenderStart => state.render(manager),
             SessionLocked => {
                 state.locked = true;
+                state.recovery = None;
                 if let Some(marker) = &state.lock_marker {
                     marker.record(true);
                 }
@@ -362,6 +363,14 @@ impl Dispatch<RiverXkbBindingV1, Key> for State {
         match event {
             Pressed if proxy.is_alive() && !state.locked => {
                 state.held = None;
+                if *key == Key::RECOVERY {
+                    state.recovery = state
+                        .seats
+                        .iter()
+                        .find(|s| s.owns_recovery(proxy))
+                        .map(|s| s.proxy.clone());
+                    return;
+                }
                 let Some(action) = state.config.keys.get(key) else {
                     return;
                 };

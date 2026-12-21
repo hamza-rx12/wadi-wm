@@ -43,6 +43,7 @@ struct State {
     outputs: Vec<Output>,
     seats: Vec<Seat>,
     engine: Engine<Scrolling>,
+    recovery: Option<protocol::river_seat_v1::RiverSeatV1>,
     output_serial: u64,
     default_output: Option<OutputId>,
     fullscreen: Option<WindowId>,
@@ -146,10 +147,25 @@ impl State {
         if self.trace {
             diagnostic!("engine input");
         }
-        if let Err(e) = self.engine.push(event) {
+        if let Err(e) = self.engine.push(event)
+            && e != wm::Error::Failed
+        {
             diagnostic!("wadi: policy input failed: {e:?}");
-            self.stopping = true;
         }
+    }
+
+    fn recover(&mut self) -> Result<(), wm::Error> {
+        // Never run queued callbacks, close requests or old grab handlers
+        // against the replacement. The new policy gets only live facts.
+        self.cancel_pointer();
+        self.pending.clear();
+        self.held = None;
+        self.fullscreen = None;
+        self.replacement = None;
+        self.engine = std::mem::take(&mut self.engine).into_recovery(self.config.scrolling());
+        self.engine.finish()?;
+        diagnostic!("wadi: native scrolling recovered");
+        Ok(())
     }
 
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
@@ -157,7 +173,7 @@ impl State {
         let motion_frame = self.motion_frame.take();
         // A close or unplug may already have moved the selection. Preserve
         // that baseline for nonexclusive layers until actions are applied.
-        let before = if self.engine.dirty() {
+        let before = if !self.engine.failed() && self.engine.dirty() {
             self.engine.policy().selected()
         } else {
             self.engine.decisions().focus()
@@ -169,34 +185,52 @@ impl State {
             }
         }
         self.place_new_windows();
-        let stable_layout = !self.engine.dirty()
+        let manual = self.recovery.take().is_some_and(|seat| {
+            !self.locked && !self.stopping && self.seats.iter().any(|s| s.proxy == seat)
+        });
+        let mut stable_layout = !self.engine.dirty()
             && !self.refresh
             && self.replacement.is_none()
             && self.drag.is_none()
             && self.drag_request.is_none()
             && !self.locked;
         self.pointer_entries(stable_layout);
-        self.repeat_if_due(stable_layout);
-        let repeating = self.held.is_some() && !self.pending.is_empty();
-        self.apply_actions();
-        if repeating && !self.engine.dirty() && !self.refresh {
-            // A direction or size has reached its limit. Stop waking up.
-            self.held = None;
+        if !manual && !self.engine.failed() {
+            self.repeat_if_due(stable_layout);
+            let repeating = self.held.is_some() && !self.pending.is_empty();
+            self.apply_actions();
+            if repeating && !self.engine.dirty() && !self.refresh {
+                // A direction or size has reached its limit. Stop waking up.
+                self.held = None;
+            }
+            if !self.engine.failed() {
+                self.pointer_input(motion_frame);
+            }
         }
-        self.pointer_input(motion_frame);
 
-        // Finish the old batch before replacing callback indices and bindings.
-        let reloaded = self.replace_config();
-        let arrange = self.engine.dirty() || self.refresh;
-        if self.trace && self.engine.dirty() {
-            diagnostic!("policy proposal");
+        let reloaded = !manual && !self.engine.failed() && self.replace_config();
+        let mut arrange = self.engine.dirty() || self.refresh;
+        if !manual && !self.engine.failed() {
+            if self.trace && self.engine.dirty() {
+                diagnostic!("policy proposal");
+            }
+            if let Err(e) = self.engine.finish() {
+                diagnostic!("wadi: policy batch failed: {e:?}");
+            }
         }
-        if let Err(e) = self.engine.finish() {
-            // Keep the last submitted scene and honor the protocol finish.
-            diagnostic!("wadi: policy batch failed: {e:?}. Releasing manager role");
-            self.stopping = true;
-            manager.manage_finish();
-            return;
+        if manual || self.engine.failed() {
+            if self.stopping {
+                manager.manage_finish();
+                return;
+            }
+            if let Err(e) = self.recover() {
+                diagnostic!("wadi: native recovery failed: {e:?}. Releasing manager role");
+                self.stopping = true;
+                manager.manage_finish();
+                return;
+            }
+            stable_layout = false;
+            arrange = true;
         }
         let focus = self.update_focus(qh, before, reloaded);
         if arrange {

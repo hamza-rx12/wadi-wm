@@ -520,9 +520,11 @@ class Session:
         self.key("q")
         self.key("Return")
         self.key("Escape", shift=True)
+        self.key("Escape", shift=True, ctrl=True)
         self.wm.send_signal(signal.SIGHUP)
         self.expect("configuration reloaded", offset)
-        if "action " in self.path.read_text()[offset:] or self.wm.poll() is not None:
+        trace = self.path.read_text()[offset:]
+        if "action " in trace or "native scrolling recovered" in trace or self.wm.poll() is not None:
             raise RuntimeError("Wadi accepted a shortcut during session lock")
         offset = self.dismiss(lock)
         self.expect("session unlocked", offset)
@@ -568,6 +570,15 @@ class Session:
         self.check_view([2, 3])
         self.expect("callback failed", self.key("y"))
         self.expect("Lua instruction budget exceeded", self.key("b"))
+        # The reserved native chord restores even a hidden client after a
+        # failing callback queued a close. No Lua callback handles this key.
+        self.expect("workspace=2", self.key("2", shift=True))
+        start = self.key("Escape", shift=True, ctrl=True)
+        self.expect("native scrolling recovered", start)
+        self.expect("workspace=1", start)
+        self.check_view([2, 3])
+        if self.path.read_text()[start:].count("native scrolling recovered") != 1:
+            raise RuntimeError("repeated recovery")
         offset = self.key("n")
         self.expect('starting "/dev/null/wadi-test-command"', offset)
         if "secret-sentinel" in self.path.read_text()[offset:]:

@@ -21,6 +21,19 @@ impl Default for Settings {
 pub struct Scrolling {
     desktop: Desktop,
     drag: Option<Drag>,
+    restore: Option<WindowId>,
+}
+
+impl<P: Policy> crate::wm::Engine<P> {
+    /// Discard private state, preserving every live fact. Call finish once
+    /// to publish the fresh layout. If it fails, hand off without retrying.
+    pub fn into_recovery(self, settings: Settings) -> crate::wm::Engine<Scrolling> {
+        let scrolling = Scrolling {
+            restore: self.decisions().focus(),
+            ..Scrolling::default()
+        };
+        crate::wm::Engine::from_inventory(scrolling, settings, self.into_inventory())
+    }
 }
 
 impl Scrolling {
@@ -47,8 +60,21 @@ impl Policy for Scrolling {
         for o in live.outputs() {
             self.desktop.connect(o.id);
         }
+        if let Some(o) = live.outputs().iter().find(|o| o.usable.is_some()) {
+            self.desktop.switch_output(o.id, OutputAction::Focus);
+        }
         for w in live.windows() {
-            self.desktop.open(w.id, w.parent, Placement::default());
+            if !self.desktop.open(w.id, w.parent, Placement::default()) {
+                return Err("could not restore live window");
+            }
+        }
+        let preferred = self
+            .restore
+            .take()
+            .and_then(|id| live.window(id))
+            .filter(|w| w.focusable);
+        if let Some(w) = preferred.or_else(|| live.windows().iter().rev().find(|w| w.focusable)) {
+            self.desktop.focus(w.id);
         }
         Ok(())
     }

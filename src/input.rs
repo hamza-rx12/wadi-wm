@@ -41,6 +41,14 @@ pub struct Key {
 }
 
 impl Key {
+    pub const RECOVERY: Self = Self {
+        symbol: KEY_Escape,
+        logo: true,
+        ctrl: true,
+        shift: true,
+        alt: false,
+    };
+
     pub fn parse(spec: &str) -> Result<Self, String> {
         let mut key = Self::default();
         let mut parts = spec.rsplit('+').map(str::trim);

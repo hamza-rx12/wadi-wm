@@ -31,13 +31,19 @@ struct Builder {
 }
 
 impl Builder {
-    fn unbind(&mut self, key: Key) {
+    fn unbind(&mut self, key: Key) -> Result<()> {
+        if key == Key::RECOVERY {
+            return Err(Error::runtime(
+                "Super+Ctrl+Shift+Escape is reserved for native recovery",
+            ));
+        }
         self.config.keys.remove(&key);
         self.custom.remove(&key);
+        Ok(())
     }
 
     fn bind(&mut self, key: Key, action: Function) -> Result<()> {
-        self.unbind(key);
+        self.unbind(key)?;
         if self.custom.len() + self.config.keys.len() >= 512 {
             return Err(Error::runtime("too many bindings"));
         }
@@ -306,8 +312,7 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
             let key = Key::parse(&spec).map_err(Error::runtime)?;
             lua.app_data_mut::<Builder>()
                 .ok_or_else(load_only)?
-                .unbind(key);
-            Ok(())
+                .unbind(key)
         })?,
     )?;
     Ok(())

@@ -253,9 +253,16 @@ changes update facts. Title and app ID changes update observer metadata only.
   delta. The policy invalidates the grab. The adapter ends the operation on
   a surviving seat and skips resize requests on the dead window.
 
-A rejected native batch diagnoses the error, finishes management and
-releases the manager role. Clients stay with River. Automatic recovery is
-a later milestone.
+A failed policy batch triggers one native rebuild at the management
+boundary. If rebuilding fails, Wadi finishes management and releases the
+manager role. Clients stay with River.
+
+The recovery chord uses the existing [XKB binding protocol](../protocols/river-xkb-bindings-v1.xml).
+The XML matches River 0.5.2. [XkbBinding.zig](https://codeberg.org/river/river/src/tag/v0.5.2/river/XkbBinding.zig)
+checks requested enablement before matching. Each seat installs recovery
+independently of configured keys, with the same management-only enable and
+disable requests. A live binding, enabled owner and unlocked session are
+required. Lock clears the request and removing its seat invalidates it.
 
 ## Render list order
 

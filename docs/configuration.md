@@ -257,3 +257,27 @@ default 180. Zero skips motion. Choose linear or ease_out_cubic (default).
 Translations between existing equal-sized slots on the same work area
 can animate. Workspace replacement, resize, new clients, drag and output
 changes snap. Animation uses no Lua callbacks. Hardware pacing is unverified.
+
+## Native recovery
+
+Press **Super+Ctrl+Shift+Escape** to reset window placement when the
+manager is responsive. This reserved XKB shortcut bypasses Lua bindings
+and the policy command handler. Binding or unbinding it is a load error.
+It is disabled under lock. The separate **Super+Shift+Escape** default
+and `wadi.stop()` still release the manager role.
+
+At management, recovery cancels the grab, held key, queued actions and
+pending replacement. It clears fullscreen and rebuilds workspace 1 from
+live IDs in opening order on the first usable screen. Parent hints still
+allow floating dialogs. Hidden windows return. Old workspaces, sizing
+edits and stacking history can be lost. The last accepted eligible focus
+is preferred, then the newest eligible client. With no output, clients
+remain parked until reconnect. The active configuration remains installed.
+
+A returned policy error or an invalid proposal triggers the same rebuild
+once. Failed code receives no more updates. Later lifecycle events still
+update the inventory. A failed rebuild releases Wadi's manager role without
+closing clients or ending River. Native code is trusted. A call that never
+returns, a panic, an abort or a process crash can disable Wadi. In-process
+recovery requires control to return. The private test exercises the chord
+after the Lua instruction budget interrupts a callback.

@@ -61,6 +61,10 @@ selection and editor generation remain future work.
 R09 registers [floating_rust](floating.md) in a local development example.
 The public API replay checks geometry, stacking, snapping and output loss.
 
+R10 adds [native recovery](configuration.md#native-recovery). Fault
+injection covers invalid batches and late lifecycle changes. Headless
+River checks client survival, the reserved chord and lock suppression.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with
