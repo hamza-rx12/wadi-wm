@@ -1,4 +1,5 @@
 //! Logical inventory and atomic window decisions. No display handles or wire IDs.
+pub mod descriptor;
 mod engine;
 use crate::desktop::OutputId;
 use crate::layout::{Rect, SizeHints, Slot, WindowId};

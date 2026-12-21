@@ -9,7 +9,10 @@ use mlua::{
     VmState, chunk::ChunkMode,
 };
 use std::{cell::Cell, collections::BTreeMap, path::Path};
-use wadi::{desktop::Command, layout::Direction::*};
+use wadi::{
+    desktop::Command,
+    wm::descriptor::{MAX_PRESETS, Value as Setting},
+};
 
 pub(super) struct Script {
     pub(super) lua: Lua,
@@ -160,7 +163,6 @@ fn new_vm(path: &Path) -> Result<Lua> {
 // Keep each function identity so bind() can compile a direct reference to
 // an Action and a configuration with only native actions can release its VM.
 fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()> {
-    use wadi::desktop::{OutputAction::*, WorkspaceStep};
     let mut register = |name: &str, action: Action| -> Result<()> {
         let command = action.clone();
         let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
@@ -168,106 +170,14 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         builder.builtins.push((function, action));
         Ok(())
     };
-    for (suffix, direction) in [("left", Left), ("right", Right), ("up", Up), ("down", Down)] {
-        register(&format!("focus_{suffix}"), Action::Navigate(direction))?;
-        register(
-            &format!("move_{suffix}"),
-            Action::Scroll(Command::Shift(direction)),
-        )?;
-        for (prefix, action) in [
-            ("focus_output", Focus),
-            ("move_to_output", MoveWindow),
-            ("move_workspace_to_output", MoveWorkspace),
-        ] {
-            register(
-                &format!("{prefix}_{suffix}"),
-                Action::Scroll(Command::DirectionalOutput(direction, action)),
-            )?;
-        }
+    for (name, direction) in wadi::wm::descriptor::COMMON {
+        register(name, Action::Navigate(direction))?;
+    }
+    let scrolling = wadi::desktop::scrolling_definition().map_err(Error::runtime)?;
+    for (name, command) in scrolling.actions() {
+        register(name, Action::Scroll(command))?;
     }
     for (name, action) in [
-        ("stack_left", Action::Scroll(Command::Stack)),
-        ("split_right", Action::Scroll(Command::Split)),
-        (
-            "stack_or_split_left",
-            Action::Scroll(Command::StackOrSplit(Left)),
-        ),
-        (
-            "stack_or_split_right",
-            Action::Scroll(Command::StackOrSplit(Right)),
-        ),
-        (
-            "focus_next_output",
-            Action::Scroll(Command::NextOutput(Focus)),
-        ),
-        (
-            "move_to_next_output",
-            Action::Scroll(Command::NextOutput(MoveWindow)),
-        ),
-        (
-            "move_workspace_to_next_output",
-            Action::Scroll(Command::NextOutput(MoveWorkspace)),
-        ),
-        (
-            "next_workspace",
-            Action::Scroll(Command::CycleWorkspace { forward: true }),
-        ),
-        (
-            "previous_workspace",
-            Action::Scroll(Command::CycleWorkspace { forward: false }),
-        ),
-        (
-            "workspace_up",
-            Action::Scroll(Command::StepWorkspace {
-                step: WorkspaceStep::Up,
-                carry: false,
-            }),
-        ),
-        (
-            "workspace_down",
-            Action::Scroll(Command::StepWorkspace {
-                step: WorkspaceStep::Down,
-                carry: false,
-            }),
-        ),
-        (
-            "move_to_workspace_up",
-            Action::Scroll(Command::StepWorkspace {
-                step: WorkspaceStep::Up,
-                carry: true,
-            }),
-        ),
-        (
-            "move_to_workspace_down",
-            Action::Scroll(Command::StepWorkspace {
-                step: WorkspaceStep::Down,
-                carry: true,
-            }),
-        ),
-        (
-            "widen",
-            Action::Scroll(Command::Resize(Axis::Horizontal, 64)),
-        ),
-        (
-            "narrow",
-            Action::Scroll(Command::Resize(Axis::Horizontal, -64)),
-        ),
-        (
-            "next_column_width",
-            Action::Scroll(Command::CycleWidth { forward: true }),
-        ),
-        (
-            "previous_column_width",
-            Action::Scroll(Command::CycleWidth { forward: false }),
-        ),
-        ("grow", Action::Scroll(Command::Resize(Axis::Vertical, 64))),
-        (
-            "shrink",
-            Action::Scroll(Command::Resize(Axis::Vertical, -64)),
-        ),
-        ("reset_size", Action::Scroll(Command::ResetSize)),
-        ("toggle_floating", Action::Scroll(Command::ToggleFloating)),
-        ("switch_layer", Action::Scroll(Command::SwitchLayer)),
         ("toggle_fullscreen", Action::Fullscreen),
         ("close_window", Action::Close),
         ("stop", Action::Stop),
@@ -424,7 +334,7 @@ fn column_widths(value: Value) -> Result<Vec<u16>> {
         return Err(invalid());
     };
     let len = table.raw_len();
-    if !(1..=64).contains(&len) {
+    if !(1..=MAX_PRESETS).contains(&len) {
         return Err(invalid());
     }
     // Lua's length operator can skip holes. Check all keys and use zero
@@ -443,55 +353,53 @@ fn column_widths(value: Value) -> Result<Vec<u16>> {
     if widths.contains(&0) {
         return Err(invalid());
     }
-    if !widths.is_sorted_by(|a, b| a < b) {
-        return Err(Error::runtime(
-            "layout.column_widths must increase strictly after rounding to thousandths",
-        ));
-    }
     Ok(widths)
 }
 
 fn layout(config: &mut Config, table: Table) -> Result<()> {
-    let mut options = config.layout;
-    let mut presets = None;
-    let mut width_set = false;
+    let mut fields = Vec::new();
+    let mut border = config.layout.border;
     for pair in table.pairs::<String, Value>() {
-        let (name, value) = pair?;
-        let pixels = |max| match value {
-            Value::Integer(n) if (0..=max).contains(&n) => Ok(n as i32),
-            _ => Err(Error::runtime(format!(
-                "layout.{name} must be an integer in 0..={max}"
-            ))),
-        };
-        match name.as_str() {
-            "gaps" => options.gap = pixels(4096)?,
-            "margin" => options.margin = pixels(4096)?,
-            "border" => options.border = pixels(256)?,
-            "column_widths" => presets = Some(column_widths(value)?),
-            "center_focused_column" => match value {
-                Value::Boolean(enabled) => options.center = enabled,
+        let (mut name, value) = pair?;
+        let field = match name.as_str() {
+            "border" => {
+                match value {
+                    Value::Integer(n) if (0..=256).contains(&n) => border = n as i32,
+                    _ => {
+                        return Err(Error::runtime(
+                            "layout.border must be an integer in 0..=256",
+                        ));
+                    }
+                }
+                continue;
+            }
+            "column_widths" => Setting::Ratios(column_widths(value)?),
+            "default_column_width" | "column_width_px" => {
+                let width = size(&name, value)?;
+                name = "default_column_width".into();
+                Setting::Size(width)
+            }
+            "gaps" | "margin" | "center_focused_column" => match value {
+                Value::Boolean(b) => Setting::Boolean(b),
+                Value::Integer(n) => Setting::Integer(n),
                 _ => {
-                    return Err(Error::runtime(
-                        "layout.center_focused_column must be boolean",
-                    ));
+                    return Err(Error::runtime(format!(
+                        "scrolling.{name} expected an integer or boolean"
+                    )));
                 }
             },
-            "default_column_width" | "column_width_px" => {
-                if width_set {
-                    return Err(Error::runtime(
-                        "choose either default_column_width or column_width_px",
-                    ));
-                }
-                width_set = true;
-                options.width = size(&name, value)?;
+            _ => {
+                return Err(Error::runtime(format!(
+                    "scrolling.{name} unknown layout option"
+                )));
             }
-            _ => return Err(Error::runtime(format!("unknown layout option {name:?}"))),
-        }
+        };
+        fields.push((name, field));
     }
-    config.layout = options;
-    if let Some(widths) = presets {
-        config.column_widths = widths;
-    }
+    let settings = config.scrolling().edited(&fields).map_err(Error::runtime)?;
+    config.layout = settings.layout;
+    config.layout.border = border;
+    config.column_widths = settings.column_widths;
     Ok(())
 }
 

@@ -54,6 +54,10 @@ Tests cover overlapping placements, explicit hiding, clipped clients and
 policy-free redraws. [Measured engine overhead](performance.md#r07-engine-comparison)
 remains relevant for large layouts. Physical latency and power remain open.
 
+R08 adds [local policy definitions](architecture.md#local-policy-definitions).
+The loader uses scrolling metadata and keeps existing Lua names. Policy
+selection and editor generation remain future work.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with

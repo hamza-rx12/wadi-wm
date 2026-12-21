@@ -2,8 +2,10 @@
 use crate::layout::{Direction, Options, Rect, Size, SizeHints, Slot, WindowId, Workspace};
 use std::collections::BTreeMap;
 mod actions;
+mod descriptor;
 mod drag;
 pub use actions::{Axis, Command};
+pub use descriptor::scrolling_definition;
 pub use drag::{Drag, DragKind, Edges};
 mod output;
 mod scrolling;

@@ -93,7 +93,9 @@ pub(super) fn workspace_number(value: Value) -> Result<u32> {
 pub(super) fn size(field: &str, value: Value) -> Result<Size> {
     if field.ends_with("_px") {
         return match value {
-            Value::Integer(n) if (1..=65535).contains(&n) => Ok(Size::Pixels(n as i32)),
+            Value::Integer(n) if (1..=i64::from(wadi::wm::descriptor::MAX_PIXELS)).contains(&n) => {
+                Ok(Size::Pixels(n as i32))
+            }
             _ => Err(Error::runtime(format!(
                 "{field} must be an integer in 1..=65535"
             ))),
@@ -108,8 +110,5 @@ pub(super) fn ratio(field: &str, value: Value) -> Result<u16> {
         Value::Number(n) => n,
         _ => 0.0,
     };
-    if !(0.001..=1.0).contains(&ratio) {
-        return Err(Error::runtime(format!("{field} must be in 0.001..=1")));
-    }
-    Ok((ratio * 1000.0).round() as u16)
+    wadi::wm::descriptor::ratio(ratio).map_err(|e| Error::runtime(format!("{field} {e}")))
 }

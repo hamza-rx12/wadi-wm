@@ -206,3 +206,24 @@ quarantines that policy. Lifecycle input still updates the inventory.
 without preserving private groups. Automatic replacement remains planned.
 Run `cargo test --locked --test engine` to see 100 redraws and 100
 unchanged output reports add zero updates or proposals.
+
+## Local policy definitions
+
+[Definition](../src/wm/descriptor.rs) validates schema version 1 and a
+stable lowercase ASCII ID beginning with a letter. Later characters may
+also be digits and underscores. Use `lookup` on a local list of schemas.
+It rejects duplicate IDs. No constructor, display or VM runs at lookup.
+Descriptions, ranges, choices, nested groups and defaults are available
+from the same immutable schema. Child fields supply group defaults.
+The host owns identity, appearance and the effective border extent.
+
+[Scrolling](../src/desktop/descriptor.rs) supplies the named commands used
+to register direct Lua bindings. The loader translates legacy pixel and
+ratio width aliases into a single size. Ratios use integer thousandths.
+Argument-taking calls such as `workspace(n)` still construct typed commands
+in their existing Lua adapters. The catalog lists the directly bindable
+commands. Navigation is common. Stack, split and width cycling belong to
+scrolling. Resolve names when preparing bindings. Omit unsupported
+inherited defaults and reject unsupported explicit requests.
+`cargo test --locked --test descriptors` drops the catalog before dispatching
+a native command. The engine receives only its typed value.

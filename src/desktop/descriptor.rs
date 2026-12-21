@@ -1,0 +1,141 @@
+use super::{Axis, Command, OutputAction::*, Settings, WorkspaceStep};
+use crate::{
+    layout::Direction::*,
+    wm::descriptor::{Definition, Field, Kind, Value},
+};
+
+fn fields() -> Vec<Field> {
+    let defaults = Settings::default();
+    let layout = defaults.layout;
+    let pixels = |name, description, value| Field {
+        name,
+        description,
+        kind: Kind::Integer { min: 0, max: 4096 },
+        default: Value::Integer(i64::from(value)),
+    };
+    vec![
+        pixels("gaps", "Space between tiles in logical pixels", layout.gap),
+        pixels(
+            "margin",
+            "Space around the strip in logical pixels",
+            layout.margin,
+        ),
+        Field {
+            name: "center_focused_column",
+            description: "Center the selected column",
+            kind: Kind::Boolean,
+            default: Value::Boolean(layout.center),
+        },
+        Field {
+            name: "default_column_width",
+            description: "Initial column width in pixels or thousandths",
+            kind: Kind::Size,
+            default: Value::Size(layout.width),
+        },
+        Field {
+            name: "column_widths",
+            description: "Ordered width presets in thousandths",
+            kind: Kind::Ratios,
+            default: Value::Ratios(defaults.column_widths),
+        },
+    ]
+}
+
+pub fn scrolling_definition() -> Result<Definition<Command>, String> {
+    let mut commands = Vec::new();
+    let mut add = |name: &str, action| commands.push((name.to_owned(), action));
+    for (suffix, direction) in [("left", Left), ("right", Right), ("up", Up), ("down", Down)] {
+        add(&format!("move_{suffix}"), Command::Shift(direction));
+        for (prefix, action) in [
+            ("focus_output", Focus),
+            ("move_to_output", MoveWindow),
+            ("move_workspace_to_output", MoveWorkspace),
+        ] {
+            add(
+                &format!("{prefix}_{suffix}"),
+                Command::DirectionalOutput(direction, action),
+            );
+        }
+    }
+    for (name, action) in [
+        ("stack_left", Command::Stack),
+        ("split_right", Command::Split),
+        ("stack_or_split_left", Command::StackOrSplit(Left)),
+        ("stack_or_split_right", Command::StackOrSplit(Right)),
+        ("focus_next_output", Command::NextOutput(Focus)),
+        ("move_to_next_output", Command::NextOutput(MoveWindow)),
+        (
+            "move_workspace_to_next_output",
+            Command::NextOutput(MoveWorkspace),
+        ),
+        ("next_workspace", Command::CycleWorkspace { forward: true }),
+        (
+            "previous_workspace",
+            Command::CycleWorkspace { forward: false },
+        ),
+        (
+            "workspace_up",
+            Command::StepWorkspace {
+                step: WorkspaceStep::Up,
+                carry: false,
+            },
+        ),
+        (
+            "workspace_down",
+            Command::StepWorkspace {
+                step: WorkspaceStep::Down,
+                carry: false,
+            },
+        ),
+        (
+            "move_to_workspace_up",
+            Command::StepWorkspace {
+                step: WorkspaceStep::Up,
+                carry: true,
+            },
+        ),
+        (
+            "move_to_workspace_down",
+            Command::StepWorkspace {
+                step: WorkspaceStep::Down,
+                carry: true,
+            },
+        ),
+        ("widen", Command::Resize(Axis::Horizontal, 64)),
+        ("narrow", Command::Resize(Axis::Horizontal, -64)),
+        ("next_column_width", Command::CycleWidth { forward: true }),
+        (
+            "previous_column_width",
+            Command::CycleWidth { forward: false },
+        ),
+        ("grow", Command::Resize(Axis::Vertical, 64)),
+        ("shrink", Command::Resize(Axis::Vertical, -64)),
+        ("reset_size", Command::ResetSize),
+        ("toggle_floating", Command::ToggleFloating),
+        ("switch_layer", Command::SwitchLayer),
+    ] {
+        add(name, action);
+    }
+    Definition::new("scrolling", 1, fields(), commands)
+}
+
+impl Settings {
+    /// Apply a partial edit. The legacy Lua width aliases map to one size.
+    pub fn edited(&self, input: &[(String, Value)]) -> Result<Self, String> {
+        let mut result = self.clone();
+        for (name, value) in crate::wm::descriptor::validate("scrolling", &fields(), input)? {
+            if !input.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            match (name.as_str(), value) {
+                ("gaps", Value::Integer(n)) => result.layout.gap = n as i32,
+                ("margin", Value::Integer(n)) => result.layout.margin = n as i32,
+                ("center_focused_column", Value::Boolean(b)) => result.layout.center = b,
+                ("default_column_width", Value::Size(size)) => result.layout.width = size,
+                ("column_widths", Value::Ratios(ratios)) => result.column_widths = ratios,
+                _ => return Err(format!("scrolling.{name} unsupported field")),
+            }
+        }
+        Ok(result)
+    }
+}
