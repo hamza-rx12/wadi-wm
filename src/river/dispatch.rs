@@ -49,6 +49,9 @@ impl Dispatch<Manager, ()> for State {
             RenderStart => state.render(manager),
             SessionLocked => {
                 state.locked = true;
+                if let Some(marker) = &state.lock_marker {
+                    marker.record(true);
+                }
                 if state.trace {
                     diagnostic!("session locked");
                 }
@@ -58,6 +61,9 @@ impl Dispatch<Manager, ()> for State {
             }
             SessionUnlocked => {
                 state.locked = false;
+                if let Some(marker) = &state.lock_marker {
+                    marker.record(false);
+                }
                 if state.trace {
                     diagnostic!("session unlocked");
                 }

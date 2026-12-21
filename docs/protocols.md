@@ -121,6 +121,44 @@ implementation. That is neither a frame clock nor a guaranteed client deadline.
   affected windows until a valid work area returns. Device and keymap setup
   have separate input-management, libinput-config and xkb-config protocols.
 
+## Replacing the manager
+
+River keeps client windows alive across a handoff. The new manager receives
+fresh objects and Wadi rebuilds its workspaces from the announcements and
+placement rules. Use a configuration reload to keep the current layout.
+
+Two details of River 0.5.2 matter during recovery.
+
+- The [session lock event](../protocols/river-window-management-v1.xml#L242)
+  is specified for the first manage sequence if the session is locked.
+  [WindowManager.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/WindowManager.zig)
+  can update the last reported state while there is no manager to receive
+  the event. A trace of a replacement during a lock showed only the later
+  unlock. Wadi records each observed lock as an empty directory in the
+  user's private [XDG runtime directory](https://specifications.freedesktop.org/basedir/latest/).
+  The Wayland socket's device and inode distinguish nested sessions even
+  if the display name is reused. A replacement finding the marker starts
+  with bindings and focus requests disabled. Only `session_unlocked`
+  clears the marker. This costs a check on startup and a filesystem
+  operation on each transition, with no idle timer.
+- [Window.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/Window.zig)
+  resends the app ID, title and size hints on a fresh object. It only
+  sends a parent if the remembered relation changed. In a trace with
+  an open xdg-shell dialog, the first manager saw `parent` and the second
+  did not. Wadi follows the [parent event contract](../protocols/river-window-management-v1.xml#L532).
+  Inferring parentage from a shared app ID could target the wrong window.
+  Use Super+Shift+Space to float the dialog or a matching [placement
+  rule](configuration.md) if its metadata distinguishes it.
+
+**Limits of lock recovery.** Keep Wadi running while locked. The marker
+only records locks that reached Wadi. It cannot detect a lock that began
+while Wadi was absent. An unnamed socket, an unavailable private runtime
+directory or a failed write can prevent recovery. Wadi diagnoses these
+conditions and still honors live lock events. An unlock while Wadi was
+absent can leave a stale marker. A fresh lock and unlock via the session's
+locker with Wadi running restores input. River and the locker remain
+responsible for protecting the session.
+
 ## Browser windows and popups
 
 The web API name does not identify the Wayland role. In the

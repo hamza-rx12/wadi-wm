@@ -1,5 +1,6 @@
 mod actions;
 mod dispatch;
+mod lock;
 mod pointer;
 mod protocol;
 mod runtime;
@@ -66,6 +67,7 @@ struct State {
     trace_motion_start: Option<Instant>,
     timing: KeyTiming,
     locked: bool,
+    lock_marker: Option<lock::LockMarker>,
     stopping: bool,
     result: Option<Result<(), &'static str>>,
     trace: bool,
@@ -430,9 +432,18 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let (globals, mut queue) = discover(false)?;
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 3..=6, ())?;
+    let lock_marker = match lock::LockMarker::new(&queue) {
+        Ok(marker) => Some(marker),
+        Err(e) => {
+            diagnostic!("wadi: cannot remember a session lock across restarts: {e}");
+            None
+        }
+    };
     let trace = std::env::var_os("WADI_TRACE");
     let mut state = State {
         config,
+        locked: lock_marker.as_ref().is_some_and(lock::LockMarker::present),
+        lock_marker,
         xkb: globals.bind(&qh, 1..=3, ()).ok(),
         layer: globals.bind(&qh, 1..=1, ()).ok(),
         trace: trace.as_deref().is_some_and(|value| value == "1"),
@@ -443,6 +454,9 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
         },
         ..State::default()
     };
+    if state.locked {
+        diagnostic!("wadi: prior session lock recorded, waiting for River to report unlock");
+    }
     if state.xkb.is_none() {
         diagnostic!("wadi: river_xkb_bindings_v1 missing, keyboard shortcuts unavailable");
     }

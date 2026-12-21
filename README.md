@@ -16,6 +16,10 @@ River 0.5.2 sessions. Use a disposable session while hardware, suspend and
 long-running application tests remain open. See [known issues](docs/roadmap.md)
 and [stress results](docs/testing.md).
 
+Use reload for configuration changes and keep the manager running while
+locked. River 0.5.2 can omit an initial lock notification during
+[manager replacement](docs/protocols.md#replacing-the-manager).
+
 ## Build and check
 
 Use stable Rust, a C compiler and the libxkbcommon development files on

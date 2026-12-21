@@ -424,9 +424,46 @@ class Session:
         self.check_view([1, 2])
         print("workspace and output transfers passed")
 
-    def handoff(self):
+    def locked_restart(self):
+        # Keep one window hidden and the other fullscreen when Wadi dies.
+        self.expect("workspace=2", self.key("2", shift=True))
+        self.check_view([2])
+        self.expect("action Fullscreen", self.key("f"))
+        wait_for(lambda: self.widths()[1] > 1000, "fullscreen before lock")
+        locker, offset = self.shell("lock")
+        self.expect("session locked", offset)
+        self.wm.kill()
+        if self.wm.wait(timeout=3) != -signal.SIGKILL:
+            raise RuntimeError("manager exited before the crash test")
+
+        start = self.offset()
+        self.wm = self.start(WADI, WAYLAND_DEBUG="client")
+        self.expect("prior session lock recorded", start)
+        self.expect(".get_xkb_binding(", start)
+        self.expect("place WindowId(2)", start)
+        self.key("h")
+        self.wm.send_signal(signal.SIGHUP)
+        self.expect("configuration reloaded", start)
+        offset = self.dismiss(locker)
+        self.expect("session unlocked", offset)
+        self.expect(".enable()", offset)
+        trace = self.path.read_text()[start:].split("session unlocked", 1)[0]
+        if any(op in trace for op in (".enable()", ".focus_window(", "action ")):
+            raise RuntimeError("manager activated input before unlock")
+        wait_for(
+            lambda: all(600 <= w <= 621 for w in self.widths()[1:]),
+            "both tiles after manager replacement",
+        )
+        self.check_view([2, 3])
+        self.expect("focus=Some(WindowId(1))", self.key("h"))
+        self.expect("focus=Some(WindowId(2))", self.key("l"))
+        print("locked restart, shortcut suppression and recovery of both tiles passed")
+
+    def handoff(self, test_lock):
         self.expect("windows=2", self.key("q"))
         self.check_view([2, 3])
+        if test_lock:
+            self.locked_restart()
         self.key("Escape", shift=True)
         if self.wm.wait(timeout=3) != 0:
             raise RuntimeError("unclean shutdown")
@@ -753,6 +790,14 @@ class Session:
         self.expect("focus=Some(WindowId(1))", self.key("1"))
         print("coalesced configures, fallback frames and recovery passed")
 
+    def widths(self, *args):
+        _, dimensions, _, pixels = self.capture("-s", "1", *args).split(b"\n", 3)
+        width, height = map(int, dimensions.split())
+        stride = width * 3
+        start = (height // 2) * stride
+        row = pixels[start : start + stride]
+        return [row.count(bytes.fromhex(c)) for c in self.colors]
+
     def output_loss(self):
         def randr(*args):
             return subprocess.check_output(
@@ -763,19 +808,11 @@ class Session:
         offset = self.key("f")
         self.expect("action Fullscreen", offset)
 
-        def widths(*args):
-            _, dimensions, _, pixels = self.capture("-s", "1", *args).split(b"\n", 3)
-            width, height = map(int, dimensions.split())
-            stride = width * 3
-            start = (height // 2) * stride
-            row = pixels[start : start + stride]
-            return [row.count(bytes.fromhex(c)) for c in self.colors]
-
-        wait_for(lambda: max(widths()) > 1000, "fullscreen")
+        wait_for(lambda: max(self.widths()) > 1000, "fullscreen")
         [(active, color)] = [
             (o["name"], i)
             for o in outputs
-            for i, count in enumerate(widths("-o", o["name"]))
+            for i, count in enumerate(self.widths("-o", o["name"]))
             if count > 1000
         ]
         offset = self.offset()
@@ -785,7 +822,7 @@ class Session:
         # The old output may still exist inside River while disabled. Check
         # the actual scene, since the WM's own position cache can look right.
         wait_for(
-            lambda: all(600 <= w <= 621 for w in widths()[1:]),
+            lambda: all(600 <= w <= 621 for w in self.widths()[1:]),
             "both half-width terminals on the remaining output",
         )
         offset = self.offset()
@@ -808,7 +845,7 @@ class Session:
                 "placement escaped the reconnected negative-origin output"
             )
         wait_for(
-            lambda: 200 <= widths("-o", active)[color] <= 225,
+            lambda: 200 <= self.widths("-o", active)[color] <= 225,
             "restored tile on the rotated output",
         )
         print("fullscreen output loss, reconnect, scale and rotation passed")
@@ -967,7 +1004,7 @@ class Session:
             self.stacks_and_floats()
             self.fullscreen()
             self.workspaces()
-            self.handoff()
+            self.handoff(options.shell)
             if options.shell:
                 self.panel_and_lock()
             self.lua_reload()

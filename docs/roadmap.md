@@ -38,8 +38,10 @@ without restarting the desktop.
    errors at GTK shutdown.
 2. **Verify on hardware.** In a disposable session, try a physical keyboard,
    mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume,
-   repeated monitor power cycles and recovery after replacing Wadi. Confirm
-   that no windows become inaccessible. Reconnected monitors get new logical
+   repeated monitor power cycles and recovery after replacing Wadi. The
+   headless tests exercise abrupt replacement under a lock. Review the
+   [limits on recovering locks and dialog parents](protocols.md#replacing-the-manager).
+   Confirm that no windows become inaccessible. Reconnected monitors get new logical
    identities. Workspace placement is in memory for the current process.
 3. **Establish a longer baseline.** Compare idle and active samples over a
    full working day, including memory, descriptors, CPU, battery use and

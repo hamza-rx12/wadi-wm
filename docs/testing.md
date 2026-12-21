@@ -113,6 +113,15 @@ during the lock, including across a reload. Focus and bindings must recover
 after unlock. The client uses black buffers with a test-controlled unlock.
 It cannot protect a desktop. All fixtures require an explicit private socket.
 
+With `--shell`, the harness also hides one terminal on another workspace,
+makes the other fullscreen, locks the private session and kills only the
+Wadi process. It starts a replacement while still locked and checks the
+Wayland trace across a reload. Binding creation must occur without enabling
+bindings or requesting window focus. After unlock, both terminal colors
+must fill a half-width tile and navigation must work in both directions.
+A subsequent graceful handoff verifies unlock also cleared the
+[restart marker](protocols.md#replacing-the-manager).
+
 The xdg-shell fixture creates a 320×240 parent and a 1000×600 dialog on an
 empty workspace. The harness compares exact pixel rectangles for centering,
 clipping and a client-driven shrink to 380×180 without another size proposal.
