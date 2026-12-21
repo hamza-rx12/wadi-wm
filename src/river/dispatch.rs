@@ -77,8 +77,6 @@ impl Dispatch<Manager, ()> for State {
                     let node = id.get_node(qh, ());
                     state.windows.insert(key, super::Window::new(id, node));
                     state.new_windows.push(wm::Window::new(key));
-                    // River appends the new node to the top of its render list.
-                    state.raised = None;
                 }
             }
             Output { id } => {

@@ -41,9 +41,9 @@ Read the [protocol](https://isaacfreund.com/docs/wayland/river-window-management
 
 ```text
 River → objects, changes, input → manage_start
-Wadi  → focus, bindings, proposals, fullscreen → manage_finish
+Wadi  → focus, bindings, proposals, fullscreen, order → manage_finish
 River → configure clients, wait, send available dimensions → render_start
-Wadi  → position, order, borders, visibility, clips → render_finish
+Wadi  → position, borders, visibility, clips → render_finish
                        ↖ another render can occur without a manage
 ```
 
@@ -256,3 +256,14 @@ changes update facts. Title and app ID changes update observer metadata only.
 A rejected native batch diagnoses the error, finishes management and
 releases the manager role. Clients stay with River. Automatic recovery is
 a later milestone.
+
+## Render list order
+
+The [node XML](../protocols/river-window-management-v1.xml) leaves initial
+order undefined and allows `place_top` during management. In River 0.5.2,
+[Window.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/Window.zig)
+appends newly announced nodes and removes closing ones.
+[WmNode](https://codeberg.org/river/river/src/tag/v0.5.2/river/WmNode.zig)
+implements `place_top` by removing and appending a node. Wadi establishes
+the requested order even if the initial insertion order changes. A seat
+focus request alone has no role in this calculation.

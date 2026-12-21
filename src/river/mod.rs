@@ -4,6 +4,7 @@ mod lock;
 mod pointer;
 mod protocol;
 mod runtime;
+mod scene;
 mod seat;
 mod window;
 
@@ -18,7 +19,7 @@ use std::collections::{BTreeMap, VecDeque};
 use wadi::{
     desktop::{Command, OutputId, Placement, Scrolling},
     layout::{Rect, SizeHints, WindowId},
-    wm::{self, Change, Engine, Event, Target},
+    wm::{self, Change, Engine, Event},
 };
 use window::Window;
 
@@ -45,7 +46,7 @@ struct State {
     output_serial: u64,
     default_output: Option<OutputId>,
     fullscreen: Option<WindowId>,
-    raised: Option<WindowId>,
+    scene: scene::Scene,
     keyboard_focus: Option<WindowId>,
     xkb: Option<RiverXkbBindingsV1>,
     layer: Option<RiverLayerShellV1>,
@@ -142,6 +143,9 @@ impl Output {
 
 impl State {
     fn input(&mut self, event: Event<Command, Placement>) {
+        if self.trace {
+            diagnostic!("engine input");
+        }
         if let Err(e) = self.engine.push(event) {
             diagnostic!("wadi: policy input failed: {e:?}");
             self.stopping = true;
@@ -151,7 +155,13 @@ impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.manage_requested = false;
         let motion_frame = self.motion_frame.take();
-        let before = self.engine.policy().selected();
+        // A close or unplug may already have moved the selection. Preserve
+        // that baseline for nonexclusive layers until actions are applied.
+        let before = if self.engine.dirty() {
+            self.engine.policy().selected()
+        } else {
+            self.engine.decisions().focus()
+        };
         // Position, dimensions and reservations may all arrive together.
         for i in 0..self.outputs.len() {
             if std::mem::take(&mut self.outputs[i].changed) {
@@ -178,6 +188,9 @@ impl State {
         // Finish the old batch before replacing callback indices and bindings.
         let reloaded = self.replace_config();
         let arrange = self.engine.dirty() || self.refresh;
+        if self.trace && self.engine.dirty() {
+            diagnostic!("policy proposal");
+        }
         if let Err(e) = self.engine.finish() {
             // Keep the last submitted scene and honor the protocol finish.
             diagnostic!("wadi: policy batch failed: {e:?}. Releasing manager role");
@@ -303,24 +316,18 @@ impl State {
             .iter()
             .find(|o| Some(o.key) == decisions.active())
             .map(|o| &o.proxy);
-        for &target in decisions.targets() {
-            if let Target::Placed(_, slot) = target
-                && let Some(window) = self.windows.get_mut(&slot.id)
-            {
-                window.next = Some(slot);
-            }
-        }
         let animation = (stable_layout && self.config.animation.enabled)
             .then(|| (Instant::now(), self.config.animation));
-        for (id, window) in &mut self.windows {
-            let output = fullscreen_output.filter(|_| self.fullscreen == Some(*id));
-            window.arrange(output, animation, self.trace);
-        }
-        if focus != self.raised {
-            if let Some(window) = focus.and_then(|id| self.windows.get(&id)) {
+        let raises = self.scene.apply(decisions, |id, slot| {
+            if let Some(window) = self.windows.get_mut(&id) {
+                let output = fullscreen_output.filter(|_| self.fullscreen == Some(id));
+                window.arrange(slot, output, animation, self.trace);
+            }
+        });
+        for id in raises {
+            if let Some(window) = self.windows.get(id) {
                 window.raise();
             }
-            self.raised = focus;
         }
         self.refresh = false;
     }

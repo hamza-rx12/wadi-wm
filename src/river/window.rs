@@ -15,7 +15,6 @@ pub(super) struct Window {
     node: RiverNodeV1,
     pub actual: Option<(i32, i32)>,
     pub slot: Option<Slot>,
-    pub next: Option<Slot>,
     pub motion: Option<Motion>,
     proposed: Option<(i32, i32)>,
     presented: Option<Frame>,
@@ -33,7 +32,6 @@ impl Window {
             node,
             actual: None,
             slot: None,
-            next: None,
             motion: None,
             proposed: None,
             presented: None,
@@ -48,7 +46,7 @@ impl Window {
         self.node.place_top();
     }
 
-    fn set_fullscreen(&mut self, output: Option<&RiverOutputV1>) {
+    fn set_fullscreen(&mut self, target: Option<Slot>, output: Option<&RiverOutputV1>) {
         if self.fullscreen.as_ref() == output {
             return;
         }
@@ -65,7 +63,7 @@ impl Window {
             // live window and is harmless after a physical unplug too.
             self.proxy.exit_fullscreen();
             self.proxy.inform_not_fullscreen();
-            if let Some(slot) = self.next.or(self.slot) {
+            if let Some(slot) = target.or(self.slot) {
                 self.proxy.propose_dimensions(slot.width, slot.height);
                 self.proposed = Some((slot.width, slot.height));
                 let pos = slot
@@ -80,6 +78,7 @@ impl Window {
 
     pub fn arrange(
         &mut self,
+        target: Option<Slot>,
         output: Option<&RiverOutputV1>,
         animation: Option<(Instant, Animation)>,
         trace: bool,
@@ -89,8 +88,8 @@ impl Window {
             self.proxy.use_ssd();
         }
         let previous_fullscreen = self.fullscreen.is_some();
-        self.set_fullscreen(output);
-        let Some(slot) = self.next.take() else {
+        self.set_fullscreen(target, output);
+        let Some(slot) = target else {
             // A window can open while outputs are disconnected, or become
             // hidden in its first batch. River still needs an initial proposal
             // before it will send the client's first configure.

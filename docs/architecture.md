@@ -26,6 +26,7 @@ Try `cargo test --doc` to step through a three-column layout.
 | [src/river/protocol.rs](../src/river/protocol.rs) and [dispatch.rs](../src/river/dispatch.rs) | Generate bindings from [XML](../protocols/) and collect server events |
 | [src/river/mod.rs](../src/river/mod.rs) | Coordinate management, rendering, timing and teardown |
 | [actions.rs](../src/river/actions.rs), [seat.rs](../src/river/seat.rs) and [pointer.rs](../src/river/pointer.rs) | Execute commands, synchronize bindings and control pointer operations |
+| [src/river/scene.rs](../src/river/scene.rs) | Apply validated targets and compare bottom-to-top order with the last submission |
 | [src/river/window.rs](../src/river/window.rs) | Compare proposals and frames with requests already sent for each window |
 | [src/river/runtime.rs](../src/river/runtime.rs) | Poll Wayland and signals, launch programs, reap children and reload configuration |
 
@@ -40,7 +41,7 @@ contains the private compositor harness and dev-only Wayland clients.
 | Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. The engine inventory stores content bounds and live logical IDs. |
 | Where should the window belong? | The engine's single scrolling `Desktop` groups each ID in exactly one workspace and layer. It keeps a selection even with no attached output. |
 | Which window can receive keys? | Each seat remembers its focus request. Layer focus and session lock can interrupt it. Seats currently share the desktop selection. |
-| Which size and position does the layout want? | A layout pass streams a `Slot` for each row and float on visible workspaces. A window consumes its `next` slot and retains the target in `slot`. |
+| Which size and position does the layout want? | The engine accepts one target per ID. A window caches its placed `slot` for presentation. Explicit hiding clears it. |
 | What should be visible now? | `Motion` samples the target at render time. `Slot::frame` reconciles that sample with actual client content and the output. |
 | What has already been requested? | Each adapter window caches its last proposal, visibility, border and frame. The frame cache proves only that Wadi queued requests. River owns physical presentation. |
 
@@ -68,6 +69,7 @@ manage_start
   apply ordered actions and pointer operations
   install a validated replacement configuration if one is pending
   finish one policy batch, validate targets, synchronize focus and bindings
+  apply targets, propose changed sizes and submit stacking changes
   queue manage_finish
 River configures clients as needed and reports actual dimensions
 render_start
@@ -88,6 +90,26 @@ A focus move within the visible pair keeps the offset. Moving again reveals
 the next column to the left. If all three tiles retain their sizes, Wadi can
 change visibility and positions without making new size proposals. See
 [decision 3](decisions/0003-presentation.md) for the optional motion path.
+
+## Presenting decisions
+
+A complete proposal in live ID order can exchange its buffer with the
+accepted targets after validation. Partial and reordered batches first
+merge into scratch storage. Both paths check the same geometry, focus and
+stack invariants. No proposal is needed to sample a frame.
+
+The adapter applies every target, including hidden IDs. A placed slot may
+still have no visible intersection. Its proposed size survives clipping
+and its motion can bring it back into view. A client size report updates
+`actual` and can invalidate the frame without changing the desired slot.
+For an interrupted drag, sample the previous motion at the last submitted
+frame time so the grab starts where the window was drawn.
+
+The scene caches submitted order separately from keyboard focus. Keep the
+longest bottom prefix whose IDs are still in relative order, then raise
+the remaining nodes in order. With no known order, raising all except the
+bottom node suffices. Removing nodes alone preserves survivor order.
+The adapter never sends a raise for an ID absent from the accepted stack.
 
 ## Lua and the event loop
 

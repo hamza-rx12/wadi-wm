@@ -93,6 +93,14 @@ class Session:
     def expect(self, line, start=0):
         wait_for(lambda: line in self.path.read_text()[start:], line)
 
+    def check_policy(self, start, count=0):
+        trace = self.path.read_text()[start:]
+        if (
+            trace.count("engine input") != count
+            or trace.count("policy proposal") != count
+        ):
+            raise RuntimeError(f"expected {count} inputs and proposals: {trace}")
+
     def key(self, name, shift=False, *, ctrl=False, alt=False):
         offset = self.offset()
         mods = ["-M", "logo"]
@@ -345,7 +353,14 @@ class Session:
             w.animation {enabled = true, duration = 180, easing = "ease_out_cubic"}
             w.layout {center_focused_column = true}
         """)
-        self.expect("configuration reloaded", self.key("r", shift=True))
+        start = self.key("r", shift=True)
+        self.expect("configuration reloaded", start)
+        wait_for(
+            lambda: "render finished" in self.path.read_text()[start:].split(
+                "configuration reloaded", 1
+            )[1],
+            "first render after motion reload",
+        )
         offset = self.key("h")
         wait_for(
             lambda: self.path.read_text()[offset:].count("motion frame") >= 3,
@@ -359,6 +374,7 @@ class Session:
             or "motion settled" in self.path.read_text()[offset:reverse]
         ):
             raise RuntimeError("unexpected resize or no interrupted animation")
+        self.check_policy(offset, 2)  # Only the two navigation keys.
         frames = re.findall(r"motion frame (\d+)us", trace)
         print("interrupted motion samples in microseconds", frames)
         offset = self.offset()
@@ -461,8 +477,14 @@ class Session:
             self.expect("action Navigate", start)
             self.expect(f"focus=Some(WindowId({target}))", start)
             trace = self.path.read_text()[start:]
-            if trace.count(".focus_window(") != requests:
-                raise RuntimeError(f"unexpected focus requests after {key}: {trace}")
+            if (
+                trace.count(".focus_window(") != requests
+                or trace.count(".place_top(") != requests
+                or ".propose_dimensions(" in trace
+            ):
+                raise RuntimeError(
+                    f"unexpected focus, raise or resize after {key}: {trace}"
+                )
         print("locked restart, shortcut suppression and recovery of both tiles passed")
 
     def handoff(self, test_lock):
@@ -589,8 +611,19 @@ class Session:
         send(f"warp {x + 150} 120")
         self.expect("focus=Some(WindowId(2))", send(f"warp {second + 150} 120"))
         self.expect("focus=Some(WindowId(1))", self.key("h"))
-        self.expect("action Focus(WindowId(1))", send(f"warp {x + 150} 120"))
-        print("pointer entry and keyboard focus override passed")
+        entry = send(f"warp {x + 150} 120")
+        self.expect("action Focus(WindowId(1))", entry)
+        self.expect("render finished", entry)
+        # Each move includes a Wayland round trip. River can stay idle until
+        # the next management event, so synchronize with a no-op reload.
+        move = self.offset()
+        for _ in range(3):
+            send("move 2 0")
+        reload_start = self.key("r", shift=True)
+        self.expect("configuration reloaded", reload_start)
+        self.expect("render finished", reload_start)
+        self.check_policy(move)
+        print("pointer entry, keyboard override and policy-free motion passed")
         keyboard = Keyboard(self)
         keyboard.press("hold-super")
         send(f"warp {x + 150} 120")
@@ -770,6 +803,7 @@ class Session:
         self.check_rectangle("2266aa", 162, 240, 320, 240)
         offset = send("retitle")
         self.expect("render finished redraw=false", offset)
+        self.check_policy(offset)
         if "propose " in self.path.read_text()[offset:]:
             raise RuntimeError("title change triggered a size proposal")
         parent = re.search(r"propose (WindowId\(\d+\))", self.path.read_text()[start:])[
@@ -782,6 +816,7 @@ class Session:
         self.expect("content_width: 380, content_height: 180", offset)
         self.expect("render finished redraw=true", offset)
         self.check_rectangle("e08723", 450, 270, 380, 180)
+        self.check_policy(offset)
         if "propose " in self.path.read_text()[offset:]:
             raise RuntimeError("unexpected proposal after client resize")
         offset = send("limits")

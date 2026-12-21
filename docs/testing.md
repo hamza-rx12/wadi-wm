@@ -94,7 +94,7 @@ The engine replay checks targets by ID and calculated frame geometry, including 
 origins and content-relative clips. For example, the left neighbor's
 content begins at local x=−408, so its clip starts at 408. The last column
 records expected bottom-to-top order, originally inferred from the
-[adapter's raise requests](../src/river/mod.rs). The replay now checks
+[adapter's raise requests](../src/river/scene.rs). The replay now checks
 the accepted stack. At 48 ms, tile 2 rises above 3 even though target
 IDs remain 1, 2, 3. Only River can confirm the actual node stack. The replay cannot verify physical
 presentation or protocol request counts.
@@ -117,6 +117,21 @@ the scripts, examples and release directory. Its display sockets and
 configurations live under a temporary `/tmp`. No host display is mounted.
 The deliberate timeout, GTK, Xwayland, browser and stress tests below
 remain separate local checks.
+
+## Decision presentation
+
+Run `cargo test --locked --bin wadi scene::tests` to follow an overlapping
+pair with focus below the top node, a hidden window and a fully clipped
+slot. Reapplying the same batch and closing a node require zero raises.
+
+The full private suite below counts engine inputs and dirty proposals with
+`WADI_TRACE=1`. Two navigation events interrupt motion and require exactly
+two proposals across all samples. Three ordinary pointer moves inside one
+window, a title update and a smaller client report require none. Each
+pointer command includes a client round trip. An unchanged reload gives
+River a management boundary even when movement alone leaves Wadi idle.
+The restart wire trace checks one focus and raise on a move, zero at the
+edge, one on return and zero dimension proposals throughout.
 
 ## Private integration session
 
