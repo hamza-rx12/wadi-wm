@@ -47,7 +47,12 @@ It checks the accepted stack as well as focus and geometry.
 
 R06 feeds River lifecycle and actions into one engine. The private suite
 checks exact focus request counts, lock interruption, output loss and
-client survival. Presentation still raises the focused node directly.
+client survival.
+
+R07 [presents accepted targets and stacking](architecture.md#presenting-decisions).
+Tests cover overlapping placements, explicit hiding, clipped clients and
+policy-free redraws. [Measured engine overhead](performance.md#r07-engine-comparison)
+remains relevant for large layouts. Physical latency and power remain open.
 
 ## Known issues and next trials
 

@@ -142,6 +142,81 @@ the five pinned pairs above.
 )
 ```
 
+## R07 engine comparison
+
+Measured 2026-12-21 with the benchmark and engine at `0d7e58b` and the
+River adapter at `0e84966`. Same machine, compiler, CPU 2 and frequency
+settings as [R02](#r02-native-baseline). The battery was charging throughout
+these checks. Compare the two scrolling paths in this run to control for
+that difference. As before, temperature and background work were uncontrolled.
+
+```sh
+unset WADI_BENCH_ENGINE WADI_BENCH_SCALE
+for run in 1 2 3 4 5; do
+  taskset -c 2 cargo bench --locked --bench layout
+  taskset -c 2 cargo bench --locked --bench scrolling
+  WADI_BENCH_ENGINE=1 taskset -c 2 cargo bench --locked --bench scrolling
+done
+```
+
+Same sweeps, untimed checks and slot consumption as R02. The engine path
+dispatches one navigation event, validates the batch, updates stacking
+and reads back every placed slot and the focus. Host presentation and
+protocol requests remain outside the measurement. Values are the median
+of five process medians in ns/step with their range.
+
+| Columns | Original layout | Direct scrolling | Engine scrolling | Engine cost over direct |
+|---:|---:|---:|---:|---:|
+| 8 | 274 (274–277) | 231 (230–233) | 381 (380–386) | +150 ns (+65%) |
+| 64 | 1,969 (1,960–1,990) | 1,635 (1,624–1,654) | 2,172 (2,168–2,211) | +537 ns (+33%) |
+| 512 | 15,208 (15,174–15,505) | 12,573 (12,534–12,718) | 16,367 (16,341–16,672) | +3,794 ns (+30%) |
+| 2,048 | 60,756 (60,497–61,819) | 50,208 (50,008–50,613) | 64,683 (64,533–65,637) | +14,475 ns (+29%) |
+
+Both direct controls stayed within 1% of their R02 medians. The engine
+adds measurable CPU time for changed layouts. These IDs arrive in live
+order, so the validator can reuse the whole proposal buffer. A preliminary
+single run before that change took 419 ns at eight columns and 77,082 ns
+at 2,048. Unordered or partial policies still require a merge. This
+benchmark does not cover those costs or the adapter's node requests.
+
+For allocation counts, repeat the [Heaptrack procedure](#allocations) with
+an `r07` file prefix. For the third run use the scrolling binary with
+`WADI_BENCH_ENGINE=1` and a distinct `r07-engine` prefix. Calls at 1× and
+4× and folded stacks matched after normalizing raw addresses.
+
+| Workload | Calls at each scale | Peak heap at each scale |
+|---|---:|---:|
+| layout | 2,669 | 189.99K |
+| direct scrolling | 2,673 | 190.11K |
+| engine scrolling | 2,782 | 567.14K |
+
+The engine retains live facts, stacking and separate validated and pending
+targets. Peak heap for the full benchmark grew by 377.03K compared with
+direct scrolling. Quadrupling steady navigation added zero observed
+allocation calls. Each profile still reported 544 B outstanding at exit.
+
+### R07 private River measurements
+
+Repeated the [three private runs](#private-river-measurements) on River
+0.5.2 with the same two headless outputs and three Foot terminals.
+Startup uses ten launches. Other cells show median / p95 / max over 100
+keys per pass. Dispatch timing uses the timing trace. The launch test uses
+the verbose trace, which now includes input and proposal diagnostics.
+
+| Run | Startup ms | Dispatch to manage finish µs | Dispatch to render finish µs | wtype launch to render trace ms |
+|---|---:|---:|---:|---:|
+| 1 | 1.563 | 5.530 / 14.176 / 17.322 | 1,315 / 1,944 / 2,862 | 4.492 / 5.621 / 7.170 |
+| 2 | 1.588 | 5.800 / 17.392 / 27.541 | 1,350 / 2,290 / 2,714 | 4.466 / 5.518 / 6.289 |
+| 3 | 1.697 | 2.740 / 10.900 / 19.606 | 1,252 / 1,994 / 2,074 | 3.987 / 5.605 / 7.044 |
+
+All six untraced idle samples lasted 5.001 s each and showed zero Wadi CPU
+ticks at 100 Hz and zero context switches. Empty RSS/PSS ranged over
+3,856–3,880 / 1,363–1,408 KiB. With three terminals it was 3,868–3,892 /
+1,371–1,417 KiB. Memory readings were higher than R02. Timing medians
+were lower, with substantial variability and a different charging state.
+These runs cannot isolate the cause or establish a physical input latency
+or battery-life improvement.
+
 ## First sample
 
 Measured on 2026-12-19 with implementation 29eeb64, release Rust 1.97.1,

@@ -29,9 +29,10 @@ The last column names methods in [headless.py](../scripts/headless.py).
 ### Follow a change through the code
 
 [Dispatch](../src/river/dispatch.rs) queues bound actions and records lifecycle
-changes. At [manage](../src/river/mod.rs), Wadi places new windows, runs
-[actions](../src/river/actions.rs) and pointer operations, updates seat focus
-and arranges changed slots. [Window](../src/river/window.rs) proposes sizes.
+changes. At [manage](../src/river/mod.rs), Wadi sends new windows,
+[actions](../src/river/actions.rs) and pointer operations to the engine.
+Accepted decisions drive seat focus, slots and stacking.
+[Window](../src/river/window.rs) proposes sizes.
 At render it fits actual client dimensions into sampled slots, hides empty
 intersections and submits changed frames. A client resize can need only this
 last step.
@@ -41,7 +42,7 @@ last step.
   [positions](../tests/layout.rs) after each move. The first move changes
   selection while both columns already fit. Only the second shifts the view.
 - In `lua_reload`, Super+M sets 400 px against a 500 px default. Each
-  `widen` reads updated geometry through `selected_slot`. Two 64 px steps
+  `widen` reads the geometry left by the previous edit. Two 64 px steps
   bring the width to 528 px. Subtracting both borders gives a single
   524 px content proposal.
 - A [pointer grab](../src/river/pointer.rs) samples the previous render
@@ -67,7 +68,7 @@ so validating those files alone cannot establish VM release.
 ## Scrolling replay
 
 Run `cargo test --locked --test scrolling_replay`. The [fixture](../tests/scrolling_replay.rs)
-replays these inputs twice from fresh desktops without opening a display or
+replays these inputs twice from fresh engines without opening a display or
 starting Lua. One event per management batch, followed by one frame. The
 final tick uses the cached slots without navigation or arrangement. Time is
 logical, with 16 ms between ticks and animation disabled.
