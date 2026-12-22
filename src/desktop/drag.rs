@@ -15,7 +15,7 @@ pub enum DragKind {
     Resize(Edges),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Drag {
     pub(super) id: WindowId,
     kind: DragKind,

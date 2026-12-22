@@ -1,5 +1,6 @@
 //! Development catalog. No display connection or configuration selector.
 pub mod floating_rust;
+pub mod local;
 use wadi::{desktop::scrolling_definition, wm::descriptor::lookup};
 
 fn main() -> Result<(), String> {

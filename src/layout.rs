@@ -14,13 +14,13 @@ pub enum Direction {
     Down,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Row {
     id: WindowId,
     height: Option<Size>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Column {
     rows: Vec<Row>,
     active: usize,
@@ -36,7 +36,7 @@ pub(crate) struct DetachedTile {
 
 /// Empty collections have cursor zero. Every column contains at least one
 /// window and its cursor stays valid even when another column has focus.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Workspace {
     columns: Vec<Column>,
     active: usize,

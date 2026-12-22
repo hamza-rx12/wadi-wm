@@ -17,7 +17,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Scrolling {
     desktop: Desktop,
     drag: Option<Drag>,

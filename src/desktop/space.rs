@@ -7,7 +7,7 @@ pub(super) enum Transfer {
     Floating(Floating),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Floating {
     id: WindowId,
     position: Option<(i32, i32)>,
@@ -15,7 +15,7 @@ pub(super) struct Floating {
     height: Option<Size>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct Space {
     tiles: Workspace,
     floats: Vec<Floating>,

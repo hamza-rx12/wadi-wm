@@ -3,7 +3,7 @@ pub mod descriptor;
 mod engine;
 use crate::desktop::OutputId;
 use crate::layout::{Rect, SizeHints, Slot, WindowId};
-pub use engine::{Engine, Error, Event, Policy, Proposal, View};
+pub use engine::{Candidate, Engine, Error, Event, Policy, Proposal, View};
 
 /// Full logical bounds and the usable intersection after reservations.
 /// A connected output may temporarily have no usable area.
@@ -75,7 +75,7 @@ pub enum Invalid {
     TooManyTargets,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Live {
     windows: Vec<Window>,
     outputs: Vec<Output>,
@@ -104,7 +104,7 @@ impl Live {
 }
 
 /// Targets are in stable ID order. Stacking includes hidden windows, bottom first.
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Decisions {
     targets: Vec<Target>,
     stack: Vec<WindowId>,

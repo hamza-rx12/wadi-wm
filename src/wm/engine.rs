@@ -28,6 +28,8 @@ pub enum Error {
     Invalid(Invalid),
     Policy(&'static str),
     Failed,
+    /// A candidate cannot displace an unfinished batch.
+    Pending,
 }
 
 /// Facts after the current change, plus the previous window on update/close.
@@ -192,6 +194,8 @@ impl<P: Policy> Engine<P> {
         &self.policy
     }
 
+    /// Direct input to the active policy. A subsequent failure quarantines
+    /// that policy. Use [Candidate::apply] for a rejectable reload.
     pub fn configure(&mut self, settings: P::Settings) {
         if self.settings != settings {
             self.settings = settings;
@@ -326,5 +330,77 @@ where
 {
     fn default() -> Self {
         Self::new(P::default(), P::Settings::default())
+    }
+}
+
+/// Typed settings and the complete host bundle (bindings, callbacks, etc.).
+/// Resolve names and validate external inputs before construction. No live
+/// state is captured until the host finishes its old batch and commits.
+pub struct Candidate<P: Policy, B> {
+    settings: P::Settings,
+    bundle: B,
+}
+
+impl<P: Policy, B> Candidate<P, B> {
+    pub fn new(settings: P::Settings, bundle: B) -> Self {
+        Self { settings, bundle }
+    }
+
+    fn ready<Q: Policy>(active: &Engine<Q>) -> Result<(), Error> {
+        if active.failed {
+            Err(Error::Failed)
+        } else if active.dirty || !active.initialized {
+            Err(Error::Pending)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Update the same implementation. Clone must isolate private state.
+    /// Only a settings change requires a trial layout. On success return
+    /// whether targets were recalculated and the previous bundle so its
+    /// owner can drain deferred notifications after publication.
+    pub fn apply(self, active: &mut Engine<P>, bundle: &mut B) -> Result<(bool, B), Error>
+    where
+        P: Clone,
+    {
+        Self::ready(active)?;
+        let changed = self.settings != active.settings;
+        if changed {
+            let inventory = Inventory {
+                live: active.live().clone(),
+                accepted: active.decisions().clone(),
+                committed: active.inventory.committed,
+                ..Inventory::default()
+            };
+            let mut trial = Engine::from_inventory(active.policy.clone(), self.settings, inventory);
+            trial.initialized = true;
+            trial.dirty = true;
+            trial.finish()?;
+            *active = trial;
+        }
+        Ok((changed, std::mem::replace(bundle, self.bundle)))
+    }
+
+    /// Build a different policy at the commit boundary. Publish the returned
+    /// pair together before accepting more events. No old targets can leak
+    /// through omissions in the first proposal.
+    pub fn switch<Q: Policy>(self, active: &Engine<Q>, policy: P) -> Result<(Engine<P>, B), Error> {
+        Self::ready(active)?;
+        let mut inventory = Inventory {
+            live: active.live().clone(),
+            ..Inventory::default()
+        };
+        for w in inventory.live.windows() {
+            inventory.accepted.targets.push(Target::Hidden(w.id));
+            inventory.accepted.stack.push(w.id);
+        }
+        let mut trial = Engine::from_inventory(policy, self.settings, inventory);
+        trial.dirty = true;
+        if let Some(id) = active.decisions().focus() {
+            trial.push(Event::Focus(id))?;
+        }
+        trial.finish()?;
+        Ok((trial, self.bundle))
     }
 }

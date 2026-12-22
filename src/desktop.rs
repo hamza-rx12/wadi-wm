@@ -31,7 +31,7 @@ pub struct Placement {
     pub height: Option<Size>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Screen {
     output: Option<OutputId>,
     number: u32,
@@ -133,7 +133,7 @@ impl Screen {
 
 /// The last screen is parked when its output disappears. This keeps window
 /// membership and local focus valid even while every monitor is disconnected.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Desktop {
     screens: Vec<Screen>,
     active: usize,
