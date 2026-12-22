@@ -164,11 +164,12 @@ impl State {
         self.held = None;
         self.fullscreen = None;
         self.replacement = None;
+        let was_lua = matches!(self.engine, crate::active::Active::Lua(_));
         self.engine = std::mem::take(&mut self.engine).recover(&self.config);
-        if self.config.floating.take().is_some() {
+        if self.config.floating.take().is_some() || was_lua {
             self.config
                 .keys
-                .retain(|_, action| !matches!(action, Action::Float(_)));
+                .retain(|_, action| !matches!(action, Action::Float(_) | Action::Lua(_)));
             for (key, action) in crate::input::defaults() {
                 self.config.keys.entry(key).or_insert(action);
             }
@@ -184,13 +185,7 @@ impl State {
     fn manage(&mut self, manager: &Manager, qh: &QueueHandle<Self>) {
         self.manage_requested = false;
         let motion_frame = self.motion_frame.take();
-        // A close or unplug may already have moved the selection. Preserve
-        // that baseline for nonexclusive layers until actions are applied.
-        let before = if !self.engine.failed() && self.engine.dirty() {
-            self.engine.selected()
-        } else {
-            self.engine.decisions().focus()
-        };
+        let before = self.engine.focus_before_actions();
         // Position, dimensions and reservations may all arrive together.
         for i in 0..self.outputs.len() {
             if std::mem::take(&mut self.outputs[i].changed) {
@@ -509,7 +504,7 @@ pub fn probe() -> Result<(), Box<dyn Error>> {
 }
 
 pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
-    let config = match Config::load(file) {
+    let mut config = match Config::load(file) {
         Ok(config) => config,
         Err(error) if file.is_some() => return Err(error.into()),
         Err(error) => {
@@ -529,7 +524,7 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
     };
     let trace = std::env::var_os("WADI_TRACE");
     let mut state = State {
-        engine: crate::active::Active::new(&config),
+        engine: crate::active::Active::new(&mut config),
         config,
         locked: lock_marker.as_ref().is_some_and(lock::LockMarker::present),
         lock_marker,

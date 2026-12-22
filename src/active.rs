@@ -1,5 +1,5 @@
 //! Single live engine. Only the selected variant receives semantic events.
-use crate::{config::Config, floating_rust as float};
+use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::{
     desktop::{Command, Placement, Scrolling},
     layout::WindowId,
@@ -8,6 +8,7 @@ use wadi::{
 
 pub enum Active {
     Native(Engine<Scrolling>),
+    Lua(Engine<LuaPolicy>),
     Float(Engine<float::Floating>),
 }
 
@@ -21,6 +22,7 @@ macro_rules! delegate {
     ($self:expr, $wm:ident => $body:expr) => {
         match $self {
             Self::Native($wm) => $body,
+            Self::Lua($wm) => $body,
             Self::Float($wm) => $body,
         }
     };
@@ -28,6 +30,7 @@ macro_rules! delegate {
 
 pub enum Action {
     Scroll(Command),
+    Lua(usize),
     Float(float::Command),
 }
 
@@ -57,8 +60,11 @@ fn translate<C, P>(
 }
 
 impl Active {
-    pub fn new(config: &Config) -> Self {
-        if let Some(settings) = &config.floating {
+    pub fn new(config: &mut Config) -> Self {
+        if let Some(lua) = config.lua.take() {
+            let (policy, settings) = *lua;
+            Self::Lua(Engine::new(policy, settings))
+        } else if let Some(settings) = &config.floating {
             Self::Float(Engine::new(float::Floating::default(), settings.clone()))
         } else {
             Self::Native(Engine::new(Scrolling::default(), config.scrolling()))
@@ -79,9 +85,26 @@ impl Active {
     pub fn finish(&mut self) -> Result<&Decisions, Error> {
         delegate!(self,w=>w.finish())
     }
+    // A lifecycle update may already have moved selection. A Lua update
+    // can defer that choice until propose, so compare against accepted
+    // focus in that case. Close requests still require a confirmed ID.
+    pub fn focus_before_actions(&self) -> Option<WindowId> {
+        if self.failed() || !self.dirty() {
+            return self.decisions().focus();
+        }
+        match self {
+            Self::Lua(_) => self.selected().or_else(|| self.decisions().focus()),
+            _ => self.selected(),
+        }
+    }
+
     pub fn selected(&self) -> Option<WindowId> {
         match self {
             Self::Native(w) => w.policy().selected(),
+            Self::Lua(w) => w
+                .policy()
+                .selected
+                .filter(|id| w.live().window(*id).is_some()),
             Self::Float(w) => w.policy().focus(w.live()),
         }
     }
@@ -111,6 +134,18 @@ impl Active {
                 },
             )
             .map_or(Ok(false), |e| w.push(e)),
+            Self::Lua(w) => translate(
+                event,
+                |_| (),
+                |a| {
+                    if let Action::Lua(c) = a {
+                        Some(c)
+                    } else {
+                        None
+                    }
+                },
+            )
+            .map_or(Ok(false), |e| w.push(e)),
             Self::Float(w) => translate(
                 event,
                 |_| (),
@@ -132,8 +167,18 @@ impl Active {
     ) -> Result<(Engine<P>, Config), Error> {
         delegate!(self,w=>plan.switch(w,policy))
     }
-    pub fn reload(&mut self, current: &mut Config, next: Config) -> Result<(bool, Config), Error> {
-        let (engine, config) = if let Some(settings) = next.floating.clone() {
+    pub fn reload(
+        &mut self,
+        current: &mut Config,
+        mut next: Config,
+    ) -> Result<(bool, Config), Error> {
+        // A Lua reload always trials a fresh VM. Cloning handles would
+        // let a rejected candidate mutate the running policy's closures.
+        let (engine, config) = if let Some(lua) = next.lua.take() {
+            let (policy, settings) = *lua;
+            let (w, c) = self.switch(Candidate::new(settings, next), policy)?;
+            (Self::Lua(w), c)
+        } else if let Some(settings) = next.floating.clone() {
             let plan = Candidate::new(settings, next);
             if let Self::Float(w) = self {
                 return plan.apply(w, current);

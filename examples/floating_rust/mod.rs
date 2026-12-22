@@ -21,7 +21,9 @@ pub fn definition() -> Result<Definition<Command>, String> {
         1,
         vec![Field {
             name: "snap_distance".into(),
-            description: "Distance in logical pixels for snapping to a usable edge. Zero disables snapping.".into(),
+            description:
+                "Distance in logical pixels for snapping to a usable edge. Zero disables snapping."
+                    .into(),
             kind: Kind::Integer { min: 0, max: 4096 },
             default: Value::Integer(12),
         }],

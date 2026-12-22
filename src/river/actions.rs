@@ -29,6 +29,7 @@ impl State {
                 Action::Scroll(command) => {
                     self.input(Event::Command(crate::active::Action::Scroll(command)))
                 }
+                Action::Lua(c) => self.input(Event::Command(crate::active::Action::Lua(c))),
                 Action::Float(c) => self.input(Event::Command(crate::active::Action::Float(c))),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
@@ -54,7 +55,10 @@ impl State {
                 Action::Callback(i) => match self.config.callback(i) {
                     Ok(actions)
                         if actions.iter().all(|action| match action {
-                            Action::Scroll(_) => self.config.floating.is_none(),
+                            Action::Scroll(_) => {
+                                matches!(self.engine, crate::active::Active::Native(_))
+                            }
+                            Action::Lua(_) => matches!(self.engine, crate::active::Active::Lua(_)),
                             Action::Float(_) => self.config.floating.is_some(),
                             _ => true,
                         }) =>

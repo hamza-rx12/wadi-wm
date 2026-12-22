@@ -24,6 +24,8 @@ pub(super) struct Script {
 struct Builder {
     config: Config,
     factories: Vec<(Table, String)>,
+    policy: Option<super::policy::LuaPolicy>,
+    attempted_policy: bool,
     selected: Option<(Table, String)>,
     scrolling_layout: bool,
     explicit: std::collections::BTreeSet<Key>,
@@ -35,6 +37,15 @@ struct Builder {
 }
 
 impl Builder {
+    fn instance(&mut self, lua: &Lua, id: &str) -> Result<Table> {
+        if self.factories.len() >= 64 {
+            return Err(Error::runtime("too many policy instances"));
+        }
+        let table = lua.create_table()?;
+        self.factories.push((table.clone(), id.into()));
+        Ok(table)
+    }
+
     fn unbind(&mut self, key: Key) -> Result<()> {
         if key == Key::RECOVERY {
             return Err(Error::runtime(
@@ -86,6 +97,15 @@ impl Builder {
         self.config
             .keys
             .retain(|_, a| !matches!(a, Action::Scroll(_)));
+        if id != "floating_rust" {
+            let policy = self
+                .policy
+                .take()
+                .ok_or_else(|| Error::runtime("missing Lua policy"))?;
+            let settings = policy.settings(table, self.config.layout.border)?;
+            self.config.lua = Some(Box::new((policy, settings)));
+            return Ok(());
+        }
         let mut entries = Vec::new();
         let definition = crate::floating_rust::definition().map_err(Error::runtime)?;
         for pair in table.pairs::<String, Value>() {
@@ -162,7 +182,7 @@ impl Script {
         register_builtins(&lua, &api, &mut builder)?;
         register_actions(&lua, &api)?;
         register_settings(&lua, &api)?;
-        register_selection(&lua, &api)?;
+        register_selection(&lua, &api, path)?;
         lua.register_module("wadi", api)?;
         lua.set_app_data(builder);
         budget(&lua, 1000)?;
@@ -194,13 +214,18 @@ impl Script {
     }
 }
 
-fn new_vm(path: &Path) -> Result<Lua> {
-    let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::PACKAGE;
+pub(super) fn base_vm(extra: StdLib) -> Result<Lua> {
+    let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | extra;
     let lua = Lua::new_with(libs, LuaOptions::default())?;
     lua.set_memory_limit(16 * 1024 * 1024)?;
     lua.load(include_str!("prelude.lua"))
         .set_name("=wadi prelude")
         .exec()?;
+    Ok(lua)
+}
+
+fn new_vm(path: &Path) -> Result<Lua> {
+    let lua = base_vm(StdLib::PACKAGE)?;
     let package: Table = lua.globals().get("package")?;
     let dir = path
         .parent()
@@ -322,19 +347,55 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
     Ok(())
 }
 
-fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
+fn resolve<C: Copy>(
+    definition: &wadi::wm::descriptor::Definition<C>,
+    name: &str,
+    command: impl FnOnce(C) -> Action,
+) -> Result<Action> {
+    use wadi::wm::descriptor::{Binding, Source};
+    match definition
+        .resolve(name, Source::Explicit)
+        .map_err(Error::runtime)?
+    {
+        Some(Binding::Command(c)) => Ok(command(c)),
+        Some(Binding::Navigate(d)) => Ok(Action::Navigate(d)),
+        None => Err(Error::runtime("missing action")),
+    }
+}
+
+fn register_selection(lua: &Lua, api: &Table, path: &Path) -> Result<()> {
+    let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
+    api.set(
+        "lua",
+        lua.create_function(move |lua, file: String| {
+            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            // A caught load error must not buy another VM and fresh budget.
+            if std::mem::replace(&mut builder.attempted_policy, true) {
+                return Err(Error::runtime(
+                    "only one Lua policy load attempt per configuration",
+                ));
+            }
+            let path = dir.join(file);
+            let policy = super::policy::LuaPolicy::load(&path).map_err(|error| {
+                Error::runtime(format!(
+                    "{:.256}: {}",
+                    path.to_string_lossy(),
+                    super::policy::diagnostic_text(error)
+                ))
+            })?;
+            let table = builder.instance(lua, policy.definition.schema().id())?;
+            builder.policy = Some(policy);
+            Ok(table)
+        })?,
+    )?;
     for id in ["scrolling", "floating_rust"] {
         let module = lua.create_table()?;
         module.set(
             "new",
             lua.create_function(move |lua, (): ()| {
-                let table = lua.create_table()?;
-                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-                if builder.factories.len() >= 64 {
-                    return Err(Error::runtime("too many policy instances"));
-                }
-                builder.factories.push((table.clone(), id.into()));
-                Ok(table)
+                lua.app_data_mut::<Builder>()
+                    .ok_or_else(load_only)?
+                    .instance(lua, id)
             })?,
         )?;
         lua.register_module(&format!("wadi.wm.{id}"), module)?;
@@ -359,29 +420,28 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
     api.set(
         "action",
         lua.create_function(|lua, name: String| {
-            use wadi::wm::descriptor::{Binding, Source};
             let mut b = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
             let id = b
                 .selected
                 .as_ref()
                 .map_or("scrolling", |(_, id)| id.as_str());
-            let action = if id == "scrolling" {
-                match wadi::desktop::scrolling_definition()
-                    .and_then(|d| d.resolve(&name, Source::Explicit))
-                    .map_err(Error::runtime)?
-                {
-                    Some(Binding::Command(c)) => Action::Scroll(c),
-                    Some(Binding::Navigate(d)) => Action::Navigate(d),
-                    None => return Err(Error::runtime("missing action")),
-                }
-            } else {
-                match crate::floating_rust::definition()
-                    .and_then(|d| d.resolve(&name, Source::Explicit))
-                    .map_err(Error::runtime)?
-                {
-                    Some(Binding::Command(c)) => Action::Float(c),
-                    Some(Binding::Navigate(d)) => Action::Navigate(d),
-                    None => return Err(Error::runtime("missing action")),
+            let action = match id {
+                "scrolling" => resolve(
+                    &wadi::desktop::scrolling_definition().map_err(Error::runtime)?,
+                    &name,
+                    Action::Scroll,
+                )?,
+                "floating_rust" => resolve(
+                    &crate::floating_rust::definition().map_err(Error::runtime)?,
+                    &name,
+                    Action::Float,
+                )?,
+                _ => {
+                    let policy = b
+                        .policy
+                        .as_ref()
+                        .ok_or_else(|| Error::runtime("missing Lua policy"))?;
+                    resolve(&policy.definition, &name, Action::Lua)?
                 }
             };
             let command = action.clone();

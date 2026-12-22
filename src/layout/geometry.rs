@@ -172,6 +172,17 @@ impl Slot {
         })
     }
 
+    /// Global border-inclusive bounds, when representable as a logical rectangle.
+    pub fn outer_rect(self) -> Option<Rect> {
+        self.valid().then_some(())?;
+        Some(Rect {
+            x: (self.x - i64::from(self.border)).try_into().ok()?,
+            y: (self.y - i64::from(self.border)).try_into().ok()?,
+            width: self.width + 2 * self.border,
+            height: self.height + 2 * self.border,
+        })
+    }
+
     pub fn work_area(self) -> Rect {
         self.area
     }

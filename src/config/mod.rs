@@ -1,5 +1,6 @@
 //! Build a complete replacement before touching any live bindings.
 mod events;
+pub(crate) mod policy;
 mod rules;
 mod script;
 pub use events::Event;
@@ -18,6 +19,7 @@ use std::{
 use wadi::layout::Options;
 
 pub struct Config {
+    pub lua: Option<Box<(policy::LuaPolicy, policy::Settings)>>,
     pub floating: Option<crate::floating_rust::Settings>,
     pub layout: Options,
     pub column_widths: Vec<u16>,
@@ -73,6 +75,7 @@ impl Default for Mouse {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            lua: None,
             floating: None,
             layout: Options::default(),
             column_widths: wadi::desktop::Settings::default().column_widths,
@@ -254,7 +257,7 @@ mod tests {
         "#,
         )
         .unwrap();
-        assert!(profile.script.is_none());
+        assert!(profile.script.is_none() && profile.lua.is_none());
         assert_eq!(
             profile.floating,
             Some(
@@ -321,7 +324,7 @@ mod tests {
             Action::Navigate(Direction::Right)
         );
         assert!(!cfg.keys.contains_key(&Key::parse("super+q").unwrap()));
-        assert!(cfg.script.is_none());
+        assert!(cfg.script.is_none() && cfg.lua.is_none());
     }
 
     #[test]
