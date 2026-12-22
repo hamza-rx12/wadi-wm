@@ -38,15 +38,15 @@ long-term direction.
 
 ## Delegation
 
-- The lead owns architecture, protocol and lifecycle changes, recovery,
-  hot paths, integration, final checks and commits. Work solo for small tasks.
-- Use project subagents when a bounded assignment saves substantial context
-  or benefits from independent review. Use at most two at once. Subagents
-  never delegate. Give each a focused question, relevant paths, acceptance
-  criteria and exclusive ownership of any files it may edit.
-- Use explorer for targeted tracing, developer for routine implementation,
-  tester for regression tests and documenter for verified docs. Use reviewer
-  for independent review of consequential diffs. Verify critical claims.
+- The Astra lead handles architecture, implementation, debugging, test
+  design and execution, integration, code review and commits directly.
+- Delegate only when it saves substantial context. Use the Luna explorer
+  for targeted read-only tracing or large log analysis and the Luna
+  documenter for documentation based on verified results. Use only these
+  two project roles, one at a time. Subagents never delegate.
+- Give helpers a focused question and relevant paths. Assign documentation
+  files exclusively. Verify critical claims. Work directly for small tasks
+  or if the requested Luna role is unavailable.
 - Request concise evidence and failure excerpts. Avoid duplicate scans and
   test runs. The lead runs the full workflow once before handoff.
 
