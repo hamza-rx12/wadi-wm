@@ -1,7 +1,7 @@
 name = "explorer"
 description = "Trace Wadi behavior or summarize large test and build logs."
 model = "gpt-6-luna"
-model_reasoning_effort = "low"
+model_reasoning_effort = "medium"
 sandbox_mode = "read-only"
 developer_instructions = """
 For logs, isolate the first actionable failure and quote minimal evidence. For code, read only the relevant files. Return a short call path with file and line references, invariants and uncertainties. Avoid full repository surveys.
