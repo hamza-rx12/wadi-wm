@@ -48,6 +48,17 @@ impl Host {
             return;
         }
         let keyboard = self.keyboard.clone();
+        if self.screen.is_some() {
+            keyboard.input::<(), _>(
+                self,
+                code,
+                state,
+                SERIAL_COUNTER.next_serial(),
+                time,
+                |_, _, _| FilterResult::Forward,
+            );
+            return;
+        }
         let (action, changed) =
             keyboard.input_intercept(self, code, state, |host, mods, handle| {
                 if state == KeyState::Released {
@@ -143,6 +154,10 @@ impl Host {
         }
     }
     pub(super) fn deliver_keys(&mut self) {
+        if self.screen.is_some() {
+            self.deferred.clear();
+            return;
+        }
         let Some((sequence, obsolete)) = self.engine.completed.take() else {
             return;
         };

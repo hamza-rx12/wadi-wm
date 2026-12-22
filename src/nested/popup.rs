@@ -101,6 +101,10 @@ impl Host {
     }
 
     pub(super) fn add_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        if self.screen.is_some() {
+            surface.send_popup_done();
+            return;
+        }
         let parent = surface.get_parent_surface();
         let Some((owner, parent)) = parent.and_then(|root| {
             self.id(&root).map(|id| (id, None)).or_else(|| {

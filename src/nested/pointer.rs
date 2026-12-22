@@ -99,6 +99,14 @@ impl Host {
     }
 
     fn hit(&self, at: Position) -> Option<Hit> {
+        if let Some(screen) = &self.screen {
+            let (s, origin) =
+                under_from_surface_tree(screen.root()?, at, (0, 0), WindowSurfaceType::ALL)?;
+            return Some(Hit {
+                slot: None,
+                focus: Some((s, origin.to_f64())),
+            });
+        }
         self.panel_hit(at, true)
             .or_else(|| self.window_hit(at))
             .or_else(|| self.panel_hit(at, false))
@@ -255,7 +263,9 @@ impl Host {
                     return;
                 };
                 let Some(slot) = hit.slot else {
-                    self.panels.selected = hit.focus.as_ref().map(|f| f.0.clone());
+                    if self.screen.is_none() {
+                        self.panels.selected = hit.focus.as_ref().map(|f| f.0.clone());
+                    }
                     self.sync_focus();
                     self.point(at, hit.focus);
                     self.pointer.forwarded.push(button);
@@ -310,7 +320,7 @@ impl Host {
     fn forward_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let pointer = self.pointer.handle.clone();
         let serial = SERIAL_COUNTER.next_serial();
-        if pointer.current_focus() == self.keyboard.current_focus() {
+        if self.screen.is_none() && pointer.current_focus() == self.keyboard.current_focus() {
             self.clipboard.event(serial);
         }
         if state == ButtonState::Pressed

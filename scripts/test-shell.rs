@@ -102,7 +102,14 @@ impl Dispatch<LockSurface, WlSurface> for Client {
         } = event
         {
             proxy.ack_configure(serial);
-            buffer::paint(&state.shm, surface, width, height, 0, qh);
+            buffer::paint(
+                &state.shm,
+                surface,
+                width,
+                height,
+                if state.interactive { 0x8721ad } else { 0 },
+                qh,
+            );
         }
     }
 }
@@ -153,17 +160,22 @@ fn main() -> Result<(), Box<dyn Error>> {
         let seat: WlSeat = globals.bind(&qh, 1..=5, ())?;
         seat.get_keyboard(&qh, ());
     }
+    let add_surfaces = |object: &Lock| {
+        for global in globals.contents().clone_list() {
+            if global.interface == "wl_output" {
+                let output: WlOutput = globals.registry().bind(global.name, 1, &qh, ());
+                let surface = compositor.create_surface(&qh, ());
+                object.get_lock_surface(&surface, &output, &qh, surface.clone());
+            }
+        }
+    };
     let mut panel = None;
     match std::env::args().nth(1).as_deref() {
         Some("lock") => {
             let manager: LockManager = globals.bind(&qh, 1..=1, ())?;
             let object = manager.lock(&qh, ());
-            for global in globals.contents().clone_list() {
-                if global.interface == "wl_output" {
-                    let output: WlOutput = globals.registry().bind(global.name, 1, &qh, ());
-                    let surface = compositor.create_surface(&qh, ());
-                    object.get_lock_surface(&surface, &output, &qh, surface.clone());
-                }
+            if !client.interactive {
+                add_surfaces(&object);
             }
             lock = Some(object);
         }
@@ -196,6 +208,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut line = String::new();
         if io::stdin().read_line(&mut line)? == 0 || line.trim().is_empty() {
             break;
+        }
+        if line.trim() == "show"
+            && let Some(lock) = &lock
+        {
+            add_surfaces(lock);
         }
         if let Some((panel, surface)) = &panel {
             match line.trim() {

@@ -208,6 +208,10 @@ impl Host {
     }
 
     pub(super) fn sync_focus(&mut self) {
+        if self.screen.is_some() {
+            self.lock_focus();
+            return;
+        }
         let panel = self.panels.focus().filter(|_| self.active);
         let focus = self.engine.decisions().focus().filter(|id| {
             panel.is_none()

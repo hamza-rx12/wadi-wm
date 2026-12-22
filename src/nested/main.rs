@@ -25,6 +25,7 @@ mod clipboard;
 mod fixture;
 mod keyboard;
 mod layer;
+mod lock;
 mod manager;
 mod pacing;
 mod pointer;
@@ -79,6 +80,8 @@ enum Management {
 struct Host {
     compositor: CompositorState,
     layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
+    screen: Option<lock::Screen>,
+    lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
     panels: layer::Panels,
     shell: XdgShellState,
     shm: ShmState,
@@ -124,6 +127,9 @@ impl Host {
         self.output.set_preferred(mode);
         if let Some(old) = old {
             self.output.delete_mode(old);
+        }
+        if let Some(screen) = &mut self.screen {
+            screen.resize(size.w, size.h);
         }
         self.end_drag();
         self.frames.full = true;
@@ -190,6 +196,11 @@ fn main() -> Result<()> {
     let mut state = Host {
         compositor: CompositorState::new::<Host>(&handle),
         layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
+        screen: None,
+        lock_manager: smithay::wayland::session_lock::SessionLockManagerState::new::<Host, _>(
+            &handle,
+            |_| true,
+        ),
         panels: Default::default(),
         shell: XdgShellState::new::<Host>(&handle),
         shm: ShmState::new::<Host>(&handle, vec![]),

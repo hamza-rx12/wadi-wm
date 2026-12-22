@@ -36,6 +36,9 @@ impl CompositorHandler for Host {
             .0
     }
     fn destroyed(&mut self, root: &WlSurface) {
+        if self.lock_commit(root, false) {
+            return;
+        }
         // Disconnect can destroy wl_surface before its role resource.
         if let Some(i) = self
             .popups
@@ -53,7 +56,10 @@ impl CompositorHandler for Host {
         on_commit_buffer_handler::<Self>(root);
         let buffer =
             with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true);
-        if self.panel_commit(root, buffer) || self.popup_commit(root, buffer) {
+        if self.lock_commit(root, buffer)
+            || self.panel_commit(root, buffer)
+            || self.popup_commit(root, buffer)
+        {
             return;
         }
         let Some(top) = self

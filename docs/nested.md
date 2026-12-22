@@ -396,3 +396,30 @@ panel, then requests 64 px plus 4 px margin. The probe checks application
 pixels, unchanged policy counters, exclusive and click focus, orderly
 removal and abrupt exit for all three policies. Layer commits currently
 invalidate the full output. Panel popups and v5 explicit edges are absent.
+
+## Private session lock
+
+**Never use this development host to secure a personal session.** The
+parent compositor and its own shortcuts, captures and stored images remain
+outside the lock boundary. A lost locker leaves this disposable session
+locked. Closing the nested host disconnects its clients.
+
+The host implements ext-session-lock-v1 with Smithay 0.7.1. It gates the
+accepted lock object before Smithay dispatch, clears deferred keys, grabs
+and clipboard focus on entry, and routes keys exclusively to a mapped
+locker. Ordinary decisions and worker replacement cannot select the
+unlocked rendering path. That path resumes only on the granted object's
+unlock request. Lock rendering always starts with opaque black. It never
+reuses normal scene layers. Missing lock content stays black.
+
+The locked event follows an opaque swap and another parent redraw and
+swap. This is a nested boundary. Winit does not expose reliable physical
+presentation feedback here, so this cannot establish the protocol's
+physical presentation guarantee. An occluded parent can delay confirmation.
+
+Use the fixture build with `python3 -B scripts/nested.py --locking` and
+repeat with `--mode embedded`. The test waits for confirmation before
+creating a lock surface, checks black and then solid purple across the
+frame, attempts shortcuts and input, opens a dialog and panel, kills the
+private IPC worker, unlocks normally and checks input. A second locker
+exits abruptly. The display stays black even after the recovery chord.

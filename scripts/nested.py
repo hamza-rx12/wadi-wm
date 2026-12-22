@@ -923,6 +923,70 @@ def panels(root, outer):
             print("PASS", policy, "panel reservation, resize, focus, unchanged area and crash")
 
 
+
+
+def locking(root, outer):
+    trace = root / "keys"
+    black = bytes(1280*720*3)
+    cover = bytes.fromhex("8721ad") * (1280*720)
+    with session(root, outer) as (host, inner), trace.open("wb") as events, run(
+        inner, "target/release/examples/test-xdg", "--menu", stdout=events
+    ) as app:
+        packet(host, 1, 1)
+        until(lambda: bytes.fromhex("2266aa") in screenshot(outer))
+        packet(host, 0, 30, 1)
+        until(lambda: "key 30 parent" in trace.read_text())
+        with probe(root, inner, "lock") as (locker, request):
+            assert screenshot(outer) == black
+            packet(host, 0, 30)
+            chord(host, 48)
+            chord(host, 125, 42, 19)
+            request("show")
+            until(lambda: screenshot(outer) == cover)
+            before = query(root, host, 6, "metrics")
+            children = workers(host)
+            for keys in [(125, 42, 19), (125, 42, 1), (125, 29, 42, 1), (125, 16), (46,)]:
+                chord(host, *keys)
+            packet(host, 2, 300, 320)
+            packet(host, 3, 0x110, 1)
+            packet(host, 3, 0x110)
+            assert query(root, host, 6, "metrics")[4:] == before[4:]
+            assert "key 46" in request("pump")
+            assert workers(host) == children
+            if children:
+                fd = os.pidfd_open(children[0])
+                try:
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+                    until(lambda: not Path(f"/proc/{children[0]}").exists())
+                    until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+                    until(lambda: workers(host) and workers(host) != children)
+                finally:
+                    os.close(fd)
+            app.stdin.write(b"dialog\n")
+            app.stdin.flush()
+            until(lambda: status(root, host)[1:] == (0, 0, 2, 1))
+            with probe(root, inner, "panel"):
+                assert screenshot(outer) == cover
+            assert screenshot(outer) == cover
+            assert "click " not in trace.read_text() and trace.read_text().count("key ") == 1
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: bytes.fromhex("e08723") in screenshot(outer))
+        chord(host, 48)
+        until(lambda: "key 48 dialog" in trace.read_text())
+        with probe(root, inner, "lock") as (locker, request):
+            request("show")
+            until(lambda: screenshot(outer) == cover)
+            locker.kill()
+            locker.wait(timeout=3)
+            until(lambda: screenshot(outer) == black)
+            chord(host, 125, 29, 42, 1)
+            chord(host, 46)
+            time.sleep(0.2)
+            assert screenshot(outer) == black and "key 46" not in trace.read_text()
+        print("PASS blank before locker, lock-only input, recovery isolation, unlock and fail-closed exit")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -932,6 +996,7 @@ def main():
     parser.add_argument("--xdg", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
+    parser.add_argument("--locking", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -951,6 +1016,9 @@ def main():
                 return
             if args.panels:
                 panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.locking:
+                locking(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"

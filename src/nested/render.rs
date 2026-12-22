@@ -153,6 +153,41 @@ impl Host {
     ) -> Result<()> {
         let size = backend.window_size();
         let full = Bounds::from_size(size);
+        if let Some(screen) = &mut self.screen {
+            let (renderer, mut fb) = backend.bind()?;
+            let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = screen
+                .root()
+                .map(|root| {
+                    render_elements_from_surface_tree(
+                        renderer,
+                        root,
+                        (0, 0),
+                        1.,
+                        1.,
+                        Kind::Unspecified,
+                    )
+                })
+                .unwrap_or_default();
+            let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
+            frame.clear(Color32F::new(0., 0., 0., 1.), &[full])?;
+            draw_render_elements(&mut frame, 1., &elements, &[full])?;
+            let _sync = frame.finish()?;
+            drop(fb);
+            backend.submit(Some(&[full]))?;
+            self.frames.submitted(full);
+            if let Some(root) = screen.root() {
+                send_frames_surface_tree(root, &self.output, start.elapsed(), None, |_, _| {
+                    Some(self.output.clone())
+                });
+            }
+            self.dirty = screen.submitted();
+            #[cfg(feature = "nested-fixture")]
+            {
+                self.counts.submissions += 1;
+            }
+            self.refresh_pointer();
+            return Ok(());
+        }
         let now = Instant::now();
         let focus = self.keyboard.current_focus();
         let mut changed = self.frames.full.then_some(full);
