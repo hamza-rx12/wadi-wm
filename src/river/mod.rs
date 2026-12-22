@@ -1,5 +1,7 @@
 mod actions;
 mod dispatch;
+#[cfg(test)]
+mod evaluation;
 mod lock;
 mod pointer;
 mod protocol;

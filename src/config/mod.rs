@@ -8,6 +8,8 @@ pub use events::Event;
 pub use rules::WindowInfo;
 
 use crate::input::{self, Action, Key};
+#[cfg(test)]
+pub(crate) use script::LUA_ENTRIES;
 use script::Script;
 use std::{
     collections::BTreeMap,

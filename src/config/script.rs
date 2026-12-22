@@ -153,7 +153,14 @@ impl Builder {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static LUA_ENTRIES: Cell<usize> = const { Cell::new(0) };
+}
+
 pub(super) fn budget(lua: &Lua, blocks: u32) -> Result<()> {
+    #[cfg(test)]
+    LUA_ENTRIES.with(|count| count.set(count.get() + 1));
     let remaining = Cell::new(blocks);
     const EXHAUSTED: &str = "Lua instruction budget exceeded";
     lua.set_hook(
