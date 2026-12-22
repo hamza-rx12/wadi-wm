@@ -200,53 +200,69 @@ fn policy_selection_validates_evaluated_config() {
     let dir = std::env::temp_dir().join(format!("wadi-policies-{}", std::process::id()));
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let file = dir.join("init.lua");
-    let prefix =
-        "local w=require('wadi'); local wm=require('wadi.wm.floating_rust').new(); w.use(wm); ";
-    for (source, error) in [
-        ("wm.snap_distance=12", None),
-        ("wm.columns=3", Some("floating_rust.columns unknown")),
-        (
-            "wm.snap_distnace=2",
-            Some("floating_rust.snap_distnace unknown"),
-        ),
-        (
-            "wm['snap_'..'distnace']=2",
-            Some("floating_rust.snap_distnace unknown"),
-        ),
-        (
-            "wm.snap_distance='12'",
-            Some("floating_rust.snap_distance expected integer"),
-        ),
-        (
-            "wm.snap_distance=-1",
-            Some("floating_rust.snap_distance expected"),
-        ),
-        ("wm.id='scrolling'", Some("floating_rust.id unknown")),
-        (
-            "w.action('stack_left')",
-            Some("floating_rust unsupported action"),
-        ),
-        (
-            "w.bind('Super+M',w.stack_left)",
-            Some("floating_rust unsupported scrolling action"),
-        ),
-        (
-            "w.layout{column_width_px=200}",
-            Some("floating_rust does not support scrolling"),
-        ),
-        (
-            "w.appearance{blur=true}",
-            Some("appearance.blur unsupported on River"),
-        ),
-    ] {
-        check_config(&file, &format!("{prefix}{source}"), error);
+    let module = dir.join("wadi/wm/floating");
+    fs::create_dir_all(&module).unwrap();
+    fs::write(
+        dir.join("wadi/wm/floating.lua"),
+        include_str!("../examples/wadi/wm/floating.lua"),
+    )
+    .unwrap();
+    fs::write(
+        module.join("policy.lua"),
+        include_str!("../examples/wadi/wm/floating/policy.lua"),
+    )
+    .unwrap();
+    for id in ["floating_rust", "floating"] {
+        let prefix =
+            format!("local w=require('wadi'); local wm=require('wadi.wm.{id}').new(); w.use(wm); ");
+        for (source, error) in [
+            ("wm.snap_distance=12", None),
+            ("wm.columns=3", Some(".columns unknown")),
+            ("wm.snap_distnace=2", Some(".snap_distnace unknown")),
+            ("wm['snap_'..'distnace']=2", Some(".snap_distnace unknown")),
+            (
+                "wm.snap_distance='12'",
+                Some(".snap_distance expected integer"),
+            ),
+            ("wm.snap_distance=-1", Some(".snap_distance expected")),
+            ("wm.id='scrolling'", Some(".id unknown")),
+            ("w.action('stack_left')", Some(" unsupported action")),
+            (
+                "w.bind('Super+M',w.stack_left)",
+                Some(" unsupported scrolling action"),
+            ),
+            (
+                "w.layout{column_width_px=200}",
+                Some(" does not support scrolling"),
+            ),
+            (
+                "w.appearance{blur=true}",
+                Some("appearance.blur unsupported on River"),
+            ),
+        ] {
+            let message = error.map(|reason| {
+                if reason.starts_with("appearance.") {
+                    reason.to_owned()
+                } else {
+                    format!("{id}{reason}")
+                }
+            });
+            check_config(&file, &format!("{prefix}{source}"), message.as_deref());
+        }
+        check_config(
+            &file,
+            &format!("require('wadi').use({{id='{id}'}})"),
+            Some("expects a policy factory result"),
+        );
+        check_config(
+            &file,
+            &format!(
+                "local f=require('wadi.wm.{id}'); local a,b=f.new(),f.new(); a.snap_distance=-1; assert(b.snap_distance==nil); require('wadi').use(b)"
+            ),
+            None,
+        );
     }
     check_config(&file, "require('wadi.wm.missing')", Some("wadi.wm.missing"));
-    check_config(
-        &file,
-        "require('wadi').use({id='floating_rust'})",
-        Some("expects a policy factory result"),
-    );
     check_config(
         &file,
         "local f=require('wadi.wm.scrolling'); local t=f.new(); t.gaps=20; require('wadi').use(t)",
