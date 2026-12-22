@@ -1,0 +1,9 @@
+name = "explorer"
+description = "Trace a specific Wadi behavior or find callers and invariants."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+sandbox_mode = "read-only"
+developer_instructions = """
+Read only the relevant files. Return a short call path with file and line references, invariants and uncertainties. Avoid full repository surveys.
+Do not delegate, switch branches, stage or commit. Keep the handoff concise.
+"""
