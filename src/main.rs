@@ -32,9 +32,10 @@ fn main() -> ExitCode {
 }
 
 const HELP: &str =
-    "Usage: wadi [--config FILE | --check-config [FILE] | --probe | --version | --help]
+    "Usage: wadi [--config FILE | --check-config [FILE] | --luals POLICY | --probe | --version | --help]
   --config FILE          Use this Lua script for startup and reload
   --check-config [FILE]  Validate a script without a Wayland connection
+  --luals POLICY         Print LuaLS types for scrolling, floating_rust or a Lua policy file
   --probe                Check River protocols without taking control";
 
 fn run() -> Result<(), Box<dyn Error>> {
@@ -57,6 +58,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                 config.keys.len()
             )?;
         }
+        (Some("--luals"), Some(policy)) => {
+            let types = config::luals::generate(policy)?;
+            io::stdout().lock().write_all(types.as_bytes())?;
+        }
+        (Some("--luals"), None) => return Err("expected --luals POLICY".into()),
         (Some("--version" | "-V"), None) => {
             writeln!(io::stdout().lock(), "wadi {}", env!("CARGO_PKG_VERSION"))?
         }

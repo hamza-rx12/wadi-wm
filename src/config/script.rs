@@ -561,6 +561,10 @@ fn column_widths(value: Value) -> Result<Vec<u16>> {
     Ok(widths)
 }
 
+// Config and generated editor types share the legacy pixel alias.
+pub(super) const COLUMN_WIDTH: &str = "default_column_width";
+pub(super) const COLUMN_PIXELS: &str = "column_width_px";
+
 fn layout(config: &mut Config, table: Table) -> Result<()> {
     let mut fields = Vec::new();
     let mut border = config.layout.border;
@@ -579,9 +583,9 @@ fn layout(config: &mut Config, table: Table) -> Result<()> {
                 continue;
             }
             "column_widths" => Setting::Ratios(column_widths(value)?),
-            "default_column_width" | "column_width_px" => {
+            COLUMN_WIDTH | COLUMN_PIXELS => {
                 let width = size(&name, value)?;
-                name = "default_column_width".into();
+                name = COLUMN_WIDTH.into();
                 Setting::Size(width)
             }
             "gaps" | "margin" | "center_focused_column" => match value {
