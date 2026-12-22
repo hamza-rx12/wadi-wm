@@ -1395,6 +1395,58 @@ def policy_selection(env, root):
         session.cleanup()
 
 
+def clipboard(env, root):
+    """Use the same synthetic Foot selection source and sink as nested.py."""
+    session = Session(env, root)
+    socket = str(root / env["WAYLAND_DISPLAY"])
+    copied, received = root / "copied", root / "received"
+
+    try:
+        session.wm = session.start(WADI)
+        session.expect("outputs=2 seats=1")
+        clients = []
+        for n, role in enumerate(("source", "sink"), 1):
+            clients.append(session.start(
+                "foot", "-d", "error", "-o", "security.osc52=copy-enabled",
+                "python3", "-B", "scripts/test-clipboard.py", root, role,
+                WAYLAND_DISPLAY=socket, WADI_TEST_SOCKET=socket,
+            ))
+            session.expect(f"place WindowId({n})")
+        wait_for(received.exists, "clipboard sink ready")
+        keyboard = Keyboard(session)
+        expected = b""
+        for key, repetitions in (("a", 1), ("b", 16), ("c", 1)):
+            copied.unlink(missing_ok=True)
+            session.expect("focus=Some(WindowId(1))", keyboard.press("left"))
+            keyboard.press(key)
+            wait_for(copied.exists, "clipboard source wrote OSC 52")
+            time.sleep(0.1)
+            session.expect("focus=Some(WindowId(2))", keyboard.press("right"))
+            for _ in range(repetitions):
+                keyboard.press("paste")
+                previous = len(expected)
+                expected += key.encode() * (512 * 1024 if key == "c" else 8)
+                if key == "c":
+                    wait_for(lambda: received.stat().st_size > previous, "slow transfer started")
+                    session.expect("propose WindowId(2) 685x696", keyboard.press("grow"))
+                    if received.stat().st_size == len(expected):
+                        raise RuntimeError("slow transfer finished before resize")
+                wait_for(lambda: received.read_bytes() == expected, f"exact clipboard payload ({key}, {len(expected)} bytes)")
+        clients[0].terminate()
+        clients[0].wait(timeout=3)
+        keyboard.press("paste")
+        keyboard.press("a")
+        wait_for(lambda: received.read_bytes() == expected + b"a", "cleared selection")
+        print("Foot clipboard replacement, repeated paste, slow reader and source exit passed")
+    except Exception:
+        print(session.path.read_text()[-1600:])
+        if received.exists():
+            print("received", received.stat().st_size, received.read_bytes()[:32])
+        raise
+    finally:
+        session.cleanup()
+
+
 def private_session(test, *, river_debug=False, xwayland=False):
     with tempfile.TemporaryDirectory(prefix="wadi-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -1478,9 +1530,14 @@ if __name__ == "__main__":
         action="store_true",
         help="reconfigure private outputs with wlr-randr",
     )
+    parser.add_argument(
+        "--clipboard", action="store_true", help="test private Foot clipboard transfers"
+    )
     args = parser.parse_args()
     private_session(lambda env, root: exercise(env, root, args))
     private_session(policy_selection)
+    if args.clipboard:
+        private_session(clipboard)
     if args.outputs:
         for profile in ("floating-rust.lua", "floating.lua"):
             private_session(partial(floating_clients, profile=profile))

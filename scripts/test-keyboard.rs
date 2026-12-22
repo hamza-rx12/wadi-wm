@@ -49,7 +49,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Client {
     }
 }
 
-fn install_keymap(keyboard: &Keyboard) -> Result<u32, Box<dyn Error>> {
+fn install_keymap(keyboard: &Keyboard) -> Result<(u32, u32), Box<dyn Error>> {
     let context = xkb::Context::new(xkb::CONTEXT_NO_ENVIRONMENT_NAMES);
     let keymap = xkb::Keymap::new_from_names(
         &context,
@@ -71,9 +71,14 @@ fn install_keymap(keyboard: &Keyboard) -> Result<u32, Box<dyn Error>> {
         file.as_fd(),
         text.len().try_into()?,
     );
-    Ok(1u32
-        .checked_shl(keymap.mod_get_index(xkb::MOD_NAME_LOGO))
-        .ok_or("keymap lacks Super")?)
+    let mask = |name| {
+        1u32.checked_shl(keymap.mod_get_index(name))
+            .ok_or("test keymap lacks required modifier")
+    };
+    Ok((
+        mask(xkb::MOD_NAME_LOGO)?,
+        mask(xkb::MOD_NAME_CTRL)? | mask(xkb::MOD_NAME_SHIFT)?,
+    ))
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -83,7 +88,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let seat: WlSeat = globals.bind(&qh, 1..=1, ())?;
     let manager: Manager = globals.bind(&qh, 1..=1, ())?;
     let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
-    let logo = install_keymap(&keyboard)?;
+    let (logo, paste) = install_keymap(&keyboard)?;
     queue.roundtrip(&mut Client)?;
     println!("ready");
 
@@ -114,10 +119,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                 keyboard.modifiers(0, 0, 0, 0);
             }
             "interrupt" if held.is_some() => tap(logo, 30),
+            "left" => tap(logo, 35),
+            "right" => tap(logo, 38),
             "shrink" => tap(logo, 12),
             "close" => tap(logo, 16),
             "return" => tap(0, 28),
             "a" => tap(0, 30),
+            "b" => tap(0, 48),
+            "c" => tap(0, 46),
+            "paste" => tap(paste, 47),
+            "grow" => tap(logo, 13),
             "down" => tap(0, 108),
             _ => return Err("unknown test command or key already held".into()),
         }

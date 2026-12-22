@@ -78,6 +78,10 @@ cargo build --release --locked --examples
 python3 -B scripts/headless.py --outputs --keyboard --pointer --shell --xdg
 ```
 
+Add `--clipboard` for a separate River session using two Foot clients,
+a persistent test keyboard and synthetic OSC 52 transfers. See the
+[nested comparison](nested-evaluation.md) for the complete replay.
+
 With `--outputs`, each floating profile gets a separate disposable River
 session. Three Foot clients record unmodified A and Return from the private
 test keyboard into separate files with echo off. Each check compares all
