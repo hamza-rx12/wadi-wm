@@ -19,6 +19,15 @@ macro_rules! record {
     }};
 }
 
+// Lua IDs are decimal strings even beyond its signed integer range.
+// Format directly into the maximum u64 width and let Lua intern the bytes.
+fn decimal(lua: &Lua, value: u64) -> Result<mlua::LuaString> {
+    use std::io::{Cursor, Write};
+    let mut buffer = Cursor::new([0u8; 20]);
+    write!(buffer, "{value}").map_err(Error::external)?;
+    lua.create_string(&buffer.get_ref()[..buffer.position() as usize])
+}
+
 fn rect(lua: &Lua, r: Rect) -> Result<Table> {
     Ok(record!(lua, "x" => r.x, "y" => r.y, "width" => r.width, "height" => r.height))
 }
@@ -28,7 +37,7 @@ fn slot(lua: &Lua, s: Slot) -> Result<Table> {
         .outer_rect()
         .ok_or_else(|| Error::runtime("unrepresentable slot"))?;
     Ok(record!(lua,
-        "id" => s.id.0.to_string(),
+        "id" => decimal(lua, s.id.0)?,
         "x" => r.x,
         "y" => r.y,
         "width" => r.width,
@@ -40,7 +49,7 @@ fn slot(lua: &Lua, s: Slot) -> Result<Table> {
 
 fn output(lua: &Lua, o: Output) -> Result<Table> {
     Ok(record!(lua,
-        "id" => o.id.0.to_string(),
+        "id" => decimal(lua, o.id.0)?,
         "area" => rect(lua, o.area)?,
         "usable" => o.usable.map(|r| rect(lua, r)).transpose()?,
     ))
@@ -55,17 +64,17 @@ fn window(lua: &Lua, w: Window) -> Result<Table> {
         "max_height" => h.max_height,
     );
     Ok(record!(lua,
-        "id" => w.id.0.to_string(),
-        "parent" => w.parent.map(|p|p.0.to_string()),
+        "id" => decimal(lua, w.id.0)?,
+        "parent" => w.parent.map(|p| decimal(lua, p.0)).transpose()?,
         "hints" => hints,
         "focusable" => w.focusable,
     ))
 }
 
-fn list<T: Copy>(
+fn list<T: Copy, V: mlua::IntoLua>(
     lua: &Lua,
     items: &[T],
-    encode: impl Fn(&Lua, T) -> Result<Table>,
+    encode: impl Fn(&Lua, T) -> Result<V>,
 ) -> Result<Table> {
     let t = lua.create_table_with_capacity(items.len(), 0)?;
     for (i, &item) in items.iter().enumerate() {
@@ -112,19 +121,19 @@ pub(super) fn view(lua: &Lua, v: &View<'_, Settings>) -> Result<Table> {
     let p = v.previous;
     let targets = list(lua, p.targets(), |lua, target| {
         Ok(match target {
-            Target::Hidden(id) => record!(lua, "id" => id.0.to_string(), "hidden" => true),
+            Target::Hidden(id) => record!(lua, "id" => decimal(lua, id.0)?, "hidden" => true),
             Target::Placed(o, s) => {
                 let t = slot(lua, s)?;
-                t.raw_set("output", o.0.to_string())?;
+                t.raw_set("output", decimal(lua, o.0)?)?;
                 t
             }
         })
     })?;
     let previous = record!(lua,
         "targets" => targets,
-        "stack" => lua.create_sequence_from(p.stack().iter().map(|w| w.0.to_string()))?,
-        "active" => p.active().map(|o| o.0.to_string()),
-        "focus" => p.focus().map(|w| w.0.to_string()),
+        "stack" => list(lua, p.stack(), |lua, w| decimal(lua, w.0))?,
+        "active" => p.active().map(|o| decimal(lua, o.0)).transpose()?,
+        "focus" => p.focus().map(|w| decimal(lua, w.0)).transpose()?,
     );
     Ok(record!(lua,
         "live" => live(lua, v.live)?,
@@ -147,7 +156,7 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             "update"
         }
         Event::Change(Change::Close(id)) => {
-            t.raw_set("id", id.0.to_string())?;
+            t.raw_set("id", decimal(lua, id.0)?)?;
             "close"
         }
         Event::Change(Change::Connect(o)) => {
@@ -159,11 +168,11 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             "output"
         }
         Event::Change(Change::Disconnect(id)) => {
-            t.raw_set("id", id.0.to_string())?;
+            t.raw_set("id", decimal(lua, id.0)?)?;
             "disconnect"
         }
         Event::Focus(id) => {
-            t.raw_set("id", id.0.to_string())?;
+            t.raw_set("id", decimal(lua, id.0)?)?;
             "focus"
         }
         Event::Navigate(d) => {
@@ -211,13 +220,13 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             "begin_drag"
         }
         Event::Drag { id, delta } => {
-            t.raw_set("id", id.0.to_string())?;
+            t.raw_set("id", decimal(lua, id.0)?)?;
             t.raw_set("dx", delta.0)?;
             t.raw_set("dy", delta.1)?;
             "drag"
         }
         Event::EndDrag(id) => {
-            t.raw_set("id", id.0.to_string())?;
+            t.raw_set("id", decimal(lua, id.0)?)?;
             "end_drag"
         }
     };

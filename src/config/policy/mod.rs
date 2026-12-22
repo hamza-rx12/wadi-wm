@@ -42,18 +42,19 @@ fn text(value: Value) -> Result<String> {
 }
 
 fn keys(t: &Table, allowed: &[&str]) -> Result<()> {
-    for key in t.pairs::<Value, Value>() {
-        let (Value::String(name), _) = key? else {
+    t.for_each::<Value, Value>(|key, _| {
+        let Value::String(name) = key else {
             return Err(Error::runtime("expected a string field name"));
         };
-        if !allowed.iter().any(|key| name.as_bytes() == key.as_bytes()) {
+        let bytes = name.as_bytes();
+        if !allowed.iter().any(|key| bytes == key.as_bytes()) {
             return Err(Error::runtime(format!(
                 "unknown field {}",
                 text(Value::String(name))?
             )));
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 // A raw length alone accepts sparse tables and ignores hash keys.

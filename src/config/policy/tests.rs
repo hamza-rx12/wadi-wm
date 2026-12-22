@@ -259,3 +259,19 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
     assert!(!e.policy().dragging(id));
     e.dispatch([Event::EndDrag(id)]).unwrap();
 }
+
+#[test]
+fn snapshot_ids_round_trip_and_keys_ignore_pairs_metamethods() {
+    let lua = Lua::new();
+    for id in [0, 10, (1 << 53) + 1, 1 << 63, u64::MAX] {
+        let event = encode::event(&lua, Event::Focus(WindowId(id)), &[]).unwrap();
+        let encoded = event.raw_get::<Value>("id").unwrap();
+        assert_eq!(decision::id(encoded).unwrap(), id);
+    }
+    let table = lua
+        .load("return setmetatable({id='3',extra=true},{__pairs=function() error('called') end})")
+        .eval::<Table>()
+        .unwrap();
+    let error = keys(&table, &["id"]).unwrap_err();
+    assert!(error.to_string().contains("unknown field extra"));
+}
