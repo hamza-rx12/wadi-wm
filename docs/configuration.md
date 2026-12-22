@@ -301,6 +301,53 @@ The [Lua profile](../examples/floating.lua) selects `wadi.wm.floating`
 with the same options and actions. Keep its `wadi/` directory beside
 the profile. See [both examples and the snapping experiment](floating.md).
 
+### Neovim completion with LuaLS
+
+`wadi --luals POLICY` prints one editor module to stdout without connecting
+to Wayland. Use `scrolling`, `floating_rust` or the path to a trusted Lua
+**policy implementation**. For Lua, the command evaluates the top level
+and validates the descriptor and presence of the three functions as in check mode.
+It never invokes the policy handlers. The generated `---@meta` name maps
+`require("wadi.wm.<id>")` to a factory whose `new()` returns its own exact
+settings class. A local factory must follow that naming convention.
+
+Try it in a disposable workspace from the repository root. This assumes
+Neovim already uses LuaLS. Keep the generated library outside Lua's runtime
+module search path so the stubs cannot shadow real implementations.
+
+```sh
+cargo build --release --locked
+trial=$(mktemp -d)
+mkdir "$trial/types" "$trial/workspace"
+refresh_wadi_types() (
+    tmp=$(mktemp "$trial/types/.pending.XXXXXX") || exit 1
+    target/release/wadi --luals "$1" > "$tmp" &&
+        mv "$tmp" "$trial/types/$2.lua"
+)
+refresh_wadi_types scrolling scrolling
+refresh_wadi_types floating_rust floating_rust
+refresh_wadi_types examples/wadi/wm/floating/policy.lua floating
+printf '{"workspace.library":["%s/types"]}\n' "$trial" > "$trial/workspace/.luarc.json"
+printf '%s\n' 'local wm = require("wadi.wm.floating").new()' 'wm.snap_distance = 12' > "$trial/workspace/init.lua"
+```
+
+Open `$trial/workspace/init.lua` with `$trial/workspace` as the LuaLS root.
+Request completion after `wm.` and try adding `wm.columns = 3`. The
+`inject-field` warning comes from the exact class. Change the module to
+`wadi.wm.floating_rust` to repeat the experiment with the Rust schema.
+
+Re-run the matching `refresh_wadi_types` line after editing a schema.
+Rebuild first for Rust changes. Reusing the same destination replaces
+obsolete fields and docs. A failed generation leaves the last good file
+in place. Correct the error and refresh again before relying on completions.
+Reload the workspace if the server still has an older definition cached.
+To undo this trial, close the disposable workspace.
+
+Types cover settings on explicit factory paths. The editor cannot enforce
+all runtime constraints such as bounds, increasing ratios or computed keys.
+Keep using `--check-config` with the actual configuration.
+See the [automated LuaLS check](testing.md#luals-settings).
+
 ### Lua-authored policies
 
 Load a trusted local file with `wadi.lua`. Relative paths start beside the

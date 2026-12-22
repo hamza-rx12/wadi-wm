@@ -55,8 +55,7 @@ policy-free redraws. [Measured engine overhead](performance.md#r07-engine-compar
 remains relevant for large layouts. Physical latency and power remain open.
 
 R08 adds [local policy definitions](architecture.md#local-policy-definitions).
-The loader uses scrolling metadata and keeps existing Lua names. Policy
-selection and editor generation remain future work.
+The loader uses scrolling metadata and keeps existing Lua names.
 
 R09 registers [floating_rust](floating.md) in a local development example.
 The public API replay checks geometry, stacking, snapping and output loss.
@@ -81,8 +80,13 @@ R14 adds an independent [Lua floating policy](floating.md) alongside
 the Rust example. Both pass the shared decision replay and configuration
 matrix. [Private River checks](testing.md#floating-parity-and-reload)
 cover settings, local module replacement and rollback with three clients.
-Changing policy code resets private history. Editor support, broader
-River scenarios, runtime cost measurements and daily-use trials remain open.
+Changing policy code resets private history.
+
+R15 generates [LuaLS settings](configuration.md#neovim-completion-with-luals)
+offline from the validated policy descriptors. The [LuaLS 3.19.1 check](testing.md#luals-settings)
+confirms completion and unknown-field diagnostics on both floating factories.
+Refresh definitions explicitly after schema edits. Broader River scenarios,
+runtime cost measurements and daily-use trials remain open.
 
 ## Known issues and next trials
 

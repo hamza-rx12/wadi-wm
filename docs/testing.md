@@ -55,6 +55,38 @@ option. Editing only the Lua implementation changes movement from 32 to
 error and a failing initializer, the previous key still moves the same
 client from its last position and all three clients remain alive.
 
+### LuaLS settings
+
+Run from the checkout with Python 3 and LuaLS available.
+
+```sh
+cargo test --locked --test luals
+cargo test --locked --test cli policy_selection_validates_evaluated_config
+cargo build --release --locked
+python3 -B scripts/check-luals.py
+```
+
+If the server is installed through Mason outside PATH, pass
+`--server "$HOME/.local/share/nvim/mason/bin/lua-language-server"`.
+The [probe](../scripts/check-luals.py) generates all three example modules,
+registers a temporary library and uses the language server directly over
+stdio. Workspace, logs, server metadata and home are disposable.
+No user editor configuration is required.
+
+LuaLS **3.19.1** produced these results with the release binary.
+
+| Module after `require` and `.new()` | Completion after `wm.` | `wm.snap_distance = 12` | `wm.columns = 3` |
+|---|---|---|---|
+| `wadi.wm.floating` | `snap_distance` | No diagnostics | `inject-field` on `columns` |
+| `wadi.wm.floating_rust` | `snap_distance` | No diagnostics | `inject-field` on `columns` |
+
+The probe checks the class named in each diagnostic and waits for the
+warning to clear after removing the invalid line. The [generator tests](../tests/luals.rs)
+compare repeated output byte for byte, edit nested metadata with throwing
+handlers, check removal of old fields and reject invalid metadata before
+writing any output. The CLI matrix retains runtime coverage for dynamically
+constructed keys. See the [disposable example](configuration.md#neovim-completion-with-luals).
+
 ## Scrolling contract
 
 R01 takes `ed82edb450c7d581bb0aeeec65f19e71db96b833` as the reference for
