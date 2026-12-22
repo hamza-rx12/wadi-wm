@@ -1,0 +1,435 @@
+use super::LuaPolicy;
+use crate::{config::Config, floating_rust};
+use floating_rust::{Command::*, Floating, Settings, definition};
+use wadi::{
+    desktop::{DragKind, OutputId as O, scrolling_definition},
+    layout::{Direction::*, Rect, WindowId as W},
+    wm::{
+        Change::*,
+        Decisions, Engine, Event,
+        Event::*,
+        Output, Target, Window,
+        descriptor::{Binding, Source, Value, lookup},
+    },
+};
+
+struct Pair {
+    rust: Engine<Floating>,
+    lua: Engine<LuaPolicy>,
+    step: usize,
+}
+
+impl Pair {
+    fn new(distance: i64) -> Self {
+        let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
+        let (policy, settings) = *config.lua.take().unwrap();
+        assert_eq!(policy.definition.schema().id(), "floating");
+        assert_eq!(
+            settings.options,
+            [("snap_distance".into(), Value::Integer(12))]
+        );
+        let options = policy.lua.create_table().unwrap();
+        options.set("snap_distance", distance).unwrap();
+        let settings = policy.settings(options, settings.border).unwrap();
+        let rust = Settings::new(&settings.options, settings.border).unwrap();
+        Self {
+            rust: Engine::new(Floating::default(), rust),
+            lua: Engine::new(policy, settings),
+            step: 0,
+        }
+    }
+
+    fn decisions(&self) -> &Decisions {
+        self.rust.decisions()
+    }
+
+    #[track_caller]
+    fn dispatch<const N: usize>(&mut self, events: [Event<floating_rust::Command>; N]) {
+        self.step += 1;
+        let step = self.step;
+        for event in events {
+            let equivalent = match event {
+                Change(c) => Change(c),
+                Focus(id) => Focus(id),
+                Navigate(d) => Navigate(d),
+                BeginDrag {
+                    sample,
+                    moving,
+                    kind,
+                } => BeginDrag {
+                    sample,
+                    moving,
+                    kind,
+                },
+                Drag { id, delta } => Drag { id, delta },
+                EndDrag(id) => EndDrag(id),
+                OpenWith(w, ()) => OpenWith(w, ()),
+                Command(c) => {
+                    let name = match c {
+                        BringToFront => "bring_to_front",
+                        MoveBy(32, 0) => "move_right",
+                        MoveBy(-32, 0) => "move_left",
+                        _ => panic!("use a drag for arbitrary displacements"),
+                    };
+                    let Some(Binding::Command(index)) = self
+                        .lua
+                        .policy()
+                        .definition
+                        .resolve(name, Source::Explicit)
+                        .unwrap()
+                    else {
+                        panic!()
+                    };
+                    Command(index)
+                }
+            };
+            assert_eq!(
+                self.rust.push(event),
+                self.lua.push(equivalent),
+                "step {step} update {event:?}"
+            );
+        }
+        let rust = self.rust.finish().unwrap();
+        let lua = self.lua.finish().unwrap();
+        assert_eq!(rust.active(), lua.active(), "step {step} active output");
+        assert_eq!(rust.focus(), lua.focus(), "step {step} focus");
+        assert_eq!(rust.stack(), lua.stack(), "step {step} stack");
+        assert_eq!(
+            rust.targets().len(),
+            lua.targets().len(),
+            "step {step} target count"
+        );
+        for (i, (left, right)) in rust.targets().iter().zip(lua.targets()).enumerate() {
+            if let (Target::Placed(a, x), Target::Placed(b, y)) = (left, right) {
+                assert_eq!(a, b, "step {step} target {i} output");
+                assert_eq!(x.id, y.id, "step {step} target {i} id");
+                assert_eq!(
+                    x.work_area(),
+                    y.work_area(),
+                    "step {step} target {i} work area"
+                );
+                assert_eq!(x.border, y.border, "step {step} target {i} border");
+                assert_eq!(x.floating, y.floating, "step {step} target {i} floating");
+                let (r, s) = (x.outer_rect().unwrap(), y.outer_rect().unwrap());
+                assert_eq!(r.x, s.x, "step {step} target {i} x");
+                assert_eq!(r.y, s.y, "step {step} target {i} y");
+                assert_eq!(r.width, s.width, "step {step} target {i} width");
+                assert_eq!(r.height, s.height, "step {step} target {i} height");
+            }
+            assert_eq!(left, right, "step {step} target {i} visibility or ID");
+        }
+        assert_eq!(
+            self.rust.live().windows(),
+            self.lua.live().windows(),
+            "step {step} live windows"
+        );
+    }
+}
+
+fn begin(id: u64, x: i32, origin: i32) -> Event<floating_rust::Command> {
+    let area = output(1, origin).area;
+    BeginDrag {
+        sample: wadi::layout::Slot::new(
+            W(id),
+            area,
+            Rect {
+                x: area.x + x,
+                y: area.y + x,
+                width: 320,
+                height: 200,
+            },
+            2,
+            true,
+        )
+        .unwrap(),
+        moving: false,
+        kind: DragKind::Move,
+    }
+}
+
+fn output(id: u64, x: i32) -> Output {
+    let area = Rect {
+        x,
+        y: 20,
+        width: 800,
+        height: 600,
+    };
+    Output {
+        id: O(id),
+        area,
+        usable: Some(area),
+    }
+}
+
+#[track_caller]
+fn check(wm: &Pair, positions: &[(u64, i32, i32)], stack: &[u64], output: Option<u64>) {
+    let batch = wm.decisions();
+    let step = wm.step;
+    let ids = positions.iter().map(|p| W(p.0)).collect::<Vec<_>>();
+    assert_eq!(
+        wm.rust
+            .live()
+            .windows()
+            .iter()
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        ids,
+        "step {step} live IDs"
+    );
+    assert_eq!(batch.targets().len(), ids.len(), "step {step} count");
+    assert_eq!(
+        batch.stack(),
+        stack.iter().copied().map(W).collect::<Vec<_>>(),
+        "step {step} stack"
+    );
+    assert_eq!(batch.active(), output.map(O), "step {step} active");
+    assert_eq!(
+        batch.focus(),
+        output.and_then(|_| stack.last().copied().map(W)),
+        "step {step} focus"
+    );
+    for &(id, x, y) in positions {
+        let target = batch.target(W(id)).unwrap();
+        if let Some(o) = output {
+            let Target::Placed(screen, slot) = target else {
+                panic!()
+            };
+            assert_eq!(screen, O(o));
+            assert_eq!(
+                slot.work_area(),
+                wm.rust.live().output(screen).unwrap().area
+            );
+            assert_eq!(
+                slot.local_rect(),
+                Some(Rect {
+                    x,
+                    y,
+                    width: 320,
+                    height: 200
+                }),
+                "step {step} window {id} rectangle"
+            );
+            assert_eq!((slot.border, slot.width, slot.height), (2, 316, 196));
+            assert!(slot.frame((316, 196)).is_some());
+        } else {
+            assert_eq!(target, Target::Hidden(W(id)));
+        }
+    }
+}
+
+#[test]
+fn replay_overlap_and_survivors() {
+    let def = definition().unwrap();
+    let native = scrolling_definition().unwrap();
+    let schema = lookup(&[native.schema(), def.schema()], "floating_rust").unwrap();
+    assert_eq!(
+        schema.validate(&[]).unwrap(),
+        [("snap_distance".into(), Value::Integer(12))]
+    );
+    let Some(Binding::Command(raise)) = def.resolve("bring_to_front", Source::Explicit).unwrap()
+    else {
+        panic!()
+    };
+    let mut wm = Pair::new(12);
+    wm.dispatch([
+        Change(Connect(output(1, -800))),
+        Change(Connect(output(2, 0))),
+    ]);
+    check(&wm, &[], &[], Some(1));
+    let mut pos = vec![];
+    let mut order = vec![];
+    for n in 1..=3 {
+        wm.dispatch([Change(Open(Window::new(W(n))))]);
+        pos.push((n, 40 * n as i32, 40 * n as i32));
+        order.push(n);
+        check(&wm, &pos, &order, Some(1));
+    }
+    let Some(Target::Placed(_, sample)) = wm.decisions().target(W(3)) else {
+        panic!()
+    };
+    wm.dispatch([
+        BeginDrag {
+            sample,
+            moving: false,
+            kind: DragKind::Move,
+        },
+        Drag {
+            id: W(3),
+            delta: (-5, 0),
+        },
+        Drag {
+            id: W(3),
+            delta: (-60, -40),
+        },
+        EndDrag(W(3)),
+    ]);
+    pos[2] = (3, 60, 80);
+    check(&wm, &pos, &order, Some(1));
+    wm.dispatch([Navigate(Right)]);
+    check(&wm, &pos, &[1, 3, 2], Some(1));
+    wm.dispatch([Navigate(Left)]);
+    check(&wm, &pos, &[1, 2, 3], Some(1));
+    wm.dispatch([Focus(W(1)), Command(raise)]);
+    check(&wm, &pos, &[2, 3, 1], Some(1));
+    wm.dispatch([Change(Close(W(1)))]);
+    let pos = &pos[1..];
+    check(&wm, pos, &[2, 3], Some(1));
+    let targets = wm.decisions().targets().as_ptr();
+    let lua_targets = wm.lua.decisions().targets().as_ptr();
+    for _ in 0..20 {
+        assert!(!wm.lua.dirty() && !wm.rust.dirty());
+        wm.dispatch([]);
+        assert_eq!(wm.decisions().targets().as_ptr(), targets);
+        assert_eq!(wm.lua.decisions().targets().as_ptr(), lua_targets);
+        check(&wm, pos, &[2, 3], Some(1));
+    }
+    wm.dispatch([Change(Disconnect(O(1)))]);
+    check(&wm, pos, &[2, 3], Some(2));
+    wm.dispatch([Change(Disconnect(O(2)))]);
+    check(&wm, pos, &[2, 3], None);
+    wm.dispatch([Change(Connect(output(3, 50)))]);
+    check(&wm, pos, &[2, 3], Some(3));
+}
+
+#[test]
+fn snap_threshold_is_inclusive_on_outer_edges() {
+    for (distance, x, want) in [
+        (12, 11, 0),
+        (12, 12, 0),
+        (12, 13, 13),
+        (11, 12, 12),
+        (0, 1, 1),
+        (0, -1, 0),
+        (12, 468, 480),
+        (12, 467, 467),
+    ] {
+        let mut wm = Pair::new(distance);
+        wm.dispatch([
+            Change(Connect(output(1, 20))),
+            Change(Open(Window::new(W(1)))),
+            begin(1, 40, 20),
+            Drag {
+                id: W(1),
+                delta: (x - 40, 348),
+            },
+            EndDrag(W(1)),
+        ]);
+        let y = if distance >= 12 { 400 } else { 388 };
+        check(&wm, &[(1, want, y)], &[1], Some(1));
+    }
+}
+
+#[test]
+fn ties_use_lowest_id_and_content_hints_include_the_border() {
+    let mut wm = Pair::new(12);
+    let mut w = Window::new(W(1));
+    wm.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Open(w)),
+        Change(Open(Window::new(W(2)))),
+        begin(2, 80, 0),
+        Drag {
+            id: W(2),
+            delta: (-40, -40),
+        },
+        EndDrag(W(2)),
+        Change(Open(Window::new(W(3)))),
+        Navigate(Left),
+    ]);
+    assert_eq!(wm.decisions().focus(), Some(W(1)));
+    w.hints.max_width = 100;
+    w.hints.min_height = 280;
+    wm.dispatch([Change(Update(w))]);
+    let Some(Target::Placed(_, slot)) = wm.decisions().target(w.id) else {
+        panic!()
+    };
+    assert_eq!((slot.width, slot.height, slot.border), (100, 280, 2));
+    let mut tiny = output(1, 0);
+    tiny.usable = Some(Rect {
+        x: 30,
+        y: 45,
+        width: 1,
+        height: 2,
+    });
+    wm.dispatch([Change(wadi::wm::Change::Output(tiny))]);
+    let Some(Target::Placed(_, slot)) = wm.decisions().target(w.id) else {
+        panic!()
+    };
+    assert_eq!((slot.width, slot.height, slot.border), (1, 2, 0));
+}
+
+#[test]
+fn generated_moves_and_focus_changes() {
+    let mut pair = Pair::new(12);
+    pair.dispatch([Change(Connect(output(1, -800)))]);
+    for id in 1..=10 {
+        pair.dispatch([Change(Open(Window::new(W(id))))]);
+    }
+    let mut seed = 14_u32;
+    for _ in 0..256 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let id = W(1 + u64::from(seed >> 16) % 10);
+        let event = match seed % 10 {
+            0 => Focus(id),
+            1 => Command(BringToFront),
+            2 => Command(MoveBy(-32, 0)),
+            3 => Command(MoveBy(32, 0)),
+            4 => Navigate(Up),
+            5 => Navigate(Down),
+            6 => Navigate(Left),
+            7 => Navigate(Right),
+            8 => {
+                let mut w = Window::new(id);
+                w.focusable = seed & 256 == 0;
+                w.hints.max_width = (seed >> 18) as i32 % 330;
+                Change(Update(w))
+            }
+            _ => {
+                let mut screen = output(1, -800);
+                screen.usable.as_mut().unwrap().height = 1 + (seed >> 12) as i32 % 600;
+                Change(wadi::wm::Change::Output(screen))
+            }
+        };
+        pair.dispatch([event]);
+    }
+}
+
+#[test]
+fn navigation_compares_large_distances_without_signed_overflow() {
+    let mut pair = Pair::new(0);
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: i32::MAX,
+        height: i32::MAX,
+    };
+    let screen = Output {
+        id: O(1),
+        area,
+        usable: Some(area),
+    };
+    pair.dispatch([
+        Change(Connect(screen)),
+        Change(Open(Window::new(W(1)))),
+        Change(Open(Window::new(W(2)))),
+        Change(Open(Window::new(W(3)))),
+    ]);
+    let Some(Target::Placed(_, sample)) = pair.decisions().target(W(3)) else {
+        panic!()
+    };
+    pair.dispatch([
+        BeginDrag {
+            sample,
+            moving: false,
+            kind: DragKind::Move,
+        },
+        Drag {
+            id: W(3),
+            delta: (i32::MAX, i32::MAX),
+        },
+        EndDrag(W(3)),
+        Focus(W(1)),
+        Navigate(Right),
+    ]);
+    assert_eq!(pair.decisions().focus(), Some(W(2)));
+}

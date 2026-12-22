@@ -6,6 +6,7 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -1158,7 +1159,9 @@ def policy_selection(env, root):
     try:
         session.start_clients()
         clients = session.children[-3:]
-        profile = (Path(__file__).resolve().parent.parent / "examples/floating-rust.lua").read_text()
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        profile = (examples / "floating-rust.lua").read_text()
+        shutil.copytree(examples / "wadi", session.config.parent / "wadi")
 
         def reload(source):
             session.config.write_text(source)
@@ -1169,26 +1172,59 @@ def policy_selection(env, root):
         def position(x, start):
             session.expect(f"place WindowId(3) Frame {{ x: {x},", start)
 
-        initial = profile.replace("= 12", "= 0")
-        start = reload(initial)
-        session.expect("focus=Some(WindowId(3))", start)
-        session.expect("propose WindowId(3) 316x196", start)
-        session.expect("render finished", session.path.read_text().rindex("configuration reloaded"))
-        # Foot may report content narrower than the proposal. Keep the
-        # offset introduced by centering that content inside the target.
-        content_offset = session.last_x(3) - 120
-        for x in (88, 56, 24):
-            position(content_offset + x, session.key("h", shift=True))
-        snapped = initial.replace("= 0", "= 24")
-        position(content_offset, reload(snapped))
-        start = reload(snapped + '\nwadi.appearance {focused_border="#c88822"}\n')
-        session.check_border(True, "c88822")
-        if "policy proposal for replacement settings" in session.path.read_text()[start:]:
-            raise RuntimeError("appearance edit recomputed placement")
-        session.config.write_text(snapped + "\nwm['snap_' .. 'distnace'] = 3\n")
-        start = session.key("r", shift=True)
-        session.expect("floating_rust.snap_distnace unknown setting", start)
-        position(content_offset + 32, session.key("l", shift=True))
+        for name, source in [
+            ("floating_rust", profile),
+            ("floating", (examples / "floating.lua").read_text()),
+        ]:
+            initial = source.replace("= 12", "= 0")
+            start = reload(initial)
+            session.expect("focus=Some(WindowId(3))", start)
+            if name == "floating_rust":
+                session.expect("propose WindowId(3) 316x196", start)
+            session.expect("render finished", session.path.read_text().rindex("configuration reloaded"))
+            # Foot may report content narrower than the proposal. Keep the
+            # offset introduced by centering that content inside the target.
+            content_offset = session.last_x(3) - 120
+            for x in (88, 56, 24):
+                position(content_offset + x, session.key("h", shift=True))
+            snapped = initial.replace("= 0", "= 24")
+            position(content_offset, reload(snapped))
+            # The raw request was 24 even while the displayed position was zero.
+            position(content_offset + 24, reload(initial))
+            position(content_offset, reload(snapped))
+            start = reload(snapped + '\nwadi.appearance {focused_border="#c88822"}\n')
+            session.check_border(True, "c88822")
+            if "policy proposal for replacement settings" in session.path.read_text()[start:]:
+                raise RuntimeError("appearance edit recomputed placement")
+            session.config.write_text(snapped + "\nwm['snap_' .. 'distnace'] = 3\n")
+            start = session.key("r", shift=True)
+            session.expect(f"{name}.snap_distnace unknown setting", start)
+            position(content_offset + 32, session.key("l", shift=True))
+
+        # Edit only the implementation, then only the local factory module.
+        module = session.config.parent / "wadi/wm/floating.lua"
+        policy = module.with_suffix("") / "policy.lua"
+        original = policy.read_text()
+        changed = original.replace("and 32 or -32", "and 48 or -48")
+        policy.write_text(changed)
+        position(content_offset + 120, reload(snapped))
+        position(content_offset + 168, session.key("l", shift=True))
+        module.write_text(module.read_text().replace("policy.lua", "alternate.lua"))
+        alternate = policy.with_name("alternate.lua")
+        alternate.write_text(original)
+        position(content_offset + 120, reload(snapped))
+        position(content_offset + 152, session.key("l", shift=True))
+        for bad, x in [
+            ("return {", 184),
+            (original.replace("initialize = function(live)", "initialize = function(live) error('bad init')"), 216),
+        ]:
+            alternate.write_text(bad)
+            session.config.write_text(snapped.replace("Super+Shift+L", "Super+Shift+J"))
+            start = session.key("r", shift=True)
+            session.expect("reload failed, keeping previous configuration", start)
+            position(content_offset + x, session.key("l", shift=True))
+            if any(client.poll() is not None for client in clients):
+                raise RuntimeError("client exited during Lua reload rejection")
         session.config.unlink()
         start = session.key("r", shift=True)
         session.expect("configuration reloaded", start)

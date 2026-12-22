@@ -1,3 +1,4 @@
+mod floating;
 use super::*;
 use wadi::{
     desktop::{self, OutputId, Scrolling},
