@@ -3,6 +3,8 @@
 mod buffer;
 #[path = "test-connection.rs"]
 mod connection;
+#[path = "test-menu.rs"]
+mod menu;
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{error::Error, io};
 use wayland_client::{
@@ -94,6 +96,7 @@ impl Pane {
 }
 
 struct Client {
+    input: menu::Input,
     compositor: WlCompositor,
     base: XdgWmBase,
     shm: WlShm,
@@ -111,6 +114,15 @@ impl Client {
 
     fn command(&mut self, command: &str, qh: &QueueHandle<Self>) -> Result<(), Box<dyn Error>> {
         match command {
+            "menu" | "submenu" | "bad-grab" | "tooltip" | "reposition" | "apply-position"
+            | "pop" => self.menu(command, qh),
+            "unmap" => {
+                let p = self.parent.as_mut().unwrap();
+                p.surface.attach(None, 0, 0);
+                p.surface.commit();
+                p.painted = None;
+            }
+            "map" => self.parent.as_ref().unwrap().surface.commit(),
             "repaint" => {
                 let parent = self.parent.as_mut().ok_or("missing parent")?;
                 parent.color = 0x8844dd;
@@ -298,12 +310,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (globals, mut queue) = registry_queue_init::<Client>(&conn)?;
     let qh = queue.handle();
     let mut client = Client {
+        input: Default::default(),
         compositor: globals.bind(&qh, 1..=4, ())?,
         base: globals.bind(&qh, 1..=5, ())?,
         shm: globals.bind(&qh, 1..=1, ())?,
         parent: None,
         dialog: None,
     };
+    if std::env::args().nth(1).as_deref() == Some("--menu") {
+        let seat: wayland_client::protocol::wl_seat::WlSeat = globals.bind(&qh, 1..=5, ())?;
+        seat.get_keyboard(&qh, ());
+        seat.get_pointer(&qh, ());
+        client.input.seat = Some(seat);
+    }
     client.parent = Some(Pane::new(&client, Role::Parent, &qh));
     let stdin = io::stdin();
     loop {

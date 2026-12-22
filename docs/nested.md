@@ -34,7 +34,8 @@ to end **only** the nested session. This disconnects any remaining nested
 clients and drops the temporary directory. SIGKILL bypasses cleanup.
 Use disposable clients. This is one scale-one output, shared memory and
 [on-demand rendering](#frame-pacing). With no configuration both modes use
-native scrolling. Popups, clipboard transfer, GPU client buffers
+native scrolling. See [dialogs and menus](#dialogs-and-menus) for xdg support.
+Clipboard transfer, GPU client buffers
 and desktop protocols are outside this experiment.
 
 ## Dependency and protocol review
@@ -293,3 +294,67 @@ and can include covered pixels.
 
 See [nested measurements](performance.md#nested-frame-pacing) for the
 fixture commands, workload and limits.
+
+
+## Dialogs and menus
+
+A transient toplevel has a normal window ID. The policy chooses its target
+and focus. The host keeps visible children above their ancestors, including
+when a floating policy raises the parent. Unmapping removes the old ID,
+retires its menus and passes its parent to surviving children. A remap
+starts again with an empty commit, configure, acknowledgment and buffer.
+Only changed logical facts such as min/max hints go back to the WM.
+
+Popups stay in the host. Each menu starts at the parent window geometry
+origin. Smithay applies the positioner's permitted adjustments against the
+output. A menu can extend beyond its owner's tile. Its drawing and pointer
+hit tests share the same output clip and submitted origin. The host uses
+the committed popup geometry while a reposition is outstanding. It reads
+Smithay 0.7.1's xdg role state after its post-commit hook. See the installed
+stable xdg-shell XML for set_parent, set_window_geometry, ack_configure,
+xdg_popup.grab and reposition (version 3 and later).
+
+An explicit grab requires the nested seat and the most recent forwarded
+key or button press for that owner. The top mapped grabbing menu receives
+keyboard focus while its owner is focused. Pointer events stay within the
+owning client. Clicking empty space or another client dismisses the chain
+youngest first and consumes that press. Clicking another surface of the
+same client is delivered to that client. An ungrabbed tooltip leaves
+keyboard focus alone. Deactivating the host clears the grab.
+
+### Reproduce the xdg checks
+
+Use the private harness and dependencies above. The IPC case pauses only
+the verified test worker during parent destruction.
+
+```sh
+cargo build --release --locked --examples
+cargo build --release --locked --features nested-fixture --bin wadi-nested
+timeout 80s python3 -B scripts/nested.py --xdg
+timeout 80s python3 -B scripts/nested.py --xdg --mode embedded
+cargo build --release --locked --features nested --bin wadi-nested
+```
+
+Both modes exercise scrolling, Rust floating and Lua floating. The client
+remaps three times, tries an invalid grab, opens nested menus at the output
+edge, holds a reposition and checks dismissal order. One useful check is
+the pointer enter at (12, 11). The click is eight pixels inside a menu
+whose window geometry starts at (4, 3) in its buffer. Using the drawing
+anchor directly for input would report (8, 8). The client records actual
+key and button recipients and disconnects with both menus still open.
+
+The same [River fixture](testing.md) and nested scrolling clip a 1000 × 600
+dialog to 764 × 428, display its 380 × 180 buffer, apply hints at 520 × 470
+and restore 764 × 428. Both floating examples instead allocate 316 × 196
+content, show 316 × 180 after shrinking, grow to 460 × 470 and restore
+316 × 196. The harness checks that activity settles, closes the parent
+and types into the survivor. It also holds two successive toplevel sizes
+and acknowledges the newest one.
+
+River handles its own popup grabs and client fullscreen requests. These
+menu checks use the nested host only. This host has one seat and one
+scale-one output. It lacks touch grabs, modal dialog enforcement, client
+fullscreen and shell-owned popup parents. It clips away drawing outside
+popup window geometry, including shadows. The fixture covers explicit
+repositioning. Reactive repositioning during interactive parent resizing
+and application toolkit behavior still need broader testing.

@@ -653,12 +653,156 @@ def reload_profiles(root, outer):
         print("PASS live scrolling, Rust and Lua reload, rollback, source switch, overlap, clipping, close and survivor focus")
 
 
+def xdg(root, outer, policy):
+    trace = root / "menus"
+    flags = [] if policy == "scrolling" else ["--config", f"examples/{policy}.lua"]
+    with session(root, outer, *flags) as (host, inner), trace.open("wb") as events, run(
+        inner, "target/release/examples/test-xdg", "--menu", stdout=events
+    ) as client:
+        packet(host, 1, 1)
+        blue, orange, pink, green = map(bytes.fromhex, ("2266aa", "e08723", "d42ab1", "29d7a3"))
+
+        def send(command):
+            client.stdin.write((command + "\n").encode())
+            client.stdin.flush()
+
+        def expect(line, action):
+            start = len(trace.read_text())
+            action()
+            until(lambda: line in trace.read_text()[start:])
+
+        def locate(color, count=None):
+            data = screenshot(outer)
+            n = data.count(color)
+            if not n or count is not None and n != count:
+                return None
+            y, x = divmod(data.index(color) // 3, 1280)
+            return x, y
+
+        def click(x, y):
+            packet(host, 2, x, y)
+            packet(host, 3, 0x110, 1)
+            packet(host, 3, 0x110)
+
+        def recipient(name):
+            expect(f"key 30 {name}\n", lambda: chord(host, 30))
+
+        def press(color, name):
+            x, y = until(lambda: locate(color))
+            expect(f"click {name}\n", lambda: click(x + 8, y + 8))
+
+        for _ in range(3):
+            until(lambda: locate(blue))
+            send("unmap")
+            until(lambda: not locate(blue))
+            send("map")
+        press(blue, "parent")
+        expect("done 0", lambda: send("bad-grab"))
+        send("tooltip")
+        until(lambda: locate(pink, 144*84))
+        recipient("parent")
+        send("pop")
+        until(lambda: not locate(pink))
+        press(blue, "parent")
+        send("menu")
+        corner = until(lambda: locate(pink, 144*84))
+        assert corner == (1098 if flags else 1136, 636), corner
+        recipient("menu")
+        press(pink, "menu")
+        assert "enter menu 12 11" in trace.read_text()
+        send("submenu")
+        until(lambda: locate(green, 100*56))
+        recipient("submenu")
+        press(green, "submenu")
+        send("pop")
+        until(lambda: not locate(green))
+        recipient("menu")
+        expect("repositioned 42\nholding popup", lambda: send("reposition"))
+        assert locate(pink, 144*84) == corner
+        press(pink, "menu")
+        send("apply-position")
+        until(lambda: (at := locate(pink, 144*84)) and at != corner)
+        press(pink, "menu")
+        send("submenu")
+        until(lambda: locate(green, 100*56))
+        expect("done 1\ndone 0", lambda: click(1275, 715))
+        until(lambda: not locate(green) and not locate(pink))
+        recipient("parent")
+        send("menu")
+        until(lambda: locate(pink, 144*84))
+        expect("done 0", lambda: packet(host, 1, 0))
+        until(lambda: not locate(pink))
+        packet(host, 1, 1)
+        recipient("parent")
+        send("dialog")
+        until(lambda: locate(orange, 316*196 if flags else 764*428))
+        recipient("dialog")
+        if flags:
+            # Raising the parent must leave its transient above it.
+            press(blue, "parent")
+            recipient("parent")
+            until(lambda: locate(orange, 316*196))
+            press(orange, "dialog")
+            recipient("dialog")
+        send("shrink")
+        until(lambda: locate(orange, 380*180 if not flags else 316*180))
+        send("limits")
+        until(lambda: locate(orange, (520 if not flags else 460)*470))
+        send("clear-limits")
+        until(lambda: locate(orange, (764*428 if not flags else 316*196)))
+        time.sleep(0.15)
+        before = query(root, host, 6, "metrics")
+        time.sleep(0.25)
+        assert query(root, host, 6, "metrics")[1:] == before[1:], "configure loop"
+        send("tooltip")
+        until(lambda: locate(pink, 144*84))
+
+        def close_parent():
+            expect("done 0", lambda: send("close-parent"))
+            until(lambda: not locate(blue) and not locate(pink) and locate(orange))
+
+        if not flags and outer.get("TEST_MODE") != "embedded":
+            # Keep a policy transaction outstanding through retirement.
+            pid, = workers(host)
+            fd = os.pidfd_open(pid)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                until(lambda: Path(f"/proc/{pid}/stat").read_text().split()[2] == "T")
+                chord(host, 125, 35)
+                assert status(root, host)[2] == 1
+                close_parent()
+                assert status(root, host)[2:] == (1, 1, 1)
+            finally:
+                signal.pidfd_send_signal(fd, signal.SIGCONT)
+                os.close(fd)
+        else:
+            close_parent()
+        until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        press(orange, "dialog")
+        recipient("dialog")
+        assert status(root, host)[1:] == (0, 0, 1, 1)
+        # Disconnect without destroying any of the three roles first.
+        send("menu")
+        until(lambda: locate(pink, 144 * 84))
+        recipient("menu")
+        send("submenu")
+        until(lambda: locate(green, 100 * 56))
+        recipient("submenu")
+        client.stdin.close()
+        assert client.wait(timeout=3) == 0
+        until(lambda: status(root, host)[1:] == (0, 0, 0, 1))
+        until(lambda: all(c not in screenshot(outer) for c in (pink, green, orange)))
+        print(f"PASS {policy} remap, popup serial, nested grab, coordinates, reposition, "
+              "dismissal, hints, dialog focus and disconnect")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
     parser.add_argument("--mode", choices=("ipc", "embedded"))
     parser.add_argument("--reload", action="store_true")
     parser.add_argument("--pacing", action="store_true")
+    parser.add_argument("--xdg", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -673,6 +817,12 @@ def main():
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             if args.mode:
                 outer["TEST_MODE"] = args.mode
+            if args.xdg:
+                outer["WADI_NESTED_FIXTURE"] = "1"
+                for policy in ("scrolling", "floating-rust", "floating"):
+                    xdg(root, outer, policy)
+                negotiation(root, outer)
+                return
             if args.pacing:
                 pacing(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
