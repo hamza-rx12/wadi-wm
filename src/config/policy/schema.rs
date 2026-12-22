@@ -120,6 +120,9 @@ pub(super) fn options(id: &str, fields: &[Field], t: Table) -> Result<Options> {
             .iter()
             .find(|f| f.name == name)
             .ok_or_else(|| Error::runtime(format!("{id}.{name} unknown setting")))?;
+        if matches!(field.kind, Kind::Integer { .. }) && !matches!(value, Value::Integer(_)) {
+            return Err(Error::runtime(format!("{id}.{name} expected integer")));
+        }
         let value = setting(&name, &field.kind, value)?;
         entries.push((name, value));
     }

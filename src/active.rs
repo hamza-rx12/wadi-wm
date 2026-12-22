@@ -174,10 +174,22 @@ impl Active {
         current: &mut Config,
         mut next: Config,
     ) -> Result<(bool, Config), Error> {
-        // A Lua reload always trials a fresh VM. Cloning handles would
-        // let a rejected candidate mutate the running policy's closures.
         let (engine, config) = if let Some(lua) = next.lua.take() {
-            let (policy, settings) = *lua;
+            let (mut policy, settings) = *lua;
+            if let Self::Lua(w) = self
+                && policy.same_code(w.policy())
+                && (w.settings() == &settings || policy.retains_state())
+            {
+                return Candidate::new(settings, next).apply_with(
+                    w,
+                    current,
+                    |old, live, settings| {
+                        policy.restore(old).map_err(Error::Policy)?;
+                        policy.initialize(live, settings).map_err(Error::Policy)?;
+                        Ok(policy)
+                    },
+                );
+            }
             let (w, c) = self.switch(Candidate::new(settings, next), policy)?;
             (Self::Lua(w), c)
         } else if let Some(settings) = next.floating.clone() {

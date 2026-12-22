@@ -364,6 +364,17 @@ impl<P: Policy, B> Candidate<P, B> {
     where
         P: Clone,
     {
+        self.apply_with(active, bundle, |p, _, _| Ok(p.clone()))
+    }
+
+    /// Like apply, with a fallible, isolated copy for policies that cannot
+    /// clone their runtime. The copy must be ready to propose immediately.
+    pub fn apply_with(
+        self,
+        active: &mut Engine<P>,
+        bundle: &mut B,
+        copy: impl FnOnce(&P, &Live, &P::Settings) -> Result<P, Error>,
+    ) -> Result<(bool, B), Error> {
         Self::ready(active)?;
         let changed = self.settings != active.settings;
         if changed {
@@ -373,7 +384,8 @@ impl<P: Policy, B> Candidate<P, B> {
                 committed: active.inventory.committed,
                 ..Inventory::default()
             };
-            let mut trial = Engine::from_inventory(active.policy.clone(), self.settings, inventory);
+            let policy = copy(&active.policy, &inventory.live, &self.settings)?;
+            let mut trial = Engine::from_inventory(policy, self.settings, inventory);
             trial.initialized = true;
             trial.dirty = true;
             trial.finish()?;

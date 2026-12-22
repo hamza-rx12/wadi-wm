@@ -369,13 +369,19 @@ fn register_selection(lua: &Lua, api: &Table, path: &Path) -> Result<()> {
         "lua",
         lua.create_function(move |lua, file: String| {
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            let path = dir.join(file);
+            if let Some(policy) = &builder.policy
+                && policy.path == path
+            {
+                let id = policy.definition.schema().id().to_owned();
+                return builder.instance(lua, &id);
+            }
             // A caught load error must not buy another VM and fresh budget.
             if std::mem::replace(&mut builder.attempted_policy, true) {
                 return Err(Error::runtime(
                     "only one Lua policy load attempt per configuration",
                 ));
             }
-            let path = dir.join(file);
             let policy = super::policy::LuaPolicy::load(&path).map_err(|error| {
                 Error::runtime(format!(
                     "{:.256}: {}",

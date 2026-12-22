@@ -36,7 +36,7 @@ pub enum Value {
 
 pub type Options = Vec<(String, Value)>;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Kind {
     Integer { min: i64, max: i64 },
     Boolean,
@@ -46,7 +46,7 @@ pub enum Kind {
     Group(Vec<Field>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Field {
     pub name: String,
     pub description: String,
@@ -158,7 +158,7 @@ pub(crate) fn validate(
     Ok(result)
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Descriptor {
     id: String,
     version: u16,

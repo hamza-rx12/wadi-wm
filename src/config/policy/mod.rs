@@ -7,7 +7,10 @@ mod tests;
 
 use super::script::{base_vm, budget};
 use mlua::{Error, Function, Lua, Result, StdLib, Table, Value, chunk::ChunkMode};
-use std::{ops::RangeInclusive, path::Path};
+use std::{
+    ops::RangeInclusive,
+    path::{Path, PathBuf},
+};
 use wadi::{
     layout::WindowId,
     wm::{
@@ -86,6 +89,9 @@ pub struct Settings {
 
 pub struct LuaPolicy {
     pub(super) definition: Definition<usize>,
+    pub(super) path: PathBuf,
+    source: String,
+    state: Option<Table>,
     initialize: Function,
     update: Function,
     propose: Function,
@@ -100,10 +106,11 @@ impl LuaPolicy {
         let source = super::read_source(path)
             .map_err(Error::external)?
             .ok_or_else(|| Error::runtime("policy file not found"))?;
-        Self::parse(path, &source)
+        Self::parse(path, source)
     }
 
-    fn parse(path: &Path, source: &str) -> Result<Self> {
+    fn parse(path: &Path, source: impl Into<String>) -> Result<Self> {
+        let source = source.into();
         let lua = base_vm(StdLib::NONE)?;
         // Remove base library I/O and dynamic loading before *any* user code.
         for name in [
@@ -118,13 +125,19 @@ impl LuaPolicy {
         }
         budget(&lua, 1000)?;
         let module: Table = lua
-            .load(source)
+            .load(&source)
             .set_mode(ChunkMode::Text)
             .set_name(format!("@{}", path.display()))
             .eval()?;
-        keys(&module, &["descriptor", "initialize", "update", "propose"])?;
+        keys(
+            &module,
+            &["descriptor", "initialize", "update", "propose", "state"],
+        )?;
         Ok(Self {
             definition: schema::definition(module.raw_get("descriptor")?)?,
+            path: path.to_owned(),
+            source,
+            state: module.raw_get("state")?,
             initialize: module.raw_get("initialize")?,
             update: module.raw_get("update")?,
             propose: module.raw_get("propose")?,
@@ -132,6 +145,45 @@ impl LuaPolicy {
             stack: Vec::new(),
             drag: None,
             selected: None,
+        })
+    }
+
+    pub fn same_code(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.source == other.source
+            && self.definition.schema() == other.definition.schema()
+            && self.state.is_some() == other.state.is_some()
+    }
+
+    pub fn retains_state(&self) -> bool {
+        self.state.is_some()
+    }
+
+    // Never execute the running VM to prepare a rejectable candidate.
+    // Copy only flat data, without invoking table metamethods or sharing handles.
+    pub fn restore(&mut self, old: &Self) -> std::result::Result<(), &'static str> {
+        self.run("restore", |p| {
+            let (Some(from), Some(to)) = (&old.state, &p.state) else {
+                return Err(Error::runtime("missing policy state"));
+            };
+            to.clear()?;
+            let scalar = |v| match v {
+                Value::Integer(_) | Value::Boolean(_) => Ok(v),
+                Value::String(s) if s.as_bytes().len() <= 256 => {
+                    Ok(Value::String(p.lua.create_string(s.as_bytes())?))
+                }
+                _ => Err(Error::runtime(
+                    "expected integer, boolean or short string in policy state",
+                )),
+            };
+            for (i, pair) in from.pairs::<Value, Value>().enumerate() {
+                if i >= 16384 {
+                    return Err(Error::runtime("policy state exceeds 16384 entries"));
+                }
+                let (k, v) = pair?;
+                to.raw_set(scalar(k)?, scalar(v)?)?;
+            }
+            Ok(())
         })
     }
 

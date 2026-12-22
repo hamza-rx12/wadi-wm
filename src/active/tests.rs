@@ -412,3 +412,58 @@ fn deferred_selection_keeps_panel_focus_baseline_without_authorizing_close() {
     assert_eq!(before, Some(FIRST));
     assert_eq!(active.finish().unwrap().focus(), before);
 }
+
+#[test]
+fn settings_trial_cannot_mutate_running_lua_state() {
+    let profile = Profile::new();
+    let source = r#"
+        local state = {}
+        return {
+            state=state, descriptor={id='trial',version=1,actions={'test'}},
+            initialize=function(_,s)
+                if s.border == 5 then state.x=77; error('reject changed settings') end
+                state.x=state.x or 0
+            end,
+            update=function(_,e)
+                if e.kind=='command' then state.x=state.x+1 end
+                return true
+            end,
+            propose=function(v)
+                local id=v.live.windows[1].id
+                return {hide_rest=true, targets={{id=id, output=v.live.outputs[1].id,
+                    x=state.x,y=0,width=40,height=40,border=v.settings.border}}}
+            end
+        }
+    "#;
+    let mut config = profile.load(source);
+    let mut active = Active::new(&mut config);
+    populate(&mut active);
+    let move_window = |active: &mut Active, x| {
+        active.push(Event::Command(Action::Lua(0))).unwrap();
+        let Some(Target::Placed(_, slot)) = active.finish().unwrap().target(FIRST) else {
+            panic!()
+        };
+        assert_eq!(slot.local_rect().unwrap().x, x);
+    };
+    move_window(&mut active, 1);
+    let accepted = active.decisions().clone();
+    let keys = config.keys.clone();
+    let candidate = |border| {
+        fs::write(
+            profile.0.join("init.lua"),
+            format!(
+                "local w=require('wadi'); w.use(w.lua('policy.lua')); w.layout{{border={border}}}"
+            ),
+        )
+        .unwrap();
+        profile.load(source)
+    };
+    assert!(active.reload(&mut config, candidate(5)).is_err());
+    assert_eq!(config.keys, keys);
+    assert_eq!(active.decisions(), &accepted);
+    move_window(&mut active, 2);
+    assert!(active.reload(&mut config, candidate(3)).unwrap().0);
+    move_window(&mut active, 3);
+    assert!(!active.reload(&mut config, candidate(3)).unwrap().0);
+    move_window(&mut active, 4);
+}
