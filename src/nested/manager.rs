@@ -7,7 +7,7 @@ use smithay::{
     utils::{Physical, SERIAL_COUNTER, Size},
     wayland::{
         compositor::with_states,
-        shell::xdg::{SurfaceCachedState, ToplevelSurface},
+        shell::xdg::{SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
 use wadi::{
@@ -64,8 +64,17 @@ impl Host {
             }
         });
         if existing.is_none() {
+            let info = with_states(top.wl_surface(), |s| {
+                let role = s.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;
+                Some(crate::config::WindowInfo {
+                    app_id: role.app_id.clone(),
+                    title: role.title.clone(),
+                    parent: window.parent,
+                })
+            })
+            .unwrap_or_default();
             self.mapped.insert(id, View { top, slot: None });
-            self.dispatch(Event::Change(Change::Open(window)));
+            self.dispatch(Event::Open(window, Box::new(info)));
         } else if self.engine.live().window(id) != Some(&window) {
             self.dispatch(Event::Change(Change::Update(window)));
         }

@@ -32,7 +32,7 @@ struct Pair {
 }
 impl Pair {
     fn new(path: &Path) -> Self {
-        let (embedded, profile) = Runner::new(Config::load(Some(path)).unwrap());
+        let (embedded, profile) = Runner::new(Config::load(Some(path)).unwrap(), Some(path));
         let worker = Worker::start(Some(path), false).unwrap();
         assert_ne!(worker.stamp.session, u64::from(std::process::id()));
         Self {
@@ -76,8 +76,14 @@ impl Pair {
         if reply.stamp.sequence == 1 {
             assert_eq!(reply.profile.as_ref(), Some(&self.profile))
         }
+        if reply.stamp.sequence > 1 {
+            assert_eq!(reply.profile, self.embedded.profile);
+            if let Some(profile) = self.embedded.profile.take() {
+                self.profile = profile;
+            }
+        }
         assert_eq!(local.as_ref().err(), reply.result.as_ref().err());
-        for &event in events {
+        for event in events.iter().cloned() {
             if let Input::Change(change) = event {
                 self.host.apply(change).unwrap();
             }
@@ -332,4 +338,75 @@ fn rejects_stale_session_sequence_and_excess_data() {
     assert!(peer.send(&vec![1u8; LIMIT]).is_err());
     peer.socket.send(&vec![0; LIMIT + 1]).unwrap();
     assert!(w.receive().is_err());
+}
+
+#[test]
+fn reload_keeps_history_and_rejects_bad_trials_in_both_modes() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("init.lua");
+    let lua = dir.path().join("wadi/wm/floating/policy.lua");
+    fs::create_dir_all(lua.parent().unwrap()).unwrap();
+    fs::copy(
+        "examples/wadi/wm/floating.lua",
+        dir.path().join("wadi/wm/floating.lua"),
+    )
+    .unwrap();
+    let source = fs::read_to_string("examples/wadi/wm/floating/policy.lua").unwrap();
+    fs::write(&lua, &source).unwrap();
+    fs::write(&path, "require('wadi')").unwrap();
+    let mut p = Pair::new(&path);
+    p.step(&[connect(1, 0), open(1), open(2), open(3)]).unwrap();
+    let x = |d: &Decisions| {
+        let Some(Target::Placed(_, slot)) = d.target(W(3)) else {
+            panic!()
+        };
+        slot.local_rect().unwrap().x
+    };
+    for file in ["examples/floating-rust.lua", "examples/floating.lua"] {
+        let profile = fs::read_to_string(file).unwrap();
+        fs::write(&path, &profile).unwrap();
+        let first = p.step(&[p.binding("Super+Shift+R")]).unwrap();
+        assert_eq!(x(&first), 120);
+        let moved = p.step(&[p.binding("Super+Shift+L")]).unwrap();
+        assert_eq!(x(&moved), 152);
+        for text in [
+            profile.replace("= 12", "= 15"),
+            format!("{profile}\n-- unrelated edit"),
+        ] {
+            fs::write(&path, text).unwrap();
+            assert_eq!(p.step(&[p.binding("Super+Shift+R")]).unwrap(), moved);
+        }
+        for bad in [
+            "broken(".to_string(),
+            "require('wadi.wm.missing').new()".to_string(),
+            profile.replace("= 12", "= -1"),
+            profile.replace("move_left", "missing_action"),
+        ] {
+            fs::write(&path, bad).unwrap();
+            assert_eq!(p.step(&[p.binding("Super+Shift+R")]).unwrap(), moved);
+            assert_eq!(x(&p.step(&[p.binding("Super+Shift+H")]).unwrap()), 120);
+            assert_eq!(p.step(&[p.binding("Super+Shift+L")]).unwrap(), moved);
+        }
+        fs::write(&path, profile).unwrap();
+    }
+    let old = p.binding("Super+Shift+L");
+    for code in [
+        "invalid(".into(),
+        source.replace(
+            "local function propose(view)",
+            "local function propose(view) error('candidate failed')",
+        ),
+    ] {
+        fs::write(&lua, code).unwrap();
+        assert_eq!(x(&p.step(&[p.binding("Super+Shift+R")]).unwrap()), 152);
+    }
+    fs::write(&lua, source.replace("* 40", "* 45")).unwrap();
+    let replaced = p.step(&[p.binding("Super+Shift+R")]).unwrap();
+    assert_eq!(x(&replaced), 135);
+    assert_eq!(p.step(&[old]).unwrap(), replaced);
+    assert_eq!(x(&p.step(&[p.binding("Super+Shift+L")]).unwrap()), 167);
+    fs::write(&path, "require('wadi')").unwrap();
+    let end = p.step(&[p.binding("Super+Shift+R")]).unwrap();
+    assert!(matches!(end.target(W(3)),Some(Target::Placed(_,s)) if !s.floating));
 }

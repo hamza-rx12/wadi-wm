@@ -97,11 +97,9 @@ impl Host {
         frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &damage)?;
         let focus = self.keyboard.current_focus();
         for (root, place, elements) in &layers {
-            let color = if focus.as_ref() == Some(root) {
-                Color32F::new(0.3, 0.7, 1., 1.)
-            } else {
-                Color32F::new(0.2, 0.2, 0.2, 1.)
-            };
+            let [r, g, b] = self.engine.colors[usize::from(focus.as_ref() == Some(root))]
+                .map(|v| f32::from(v) / 255.);
+            let color = Color32F::new(r, g, b, 1.);
             frame.clear(color, &[place.outer])?;
             if let Some(clip) = place.content {
                 draw_render_elements(&mut frame, 1., elements, &[clip])?;

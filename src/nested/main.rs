@@ -8,7 +8,6 @@ macro_rules! diagnostic {
 }
 
 // Reuse the existing configuration and policy adapters in both executables.
-// River-only hooks (reload, observers and scripting helpers) stay dormant here.
 #[allow(dead_code)]
 #[path = "../active.rs"]
 mod active;

@@ -91,7 +91,7 @@ is reserved by the host. It rebuilds native scrolling with built-in defaults
 in the same mode. This loses private placement history. The parent can
 intercept shortcuts. Nested configuration currently covers policy selection,
 policy settings, layout, semantic key bindings and move/resize buttons.
-River-specific hooks, rules, spawn, reload, custom appearance, fullscreen
+Spawn, fullscreen
 and arbitrary host commands are outside this experiment.
 
 To exercise input, install Foot and use the fixture build only in the
@@ -158,7 +158,7 @@ The host starts one child of the same binary with one end of an anonymous
 Unix sequenced-packet socket as stdin. There is no listening WM address.
 Each side checks the worker PID on this fresh socket and the next transaction
 number. Each session starts at sequence 1. The worker loads configuration
-once and returns the supported bindings with its first decision. In both
+at startup and on explicit reload. It returns the supported bindings with its first decision. In both
 modes [the same runner](../src/nested/wm/mod.rs) translates action indices
 and calls the existing Active adapter. The engine has no wire dependencies.
 The worker receives semantic events. The host keeps Wayland handles, raw
@@ -242,3 +242,26 @@ replacement, observes a disconnect and times out the fallback. It checks
 no retry storm, survivor typing and explicit recovery. The embedded fixture
 also checks policy stop and recovery. The packet tests supply a stale
 session stamp and an old sequence and check both are rejected.
+
+## Live reload
+
+Super+Shift+R reads the same file again in either mode. The shared runner
+uses the regular Lua factories and validates a candidate against live windows
+before replacing the policy. Settings and unrelated edits retain compatible
+history. Changing implementation or replacing Lua policy source can reset
+private positions. A parse, option or first decision failure reports a
+diagnostic and keeps the old bindings and policy. Host recovery remains
+independent of the configured keys.
+
+The host publishes keys, pointer bindings and border colors with the next
+current decision. If a window closes during reload, it retires immediately
+and publication waits for the updated inventory. Matching native commands
+retain their IDs. Queued callbacks and Lua actions from a replaced binding
+table expire so their indices cannot select different code. Rules and
+observers use title and app ID snapshots taken at map or recovery.
+
+With the fixture build, run `python3 -B scripts/nested.py --reload` and
+repeat with `--mode embedded`. Both use temporary config roots and three
+Foot clients. Check overlap, visible edges, focus after rollback, source
+replacement and closing a client during reload. The paired Rust replay
+also compares decisions and bindings through rejected trials.

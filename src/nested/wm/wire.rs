@@ -80,6 +80,7 @@ pub struct Message(Body);
 #[derive(Serialize, Deserialize)]
 enum Body {
     Window {
+        metadata: Option<(Option<String>, Option<String>)>,
         open: bool,
         id: u64,
         parent: Option<u64>,
@@ -96,7 +97,7 @@ enum Body {
     },
     Disconnect(u64),
     Focus(u64),
-    Binding(u32),
+    Binding(u64),
     Begin {
         id: u64,
         sample: Geometry,
@@ -109,16 +110,20 @@ enum Body {
 
 impl Message {
     pub fn encode(event: Input) -> Result<Self, String> {
+        let window = |w: Window, open, metadata| Body::Window {
+            metadata,
+            open,
+            id: w.id.0,
+            parent: w.parent.map(|p| p.0),
+            min: (w.hints.min_width, w.hints.min_height),
+            max: (w.hints.max_width, w.hints.max_height),
+            focusable: w.focusable,
+        };
         Ok(Self(match event {
+            Input::Open(w, info) => window(w, true, Some((info.app_id, info.title))),
             Input::Change(change) => match change {
-                Change::Open(w) | Change::Update(w) => Body::Window {
-                    open: matches!(change, Change::Open(_)),
-                    id: w.id.0,
-                    parent: w.parent.map(|p| p.0),
-                    min: (w.hints.min_width, w.hints.min_height),
-                    max: (w.hints.max_width, w.hints.max_height),
-                    focusable: w.focusable,
-                },
+                Change::Open(w) => window(w, true, None),
+                Change::Update(w) => window(w, false, None),
                 Change::Close(id) => Body::Close(id.0),
                 Change::Connect(o) | Change::Output(o) => Body::Output {
                     connect: matches!(change, Change::Connect(_)),
@@ -150,6 +155,7 @@ impl Message {
     pub fn decode(self) -> Result<Input, String> {
         Ok(match self.0 {
             Body::Window {
+                metadata,
                 open,
                 id,
                 parent,
@@ -168,6 +174,16 @@ impl Message {
                     },
                     focusable,
                 };
+                if let Some((app_id, title)) = metadata {
+                    return Ok(Input::Open(
+                        w,
+                        Box::new(crate::config::WindowInfo {
+                            app_id,
+                            title,
+                            parent: w.parent,
+                        }),
+                    ));
+                }
                 Input::Change(if open {
                     Change::Open(w)
                 } else {

@@ -63,7 +63,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
     } else {
         Config::load(path)?
     };
-    let (mut runner, profile) = Runner::new(config);
+    let (mut runner, profile) = Runner::new(config, path);
     let mut profile = Some(profile);
     let mut expected = Stamp {
         session: u64::from(std::process::id()),
@@ -90,7 +90,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             stop: runner.stop,
             stamp: expected,
             result,
-            profile: profile.take(),
+            profile: runner.profile.take().or_else(|| profile.take()),
         })?;
         expected.sequence += 1;
     }
@@ -180,7 +180,7 @@ impl Worker {
         self.stamp.sequence += 1;
         let batch = batch
             .iter()
-            .copied()
+            .cloned()
             .map(Message::encode)
             .collect::<Result<_, _>>()?;
         self.channel
@@ -223,7 +223,10 @@ impl Worker {
         self.deadline = None;
         // A newer live inventory already excludes retired surfaces. Acknowledge
         // the sequence but never publish a snapshot against the wrong inventory.
-        let obsolete = self.pending.iter().any(|e| matches!(e, Input::Change(_)));
+        let obsolete = self
+            .pending
+            .iter()
+            .any(|e| matches!(e, Input::Change(_) | Input::Open(..)));
         if let Some(next) = self.pending.pop_front() {
             self.send(&[next])?;
         }

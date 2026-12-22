@@ -48,6 +48,10 @@ to one native replacement. Queue pressure, disconnect, a suspended worker,
 Lua stop and survivor input passed in disposable sessions. Embedded fatal
 failures still affect the entire session.
 
+S06 [live reload](nested.md#live-reload) shares configuration, validated
+switching and rollback across IPC and embedded mode. Paired replay and
+private three-client checks passed. Metadata is sampled at map or recovery.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

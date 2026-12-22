@@ -5,10 +5,11 @@ mod wire;
 
 use crate::{
     active::{self, Active},
-    config::Config,
+    config::{Config, Event as Notification, WindowInfo},
     input::{Action, Key},
 };
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use wadi::{
     desktop::DragKind,
     layout::{Slot, WindowId},
@@ -16,11 +17,12 @@ use wadi::{
 };
 use wire::Snapshot;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Input {
+    Open(wadi::wm::Window, Box<WindowInfo>),
     Change(Change),
     Focus(WindowId),
-    Binding(u32),
+    Binding(u64),
     BeginDrag {
         sample: Slot,
         moving: bool,
@@ -37,7 +39,7 @@ pub enum Input {
 pub enum Shortcut {
     Close,
     Stop,
-    Policy(u32),
+    Policy(u64),
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +63,7 @@ impl From<Chord> for Key {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Profile {
+    colors: [[u8; 3]; 2],
     keys: Vec<(Chord, Shortcut)>,
     move_window: Option<Chord>,
     resize: Option<Chord>,
@@ -69,45 +72,87 @@ struct Profile {
 struct Runner {
     active: Active,
     config: Config,
-    actions: Vec<Action>,
+    path: Option<PathBuf>,
+    actions: BTreeMap<u64, Action>,
+    ids: BTreeMap<Key, u64>,
+    next: u64,
+    metadata: BTreeMap<WindowId, WindowInfo>,
+    profile: Option<Profile>,
+    reload: bool,
     stop: bool,
     drag: Option<WindowId>,
 }
-
 impl Runner {
-    fn new(mut config: Config) -> (Self, Profile) {
+    fn new(mut config: Config, path: Option<&Path>) -> (Self, Profile) {
         let active = Active::new(&mut config);
-        let mut actions = Vec::new();
+        let mut runner = Self {
+            active,
+            config,
+            path: path.map(Path::to_owned),
+            actions: BTreeMap::new(),
+            ids: BTreeMap::new(),
+            next: 0,
+            metadata: BTreeMap::new(),
+            profile: None,
+            reload: false,
+            stop: false,
+            drag: None,
+        };
+        let profile = runner.bindings();
+        (runner, profile)
+    }
+
+    fn bindings(&mut self) -> Profile {
+        let mut actions = BTreeMap::new();
+        let mut ids = BTreeMap::new();
         let mut keys = Vec::new();
-        for (&key, action) in &config.keys {
+        for (&key, action) in &self.config.keys {
             let shortcut = match action {
                 Action::Close => Shortcut::Close,
                 Action::Stop => Shortcut::Stop,
-                Action::Spawn(_) | Action::Fullscreen | Action::Reload => continue,
+                Action::Spawn(_) | Action::Fullscreen => continue,
                 _ => {
-                    actions.push(action.clone());
-                    Shortcut::Policy((actions.len() - 1) as u32)
+                    // Keep compatible typed commands across a swap. VM-local
+                    // indices never identify an action in a different script.
+                    let id = self
+                        .ids
+                        .get(&key)
+                        .copied()
+                        .filter(|id| {
+                            !matches!(action, Action::Callback(_) | Action::Lua(_))
+                                && self.actions.get(id) == Some(action)
+                        })
+                        .unwrap_or_else(|| {
+                            self.next += 1;
+                            self.next
+                        });
+                    actions.insert(id, action.clone());
+                    ids.insert(key, id);
+                    Shortcut::Policy(id)
                 }
             };
             keys.push((key.into(), shortcut));
         }
-        let profile = Profile {
+        self.actions = actions;
+        self.ids = ids;
+        Profile {
             keys,
-            move_window: config.mouse.move_window.map(Into::into),
-            resize: config.mouse.resize.map(Into::into),
-        };
-        (
-            Self {
-                active,
-                config,
-                actions,
-                stop: false,
-                drag: None,
-            },
-            profile,
-        )
+            colors: [self.config.inactive_border, self.config.focused_border],
+            move_window: self.config.mouse.move_window.map(Into::into),
+            resize: self.config.mouse.resize.map(Into::into),
+        }
     }
 
+    fn replace(&mut self) -> Result<(), String> {
+        let next = Config::load(self.path.as_deref())?;
+        // Active validates a trial against all live objects and swaps only
+        // after its first proposal succeeds. A failed trial retains both VMs.
+        self.active
+            .reload(&mut self.config, next)
+            .map_err(|e| format!("{e:?}"))?;
+        self.profile = Some(self.bindings());
+        Ok(())
+    }
     fn action(&mut self, action: Action) -> Result<(), String> {
         let event = match action {
             Action::Navigate(d) => Event::Navigate(d),
@@ -129,6 +174,10 @@ impl Runner {
                 }
                 return Ok(());
             }
+            Action::Reload => {
+                self.reload = true;
+                return Ok(());
+            }
             Action::Stop => {
                 self.stop = true;
                 return Ok(());
@@ -139,17 +188,28 @@ impl Runner {
         Ok(())
     }
     fn apply(&mut self, batch: &[Input]) -> Result<&wadi::wm::Decisions, String> {
-        for &input in batch {
+        let old_focus = self.active.decisions().focus();
+        for input in batch.iter().cloned() {
             let event = match input {
-                Input::Change(c) => Event::Change(c),
+                Input::Open(w, info) => {
+                    let placement = self.config.placement(&info);
+                    self.config.observe(Notification::Open, Some((w.id, &info)));
+                    self.metadata.insert(w.id, *info);
+                    Event::OpenWith(w, placement)
+                }
+                Input::Change(c) => {
+                    if let Change::Close(id) = c
+                        && let Some(info) = self.metadata.remove(&id)
+                    {
+                        self.config.observe(Notification::Close, Some((id, &info)));
+                    }
+                    Event::Change(c)
+                }
                 Input::Focus(id) => Event::Focus(id),
                 Input::Binding(i) => {
-                    self.action(
-                        self.actions
-                            .get(i as usize)
-                            .ok_or("unknown action")?
-                            .clone(),
-                    )?;
+                    if let Some(action) = self.actions.get(&i).cloned() {
+                        self.action(action)?;
+                    }
                     continue;
                 }
                 Input::BeginDrag {
@@ -173,6 +233,21 @@ impl Runner {
             self.active.push(event).map_err(|e| format!("{e:?}"))?;
         }
         self.active.finish().map_err(|e| format!("{e:?}"))?;
+        if std::mem::take(&mut self.reload) && !self.stop {
+            if let Err(error) = self.replace() {
+                diagnostic!("wadi-nested: keeping previous configuration: {error}");
+            } else {
+                diagnostic!("wadi-nested: configuration reloaded");
+            }
+        }
+        let focus = self.active.decisions().focus();
+        if focus != old_focus || self.profile.is_some() {
+            self.config.observe(
+                Notification::Focus,
+                focus.and_then(|id| self.metadata.get(&id).map(|i| (id, i))),
+            );
+        }
+        self.config.dispatch_observers(true);
         self.drag = self.drag.filter(|&id| self.active.dragging(id));
         Ok(self.active.decisions())
     }
@@ -190,6 +265,9 @@ enum Backend {
 
 pub struct Manager {
     backend: Backend,
+    path: Option<PathBuf>,
+    pending_profile: Option<Profile>,
+    pub colors: [[u8; 3]; 2],
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
     inventory: Inventory,
@@ -203,6 +281,9 @@ impl Manager {
     pub fn new(embedded: bool, path: Option<&Path>) -> crate::Result<Self> {
         let mut manager = Self {
             backend: Backend::Stopped,
+            path: path.map(Path::to_owned),
+            colors: [[64; 3], [112, 202, 192]],
+            pending_profile: None,
             completed: None,
             stop_requested: false,
             inventory: Inventory::default(),
@@ -215,6 +296,7 @@ impl Manager {
         Ok(manager)
     }
     fn install(&mut self, profile: Profile) {
+        self.colors = profile.colors;
         self.keys = profile
             .keys
             .into_iter()
@@ -230,7 +312,7 @@ impl Manager {
             } else {
                 Config::load(path)?
             };
-            let (runner, profile) = Runner::new(config);
+            let (runner, profile) = Runner::new(config, path);
             self.install(profile);
             self.backend = Backend::Embedded(Box::new(runner));
         } else {
@@ -282,6 +364,7 @@ impl Manager {
         self.move_window = None;
         self.resize = None;
         self.completed = None;
+        self.pending_profile = None;
         self.stop_requested = false;
         if let Backend::Ipc(mut w) = std::mem::replace(&mut self.backend, Backend::Stopped) {
             w.terminate()
@@ -290,7 +373,12 @@ impl Manager {
         }
     }
     pub fn dispatch(&mut self, event: Input) -> Result<bool, String> {
-        if let Input::Change(change) = event {
+        let change = match &event {
+            Input::Change(c) => Some(*c),
+            Input::Open(w, _) => Some(Change::Open(*w)),
+            _ => None,
+        };
+        if let Some(change) = change {
             self.inventory.apply(change).map_err(|e| format!("{e:?}"))?;
         }
         match &mut self.backend {
@@ -305,6 +393,9 @@ impl Manager {
                     .map_err(|e| format!("{e:?}"))?;
                 self.drag = runner.drag;
                 self.stop_requested = runner.stop;
+                if let Some(profile) = runner.profile.take() {
+                    self.install(profile);
+                }
                 Ok(true)
             }
             Backend::Stopped => Ok(false),
@@ -318,10 +409,7 @@ impl Manager {
             return Ok(false);
         };
         if let Some(profile) = reply.profile {
-            if reply.stamp.sequence != 1 {
-                return Err("unexpected WM bindings".into());
-            }
-            self.install(profile);
+            self.pending_profile = Some(profile);
         }
         self.stop_requested = reply.stop;
         let snapshot = reply.result?;
@@ -332,10 +420,14 @@ impl Manager {
         let drag = snapshot.drag.map(WindowId);
         snapshot.publish(&mut self.inventory)?;
         self.drag = drag;
+        if let Some(profile) = self.pending_profile.take() {
+            self.install(profile);
+        }
         Ok(true)
     }
     pub fn recover(&mut self, embedded: bool) -> crate::Result<bool> {
-        self.start(embedded, None, true)?;
+        let path = self.path.clone();
+        self.start(embedded, path.as_deref(), true)?;
         let batch: Vec<_> = self
             .live()
             .outputs()

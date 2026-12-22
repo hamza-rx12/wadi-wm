@@ -149,6 +149,8 @@ def trio(root, outer, mouse=False):
         packet(host, 1, 1)
         prefix = "mouse" if mouse else "keys"
         logs = [root / f"{prefix}-{i}" for i in range(3)]
+        for log in logs:
+            log.write_bytes(b"")
         clients = []
         setup = r'stty raw -echo && printf "\033[?1003h\033[?1006h"' if mouse else "stty -echo"
         for i, color in enumerate(COLORS):
@@ -485,10 +487,89 @@ def floating(root, outer, profile):
             print(f"PASS {profile} terminal configured action x={start} -> {start+32} -> {start}")
 
 
+def reload_profiles(root, outer):
+    from shutil import copytree
+
+    config = root / "wadi"
+    config.mkdir()
+    copytree("examples/wadi", config / "wadi")
+    init = config / "init.lua"
+    lua = config / "wadi/wm/floating/policy.lua"
+    init.write_text("require('wadi')")
+    with trio(root, outer) as (host, logs, clients):
+        initial = workers(host)
+
+        def reload(text):
+            init.write_text(text)
+            chord(host, 125, 42, 19)
+            until(lambda: status(root, host)[1:] == (0, 0, 3, 1))
+            assert workers(host) == initial
+
+        def left():
+            data = screenshot(outer)[1280*240*3:1280*241*3]
+            return data.find(bytes.fromhex(COLORS[2])) // 3
+
+        until(lambda: widths(outer)[0] == 0)
+        for profile in ("floating-rust", "floating"):
+            source = Path(f"examples/{profile}.lua").read_text()
+            reload(source)
+            until(lambda: left() in range(122, 132))
+            start = left()
+            chord(host, 125, 42, 38)
+            until(lambda: left() == start + 32)
+            reload(source.replace("= 12", "= 15"))
+            assert left() == start + 32
+            reload("require('wadi').use('missing')")
+            chord(host, 125, 42, 35)
+            until(lambda: left() == start)
+            # Verify overlap by clicking a point shared by the three clients.
+            packet(host, 2, 200, 175)
+            packet(host, 3, 0x110, 1)
+            packet(host, 3, 0x110, 0)
+            prior = logs[2].read_bytes()
+            chord(host, 30)
+            chord(host, 28)
+            until(lambda: logs[2].read_bytes() == prior + b"a\n")
+            assert all(c.poll() is None for c in clients)
+        lua.write_text(lua.read_text().replace("* 40", "* 45"))
+        reload(source)
+        until(lambda: left() == start + 15)
+        reload("require('wadi')")
+        until(lambda: widths(outer)[0] == 0)
+        chord(host, 125, 13)
+        until(lambda: 450 < widths(outer)[1] < 590)
+        if initial:
+            # Hold activation while the host retires a surface.
+            fd = os.pidfd_open(initial[0])
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                until(lambda: Path(f"/proc/{initial[0]}/stat").read_text().split()[2] == "T")
+                init.write_text(source)
+                chord(host, 125, 42, 19)
+                until(lambda: status(root, host)[2] == 1)
+                clients[2].terminate()
+                clients[2].wait(timeout=3)
+                until(lambda: status(root, host)[3] == 2 and widths(outer)[2] == 0)
+            finally:
+                signal.pidfd_send_signal(fd, signal.SIGCONT)
+                os.close(fd)
+        else:
+            reload(source)
+            chord(host, 125, 16)
+        until(lambda: clients[2].poll() is not None and status(root, host)[1:] == (0, 0, 2, 1))
+        assert workers(host) == initial
+        assert all(c.poll() is None for c in clients[:2])
+        chord(host, 48)
+        chord(host, 28)
+        until(lambda: logs[1].read_bytes().endswith(b"b\n"))
+        print("PASS live scrolling, Rust and Lua reload, rollback, source switch, overlap, clipping, close and survivor focus")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
     parser.add_argument("--mode", choices=("ipc", "embedded"))
+    parser.add_argument("--reload", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -503,6 +584,10 @@ def main():
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             if args.mode:
                 outer["TEST_MODE"] = args.mode
+            if args.reload:
+                outer["WADI_NESTED_FIXTURE"] = "1"
+                reload_profiles(root, outer)
+                return
             for _ in range(2):
                 lifecycle(root, outer)
             if args.input:
@@ -516,6 +601,7 @@ def main():
                 if args.mode != "embedded":
                     pressure(root, outer)
                     delayed(root, outer)
+                reload_profiles(root, outer)
 
 
 if __name__ == "__main__":
