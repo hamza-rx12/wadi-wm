@@ -111,6 +111,12 @@ impl Client {
 
     fn command(&mut self, command: &str, qh: &QueueHandle<Self>) -> Result<(), Box<dyn Error>> {
         match command {
+            "repaint" => {
+                let parent = self.parent.as_mut().ok_or("missing parent")?;
+                parent.color = 0x8844dd;
+                parent.painted = None;
+                parent.paint(&self.shm, qh);
+            }
             "hold" => {
                 let parent = self.parent.as_mut().ok_or("missing parent")?;
                 parent.resize = Resize::Holding(None);

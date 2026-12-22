@@ -2,6 +2,7 @@
 from contextlib import contextmanager, ExitStack
 import argparse
 import struct
+import signal
 import os
 from pathlib import Path
 import subprocess
@@ -41,10 +42,20 @@ def screenshot(env):
     return data
 
 
+def workers(host):
+    pids = [int(pid) for f in Path(f"/proc/{host.pid}/task").glob("*/children")
+            for pid in f.read_text().split()]
+    for pid in pids:
+        assert b"--internal-worker" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    return pids
+
+
 @contextmanager
-def session(root, outer):
+def session(root, outer, *extra):
     log = root / "host"
-    with log.open("wb") as out, run(outer, "target/release/wadi-nested", "--wm-mode=embedded", stdout=out) as host:
+    mode = outer.get("TEST_MODE")
+    flags = [f"--wm-mode={mode}"] if mode else []
+    with log.open("wb") as out, run(outer, "target/release/wadi-nested", *flags, *extra, stdout=out) as host:
         address = until(lambda: log.read_text().strip())
         assert address.startswith("WAYLAND_DISPLAY=/tmp/wadi-")
         socket = Path(address.split("=", 1)[1])
@@ -52,6 +63,8 @@ def session(root, outer):
         assert socket.parent.stat().st_mode & 0o777 == 0o700
         inner = dict(outer, WAYLAND_DISPLAY=str(socket), WADI_TEST_SOCKET=str(socket),
                      XDG_RUNTIME_DIR=str(socket.parent))
+        children = workers(host)
+        assert len(children) == (0 if mode == "embedded" else 1)
         yield host, inner
         stat = Path(f"/proc/{host.pid}/stat")
         time.sleep(0.2)
@@ -61,6 +74,7 @@ def session(root, outer):
         host.terminate()
         assert host.wait(timeout=3) == 0
         assert not socket.parent.exists()
+        assert all(not Path(f"/proc/{pid}").exists() for pid in children)
 
 
 def lifecycle(root, outer):
@@ -148,7 +162,7 @@ def trio(root, outer, mouse=False):
 
 def terminals(root, outer):
     with trio(root, outer) as (host, logs, clients):
-        assert not any(p.read_text().strip() for p in Path(f"/proc/{host.pid}/task").glob("*/children"))
+        assert len(workers(host)) == (0 if outer.get("TEST_MODE") == "embedded" else 1)
         until(lambda: widths(outer)[0] == 0)
         chord(host, 30)
         chord(host, 28)
@@ -177,7 +191,14 @@ def terminals(root, outer):
         chord(host, 125, 16)
         time.sleep(0.2)
         assert host.poll() is None and clients[2].poll() is None and widths(outer)[2] > 560
-        print("PASS three Foot clients, reverse, clip, resize, focus, close, independent exit, stop")
+        until(lambda: status(root, host)[-1] == 0 and not workers(host))
+        chord(host, 125, 29, 42, 1)
+        until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        assert len(workers(host)) == (0 if outer.get("TEST_MODE") == "embedded" else 1)
+        chord(host, 18)
+        chord(host, 28)
+        until(lambda: logs[2].read_bytes() == b"a\nd\ne\n")
+        print("PASS three Foot clients, reverse, clip, resize, focus, close, independent exit, stop and recovery")
 
 
 def pointer(root, outer):
@@ -303,9 +324,111 @@ def pointer(root, outer):
         print("PASS 256 motions with zero policy calls, grab recipients, clipped edge, overlap, move, resize, focus interruption, grabbed exit and idle")
 
 
+def status(root, host):
+    path = root / "host"
+    before = len(path.read_text().splitlines())
+    packet(host, 5, 0)
+    until(lambda: len(path.read_text().splitlines()) > before)
+    label, *data = path.read_text().splitlines()[-1].split()
+    assert label == "wm"
+    return tuple(map(int, data))
+
+
+def delayed(root, outer):
+    """Stop only the verified test child. The parent display gets no input."""
+    with session(root, outer) as (host, inner):
+        packet(host, 1, 1)
+        blue, purple = bytes.fromhex("2266aa"), bytes.fromhex("8844dd")
+        trace = root / "slow"
+        with trace.open("wb") as log, run(
+            inner, "target/release/examples/test-xdg", "--frame", stdout=log
+        ) as client:
+            until(lambda: screenshot(outer).count(blue) == 320 * 240)
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            pid, = workers(host)
+            fd = os.pidfd_open(pid)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                until(lambda: Path(f"/proc/{pid}/stat").read_text().split()[2] == "T")
+                chord(host, 125, 13)
+                packet(host, 2, 300, 350)
+                packet(host, 0, 125, 1)
+                packet(host, 3, 0x110, 1)
+                for x in range(301, 557):
+                    packet(host, 2, x, 350)
+                packet(host, 3, 0x110, 0)
+                packet(host, 0, 125)
+                seq, queued, busy, mapped, managed = status(root, host)
+                assert (queued, busy, mapped, managed) == (3, 1, 1, 1)
+                client.stdin.write(b"repaint\n")
+                client.stdin.flush()
+                until(lambda: trace.read_text().count("frame") == 2)
+                until(lambda: screenshot(outer).count(purple) == 320 * 240)
+                client.stdin.close()
+                assert client.wait(timeout=3) == 0
+                until(lambda: purple not in screenshot(outer))
+                assert status(root, host) == (seq, 4, 1, 0, 1)
+            finally:
+                signal.pidfd_send_signal(fd, signal.SIGCONT)
+                os.close(fd)
+        until(lambda: status(root, host) == (seq + 4, 0, 0, 0, 1))
+        assert purple not in screenshot(outer)
+        print(f"PASS delayed worker {pid}, seq {seq}..{seq+4}, 256 deltas coalesced, repaint and retirement before reply")
+        with run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[0]}",
+                 "sleep", "45") as client:
+            until(lambda: widths(outer)[0] > 560)
+            assert workers(host) == [pid]
+            fd = os.pidfd_open(pid)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGKILL)
+            finally:
+                os.close(fd)
+            until(lambda: status(root, host)[-1] == 0 and not workers(host))
+            assert client.poll() is None and widths(outer)[0] > 560
+            chord(host, 125, 29, 42, 1)
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1) and len(workers(host)) == 1)
+            assert pid not in workers(host)
+            chord(host, 125, 13)
+            until(lambda: widths(outer)[0] > 660)
+            pid, = workers(host)
+            fd = os.pidfd_open(pid)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                until(lambda: Path(f"/proc/{pid}/stat").read_text().split()[2] == "T")
+                chord(host, 125, 12)
+                assert status(root, host)[2] == 1
+                chord(host, 125, 29, 42, 1)
+                until(lambda: status(root, host)[1:] == (0, 0, 1, 1) and
+                      not Path(f"/proc/{pid}").exists())
+                until(lambda: 560 < widths(outer)[0] < 630)
+            finally:
+                os.close(fd)
+            print("PASS disconnected and stalled workers, retained client, manual recovery in fixed IPC mode")
+
+
+def floating(root, outer, profile):
+    with session(root, outer, "--config", f"examples/{profile}.lua") as (host, inner):
+        packet(host, 1, 1)
+        with run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[0]}",
+                 "sleep", "45"):
+            def left():
+                data = screenshot(outer)
+                return data[1280*140*3:1280*141*3].find(bytes.fromhex(COLORS[0])) // 3
+            until(lambda: left() in range(42, 52))
+            start = left()
+            chord(host, 125, 42, 38)
+            until(lambda: left() == start + 32)
+            chord(host, 125, 42, 35)
+            until(lambda: left() == start)
+            end = status(root, host)
+            assert (end[0] == 0) == (outer.get("TEST_MODE") == "embedded")
+            print(f"PASS {profile} terminal configured action x={start} -> {start+32} -> {start}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
+    parser.add_argument("--mode", choices=("ipc", "embedded"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -318,6 +441,8 @@ def main():
         with run(env, "sway", "-c", config):
             display = until(lambda: next((s for s in root.glob("wayland-*") if s.is_socket()), None))
             outer = dict(env, WAYLAND_DISPLAY=str(display))
+            if args.mode:
+                outer["TEST_MODE"] = args.mode
             for _ in range(2):
                 lifecycle(root, outer)
             if args.input:
@@ -325,6 +450,10 @@ def main():
                 negotiation(root, outer)
                 terminals(root, outer)
                 pointer(root, outer)
+                for profile in ("floating-rust", "floating"):
+                    floating(root, outer, profile)
+                if args.mode != "embedded":
+                    delayed(root, outer)
 
 
 if __name__ == "__main__":

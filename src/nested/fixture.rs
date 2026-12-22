@@ -57,6 +57,15 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     "counts {} {}",
                     host.counts.dispatches, host.counts.submissions
                 ),
+                5 => {
+                    let (seq, queue, busy) = host.engine.status();
+                    println!(
+                        "wm {seq} {queue} {} {} {}",
+                        u8::from(busy),
+                        host.mapped.len(),
+                        u8::from(host.managed)
+                    );
+                }
                 _ => return Err(io::Error::other("invalid input record")),
             }
             Ok(PostAction::Continue)

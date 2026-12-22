@@ -1,9 +1,14 @@
 # How Wadi works
 
-Wadi runs as a single Wayland client of modern River. One event queue owns
+The default Wadi executable runs as a single Wayland client of modern River. One event queue owns
 the order in which changes reach the manager. A single mutable `State` applies
 them. River keeps compositing even when the manager hands control to another
 process. See [protocols](protocols.md) for the contract and version constraints.
+
+The optional [nested host](nested.md#asynchronous-worker) owns its own
+Wayland display. Its `src/nested/wm` adapter runs the same policy sources
+directly or in one child process. The host validates returned decisions
+against a separate live inventory before updating presentation.
 
 ## Where to start reading
 

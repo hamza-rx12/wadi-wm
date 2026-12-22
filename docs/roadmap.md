@@ -38,6 +38,12 @@ S03 [nested pointer tests](nested.md#pointer-input) verified button recipients,
 clipped overlap, border focus and interrupted grabs. Real device routing and
 parent shortcut conflicts remain unverified.
 
+S04 [asynchronous worker](nested.md#asynchronous-worker) defaults to IPC
+for the nested host. Embedded and child replays matched for scrolling and
+both floating policies. Private client tests verified repaint and close
+while stalled and explicit recovery. Automatic recovery, live configuration
+replacement and worker cost measurements remain open.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

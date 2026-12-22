@@ -16,7 +16,11 @@ xdg configure, commits a blue buffer and receives a frame callback. Grim sees
 exactly 320 × 240 blue pixels and then none after disconnect. The fixture
 samples host CPU ticks after disconnect and checks shutdown and socket removal.
 
-For a manual experiment run `target/release/wadi-nested --wm-mode=embedded` in a graphical session.
+For a manual experiment run `target/release/wadi-nested` in a graphical
+session. This defaults to `--wm-mode=ipc`. Use `--wm-mode=embedded` for direct
+calls. Both accept `--config FILE`, for example `--config examples/floating.lua`
+or `--config examples/floating-rust.lua`. Without a path they use the normal
+[configuration lookup](configuration.md).
 The host prints an absolute WAYLAND_DISPLAY assignment in a fresh mode-0700
 directory. In another terminal substitute that exact address below. Keep
 the assignment local to each command so other clients stay on their display.
@@ -29,8 +33,8 @@ Close the client first. Close the host window or send it SIGINT or SIGTERM
 to end **only** the nested session. This disconnects any remaining nested
 clients and drops the temporary directory. SIGKILL bypasses cleanup.
 Use disposable clients. This is one scale-one output, shared memory, full
-redraw on commits and no presentation clock. The embedded mode runs
-native scrolling with built-in defaults. Popups, clipboard transfer, GPU client buffers
+redraw on commits and no presentation clock. With no configuration both modes use
+native scrolling. Popups, clipboard transfer, GPU client buffers
 and desktop protocols are outside this experiment.
 
 ## Dependency and protocol review
@@ -66,13 +70,13 @@ does not certify the whole graph or other platforms.
 
 ## Embedded scrolling
 
-The required `--wm-mode=embedded` selects direct calls to the same
+The optional `--wm-mode=embedded` selects direct calls to the same
 `Engine<Scrolling>` used by the [replay](../tests/scrolling_replay.rs).
 One mapped root gets one logical ID. The host reads committed xdg min/max
 hints, resolves parents and translates output resizes. It applies validated
 stack and focus, sends changed pending configures through Smithay and renders
 the committed window geometry inside the accepted slot. Hidden or fully
-clipped roots get no frame callbacks. There is no WM worker or WM IPC.
+clipped roots get no frame callbacks. Embedded mode creates no WM worker or WM IPC.
 Surface commits with unchanged facts and redraws do not run policy.
 
 Open three Foot windows with the private address. With the host focused,
@@ -82,9 +86,13 @@ resize keys to vertical sizing. Super+0 resets size, Super+1…9 selects a
 workspace and adding Shift carries the focused window. Super+Space switches
 layers and Super+Shift+Space toggles floating. Super+Q requests close.
 Super+Shift+Escape **stops management** and clears keyboard focus. The host
-keeps the last placements and connections alive. End the nested session
-explicitly to start again. The parent can intercept shortcuts. This host
-does not load configuration, spawn terminals or support management restart.
+keeps the last placements and connections alive. **Super+Ctrl+Shift+Escape**
+is reserved by the host. It rebuilds native scrolling with built-in defaults
+in the same mode. This loses private placement history. The parent can
+intercept shortcuts. Nested configuration currently covers policy selection,
+policy settings, layout, semantic key bindings and move/resize buttons.
+River-specific hooks, rules, spawn, reload, custom appearance, fullscreen
+and arbitrary script callbacks are outside this experiment.
 
 To exercise input, install Foot and use the fixture build only in the
 private harness. The extra feature consumes stdin records only when
@@ -97,6 +105,7 @@ cargo test --locked --test scrolling_replay
 cargo test --locked --features nested --bin wadi-nested
 cargo build --release --locked --features nested-fixture --bin wadi-nested
 python3 -B scripts/nested.py --input
+python3 -B scripts/nested.py --input --mode embedded
 cargo build --release --locked --features nested --bin wadi-nested
 ```
 
@@ -142,3 +151,67 @@ The outer window supplies the cursor. Client cursor images, client-initiated
 move and resize, gestures and animated transitions remain unsupported.
 The fixture exercises software rendering and simulated seat events. Physical
 device delivery, parent bindings and hardware rendering remain untested.
+
+## Asynchronous worker
+
+The host starts one child of the same binary with one end of an anonymous
+Unix sequenced-packet socket as stdin. There is no listening WM address.
+Each side checks the worker PID on this fresh socket and the next transaction
+number. Each session starts at sequence 1. The worker loads configuration
+once and returns the supported bindings with its first decision. In both
+modes [the same runner](../src/nested/wm/mod.rs) translates action indices
+and calls the existing Active adapter. The engine has no wire dependencies.
+The worker receives semantic events. The host keeps Wayland handles, raw
+input, presentation and the recovery shortcut.
+
+The host socket is nonblocking and registered with calloop. One request
+can be outstanding and 128 events can wait. Each ordinary event gets a
+decision boundary. Recovery supplies the live outputs and windows in one
+batch. During a drag only adjacent cumulative deltas for the same window
+replace one another. The host retains up to 128 deferred input deliveries
+so that typing or closing immediately after focus selection uses the
+corresponding decision. An obsolete decision discards its queued input.
+Already forwarded presses can be released while the worker is stalled.
+
+Each packet is capped at 64 KiB. The host checks complete targets and
+stacking through Inventory before publication. It retires closed clients
+immediately and skips results superseded by lifecycle changes. Until a
+usable result arrives it can redraw committed buffers at the previous
+placements. Transport failure, invalid replies and queue exhaustion stop
+management and clear focus. Existing clients stay connected. New windows
+await recovery. There is no automatic restart or deadline for a stalled
+worker. In IPC mode a configuration error in the child can leave the host
+disconnected. Embedded startup reports the error directly.
+
+### Reproduce the ordering check
+
+Run both `--input` commands above with the fixture build. The Linux harness
+uses pidfds only for the child of its own test host. It checks one worker
+in IPC mode and zero in embedded mode. Both floating examples moved a
+terminal from x=44 to 76 and back on the private software display. Child
+replays compare every accepted scrolling and floating decision with direct
+calls, including final inventory, and check an invalid Lua proposal.
+
+In the paused-worker run sequence 4 was outstanding. A press, 256 motions
+and a release occupied three queue entries. A client repainted purple,
+received a frame callback and exited before the worker resumed. Its close
+became the fourth queued event. The host showed no purple pixels before
+resuming or after sequence 8 completed. The harness also kills a test
+worker and exercises manual recovery after both disconnect and suspension.
+An end-of-file diagnostic is expected during the deliberate disconnect.
+
+### Dependency cost
+
+Postcard 1.1.3 with default features disabled encodes into a fixed slice.
+Serde derives keep field encoding out of the engine and avoid a hand-written
+byte parser. Postcard and cobs are the only new lockfile packages. Together
+with Serde, serde_core and serde_derive they bring the Linux normal count
+from 108 to 113 for nested and leave the default at 33. All five list
+MIT or Apache-2.0. A manual check of the available RustSec advisory snapshot
+found no entries for these five crates. The private schema assumes the
+same build at both ends. Recheck compatibility and advisories on upgrades.
+
+On this x86-64 Linux checkout the ordinary nested release executable grew
+from 7,944,216 bytes at S03 to 9,206,728 bytes. The River release measured
+2,641,888 bytes. These are file sizes. Worker memory, scheduling latency
+and sustained throughput remain unmeasured.
