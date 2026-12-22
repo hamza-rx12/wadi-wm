@@ -294,9 +294,18 @@ and update the selected ID. `finish` invokes `propose` once after a dirty batch
 and skips it when the accepted targets remain current. Ordinary rendering
 does not call the policy.
 
-Lua policy reloads prepare a fresh VM and trial policy against the current
-inventory. The active VM remains installed if loading or the first proposal
-fails. Errors from an active callback quarantine that policy, after which the
+On explicit reload, Wadi re-reads local configuration modules and prepares
+a candidate VM. It retains the active policy source (up to 1 MiB) for
+exact comparison. The path, descriptor including action order, and presence
+of a state table must also agree. With identical settings, `apply_with`
+swaps only the host bundle. On a settings change it can copy a bounded
+flat state table using raw access, initialize the candidate and validate
+its proposal against the latest inventory. No running Lua callback executes
+to produce that copy. Policies without transferable state use `switch`
+on settings edits. Changed policy code always uses `switch`. Loading,
+copy, initialization and proposal failures leave the old VM installed.
+
+Errors from an active callback quarantine that policy, after which the
 host rebuilds native scrolling from the full live inventory. Native-only
 configuration still releases its configuration VM when it has no callbacks or
 observers. See the [callback contract](configuration.md#lua-authored-policies).

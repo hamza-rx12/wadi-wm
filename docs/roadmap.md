@@ -75,9 +75,14 @@ compare event ordering with a Rust policy, preserve full-width IDs, reject
 invalid proposals, and run throwing, looping and memory-exhausting callbacks
 in timeout-controlled child processes. The private River suite checks live
 switches, Rust settings reload, rejection of a failing Lua candidate and
-native recovery with three clients. The [Lua adapter](configuration.md#lua-authored-policies)
-still needs a complete policy parity trial, runtime cost measurements and
-longer daily-use trials.
+native recovery with three clients.
+
+R14 adds an independent [Lua floating policy](floating.md) alongside
+the Rust example. Both pass the shared decision replay and configuration
+matrix. [Private River checks](testing.md#floating-parity-and-reload)
+cover settings, local module replacement and rollback with three clients.
+Changing policy code resets private history. Editor support, broader
+River scenarios, runtime cost measurements and daily-use trials remain open.
 
 ## Known issues and next trials
 

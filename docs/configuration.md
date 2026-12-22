@@ -297,8 +297,9 @@ policy and keys. Native recovery drops floating-only bindings and restores
 scrolling defaults for available keys. Reload the profile to select the
 floating policy again.
 
-See the [example](../examples/floating-rust.lua) and
-[geometry and snapping rules](floating.md).
+The [Lua profile](../examples/floating.lua) selects `wadi.wm.floating`
+with the same options and actions. Keep its `wadi/` directory beside
+the profile. See [both examples and the snapping experiment](floating.md).
 
 ### Lua-authored policies
 
@@ -320,6 +321,8 @@ The file returns a table with a `descriptor` table and three functions,
 captured by the functions. `--check-config` evaluates the top level and
 validates the descriptor, handlers, options and bindings without calling
 the handlers. There is one policy file load attempt per configuration.
+Repeated factory calls for that file reuse its definition and return
+independent options tables.
 A descriptor for the settings above could look like this.
 
 ```lua
@@ -402,9 +405,30 @@ up to 128 actions, 128 fields total, eight field levels and 64 choices per
 field. Target and stack arrays cannot exceed the live window count.
 
 Use trusted code only. Hooks cannot interrupt an expensive native library
-call or guarantee a wall-clock deadline. Each Lua reload trials a fresh VM
-even for a binding edit. Private state resets on success. A failed candidate
-keeps the old policy and bindings. A failed active callback or invalid
+call or guarantee a wall-clock deadline.
+
+#### Explicit reload and private state
+
+Super+Shift+R or SIGHUP re-evaluates the configuration and its local
+modules with a fresh module cache. Nothing watches files in the background.
+If the selected policy path, source bytes, descriptor, state opt-in and
+validated settings (including border width) match, Wadi keeps the running
+policy VM. Binding and color edits alone preserve private history.
+
+For settings changes, a policy may return an optional `state` table
+alongside its callbacks. Capture it in the callbacks. Wadi replaces the
+candidate table's entries with a copy from the running policy before
+calling `initialize`. Use at most 16,384 entries, with integers, booleans
+or strings up to 256 bytes as keys and values. Other values reject that
+reload. Rebuild any derived data from live facts during initialization.
+Only the table contents transfer. The floating example retains positions
+and stacking and ends any grab on a settings change.
+
+Without this table, a settings edit starts fresh. Changing the selected
+implementation, policy path, descriptor or policy source (including
+comments) also starts fresh. The new policy receives the live inventory
+and a chance to honor the previous focus. A failed candidate keeps the
+old policy and bindings. A failed active callback or invalid
 decision triggers [native recovery](#native-recovery), removing direct Lua
 policy commands and restoring available scrolling defaults.
 

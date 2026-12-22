@@ -1,12 +1,56 @@
-# Floating Rust example
+# Floating in Lua and Rust
 
-Run `cargo run --locked --example policies` for the development catalog.
-It validates both definitions without calling a constructor. Run
-`cargo test --locked --test floating` for the [replay](../tests/floating.rs).
-The [example](../examples/floating_rust/mod.rs) is compiled as external
-consumer code. Wadi starts scrolling by default. The
-[floating profile](../examples/floating-rust.lua) selects the Rust example
-and binds its movement actions.
+## Configure the example
+
+Wadi starts with scrolling. To select Lua floating, put this in an init
+file alongside the [wadi directory](../examples/wadi).
+
+```lua
+local wadi = require("wadi")
+local wm = require("wadi.wm.floating").new()
+wm.snap_distance = 12
+wadi.use(wm)
+```
+
+Change only `wadi.wm.floating` to `wadi.wm.floating_rust` to use Rust.
+Both [Lua](../examples/floating.lua) and [Rust](../examples/floating-rust.lua)
+profiles also bind Super+Shift+H/L to move and Super+Space to raise.
+You can copy both into a temporary directory and check them without
+connecting to a display. Run from the checkout.
+
+```sh
+cargo build --release --locked
+trial=$(mktemp -d)
+cp -R examples/wadi examples/floating.lua examples/floating-rust.lua "$trial/"
+target/release/wadi --check-config "$trial/floating.lua"
+target/release/wadi --check-config "$trial/floating-rust.lua"
+```
+
+Only in a disposable River session with its own socket and no other
+manager, run `target/release/wadi --config "$trial/floating.lua"` or
+`target/release/wadi --config "$trial/floating-rust.lua"`. Edit the
+selected file and press Super+Shift+R to reload. For a small experiment,
+open three windows with snapping set to zero. Move the third left three
+times. Its requested x is now 24. Set the distance to 24 and reload to
+snap it to zero. Setting it back to zero restores x=24. Switching
+implementations instead rebuilds the cascade from the live windows.
+Super+Ctrl+Shift+Escape recovers scrolling. Super+Shift+Escape releases
+the manager role and leaves River running.
+
+## Implement the policy
+
+The [factory](../examples/wadi/wm/floating.lua) runs in the configuration
+VM and calls `wadi.lua` with a path relative to the init file. The
+[implementation](../examples/wadi/wm/floating/policy.lua) runs in a separate
+VM using the [public callbacks](configuration.md#lua-authored-policies).
+It keeps stacking and requested positions in a flat state table. Numeric
+indices order the IDs. Each string ID maps to two packed signed coordinates.
+Initialization rebuilds window facts and fills in missing positions.
+The [Rust implementation](../examples/floating_rust/mod.rs) uses the public
+Rust policy interface. Run `cargo run --locked --example policies` to
+validate the Rust catalog without constructing the policies.
+
+## Shared behavior
 
 All windows use the first connected output with a usable area. Positions
 are local to its usable origin. An open starts at 40 × (1 + live count
@@ -32,6 +76,11 @@ eligible window. Output removal cancels a grab, retains order and offsets,
 and uses the next usable output. With none, hide all and clear focus.
 
 ## Three-window fixture
+
+Run `cargo test --locked --bin wadi config::policy::tests::floating` for
+the [paired replay](../src/config/policy/tests/floating.rs). It checks the
+accepted decisions at every batch boundary, including clean redraws.
+
 
 Outputs 1 and 2 have usable origins (−800,20) and (0,20), each 800×600.
 Output 3 returns at (50,20). All placed windows are visible with 316×196

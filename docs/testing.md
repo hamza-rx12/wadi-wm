@@ -30,6 +30,31 @@ River suite also switches three clients to a tiny Lua policy, rejects a
 failed replacement, exercises the old binding and checks native recovery
 and navigation without losing a client.
 
+### Floating parity and reload
+
+```sh
+cargo test --locked --bin wadi config::policy::tests::floating
+cargo test --locked --bin wadi settings_trial_cannot_mutate_running_lua_state
+cargo test --locked --test cli policy_selection_validates_evaluated_config
+```
+
+The [fixture](floating.md#three-window-fixture) runs through both engines
+in one test so it can use the binary's Lua adapter. It compares live IDs,
+focus, active output, stacking, visibility and slot fields at each step
+and checks expected geometry. Both engines reuse their target buffers for
+20 redraws. Arbitrary pixel moves in threshold and tie cases use the same
+drag samples and deltas on both sides. The declared horizontal actions
+also run in a deterministic 256-step sequence. The CLI matrix runs each
+setting and action case against both IDs.
+
+In the [private suite](#private-integration-session), `policy_selection`
+uses three Foot clients. It changes snap distance in both directions,
+edits a border color without another proposal, then rejects a misspelled
+option. Editing only the Lua implementation changes movement from 32 to
+48 pixels. Redirecting the local factory restores 32. After a syntax
+error and a failing initializer, the previous key still moves the same
+client from its last position and all three clients remain alive.
+
 ## Scrolling contract
 
 R01 takes `ed82edb450c7d581bb0aeeec65f19e71db96b833` as the reference for
