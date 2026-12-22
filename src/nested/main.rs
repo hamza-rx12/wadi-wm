@@ -68,6 +68,14 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Management {
+    Running,
+    Replacing,
+    Fallback,
+    Stopped,
+}
+
 struct Host {
     compositor: CompositorState,
     shell: XdgShellState,
@@ -82,10 +90,10 @@ struct Host {
     #[cfg(feature = "nested-fixture")]
     counts: fixture::Counts,
     active: bool,
-    managed: bool,
+    management: Management,
     engine: wm::Manager,
     retired: Option<std::process::Child>,
-    recover: bool,
+
     worker_ready: bool,
     next_id: u64,
     data_device: DataDeviceState,
@@ -184,10 +192,10 @@ fn main() -> Result<()> {
         #[cfg(feature = "nested-fixture")]
         counts: Default::default(),
         active: false,
-        managed: true,
+        management: Management::Running,
         engine,
         worker_ready: false,
-        recover: false,
+
         retired: None,
         next_id: 0,
         intercepted: Vec::new(),
@@ -253,7 +261,7 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let mut registration = None;
     loop {
-        if !state.managed
+        if !state.managed()
             && let Some(token) = registration.take()
         {
             sources.remove(token);
@@ -271,18 +279,21 @@ fn main() -> Result<()> {
                 },
             )?);
         }
-        event_loop.dispatch(None, &mut state)?;
+        event_loop.dispatch(state.engine.timeout(), &mut state)?;
         if state.stop {
             break;
         }
         display.dispatch_clients(&mut state)?;
         // Retire destroyed surfaces before accepting a simultaneously ready reply.
-        if std::mem::take(&mut state.worker_ready) && state.managed {
+        if std::mem::take(&mut state.worker_ready) && state.managed() {
             let result = state.engine.receive();
             state.apply_result(result);
             state.deliver_keys();
         }
-        if std::mem::take(&mut state.recover) {
+        if state.engine.timeout().is_some_and(|time| time.is_zero()) {
+            state.failed("worker reply timed out");
+        }
+        if state.management == Management::Replacing {
             if let Some(token) = registration.take() {
                 sources.remove(token);
             }

@@ -13,6 +13,7 @@ use std::{
     os::{fd::AsFd, unix::net::UnixDatagram},
     path::Path,
     process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 const LIMIT: usize = 64 * 1024;
@@ -86,6 +87,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             Snapshot::encode(runner.active.decisions(), runner.drag)
         })();
         channel.send(&Reply {
+            stop: runner.stop,
             stamp: expected,
             result,
             profile: profile.take(),
@@ -98,7 +100,7 @@ pub(super) struct Worker {
     channel: Channel,
     child: Option<Child>,
     stamp: Stamp,
-    busy: bool,
+    deadline: Option<Instant>,
     pending: VecDeque<Input>,
 }
 
@@ -149,7 +151,7 @@ impl Worker {
                 sequence: 0,
             },
             channel: Channel::new(socket),
-            busy: false,
+            deadline: None,
             pending: VecDeque::new(),
         })
     }
@@ -158,17 +160,21 @@ impl Worker {
     }
     #[cfg(feature = "nested-fixture")]
     pub fn status(&self) -> (u64, usize, bool) {
-        (self.stamp.sequence, self.pending.len(), self.busy)
+        (self.stamp.sequence, self.pending.len(), self.busy())
     }
     pub fn fence(&self) -> Option<u64> {
-        self.busy
+        self.busy()
             .then_some(self.stamp.sequence + self.pending.len() as u64)
     }
     pub fn busy(&self) -> bool {
-        self.busy
+        self.deadline.is_some()
+    }
+    pub fn remaining(&self) -> Option<Duration> {
+        self.deadline
+            .map(|at| at.saturating_duration_since(Instant::now()))
     }
     pub fn send(&mut self, batch: &[Input]) -> Result<(), String> {
-        if self.busy {
+        if self.busy() {
             return Err("WM transaction already pending".into());
         }
         self.stamp.sequence += 1;
@@ -183,11 +189,11 @@ impl Worker {
                 batch,
             })
             .map_err(|e| e.to_string())?;
-        self.busy = true;
+        self.deadline = Some(Instant::now() + Duration::from_secs(2));
         Ok(())
     }
     pub fn submit(&mut self, input: Input) -> Result<(), String> {
-        if !self.busy {
+        if !self.busy() {
             return self.send(&[input]);
         }
         // Deltas are cumulative from the press. Never fold across a lifecycle,
@@ -211,10 +217,10 @@ impl Worker {
             Err(e) => return Err(e.to_string()),
             Ok(reply) => reply,
         };
-        if !self.busy || reply.stamp != self.stamp {
+        if !self.busy() || reply.stamp != self.stamp {
             return Err("stale or unsolicited WM reply".into());
         }
-        self.busy = false;
+        self.deadline = None;
         // A newer live inventory already excludes retired surfaces. Acknowledge
         // the sequence but never publish a snapshot against the wrong inventory.
         let obsolete = self.pending.iter().any(|e| matches!(e, Input::Change(_)));

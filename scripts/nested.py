@@ -383,7 +383,21 @@ def delayed(root, outer):
                 signal.pidfd_send_signal(fd, signal.SIGKILL)
             finally:
                 os.close(fd)
-            until(lambda: status(root, host)[-1] == 0 and not workers(host))
+            until(lambda: status(root, host) == (1, 0, 0, 1, 1) and
+                  not Path(f"/proc/{pid}").exists())
+            pid, = workers(host)
+            # The fallback has no automatic retry budget left.
+            fd = os.pidfd_open(pid)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                until(lambda: Path(f"/proc/{pid}/stat").read_text().split()[2] == "T")
+                chord(host, 125, 13)
+                until(lambda: status(root, host)[2] == 1)
+                until(lambda: status(root, host)[-1] == 0 and not workers(host))
+                time.sleep(0.25)
+                assert not workers(host)
+            finally:
+                os.close(fd)
             assert client.poll() is None and widths(outer)[0] > 560
             chord(host, 125, 29, 42, 1)
             until(lambda: status(root, host)[1:] == (0, 0, 1, 1) and len(workers(host)) == 1)
@@ -404,6 +418,52 @@ def delayed(root, outer):
             finally:
                 os.close(fd)
             print("PASS disconnected and stalled workers, retained client, manual recovery in fixed IPC mode")
+
+
+def stop_callback(root, outer):
+    config = root / "stop.lua"
+    config.write_text("local w=require('wadi'); w.bind('Super+B', function() w.stop() end)")
+    with session(root, outer, "--config", config) as (host, inner):
+        packet(host, 1, 1)
+        with run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[0]}",
+                 "sleep", "45") as client:
+            until(lambda: widths(outer)[0] > 560)
+            chord(host, 125, 48)
+            until(lambda: status(root, host)[-1] == 0 and not workers(host))
+            assert client.poll() is None and widths(outer)[0] > 560
+            chord(host, 125, 29, 42, 1)
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            chord(host, 125, 13)
+            until(lambda: widths(outer)[0] > 660)
+            print("PASS Lua stop retained client and independent recovery restored input")
+
+
+def pressure(root, outer):
+    with trio(root, outer) as (host, logs, clients):
+        until(lambda: status(root, host)[1:] == (0, 0, 3, 1))
+        pid, = workers(host)
+        fd = os.pidfd_open(pid)
+        try:
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            until(lambda: Path(f"/proc/{pid}/stat").read_text().split()[2] == "T")
+            packet(host, 0, 125, 1)
+            for _ in range(129):
+                chord(host, 35)
+            assert status(root, host)[1:3] == (128, 1)
+            chord(host, 35)
+            packet(host, 0, 125)
+            clients[2].terminate()
+            clients[2].wait(timeout=3)
+            until(lambda: status(root, host)[1:] == (0, 0, 2, 1) and
+                  not Path(f"/proc/{pid}").exists())
+            until(lambda: widths(outer)[2] == 0 and min(widths(outer)[:2]) > 560)
+            chord(host, 30)
+            chord(host, 28)
+            until(lambda: logs[1].read_bytes().endswith(b"a\n"))
+            assert len(workers(host)) == 1
+            print("PASS 128 queued actions, bounded fallback, concurrent close and surviving input")
+        finally:
+            os.close(fd)
 
 
 def floating(root, outer, profile):
@@ -452,7 +512,9 @@ def main():
                 pointer(root, outer)
                 for profile in ("floating-rust", "floating"):
                     floating(root, outer, profile)
+                stop_callback(root, outer)
                 if args.mode != "embedded":
+                    pressure(root, outer)
                     delayed(root, outer)
 
 

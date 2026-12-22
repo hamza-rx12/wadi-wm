@@ -92,7 +92,7 @@ in the same mode. This loses private placement history. The parent can
 intercept shortcuts. Nested configuration currently covers policy selection,
 policy settings, layout, semantic key bindings and move/resize buttons.
 River-specific hooks, rules, spawn, reload, custom appearance, fullscreen
-and arbitrary script callbacks are outside this experiment.
+and arbitrary host commands are outside this experiment.
 
 To exercise input, install Foot and use the fixture build only in the
 private harness. The extra feature consumes stdin records only when
@@ -177,11 +177,8 @@ Each packet is capped at 64 KiB. The host checks complete targets and
 stacking through Inventory before publication. It retires closed clients
 immediately and skips results superseded by lifecycle changes. Until a
 usable result arrives it can redraw committed buffers at the previous
-placements. Transport failure, invalid replies and queue exhaustion stop
-management and clear focus. Existing clients stay connected. New windows
-await recovery. There is no automatic restart or deadline for a stalled
-worker. In IPC mode a configuration error in the child can leave the host
-disconnected. Embedded startup reports the error directly.
+placements. See [failure handling](#failure-handling) for the reply deadline and retry limit.
+Embedded startup reports configuration errors directly.
 
 ### Reproduce the ordering check
 
@@ -215,3 +212,33 @@ On this x86-64 Linux checkout the ordinary nested release executable grew
 from 7,944,216 bytes at S03 to 9,206,728 bytes. The River release measured
 2,641,888 bytes. These are file sizes. Worker memory, scheduling latency
 and sustained throughput remain unmeasured.
+
+## Failure handling
+
+Running management has one automatic fallback. A disconnect, invalid
+decision, exhausted queue or two seconds without a reply clears seat focus,
+deferred keys and grabs. The deadline runs only during a request. The host
+retires the old socket, kills and reaps its own child and rebuilds default
+native scrolling from the current output and live windows in the same
+execution mode. Presentation and client retirement continue during replacement.
+The fresh socket and session stamp exclude late responses. The host never
+restores an old worker's focus, hidden windows or key mappings over a new
+decision. Policy history, workspace selection, custom settings and floating
+positions can reset.
+
+A fallback failure leaves management stopped. No further automatic attempts
+run. Super+Shift+Escape and a binding calling `wadi.stop()` explicitly stop
+management without spending a retry or ending the compositor. Existing
+surfaces can still paint. New windows remain parked until recovery.
+Super+Ctrl+Shift+Escape requests a fresh native fallback even while the
+worker is stuck. Only the active outer window can use nested input. There
+is no nested session-lock protocol yet. Never use this host as a locker.
+
+Embedded mode shares the host thread and address space. A fatal failure can
+end the session and a stuck handler can prevent both dispatch and recovery.
+Use only disposable clients for experiments. The IPC fixture controls its
+own child with pidfds, fills 128 queue entries, closes a terminal around
+replacement, observes a disconnect and times out the fallback. It checks
+no retry storm, survivor typing and explicit recovery. The embedded fixture
+also checks policy stop and recovery. The packet tests supply a stale
+session stamp and an old sequence and check both are rejected.

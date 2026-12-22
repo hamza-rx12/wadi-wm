@@ -63,7 +63,7 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                         "wm {seq} {queue} {} {} {}",
                         u8::from(busy),
                         host.mapped.len(),
-                        u8::from(host.managed)
+                        u8::from(host.managed())
                     );
                 }
                 _ => return Err(io::Error::other("invalid input record")),

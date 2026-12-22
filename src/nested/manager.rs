@@ -1,4 +1,4 @@
-use super::{Host, wm::Input as Event};
+use super::{Host, Management, wm::Input as Event};
 use smithay::{
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
@@ -94,11 +94,14 @@ impl Host {
     }
 
     pub(super) fn apply_result(&mut self, result: Result<bool, String>) {
+        if self.engine.stop_requested {
+            self.stop_manager();
+            return;
+        }
         match result {
             Ok(false) => return,
             Err(error) => {
-                diagnostic!("wadi-nested: management stopped: {error}");
-                self.stop_manager();
+                self.failed(&error);
                 return;
             }
             Ok(true) => {}
@@ -125,7 +128,7 @@ impl Host {
     pub(super) fn sync_focus(&mut self) {
         let focus = self.engine.decisions().focus().filter(|id| {
             self.active
-                && self.managed
+                && self.managed()
                 && self
                     .mapped
                     .get(id)
@@ -148,8 +151,23 @@ impl Host {
                 .set_focus(self, root, SERIAL_COUNTER.next_serial());
         }
     }
+    pub(super) fn managed(&self) -> bool {
+        matches!(self.management, Management::Running | Management::Fallback)
+    }
+    pub(super) fn failed(&mut self, reason: &str) {
+        diagnostic!("wadi-nested: management failed: {reason}");
+        if self.management == Management::Running {
+            self.replace_manager();
+        } else {
+            self.stop_manager();
+        }
+    }
+    pub(super) fn replace_manager(&mut self) {
+        self.stop_manager();
+        self.management = Management::Replacing;
+    }
     pub(super) fn stop_manager(&mut self) {
-        self.managed = false;
+        self.management = Management::Stopped;
         self.deferred.clear();
         if let Some(child) = self.engine.stop() {
             self.retired = Some(child);
@@ -170,10 +188,9 @@ impl Host {
     pub(super) fn recover_manager(&mut self, embedded: bool) {
         self.reap();
         if self.retired.is_some() {
-            self.recover = true;
             return;
         }
-        self.managed = true;
+        self.management = Management::Fallback;
         let result = self.engine.recover(embedded).map_err(|e| e.to_string());
         self.apply_result(result);
     }

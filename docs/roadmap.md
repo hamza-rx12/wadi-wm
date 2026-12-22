@@ -41,8 +41,12 @@ parent shortcut conflicts remain unverified.
 S04 [asynchronous worker](nested.md#asynchronous-worker) defaults to IPC
 for the nested host. Embedded and child replays matched for scrolling and
 both floating policies. Private client tests verified repaint and close
-while stalled and explicit recovery. Automatic recovery, live configuration
-replacement and worker cost measurements remain open.
+while stalled and explicit recovery. Worker cost measurements remain open.
+
+S05 [failure handling](nested.md#failure-handling) bounds automatic recovery
+to one native replacement. Queue pressure, disconnect, a suspended worker,
+Lua stop and survivor input passed in disposable sessions. Embedded fatal
+failures still affect the entire session.
 
 ## River milestone review
 

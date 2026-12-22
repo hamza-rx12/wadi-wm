@@ -68,7 +68,9 @@ struct Profile {
 
 struct Runner {
     active: Active,
-    actions: Vec<Event<active::Action, wadi::desktop::Placement>>,
+    config: Config,
+    actions: Vec<Action>,
+    stop: bool,
     drag: Option<WindowId>,
 }
 
@@ -77,45 +79,79 @@ impl Runner {
         let active = Active::new(&mut config);
         let mut actions = Vec::new();
         let mut keys = Vec::new();
-        for (key, action) in config.keys {
-            let event = match action {
-                Action::Close => {
-                    keys.push((key.into(), Shortcut::Close));
-                    continue;
+        for (&key, action) in &config.keys {
+            let shortcut = match action {
+                Action::Close => Shortcut::Close,
+                Action::Stop => Shortcut::Stop,
+                Action::Spawn(_) | Action::Fullscreen | Action::Reload => continue,
+                _ => {
+                    actions.push(action.clone());
+                    Shortcut::Policy((actions.len() - 1) as u32)
                 }
-                Action::Stop => {
-                    keys.push((key.into(), Shortcut::Stop));
-                    continue;
-                }
-                Action::Navigate(d) => Event::Navigate(d),
-                Action::Focus(id) => Event::Focus(id),
-                Action::Scroll(c) => Event::Command(active::Action::Scroll(c)),
-                Action::Float(c) => Event::Command(active::Action::Float(c)),
-                Action::Lua(i) => Event::Command(active::Action::Lua(i)),
-                _ => continue,
             };
-            keys.push((key.into(), Shortcut::Policy(actions.len() as u32)));
-            actions.push(event);
+            keys.push((key.into(), shortcut));
         }
+        let profile = Profile {
+            keys,
+            move_window: config.mouse.move_window.map(Into::into),
+            resize: config.mouse.resize.map(Into::into),
+        };
         (
             Self {
                 active,
+                config,
                 actions,
+                stop: false,
                 drag: None,
             },
-            Profile {
-                keys,
-                move_window: config.mouse.move_window.map(Into::into),
-                resize: config.mouse.resize.map(Into::into),
-            },
+            profile,
         )
+    }
+
+    fn action(&mut self, action: Action) -> Result<(), String> {
+        let event = match action {
+            Action::Navigate(d) => Event::Navigate(d),
+            Action::Focus(id) => Event::Focus(id),
+            Action::Scroll(c) => Event::Command(active::Action::Scroll(c)),
+            Action::Float(c) => Event::Command(active::Action::Float(c)),
+            Action::Lua(i) => Event::Command(active::Action::Lua(i)),
+            Action::Callback(i) => {
+                match self.config.callback(i) {
+                    Ok(actions) => {
+                        for action in actions {
+                            self.action(action)?;
+                            if self.stop {
+                                break;
+                            }
+                        }
+                    }
+                    Err(e) => diagnostic!("wadi-nested: callback failed: {e}"),
+                }
+                return Ok(());
+            }
+            Action::Stop => {
+                self.stop = true;
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        self.active.push(event).map_err(|e| format!("{e:?}"))?;
+        Ok(())
     }
     fn apply(&mut self, batch: &[Input]) -> Result<&wadi::wm::Decisions, String> {
         for &input in batch {
             let event = match input {
                 Input::Change(c) => Event::Change(c),
                 Input::Focus(id) => Event::Focus(id),
-                Input::Binding(i) => *self.actions.get(i as usize).ok_or("unknown action")?,
+                Input::Binding(i) => {
+                    self.action(
+                        self.actions
+                            .get(i as usize)
+                            .ok_or("unknown action")?
+                            .clone(),
+                    )?;
+                    continue;
+                }
                 Input::BeginDrag {
                     sample,
                     moving,
@@ -154,6 +190,7 @@ enum Backend {
 
 pub struct Manager {
     backend: Backend,
+    pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
     inventory: Inventory,
     pub keys: BTreeMap<Key, Shortcut>,
@@ -167,6 +204,7 @@ impl Manager {
         let mut manager = Self {
             backend: Backend::Stopped,
             completed: None,
+            stop_requested: false,
             inventory: Inventory::default(),
             keys: BTreeMap::new(),
             move_window: None,
@@ -226,6 +264,12 @@ impl Manager {
             _ => None,
         }
     }
+    pub fn timeout(&self) -> Option<std::time::Duration> {
+        match &self.backend {
+            Backend::Ipc(w) => w.remaining(),
+            _ => None,
+        }
+    }
     pub fn busy(&self) -> bool {
         matches!(&self.backend, Backend::Ipc(w) if w.busy())
     }
@@ -238,6 +282,7 @@ impl Manager {
         self.move_window = None;
         self.resize = None;
         self.completed = None;
+        self.stop_requested = false;
         if let Backend::Ipc(mut w) = std::mem::replace(&mut self.backend, Backend::Stopped) {
             w.terminate()
         } else {
@@ -259,6 +304,7 @@ impl Manager {
                     .publish(d.targets(), Some(d.stack()), d.active(), d.focus())
                     .map_err(|e| format!("{e:?}"))?;
                 self.drag = runner.drag;
+                self.stop_requested = runner.stop;
                 Ok(true)
             }
             Backend::Stopped => Ok(false),
@@ -277,6 +323,7 @@ impl Manager {
             }
             self.install(profile);
         }
+        self.stop_requested = reply.stop;
         let snapshot = reply.result?;
         self.completed = Some((reply.stamp.sequence, obsolete));
         if obsolete {

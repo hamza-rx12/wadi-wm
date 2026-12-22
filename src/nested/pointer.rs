@@ -74,7 +74,7 @@ impl Host {
                 self.button(event.button_code(), event.state(), event.time_msec())
             }
             InputEvent::PointerAxis { event }
-                if self.active && self.managed && self.pointer.drag.is_none() =>
+                if self.active && self.managed() && self.pointer.drag.is_none() =>
             {
                 let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
                 for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -135,7 +135,7 @@ impl Host {
         }
         self.pointer.position = Some(at);
         self.pointer.time = time;
-        if !self.active || !self.managed {
+        if !self.active || !self.managed() {
             return;
         }
         if let Some(drag) = self.pointer.drag {
@@ -172,7 +172,7 @@ impl Host {
 
     pub(super) fn refresh_pointer(&mut self) {
         if self.active
-            && self.managed
+            && self.managed()
             && self.pointer.drag.is_none()
             && self.pointer.forwarded.is_empty()
             && let Some(at) = self.pointer.position
@@ -187,7 +187,7 @@ impl Host {
     }
 
     pub(super) fn button(&mut self, button: u32, state: ButtonState, time: u32) {
-        if !self.active || !self.managed {
+        if !self.active || !self.managed() {
             return;
         }
         self.pointer.time = time;
@@ -229,7 +229,7 @@ impl Host {
                 if self.engine.busy() || self.engine.decisions().focus() != Some(hit.slot.id) {
                     self.dispatch(Event::Focus(hit.slot.id));
                 }
-                if hit.focus.is_none() || !self.managed {
+                if hit.focus.is_none() || !self.managed() {
                     return;
                 }
                 // The outer window can gain focus and receive a press before
@@ -281,7 +281,7 @@ impl Host {
             moving,
             kind,
         });
-        if self.managed && self.engine.dragging(sample.id) {
+        if self.managed() && self.engine.dragging(sample.id) {
             self.pointer.drag = Some(Drag {
                 id: sample.id,
                 start,

@@ -111,8 +111,7 @@ impl Host {
             }
             Some(Action::Shortcut(Shortcut::Stop)) => self.stop_manager(),
             Some(Action::Recover) => {
-                self.stop_manager();
-                self.recover = true;
+                self.replace_manager();
             }
             None => {}
         }
@@ -130,8 +129,7 @@ impl Host {
     // Bind delivery to that decision, never to whichever focus replies last.
     fn defer(&mut self, delivery: Delivery) {
         if self.deferred.len() >= 128 {
-            diagnostic!("wadi-nested: input queue exhausted");
-            self.stop_manager();
+            self.failed("input queue exhausted");
         } else if let Some(sequence) = self.engine.fence() {
             self.deferred.push_back(Deferred { sequence, delivery });
         }
@@ -141,7 +139,7 @@ impl Host {
             return;
         };
         while let Some(next) = self.deferred.pop_front_if(|key| key.sequence <= sequence) {
-            if obsolete || !self.managed || !self.active || next.sequence != sequence {
+            if obsolete || !self.managed() || !self.active || next.sequence != sequence {
                 continue;
             }
             match next.delivery {

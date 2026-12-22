@@ -22,6 +22,7 @@ pub struct Request {
 
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
+    pub stop: bool,
     pub stamp: Stamp,
     pub result: Result<Snapshot, String>,
     pub profile: Option<Profile>,
