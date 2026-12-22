@@ -796,6 +796,68 @@ def xdg(root, outer, policy):
               "dismissal, hints, dialog focus and disconnect")
 
 
+def clipboard(root, outer):
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        clients = []
+        for i, role in enumerate(("source", "sink")):
+            clients.append(stack.enter_context(run(
+                inner, "foot", "-d", "error", "-o", "security.osc52=copy-enabled",
+                "-o", f"colors-dark.background={COLORS[i]}",
+                "python3", "-B", "scripts/test-clipboard.py", root, role)))
+            until(lambda: widths(outer)[i] > 560)
+        log = root / "received"
+        until(log.exists)
+        copied = root / "copied"
+
+        def copy(key):
+            copied.unlink(missing_ok=True)
+            chord(host, 125, 35)
+            chord(host, key)
+            until(copied.exists)
+            time.sleep(0.1)
+            chord(host, 125, 38)
+            until(lambda: status(root, host)[1:] == (0, 0, 2, 1))
+
+        def paste():
+            chord(host, 29, 42, 47)
+
+        def fds():
+            return len(list(Path(f"/proc/{host.pid}/fd").iterdir()))
+
+        copy(30)
+        paste()
+        until(lambda: log.read_bytes() == b"a" * 8)
+        baseline = fds()
+        copy(48)
+        packet(host, 1, 0)
+        paste()
+        time.sleep(0.1)
+        assert log.stat().st_size == 8
+        packet(host, 1, 1)
+        for n in range(16):
+            paste()
+            until(lambda: log.stat().st_size == 8 * (n + 2))
+        assert log.read_bytes() == b"a"*8 + b"b"*128
+        copy(46)
+        paste()
+        until(lambda: log.stat().st_size > 136)
+        chord(host, 125, 13)
+        until(lambda: widths(outer)[1] > 660)
+        assert log.stat().st_size < 136 + 512*1024
+        until(lambda: log.stat().st_size == 136 + 512*1024)
+        assert log.read_bytes()[136:] == b"c" * (512*1024)
+        until(lambda: fds() == baseline)
+        clients[0].terminate()
+        clients[0].wait(timeout=3)
+        until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        paste()
+        chord(host, 30)
+        until(lambda: log.stat().st_size == 137 + 512*1024)
+        assert log.read_bytes()[-1:] == b"a"
+        print("PASS private Foot clipboard replacement, focus, repeated transfers, slow reader, fd baseline and source exit")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -803,6 +865,7 @@ def main():
     parser.add_argument("--reload", action="store_true")
     parser.add_argument("--pacing", action="store_true")
     parser.add_argument("--xdg", action="store_true")
+    parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -817,6 +880,9 @@ def main():
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             if args.mode:
                 outer["TEST_MODE"] = args.mode
+            if args.clipboard:
+                clipboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"
                 for policy in ("scrolling", "floating-rust", "floating"):

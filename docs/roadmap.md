@@ -62,6 +62,8 @@ scrolling and floating checks in IPC and embedded modes. Tests cover
 remapping, delayed configure, parent loss, nested grabs, repositioning
 and input recipients. Toolkit and touch coverage remain open.
 
+S09 [private clipboard](nested.md#private-clipboard) passed two-terminal transfer, slow reader and source exit checks in both modes.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

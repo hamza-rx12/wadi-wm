@@ -227,9 +227,9 @@ impl Host {
             .popup_focus(focus)
             .or_else(|| focus.map(|id| self.mapped[&id].top.wl_surface().clone()));
         if self.keyboard.current_focus() != root {
-            self.keyboard
-                .clone()
-                .set_focus(self, root, SERIAL_COUNTER.next_serial());
+            let serial = SERIAL_COUNTER.next_serial();
+            self.clipboard.focus(root.as_ref(), serial);
+            self.keyboard.clone().set_focus(self, root, serial);
         }
     }
     pub(super) fn managed(&self) -> bool {

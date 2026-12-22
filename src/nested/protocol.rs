@@ -1,8 +1,7 @@
 use super::Host;
 use smithay::{
     backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state},
-    delegate_compositor, delegate_data_device, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_shell,
+    delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
     input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
     reexports::wayland_server::{
         Client,
@@ -14,12 +13,6 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{CompositorClientState, CompositorHandler, CompositorState},
         output::OutputHandler,
-        selection::{
-            SelectionHandler,
-            data_device::{
-                ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-            },
-        },
         shell::xdg::{
             PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
             XdgShellState, XdgToplevelSurfaceData,
@@ -164,19 +157,6 @@ impl SeatHandler for Host {
     fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
     fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
 }
-impl SelectionHandler for Host {
-    type SelectionUserData = ();
-}
-impl DataDeviceHandler for Host {
-    fn data_device_state(&self) -> &DataDeviceState {
-        &self.data_device
-    }
-}
-impl ClientDndGrabHandler for Host {}
-impl ServerDndGrabHandler for Host {
-    fn send(&mut self, _: String, _: std::os::fd::OwnedFd, _: Seat<Self>) {}
-}
-delegate_data_device!(Host);
 delegate_compositor!(Host);
 delegate_shm!(Host);
 delegate_output!(Host);

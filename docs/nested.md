@@ -35,7 +35,7 @@ clients and drops the temporary directory. SIGKILL bypasses cleanup.
 Use disposable clients. This is one scale-one output, shared memory and
 [on-demand rendering](#frame-pacing). With no configuration both modes use
 native scrolling. See [dialogs and menus](#dialogs-and-menus) for xdg support.
-Clipboard transfer, GPU client buffers
+GPU client buffers
 and desktop protocols are outside this experiment.
 
 ## Dependency and protocol review
@@ -358,3 +358,23 @@ fullscreen and shell-owned popup parents. It clips away drawing outside
 popup window geometry, including shadows. The fixture covers explicit
 repositioning. Reactive repositioning during interactive parent resizing
 and application toolkit behavior still need broader testing.
+
+## Private clipboard
+
+The single nested seat advertises core wl_data_device_manager v3. The
+[host](../src/nested/clipboard.rs) sends offers before keyboard enter.
+It accepts selection changes from that client using one of the last 32
+forwarded input or focus serials in this focus interval. Replacement,
+source destruction and client focus changes invalidate previous offers.
+Smithay 0.7.1's default selection dispatch checks client focus but ignores
+the request serial and retains the source in each offer. Wadi instead
+checks the generation and MIME type before forwarding a receive descriptor.
+The clients stream bytes directly. Wadi keeps no payload or history.
+There is no parent bridge, primary selection, data control or drag and drop.
+
+With the fixture build run `python3 -B scripts/nested.py --clipboard`
+and repeat with `--mode embedded`. Two private Foot processes use synthetic
+OSC 52 writes and Ctrl+Shift+V. The probe checks replacement, loss of
+focus, 16 repeats, a 512 KiB paste to a delayed PTY reader, a concurrent
+resize and the host FD count returning to baseline. After source exit the
+next paste produces no data and the recipient still accepts a key.

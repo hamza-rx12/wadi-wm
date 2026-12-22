@@ -20,6 +20,7 @@ mod floating_rust;
 #[path = "../input.rs"]
 mod input;
 
+mod clipboard;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod keyboard;
@@ -51,10 +52,7 @@ use smithay::{
         winit::window::Window,
     },
     utils::{Physical, Size},
-    wayland::{
-        compositor::CompositorState, selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState, shm::ShmState,
-    },
+    wayland::{compositor::CompositorState, shell::xdg::XdgShellState, shm::ShmState},
 };
 use std::{
     error::Error,
@@ -100,7 +98,7 @@ struct Host {
 
     worker_ready: bool,
     next_id: u64,
-    data_device: DataDeviceState,
+    clipboard: clipboard::Clipboard,
     output: Output,
     mapped: std::collections::BTreeMap<wadi::layout::WindowId, manager::View>,
     dirty: bool,
@@ -209,7 +207,7 @@ fn main() -> Result<()> {
         next_id: 0,
         intercepted: Vec::new(),
         seats,
-        data_device: DataDeviceState::new::<Host>(&handle),
+        clipboard: clipboard::Clipboard::new(&handle),
         output,
         mapped: Default::default(),
         dirty: true,

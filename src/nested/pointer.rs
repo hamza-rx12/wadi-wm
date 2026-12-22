@@ -268,6 +268,9 @@ impl Host {
     fn forward_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let pointer = self.pointer.handle.clone();
         let serial = SERIAL_COUNTER.next_serial();
+        if pointer.current_focus() == self.keyboard.current_focus() {
+            self.clipboard.event(serial);
+        }
         if state == ButtonState::Pressed
             && let Some(id) = self.pointer.owner
         {

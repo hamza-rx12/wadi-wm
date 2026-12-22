@@ -112,6 +112,7 @@ impl Host {
 
     fn forward_key(&mut self, code: Keycode, state: KeyState, time: u32, changed: bool) {
         let serial = SERIAL_COUNTER.next_serial();
+        self.clipboard.event(serial);
         if state == KeyState::Pressed
             && self.keyboard.current_focus().is_some()
             && let Some(owner) = self.engine.decisions().focus()
