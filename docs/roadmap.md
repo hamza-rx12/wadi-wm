@@ -24,6 +24,12 @@ without restarting the desktop.
 | 11. Scripting | Compile rules, load modules, isolate observer errors and replace bindings atomically | [Lua scenarios](testing.md) including stale IDs and a protocol trace of a callback-only reload |
 | 12. Readiness | Validate recovery, resource use and latency under sustained use | [First measurements](performance.md) and [stress results](testing.md) available. Hardware and longer trials remain open. |
 
+## Nested development
+
+S01 runs a native client on a [private Smithay output](nested.md). The
+River executable remains the default. This development host has no physical
+session support.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

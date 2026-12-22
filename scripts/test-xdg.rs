@@ -9,7 +9,7 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_registry, wl_shm::WlShm,
+        wl_buffer::WlBuffer, wl_callback, wl_compositor::WlCompositor, wl_registry, wl_shm::WlShm,
         wl_shm_pool::WlShmPool, wl_surface::WlSurface,
     },
 };
@@ -76,6 +76,9 @@ impl Pane {
     fn paint(&mut self, shm: &WlShm, qh: &QueueHandle<Client>) {
         let size = self.fullscreen.unwrap_or(self.normal);
         if self.painted != Some(size) {
+            if std::env::args().nth(1).as_deref() == Some("--frame") {
+                self.surface.frame(qh, ());
+            }
             buffer::paint(shm, &self.surface, size.0, size.1, self.color, qh);
             self.painted = Some(size);
         } else {
@@ -271,6 +274,19 @@ impl Dispatch<XdgToplevel, Role> for Client {
     }
 }
 
+impl Dispatch<wl_callback::WlCallback, ()> for Client {
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        println!("frame");
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let conn = connection::private_connection()?;
     let (globals, mut queue) = registry_queue_init::<Client>(&conn)?;
@@ -300,7 +316,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         poll(&mut fds, None)?;
         let input = !fds[1].revents().is_empty();
         if !fds[0].revents().is_empty() {
-            guard.read()?;
+            // A wake can contain only backend events such as wl_display.delete_id.
+            match guard.read() {
+                Err(wayland_client::backend::WaylandError::Io(e))
+                    if e.kind() == io::ErrorKind::WouldBlock => {}
+                result => {
+                    result?;
+                }
+            }
         } else {
             drop(guard);
         }
