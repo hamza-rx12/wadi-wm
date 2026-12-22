@@ -186,7 +186,7 @@ class Session:
 
         wait_for(matches, f"#{color} rectangle {width}x{height} at ({x}, {y})")
 
-    def start_clients(self):
+    def start_clients(self, *, record_input=False):
         self.wm = self.start(WADI)
         self.expect("outputs=2 seats=1")
         duplicate = subprocess.run(
@@ -195,16 +195,23 @@ class Session:
         if duplicate.returncode != 1 or "unavailable" not in duplicate.stderr:
             raise RuntimeError(f"duplicate manager result: {duplicate}")
         for n in range(1, 4):
+            command = ["sleep", "60"]
+            if record_input:
+                command = [
+                    "timeout", "60", "sh", "-c",
+                    'stty -echo && exec cat > "$1"', "record", self.root / f"keys-{n}",
+                ]
             self.start(
                 "foot",
                 "-d",
                 "error",
                 "-o",
                 f"colors-dark.background={self.colors[n - 1]}",
-                "sleep",
-                "60",
+                *command,
             )
             self.expect(f"place WindowId({n})")
+            if record_input:
+                wait_for((self.root / f"keys-{n}").exists, f"terminal {n} ready")
         self.expect("hide Some(WindowId(1))")
 
     def key_repeat(self, test_lock):
@@ -1154,6 +1161,106 @@ def exercise(env, root, options):
     Session(env, root).run(options)
 
 
+def floating_clients(env, root, profile):
+    """Check actual overlap, input delivery and survival on two private outputs."""
+    session = Session(env, root)
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    received = ["", "", ""]
+
+    def recipient(n):
+        received[n - 1] += "a\n"
+        keyboard.press("a")
+        keyboard.press("return")
+        wait_for(
+            lambda: [(root / f"keys-{i}").read_text() for i in (1, 2, 3)] == received,
+            f"terminal input histories {received}",
+        )
+
+    def pixels(output, samples):
+        def matches():
+            _, dimensions, _, data = session.capture("-o", output).split(b"\n", 3)
+            width = int(dimensions.split()[0])
+            # All three windows intersect y=160. Sample inside the content,
+            # away from the terminal cursor, cell rounding and borders.
+            for x, n in samples:
+                start = (160 * width + x) * 3
+                if not data.startswith(bytes.fromhex(session.colors[n - 1]) * 4, start):
+                    return False
+            return True
+
+        return matches
+
+    def reload(source, expected="configuration reloaded"):
+        session.config.write_text(source)
+        session.expect(expected, session.key("r", shift=True))
+
+    try:
+        session.start_clients(record_input=True)
+        clients = session.children[-3:]
+        keyboard = Keyboard(session)
+        session.check_view([2, 3])
+        recipient(3)
+        shutil.copytree(examples / "wadi", session.config.parent / "wadi")
+        source = (examples / profile).read_text().replace("= 12", "= 0")
+        reload(source)
+        outputs = json.loads(subprocess.check_output(["wlr-randr", "--json"], env=env, timeout=3))
+        names = [o["name"] for o in outputs]
+        initial = [(60, 1), (100, 2), (200, 3)]
+        wait_for(lambda: any(pixels(o, initial)() for o in names), "three overlapping clients")
+        [active] = [o for o in names if pixels(o, initial)()]
+        [remaining] = [o for o in names if o != active]
+        recipient(3)
+        session.key("h")
+        wait_for(pixels(active, [(60, 1), (200, 2), (420, 3)]), "raised middle client")
+        recipient(2)
+        session.key("space")
+        session.key("h", shift=True)
+        wait_for(pixels(active, [(64, 2), (390, 3)]), "first move")
+        reload('require("wadi.wm.missing").new()', "reload failed, keeping previous configuration")
+        session.key("h", shift=True)
+        wait_for(pixels(active, [(28, 2), (345, 3), (390, 3)]), "second move after rejection")
+        reload(source.replace("= 0", "= 16"))
+        wait_for(pixels(active, [(10, 2), (330, 3), (390, 3)]), "inclusive snap at 16")
+        recipient(2)
+        if any(c.poll() is not None for c in clients):
+            raise RuntimeError("lost a terminal during reload")
+        session.expect("windows=2", session.key("q"))
+        clients[1].wait(timeout=3)
+        survivors = [(60, 1), (200, 3)]
+        wait_for(pixels(active, survivors), "successor after close")
+        recipient(3)
+        subprocess.run(["wlr-randr", "--output", active, "--off"], env=env, check=True, timeout=3)
+        wait_for(pixels(remaining, survivors), "both survivors after output removal")
+        recipient(3)
+        session.key("h")
+        wait_for(pixels(remaining, [(200, 1), (390, 3)]), "raised first survivor")
+        recipient(1)
+        session.expect("native scrolling recovered", session.key("Escape", shift=True, ctrl=True))
+        session.check_view([1, 3])
+        wait_for(lambda: all(600 <= w <= 621 for w in session.widths()[::2]), "two full tiles")
+        recipient(1)
+        session.expect("focus=Some(WindowId(3))", session.key("l"))
+        recipient(3)
+        session.key("Escape", shift=True)
+        if session.wm.wait(timeout=3) != 0:
+            raise RuntimeError("unclean handoff")
+        start = session.offset()
+        session.config.unlink()
+        session.wm = session.start(WADI)
+        session.expect("windows=2 outputs=1", start)
+        session.check_view([1, 3])
+        recipient(3)
+        if any(clients[i].poll() is not None for i in (0, 2)):
+            raise RuntimeError("lost a survivor during handoff")
+        print(f"{profile} overlap, input recipients, snap, close, unplug, recovery and handoff passed")
+    except Exception:
+        print([(p.name, p.read_bytes()) for p in root.glob("keys-*")])
+        print(session.path.read_text()[-4000:])
+        raise
+    finally:
+        session.cleanup()
+
+
 def policy_selection(env, root):
     session = Session(env, root)
     try:
@@ -1276,6 +1383,7 @@ def policy_selection(env, root):
         start = session.key("space")
         session.expect("active probe fault", start)
         session.expect("native scrolling recovered", start)
+        session.check_view([1, 2])
         session.expect("focus=Some(WindowId(2))", session.key("l"))
         if any(client.poll() is not None for client in clients):
             raise RuntimeError("a client exited during replacement")
@@ -1373,3 +1481,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     private_session(lambda env, root: exercise(env, root, args))
     private_session(policy_selection)
+    if args.outputs:
+        for profile in ("floating-rust.lua", "floating.lua"):
+            private_session(partial(floating_clients, profile=profile))
