@@ -26,10 +26,13 @@ impl State {
                     self.input(Event::Focus(id))
                 }
                 Action::Navigate(dir) => self.input(Event::Navigate(dir)),
-                Action::Scroll(command) => self.input(Event::Command(command)),
+                Action::Scroll(command) => {
+                    self.input(Event::Command(crate::active::Action::Scroll(command)))
+                }
+                Action::Float(c) => self.input(Event::Command(crate::active::Action::Float(c))),
                 Action::Fullscreen => {
                     self.fullscreen = if self.fullscreen.is_none() {
-                        self.engine.policy().selected()
+                        self.engine.selected()
                     } else {
                         None
                     };
@@ -37,7 +40,7 @@ impl State {
                 }
                 Action::Close => {
                     if let Some(id) = close_target.take()
-                        && self.engine.policy().selected() == Some(id)
+                        && self.engine.selected() == Some(id)
                         && let Some(window) = self.windows.get(&id)
                     {
                         window.proxy.close();
@@ -49,11 +52,20 @@ impl State {
                     self.reload = true;
                 }
                 Action::Callback(i) => match self.config.callback(i) {
-                    Ok(actions) => {
+                    Ok(actions)
+                        if actions.iter().all(|action| match action {
+                            Action::Scroll(_) => self.config.floating.is_none(),
+                            Action::Float(_) => self.config.floating.is_some(),
+                            _ => true,
+                        }) =>
+                    {
                         for command in actions.into_iter().rev() {
                             self.pending.push_front(command);
                         }
                     }
+                    Ok(_) => diagnostic!(
+                        "wadi: callback requested an action unsupported by the selected policy"
+                    ),
                     Err(e) => diagnostic!("wadi: callback failed: {e}"),
                 },
                 Action::Spawn(argv) => {

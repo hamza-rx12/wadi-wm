@@ -80,7 +80,10 @@ impl Floating {
         self.order.push(id);
     }
 
-    fn focus(&self, live: &Live) -> Option<WindowId> {
+    pub fn dragging(&self, id: WindowId) -> bool {
+        self.drag.is_some_and(|d| d.0 == id)
+    }
+    pub fn focus(&self, live: &Live) -> Option<WindowId> {
         self.order
             .iter()
             .rev()
@@ -174,7 +177,7 @@ impl Policy for Floating {
             Event::Change(Change::Close(id)) => {
                 self.positions.remove(&id);
                 self.order.retain(|&w| w != id);
-                if self.drag.is_some_and(|d| d.0 == id) {
+                if self.dragging(id) {
                     self.drag = None;
                 }
                 true
@@ -219,7 +222,7 @@ impl Policy for Floating {
                 .drag
                 .is_some_and(|(w, x, y)| w == id && self.move_to(id, x, y, delta)),
             Event::EndDrag(id) => {
-                if self.drag.is_some_and(|d| d.0 == id) {
+                if self.dragging(id) {
                     self.drag = None;
                 }
                 false

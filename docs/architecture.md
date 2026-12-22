@@ -266,5 +266,9 @@ The native recovery binding remains seat-owned across replacements.
 Run `cargo test --locked --test replacement`. At the same requested x=12,
 changing snap distance from 12 to 0 moves the displayed edge from 0 to 12.
 Rebinding a key alone leaves the target buffer untouched. Switching back to
-scrolling retains the current clients and focus. Wadi's public configuration
-still selects scrolling implicitly.
+scrolling retains the current clients and focus. The River host uses these
+same candidate operations for both built-in Rust policies. A tagged engine
+owns the current live inventory and dispatches only to the active variant.
+Lua registers factory identity during configuration evaluation and resolves
+direct actions before installation. Native policy dispatch takes typed events,
+and a native-only configuration can release Lua.

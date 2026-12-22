@@ -4,7 +4,9 @@ Run `cargo run --locked --example policies` for the development catalog.
 It validates both definitions without calling a constructor. Run
 `cargo test --locked --test floating` for the [replay](../tests/floating.rs).
 The [example](../examples/floating_rust/mod.rs) is compiled as external
-consumer code. The default Wadi executable still starts scrolling.
+consumer code. Wadi starts scrolling by default. The
+[floating profile](../examples/floating-rust.lua) selects the Rust example
+and binds its movement actions.
 
 All windows use the first connected output with a usable area. Positions
 are local to its usable origin. An open starts at 40 × (1 + live count

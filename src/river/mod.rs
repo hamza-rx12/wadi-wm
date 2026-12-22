@@ -17,9 +17,9 @@ use protocol::{
 use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
 use wadi::{
-    desktop::{Command, OutputId, Placement, Scrolling},
+    desktop::{OutputId, Placement},
     layout::{Rect, SizeHints, WindowId},
-    wm::{self, Change, Engine, Event},
+    wm::{self, Change, Event},
 };
 use window::Window;
 
@@ -42,7 +42,7 @@ struct State {
     new_windows: Vec<wm::Window>,
     outputs: Vec<Output>,
     seats: Vec<Seat>,
-    engine: Engine<Scrolling>,
+    engine: crate::active::Active,
     recovery: Option<protocol::river_seat_v1::RiverSeatV1>,
     output_serial: u64,
     default_output: Option<OutputId>,
@@ -145,7 +145,7 @@ impl Output {
 }
 
 impl State {
-    fn input(&mut self, event: Event<Command, Placement>) {
+    fn input(&mut self, event: Event<crate::active::Action, Placement>) {
         if self.trace {
             diagnostic!("engine input");
         }
@@ -164,7 +164,18 @@ impl State {
         self.held = None;
         self.fullscreen = None;
         self.replacement = None;
-        self.engine = std::mem::take(&mut self.engine).into_recovery(self.config.scrolling());
+        self.engine = std::mem::take(&mut self.engine).recover(&self.config);
+        if self.config.floating.take().is_some() {
+            self.config
+                .keys
+                .retain(|_, action| !matches!(action, Action::Float(_)));
+            for (key, action) in crate::input::defaults() {
+                self.config.keys.entry(key).or_insert(action);
+            }
+            for seat in &mut self.seats {
+                seat.refresh_bindings();
+            }
+        }
         self.engine.finish()?;
         diagnostic!("wadi: native scrolling recovered");
         Ok(())
@@ -176,7 +187,7 @@ impl State {
         // A close or unplug may already have moved the selection. Preserve
         // that baseline for nonexclusive layers until actions are applied.
         let before = if !self.engine.failed() && self.engine.dirty() {
-            self.engine.policy().selected()
+            self.engine.selected()
         } else {
             self.engine.decisions().focus()
         };
@@ -247,7 +258,7 @@ impl State {
                 self.outputs.len(),
                 self.seats.len(),
                 self.engine.decisions().active(),
-                self.engine.policy().workspace()
+                self.engine.workspace()
             );
         }
         manager.manage_finish();
@@ -289,8 +300,7 @@ impl State {
         let Some(config) = self.replacement.take() else {
             return false;
         };
-        let candidate = wm::Candidate::new(config.scrolling(), config);
-        let (changed, old) = match candidate.apply(&mut self.engine, &mut self.config) {
+        let (changed, old) = match self.engine.reload(&mut self.config, config) {
             Ok(result) => result,
             Err(e) => {
                 diagnostic!("wadi: reload failed, keeping previous configuration: {e:?}");
@@ -519,7 +529,7 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
     };
     let trace = std::env::var_os("WADI_TRACE");
     let mut state = State {
-        engine: Engine::new(Scrolling::default(), config.scrolling()),
+        engine: crate::active::Active::new(&config),
         config,
         locked: lock_marker.as_ref().is_some_and(lock::LockMarker::present),
         lock_marker,

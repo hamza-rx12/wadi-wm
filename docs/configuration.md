@@ -258,6 +258,48 @@ Translations between existing equal-sized slots on the same work area
 can animate. Workspace replacement, resize, new clients, drag and output
 changes snap. Animation uses no Lua callbacks. Hardware pacing is unverified.
 
+## Choose a local policy
+
+Scrolling is selected when an init file has no `wadi.use` call. To try the
+Rust floating policy, start Wadi in a private River session with
+`wadi --config examples/floating-rust.lua`. The profile is also valid
+with `wadi --check-config examples/floating-rust.lua`.
+
+```lua
+local wadi = require("wadi")
+local wm = require("wadi.wm.floating_rust").new()
+wm.snap_distance = 12
+wadi.use(wm)
+wadi.bind("Super+Shift+H", wadi.action("move_left"))
+```
+
+Each `new()` returns an independent options table associated with its
+module. Assignments can use computed keys. Wadi validates the selected
+table after evaluating the init file. `wadi.wm.scrolling` is also available
+for explicit selection. Use the legacy `wadi.layout {border = 2}` for the
+shared border width with either policy. Existing border colors still use
+`wadi.appearance`. River rejects requests for blur, rounded corners and
+shadows.
+
+Call `wadi.action(name)` after selection to resolve names into direct
+bindings. The floating policy supplies `move_left`, `move_right` and
+`bring_to_front`. Both support common directional focus. Inherited
+scrolling shortcuts are omitted with floating. Explicit direct bindings
+to unsupported actions fail validation. Callback-generated actions are
+checked when returned, before any of that callback's actions are applied.
+Scrolling layout options and placement rules require scrolling.
+
+Reload keeps client IDs and focus when eligible. Changing implementation
+rebuilds its private window state. Editing the snap distance updates
+placement from remembered coordinates. Appearance or binding edits
+preserve the active policy and positions. A failed reload keeps the old
+policy and keys. Native recovery drops floating-only bindings and restores
+scrolling defaults for available keys. Reload the profile to select the
+floating policy again.
+
+See the [example](../examples/floating-rust.lua) and
+[geometry and snapping rules](floating.md).
+
 ## Native recovery
 
 Press **Super+Ctrl+Shift+Escape** to reset window placement when the

@@ -67,7 +67,11 @@ River checks client survival, the reserved chord and lock suppression.
 
 R11 adds [atomic replacement](architecture.md#atomic-replacement).
 The private River suite exercises native reloads. Cross-policy activation
-is programmatic in the local host. User-facing selection remains open.
+was first exercised in the local host.
+
+R12 selects built-in Rust policies from Lua. The private River suite checks
+live switches, snap settings, invalid reloads and native recovery. Lua-authored
+policies remain future work.
 
 ## Known issues and next trials
 

@@ -12,6 +12,7 @@ pub enum Action {
     Focus(WindowId),
     Navigate(Direction),
     Scroll(Command),
+    Float(crate::floating_rust::Command),
     Fullscreen,
     Close,
     Stop,

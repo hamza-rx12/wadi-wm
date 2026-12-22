@@ -18,6 +18,7 @@ use std::{
 use wadi::layout::Options;
 
 pub struct Config {
+    pub floating: Option<crate::floating_rust::Settings>,
     pub layout: Options,
     pub column_widths: Vec<u16>,
     pub focused_border: [u8; 3],
@@ -72,6 +73,7 @@ impl Default for Mouse {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            floating: None,
             layout: Options::default(),
             column_widths: wadi::desktop::Settings::default().column_widths,
             focused_border: [0x70, 0xca, 0xc0],
@@ -234,6 +236,46 @@ mod tests {
         assert_eq!(
             current.callback(index).unwrap(),
             [Action::Navigate(Direction::Right)]
+        );
+    }
+
+    #[test]
+    fn floating_selection_compiles_direct_actions_without_retaining_a_vm() {
+        let profile = parse(
+            r#"
+            local factory = require("wadi.wm.floating_rust")
+            local a, b = factory.new(), factory.new()
+            a.snap_distance = 100
+            assert(b.snap_distance == nil)
+            b.snap_distance = 4
+            w.use(b)
+            w.layout {border=3}
+            w.bind("Super+Space", w.action("bring_to_front"))
+        "#,
+        )
+        .unwrap();
+        assert!(profile.script.is_none());
+        assert_eq!(
+            profile.floating,
+            Some(
+                crate::floating_rust::Settings::new(
+                    &[(
+                        "snap_distance".into(),
+                        wadi::wm::descriptor::Value::Integer(4)
+                    )],
+                    3
+                )
+                .unwrap()
+            )
+        );
+        assert_eq!(
+            profile.keys[&Key::parse("Super+Space").unwrap()],
+            Action::Float(crate::floating_rust::Command::BringToFront)
+        );
+        assert!(
+            !profile
+                .keys
+                .contains_key(&Key::parse("Super+Comma").unwrap())
         );
     }
 

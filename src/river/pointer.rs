@@ -54,7 +54,7 @@ impl State {
             let cancelled = self.locked
                 || self.stopping
                 || !drag.request.seat.is_alive()
-                || !self.engine.policy().dragging(drag.request.id)
+                || !self.engine.dragging(drag.request.id)
                 || self.fullscreen.is_some()
                 || self.replacement.is_some();
             if !cancelled && let Some(delta) = drag.delta.take() {
@@ -98,7 +98,7 @@ impl State {
             moving: window.motion.is_some(),
             kind: request.kind,
         });
-        if self.engine.failed() || !self.engine.policy().dragging(request.id) {
+        if self.engine.failed() || !self.engine.dragging(request.id) {
             return;
         }
         let Some(window) = self.windows.get(&request.id) else {

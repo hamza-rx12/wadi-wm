@@ -167,7 +167,7 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                 })
             }
             FullscreenRequested { .. }
-                if state.engine.policy().selected() == Some(*id)
+                if state.engine.selected() == Some(*id)
                     || state.new_windows.last().is_some_and(|w| w.id == *id) =>
             {
                 state.fullscreen = Some(*id);

@@ -193,3 +193,63 @@ fn module_loading_checks_files_and_preserves_require_semantics() {
     check_config(&file, "require('helpers.keys')", Some("exceeds 1 MiB"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn policy_selection_validates_evaluated_config() {
+    let dir = std::env::temp_dir().join(format!("wadi-policies-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let file = dir.join("init.lua");
+    let prefix =
+        "local w=require('wadi'); local wm=require('wadi.wm.floating_rust').new(); w.use(wm); ";
+    for (source, error) in [
+        ("wm.snap_distance=12", None),
+        ("wm.columns=3", Some("floating_rust.columns unknown")),
+        (
+            "wm.snap_distnace=2",
+            Some("floating_rust.snap_distnace unknown"),
+        ),
+        (
+            "wm['snap_'..'distnace']=2",
+            Some("floating_rust.snap_distnace unknown"),
+        ),
+        (
+            "wm.snap_distance='12'",
+            Some("floating_rust.snap_distance expected integer"),
+        ),
+        (
+            "wm.snap_distance=-1",
+            Some("floating_rust.snap_distance expected"),
+        ),
+        ("wm.id='scrolling'", Some("floating_rust.id unknown")),
+        (
+            "w.action('stack_left')",
+            Some("floating_rust unsupported action"),
+        ),
+        (
+            "w.bind('Super+M',w.stack_left)",
+            Some("floating_rust unsupported scrolling action"),
+        ),
+        (
+            "w.layout{column_width_px=200}",
+            Some("floating_rust does not support scrolling"),
+        ),
+        (
+            "w.appearance{blur=true}",
+            Some("appearance.blur unsupported on River"),
+        ),
+    ] {
+        check_config(&file, &format!("{prefix}{source}"), error);
+    }
+    check_config(&file, "require('wadi.wm.missing')", Some("wadi.wm.missing"));
+    check_config(
+        &file,
+        "require('wadi').use({id='floating_rust'})",
+        Some("expects a policy factory result"),
+    );
+    check_config(
+        &file,
+        "local f=require('wadi.wm.scrolling'); local t=f.new(); t.gaps=20; require('wadi').use(t)",
+        None,
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

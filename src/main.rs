@@ -6,7 +6,10 @@ macro_rules! diagnostic {
     }};
 }
 
+mod active;
 mod config;
+#[path = "../examples/floating_rust/mod.rs"]
+mod floating_rust;
 mod input;
 mod river;
 

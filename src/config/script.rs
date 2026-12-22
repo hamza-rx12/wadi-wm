@@ -23,6 +23,10 @@ pub(super) struct Script {
 #[derive(Default)]
 struct Builder {
     config: Config,
+    factories: Vec<(Table, String)>,
+    selected: Option<(Table, String)>,
+    scrolling_layout: bool,
+    explicit: std::collections::BTreeSet<Key>,
     builtins: Vec<(Function, Action)>,
     observers: Observers,
     // Keys belong to either config.keys (native) or this map. Assign dense
@@ -39,11 +43,13 @@ impl Builder {
         }
         self.config.keys.remove(&key);
         self.custom.remove(&key);
+        self.explicit.remove(&key);
         Ok(())
     }
 
     fn bind(&mut self, key: Key, action: Function) -> Result<()> {
         self.unbind(key)?;
+        self.explicit.insert(key);
         if self.custom.len() + self.config.keys.len() >= 512 {
             return Err(Error::runtime("too many bindings"));
         }
@@ -52,6 +58,55 @@ impl Builder {
         } else {
             self.custom.insert(key, action);
         }
+        Ok(())
+    }
+
+    fn select(&mut self) -> Result<()> {
+        let Some((table, id)) = self.selected.take() else {
+            return Ok(());
+        };
+        if id == "scrolling" {
+            if table.contains_key("border")? {
+                return Err(Error::runtime("use layout.border for shared borders"));
+            }
+            return layout(&mut self.config, table);
+        }
+        if self.scrolling_layout || !self.config.rules.is_empty() {
+            return Err(Error::runtime(format!(
+                "{id} does not support scrolling layout options or placement rules"
+            )));
+        }
+        for key in &self.explicit {
+            if let Some(Action::Scroll(c)) = self.config.keys.get(key) {
+                return Err(Error::runtime(format!(
+                    "{id} unsupported scrolling action {c:?}"
+                )));
+            }
+        }
+        self.config
+            .keys
+            .retain(|_, a| !matches!(a, Action::Scroll(_)));
+        let mut entries = Vec::new();
+        let definition = crate::floating_rust::definition().map_err(Error::runtime)?;
+        for pair in table.pairs::<String, Value>() {
+            let (name, v) = pair?;
+            if !definition
+                .schema()
+                .fields()
+                .iter()
+                .any(|field| field.name == name)
+            {
+                return Err(Error::runtime(format!("{id}.{name} unknown setting")));
+            }
+            let Value::Integer(n) = v else {
+                return Err(Error::runtime(format!("{id}.{name} expected integer")));
+            };
+            entries.push((name, Setting::Integer(n)));
+        }
+        self.config.floating = Some(
+            crate::floating_rust::Settings::new(&entries, self.config.layout.border)
+                .map_err(Error::runtime)?,
+        );
         Ok(())
     }
 
@@ -107,6 +162,7 @@ impl Script {
         register_builtins(&lua, &api, &mut builder)?;
         register_actions(&lua, &api)?;
         register_settings(&lua, &api)?;
+        register_selection(&lua, &api)?;
         lua.register_module("wadi", api)?;
         lua.set_app_data(builder);
         budget(&lua, 1000)?;
@@ -115,8 +171,9 @@ impl Script {
             .set_mode(ChunkMode::Text)
             .set_name(format!("@{}", path.display()))
             .exec();
-        let builder = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
+        let mut builder = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
         result?;
+        builder.select()?;
         Ok(builder.finish(lua))
     }
 
@@ -265,12 +322,89 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
     Ok(())
 }
 
+fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
+    for id in ["scrolling", "floating_rust"] {
+        let module = lua.create_table()?;
+        module.set(
+            "new",
+            lua.create_function(move |lua, (): ()| {
+                let table = lua.create_table()?;
+                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+                if builder.factories.len() >= 64 {
+                    return Err(Error::runtime("too many policy instances"));
+                }
+                builder.factories.push((table.clone(), id.into()));
+                Ok(table)
+            })?,
+        )?;
+        lua.register_module(&format!("wadi.wm.{id}"), module)?;
+    }
+    api.set(
+        "use",
+        lua.create_function(|lua, table: Table| {
+            let mut b = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            if b.selected.is_some() {
+                return Err(Error::runtime("choose one policy"));
+            }
+            let item = b
+                .factories
+                .iter()
+                .find(|(t, _)| t.to_pointer() == table.to_pointer())
+                .ok_or_else(|| Error::runtime("wadi.use expects a policy factory result"))?
+                .clone();
+            b.selected = Some(item);
+            Ok(())
+        })?,
+    )?;
+    api.set(
+        "action",
+        lua.create_function(|lua, name: String| {
+            use wadi::wm::descriptor::{Binding, Source};
+            let mut b = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            let id = b
+                .selected
+                .as_ref()
+                .map_or("scrolling", |(_, id)| id.as_str());
+            let action = if id == "scrolling" {
+                match wadi::desktop::scrolling_definition()
+                    .and_then(|d| d.resolve(&name, Source::Explicit))
+                    .map_err(Error::runtime)?
+                {
+                    Some(Binding::Command(c)) => Action::Scroll(c),
+                    Some(Binding::Navigate(d)) => Action::Navigate(d),
+                    None => return Err(Error::runtime("missing action")),
+                }
+            } else {
+                match crate::floating_rust::definition()
+                    .and_then(|d| d.resolve(&name, Source::Explicit))
+                    .map_err(Error::runtime)?
+                {
+                    Some(Binding::Command(c)) => Action::Float(c),
+                    Some(Binding::Navigate(d)) => Action::Navigate(d),
+                    None => return Err(Error::runtime("missing action")),
+                }
+            };
+            let command = action.clone();
+            let f = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
+            b.builtins.push((f.clone(), action));
+            Ok(f)
+        })?,
+    )?;
+    Ok(())
+}
+
 fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set(
         "layout",
         lua.create_function(|lua, table: Table| {
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            layout(&mut builder.config, table)
+            let scrolling = table
+                .clone()
+                .pairs::<String, Value>()
+                .any(|p| p.is_ok_and(|(k, _)| k != "border"));
+            layout(&mut builder.config, table)?;
+            builder.scrolling_layout |= scrolling;
+            Ok(())
         })?,
     )?;
     api.set(
@@ -410,6 +544,19 @@ fn layout(config: &mut Config, table: Table) -> Result<()> {
 
 fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    for key in [
+        "blur",
+        "rounded_corners",
+        "shadows",
+        "shadow",
+        "corner_radius",
+    ] {
+        if table.contains_key(key)? {
+            return Err(Error::runtime(format!(
+                "appearance.{key} unsupported on River"
+            )));
+        }
+    }
     let mut focused = builder.config.focused_border;
     let mut inactive = builder.config.inactive_border;
     for pair in table.pairs::<String, String>() {

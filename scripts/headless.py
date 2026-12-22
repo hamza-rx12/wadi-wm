@@ -1153,6 +1153,70 @@ def exercise(env, root, options):
     Session(env, root).run(options)
 
 
+def policy_selection(env, root):
+    session = Session(env, root)
+    try:
+        session.start_clients()
+        clients = session.children[-3:]
+        profile = (Path(__file__).resolve().parent.parent / "examples/floating-rust.lua").read_text()
+
+        def reload(source):
+            session.config.write_text(source)
+            start = session.key("r", shift=True)
+            session.expect("configuration reloaded", start)
+            return start
+
+        def position(x, start):
+            session.expect(f"place WindowId(3) Frame {{ x: {x},", start)
+
+        initial = profile.replace("= 12", "= 0")
+        start = reload(initial)
+        session.expect("focus=Some(WindowId(3))", start)
+        session.expect("propose WindowId(3) 316x196", start)
+        session.expect("render finished", session.path.read_text().rindex("configuration reloaded"))
+        # Foot may report content narrower than the proposal. Keep the
+        # offset introduced by centering that content inside the target.
+        content_offset = session.last_x(3) - 120
+        for x in (88, 56, 24):
+            position(content_offset + x, session.key("h", shift=True))
+        snapped = initial.replace("= 0", "= 24")
+        position(content_offset, reload(snapped))
+        start = reload(snapped + '\nwadi.appearance {focused_border="#c88822"}\n')
+        session.check_border(True, "c88822")
+        if "policy proposal for replacement settings" in session.path.read_text()[start:]:
+            raise RuntimeError("appearance edit recomputed placement")
+        session.config.write_text(snapped + "\nwm['snap_' .. 'distnace'] = 3\n")
+        start = session.key("r", shift=True)
+        session.expect("floating_rust.snap_distnace unknown setting", start)
+        position(content_offset + 32, session.key("l", shift=True))
+        session.config.unlink()
+        start = session.key("r", shift=True)
+        session.expect("configuration reloaded", start)
+        session.expect("propose WindowId(3) 621x696", start)
+        session.check_view([2, 3])
+        session.expect("focus=Some(WindowId(2))", session.key("h"))
+        session.key("Escape", shift=True)
+        if session.wm.wait(timeout=3) != 0:
+            raise RuntimeError("unclean native manager handoff")
+        explicit = root / "floating.lua"
+        explicit.write_text(profile)
+        start = session.offset()
+        session.wm = session.start(WADI, "--config", explicit)
+        session.expect("propose WindowId(3) 316x196", start)
+        session.expect("focus=Some(WindowId(3))", start)
+        session.key("space")
+        session.expect("native scrolling recovered", session.key("Escape", shift=True, ctrl=True))
+        session.check_view([2, 3])
+        if any(client.poll() is not None for client in clients):
+            raise RuntimeError("a client exited during replacement")
+        print("native and Rust floating selection, settings reload, rollback and recovery passed")
+    except Exception:
+        print(session.path.read_text()[-5500:])
+        raise
+    finally:
+        session.cleanup()
+
+
 def private_session(test, *, river_debug=False, xwayland=False):
     with tempfile.TemporaryDirectory(prefix="wadi-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -1238,3 +1302,4 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     private_session(lambda env, root: exercise(env, root, args))
+    private_session(policy_selection)
