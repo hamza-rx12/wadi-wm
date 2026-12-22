@@ -196,6 +196,48 @@ mod tests {
     }
 
     #[test]
+    fn reload_keeps_the_original_owner_of_queued_callbacks() {
+        use wadi::{
+            desktop::Scrolling,
+            wm::{Candidate, Engine},
+        };
+        let mut current = parse(
+            r#"
+            local observed = false
+            w.on('focus_changed', function() observed = true end)
+            w.bind('Super+A', function()
+                if observed then w.focus_up() else w.focus_left() end
+            end)
+        "#,
+        )
+        .unwrap();
+        let new = parse("w.bind('Super+A',function() w.focus_right() end)").unwrap();
+        let mut engine = Engine::new(Scrolling::default(), current.scrolling());
+        engine.finish().unwrap();
+        let plan = Candidate::new(new.scrolling(), new);
+        current.observe(Event::Focus, None);
+        let Action::Callback(index) = current.keys[&Key::parse("Super+A").unwrap()] else {
+            panic!()
+        };
+        assert_eq!(
+            current.callback(index).unwrap(),
+            [Action::Navigate(Direction::Left)]
+        );
+        let (changed, mut retired) = plan.apply(&mut engine, &mut current).unwrap();
+        assert!(!changed);
+        assert!(retired.pending_observers());
+        retired.dispatch_observers(true);
+        assert_eq!(
+            retired.callback(index).unwrap(),
+            [Action::Navigate(Direction::Up)]
+        );
+        assert_eq!(
+            current.callback(index).unwrap(),
+            [Action::Navigate(Direction::Right)]
+        );
+    }
+
+    #[test]
     fn recovery_is_reserved_and_handoff_is_unchanged() {
         for source in [
             "w.unbind('Super+Shift+Ctrl+Escape')",

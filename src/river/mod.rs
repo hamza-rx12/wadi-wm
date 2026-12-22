@@ -57,6 +57,8 @@ struct State {
     config: Config,
     reload: bool,
     replacement: Option<Config>,
+    // Another reload can only be prepared after the next successful flush.
+    retired: Option<Box<Config>>,
     launches: Vec<Vec<String>>,
     // Fullscreen and motion settings can change without a new policy decision.
     refresh: bool,
@@ -208,8 +210,9 @@ impl State {
             }
         }
 
-        let reloaded = !manual && !self.engine.failed() && self.replace_config();
-        let mut arrange = self.engine.dirty() || self.refresh;
+        // Complete the old batch with its own settings and callbacks. Only
+        // the final accepted scene is submitted to River.
+        let mut arrange = self.engine.dirty();
         if !manual && !self.engine.failed() {
             if self.trace && self.engine.dirty() {
                 diagnostic!("policy proposal");
@@ -232,8 +235,9 @@ impl State {
             stable_layout = false;
             arrange = true;
         }
+        let reloaded = !self.stopping && self.replace_config();
         let focus = self.update_focus(qh, before, reloaded);
-        if arrange {
+        if arrange || self.refresh {
             self.arrange(focus, stable_layout);
         }
         if self.trace {
@@ -285,14 +289,26 @@ impl State {
         let Some(config) = self.replacement.take() else {
             return false;
         };
+        let candidate = wm::Candidate::new(config.scrolling(), config);
+        let (changed, old) = match candidate.apply(&mut self.engine, &mut self.config) {
+            Ok(result) => result,
+            Err(e) => {
+                diagnostic!("wadi: reload failed, keeping previous configuration: {e:?}");
+                return false;
+            }
+        };
         for seat in &mut self.seats {
             seat.refresh_bindings();
         }
-        self.refresh |= self.config.animation != config.animation;
-        self.engine.configure(config.scrolling());
-        self.redraw |= self.config.focused_border != config.focused_border
-            || self.config.inactive_border != config.inactive_border;
-        self.config = config;
+        if self.trace && changed {
+            diagnostic!("policy proposal for replacement settings");
+        }
+        self.refresh |= changed || self.config.animation != old.animation;
+        self.redraw |= self.config.focused_border != old.focused_border
+            || self.config.inactive_border != old.inactive_border;
+        if old.pending_observers() {
+            self.retired = Some(Box::new(old));
+        }
         diagnostic!("wadi: configuration reloaded");
         true
     }

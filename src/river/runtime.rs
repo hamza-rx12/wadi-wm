@@ -68,9 +68,11 @@ pub(super) fn drive(
         let mut interest = PollFlags::IN;
         match queue.flush() {
             Ok(()) => {
-                state
-                    .config
-                    .dispatch_observers(!state.locked && !state.stopping);
+                let active = !state.locked && !state.stopping;
+                if let Some(mut previous) = state.retired.take() {
+                    previous.dispatch_observers(active);
+                }
+                state.config.dispatch_observers(active);
                 if std::mem::take(&mut state.reload) && !state.stopping {
                     match super::Config::load(file) {
                         Ok(config) => {

@@ -227,3 +227,44 @@ scrolling. Resolve names when preparing bindings. Omit unsupported
 inherited defaults and reject unsupported explicit requests.
 `cargo test --locked --test descriptors` drops the catalog before dispatching
 a native command. The engine receives only its typed value.
+
+## Atomic replacement
+
+[Candidate](../src/wm/engine.rs) pairs typed settings with the complete
+host configuration or binding map. The host prepares these independently
+of live state. The [local development host](../examples/local/mod.rs)
+checks the catalog, settings and effective bindings first. Duplicate key
+requests fail. Unsupported inherited actions drop out before installation.
+
+At the management boundary Wadi finishes the old batch, including queued
+commands and callbacks, under its original settings. A failed active batch
+takes the recovery path. A dirty or failed engine cannot accept a candidate.
+Once clean, the host uses the latest inventory, including all arrivals and
+retirements since preparation.
+
+- With identical settings, `apply` replaces only the host bundle. It skips
+  cloning, initialization and layout.
+- With changed settings, `apply` copies the current private state, live facts
+  and accepted decisions. It requires a clone with independent mutable
+  state. The copy computes and validates a new proposal. Workspaces,
+  offsets and remembered positions survive. This temporarily costs memory
+  proportional to the live inventory and private state on settings edits.
+- For a different policy, `switch` starts from a fresh instance and hidden
+  placeholders. It offers the previous eligible focus before the first
+  proposal. Historical groups, stacking and geometry may reset. A missing
+  initial target needs an explicit hide or `hide_rest`.
+
+The commit point is the assignment of the validated engine and host
+bundle on the single event-loop thread. No events, callbacks or protocol
+requests intervene. On rejection the working instance, decisions, settings
+and keys survive. Direct `Engine::configure` is for active-policy input
+only. Use a candidate for rejectable edits. Only the final scene reaches
+River. Old observer snapshots retain their Lua owner through the next
+successful flush and follow the existing lock and shutdown restrictions.
+The native recovery binding remains seat-owned across replacements.
+
+Run `cargo test --locked --test replacement`. At the same requested x=12,
+changing snap distance from 12 to 0 moves the displayed edge from 0 to 12.
+Rebinding a key alone leaves the target buffer untouched. Switching back to
+scrolling retains the current clients and focus. Wadi's public configuration
+still selects scrolling implicitly.

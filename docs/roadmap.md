@@ -65,6 +65,10 @@ R10 adds [native recovery](configuration.md#native-recovery). Fault
 injection covers invalid batches and late lifecycle changes. Headless
 River checks client survival, the reserved chord and lock suppression.
 
+R11 adds [atomic replacement](architecture.md#atomic-replacement).
+The private River suite exercises native reloads. Cross-policy activation
+is programmatic in the local host. User-facing selection remains open.
+
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with

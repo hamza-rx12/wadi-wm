@@ -87,6 +87,12 @@ impl Config {
         }
     }
 
+    pub fn pending_observers(&self) -> bool {
+        self.script
+            .as_ref()
+            .is_some_and(|s| !s.observers.pending.is_empty())
+    }
+
     pub fn dispatch_observers(&mut self, active: bool) {
         if let Some(script) = &mut self.script
             && !script.observers.pending.is_empty()
