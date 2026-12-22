@@ -1,0 +1,333 @@
+use super::*;
+use crate::{
+    input::Key,
+    wm::{Profile, Shortcut},
+};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use std::path::PathBuf;
+use wadi::{
+    desktop::{DragKind, OutputId},
+    layout::{Rect, WindowId as W},
+    wm::{Change, Decisions, Inventory, Output, Target, Window},
+};
+
+#[test]
+fn worker_process() {
+    if std::env::var_os("WADI_CHILD_TEST").is_none() {
+        return;
+    }
+    let path = std::env::var_os("WADI_TEST_PROFILE").map(PathBuf::from);
+    serve(
+        path.as_deref(),
+        std::env::var_os("WADI_TEST_DEFAULTS").is_some(),
+    )
+    .unwrap();
+}
+
+struct Pair {
+    embedded: Runner,
+    profile: Profile,
+    worker: Worker,
+    host: Inventory,
+}
+impl Pair {
+    fn new(path: &Path) -> Self {
+        let (embedded, profile) = Runner::new(Config::load(Some(path)).unwrap());
+        let worker = Worker::start(Some(path), false).unwrap();
+        assert_ne!(worker.stamp.session, u64::from(std::process::id()));
+        Self {
+            embedded,
+            profile,
+            worker,
+            host: Inventory::default(),
+        }
+    }
+    fn binding(&self, spec: &str) -> Input {
+        let key = Key::parse(spec).unwrap();
+        let (_, Shortcut::Policy(index)) = self
+            .profile
+            .keys
+            .iter()
+            .find(|(k, _)| Key::from(*k) == key)
+            .unwrap()
+        else {
+            panic!("missing policy binding")
+        };
+        Input::Binding(*index)
+    }
+    #[track_caller]
+    fn step(&mut self, events: &[Input]) -> Result<Decisions, String> {
+        self.worker.send(events).unwrap();
+        let local = self.embedded.apply(events).cloned();
+        let mut fds = [PollFd::new(self.worker.socket(), PollFlags::IN)];
+        assert_eq!(
+            poll(
+                &mut fds,
+                Some(&Timespec {
+                    tv_sec: 5,
+                    tv_nsec: 0
+                })
+            )
+            .unwrap(),
+            1
+        );
+        let (reply, obsolete) = self.worker.receive().unwrap().unwrap();
+        assert!(!obsolete);
+        if reply.stamp.sequence == 1 {
+            assert_eq!(reply.profile.as_ref(), Some(&self.profile))
+        }
+        assert_eq!(local.as_ref().err(), reply.result.as_ref().err());
+        for &event in events {
+            if let Input::Change(change) = event {
+                self.host.apply(change).unwrap();
+            }
+        }
+        let snapshot = reply.result?;
+        assert_eq!(snapshot.drag, self.embedded.drag.map(|id| id.0));
+        snapshot.publish(&mut self.host).unwrap();
+        let local = local.unwrap();
+        assert_eq!(
+            &local,
+            self.host.decisions(),
+            "transaction {}",
+            reply.stamp.sequence
+        );
+        assert_eq!(
+            self.host.live().windows(),
+            self.embedded.active.live().windows()
+        );
+        assert_eq!(
+            self.host.live().outputs(),
+            self.embedded.active.live().outputs()
+        );
+        Ok(local)
+    }
+}
+
+fn connect(id: u64, x: i32) -> Input {
+    let area = Rect {
+        x,
+        y: 20,
+        width: 800,
+        height: 600,
+    };
+    Input::Change(Change::Connect(Output {
+        id: OutputId(id),
+        area,
+        usable: Some(area),
+    }))
+}
+fn open(id: u64) -> Input {
+    Input::Change(Change::Open(Window::new(W(id))))
+}
+
+#[test]
+fn scrolling_replay_in_child() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("init.lua");
+    std::fs::write(
+        &path,
+        "require('wadi').layout{column_width_px=600,center_focused_column=true}",
+    )
+    .unwrap();
+    let mut p = Pair::new(&path);
+    let area = Rect {
+        x: 100,
+        y: 40,
+        width: 1000,
+        height: 720,
+    };
+    p.step(&[Input::Change(Change::Connect(Output {
+        id: OutputId(1),
+        area,
+        usable: Some(area),
+    }))])
+    .unwrap();
+    for id in 1..=3 {
+        p.step(&[open(id)]).unwrap();
+    }
+    for spec in ["Super+H", "Super+2", "Super+1"] {
+        p.step(&[p.binding(spec)]).unwrap();
+    }
+    let end = p.step(&[Input::Change(Change::Close(W(2)))]).unwrap();
+    assert_eq!(p.step(&[]).unwrap(), end);
+    assert_eq!(end.focus(), Some(W(3)));
+    assert_eq!(end.stack(), [W(1), W(3)]);
+    let Some(Target::Placed(_, left)) = end.target(W(1)) else {
+        panic!()
+    };
+    assert_eq!(left.frame((596, 696)).unwrap().clip.width, 190);
+}
+
+fn floating(path: &str) -> Vec<Decisions> {
+    let mut p = Pair::new(Path::new(path));
+    let mut log = vec![p.step(&[connect(1, -800), connect(2, 0)]).unwrap()];
+    for id in 1..=3 {
+        log.push(p.step(&[open(id)]).unwrap());
+    }
+    let Some(Target::Placed(_, sample)) = p.host.decisions().target(W(3)) else {
+        panic!()
+    };
+    log.push(
+        p.step(&[
+            Input::BeginDrag {
+                sample,
+                moving: false,
+                kind: DragKind::Move,
+            },
+            Input::Drag {
+                id: W(3),
+                delta: (-5, 0),
+            },
+            Input::Drag {
+                id: W(3),
+                delta: (-60, -40),
+            },
+            Input::EndDrag(W(3)),
+        ])
+        .unwrap(),
+    );
+    for spec in ["Super+L", "Super+H"] {
+        log.push(p.step(&[p.binding(spec)]).unwrap());
+    }
+    log.push(
+        p.step(&[Input::Focus(W(1)), p.binding("Super+Space")])
+            .unwrap(),
+    );
+    log.push(p.step(&[Input::Change(Change::Close(W(1)))]).unwrap());
+    for _ in 0..20 {
+        log.push(p.step(&[]).unwrap());
+    }
+    for id in 1..=2 {
+        log.push(
+            p.step(&[Input::Change(Change::Disconnect(OutputId(id)))])
+                .unwrap(),
+        );
+    }
+    log.push(p.step(&[connect(3, 50)]).unwrap());
+    assert_eq!(log.last().unwrap().stack(), [W(2), W(3)]);
+    log
+}
+#[test]
+fn floating_overlap_and_survivors_in_child() {
+    assert_eq!(
+        floating("examples/floating-rust.lua"),
+        floating("examples/floating.lua")
+    );
+}
+
+#[test]
+fn invalid_lua_decision_has_identical_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("init.lua");
+    std::fs::write(&path, "local w=require('wadi'); w.use(w.lua('policy.lua'))").unwrap();
+    std::fs::write(
+        tmp.path().join("policy.lua"),
+        r#"
+ return {descriptor={id='invalid',version=1,actions={}},
+ initialize=function() end,update=function() return true end,
+ propose=function(view)
+ if #view.live.windows==0 then return {targets={}} end
+ return {targets={{id='999',hidden=true}}}
+ end}"#,
+    )
+    .unwrap();
+    let mut pair = Pair::new(&path);
+    pair.step(&[connect(1, 0)]).unwrap();
+    let error = pair.step(&[open(u64::MAX)]).unwrap_err();
+    assert!(error.contains("Invalid(Window"), "{error}");
+    assert_eq!(pair.host.decisions(), pair.embedded.active.decisions());
+}
+
+fn test_socket() -> (Worker, Channel) {
+    let (a, b) = UnixDatagram::pair().unwrap();
+    (
+        Worker {
+            channel: Channel::new(a),
+            child: None,
+            stamp: Stamp {
+                session: 22,
+                sequence: 0,
+            },
+            busy: false,
+            pending: VecDeque::new(),
+        },
+        Channel::new(b),
+    )
+}
+#[test]
+fn queue_preserves_lifecycle_and_bounds_cumulative_motion() {
+    let (mut w, mut peer) = test_socket();
+    w.submit(open(1)).unwrap();
+    for x in 0..1000 {
+        w.submit(Input::Drag {
+            id: W(1),
+            delta: (x, 0),
+        })
+        .unwrap();
+    }
+    w.submit(Input::Change(Change::Close(W(1)))).unwrap();
+    w.submit(open(2)).unwrap();
+    assert_eq!(w.pending.len(), 3);
+    assert!(matches!(
+        w.pending[0],
+        Input::Drag {
+            delta: (999, 0),
+            ..
+        }
+    ));
+    for seq in 1..=4 {
+        let request: Request = peer.recv().unwrap();
+        assert_eq!(request.stamp.sequence, seq);
+        let event = request.batch.into_iter().next().unwrap().decode().unwrap();
+        match seq {
+            1 | 4 => assert!(matches!(event, Input::Change(Change::Open(_)))),
+            2 => assert!(matches!(
+                event,
+                Input::Drag {
+                    delta: (999, 0),
+                    ..
+                }
+            )),
+            _ => assert!(matches!(event, Input::Change(Change::Close(W(1))))),
+        }
+        peer.send(&Reply {
+            stamp: request.stamp,
+            result: Err("test".into()),
+            profile: None,
+        })
+        .unwrap();
+        assert_eq!(w.receive().unwrap().unwrap().1, seq < 4);
+    }
+    for _ in 0..=QUEUE {
+        w.submit(Input::Focus(W(2))).unwrap();
+    }
+    assert!(w.submit(open(3)).is_err());
+}
+#[test]
+fn rejects_stale_session_sequence_and_excess_data() {
+    for stamp in [
+        Stamp {
+            session: 21,
+            sequence: 1,
+        },
+        Stamp {
+            session: 22,
+            sequence: 0,
+        },
+    ] {
+        let (mut w, mut peer) = test_socket();
+        w.submit(open(1)).unwrap();
+        peer.send(&Reply {
+            stamp,
+            result: Err("test".into()),
+            profile: None,
+        })
+        .unwrap();
+        assert!(w.receive().is_err());
+    }
+    let (mut w, mut peer) = test_socket();
+    assert!(peer.send(&vec![1u8; LIMIT]).is_err());
+    peer.socket.send(&vec![0; LIMIT + 1]).unwrap();
+    assert!(w.receive().is_err());
+}

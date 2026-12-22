@@ -1,5 +1,6 @@
 //! Single live engine. Only the selected variant receives semantic events.
 #[cfg(test)]
+#[path = "active/tests.rs"]
 mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::{
@@ -30,6 +31,7 @@ macro_rules! delegate {
     };
 }
 
+#[derive(Clone, Copy)]
 pub enum Action {
     Scroll(Command),
     Lua(usize),

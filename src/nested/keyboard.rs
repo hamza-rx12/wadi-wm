@@ -1,67 +1,32 @@
 use super::Host;
+use crate::{
+    input::Key,
+    wm::{Input, Shortcut},
+};
 use smithay::{
     backend::input::KeyState,
-    input::keyboard::{FilterResult, Keycode, ModifiersState, keysyms::*},
+    input::keyboard::{FilterResult, KeyboardTarget, Keycode, ModifiersState},
     utils::SERIAL_COUNTER,
 };
-use wadi::{
-    desktop::{Axis, Command, Placement},
-    layout::Direction,
-    wm::Event,
-};
 
-enum Action {
-    Policy(Event<Command, Placement>),
+pub(super) struct Deferred {
+    sequence: u64,
+    delivery: Delivery,
+}
+enum Delivery {
+    Key(Keycode, KeyState, u32, ModifiersState),
     Close,
-    Stop,
 }
-
-#[allow(non_upper_case_globals)] // XKB key names are case-sensitive.
-fn shortcut(mods: &ModifiersState, symbol: u32) -> Option<Action> {
-    if !mods.logo || mods.ctrl || mods.alt || mods.iso_level3_shift || mods.iso_level5_shift {
-        return None;
-    }
-    let event = match (symbol, mods.shift) {
-        (KEY_q, false) => return Some(Action::Close),
-        (KEY_Escape, true) => return Some(Action::Stop),
-        (KEY_minus | KEY_equal, vertical) => Event::Command(Command::Resize(
-            if vertical {
-                Axis::Vertical
-            } else {
-                Axis::Horizontal
-            },
-            if symbol == KEY_minus { -64 } else { 64 },
-        )),
-        (KEY_space, true) => Event::Command(Command::ToggleFloating),
-        (KEY_space, false) => Event::Command(Command::SwitchLayer),
-        (KEY_0, false) => Event::Command(Command::ResetSize),
-        (KEY_1..=KEY_9, carry) => Event::Command(Command::Workspace {
-            number: symbol - KEY_1 + 1,
-            carry,
-        }),
-        (key, shift) => {
-            let direction = match key {
-                KEY_h => Direction::Left,
-                KEY_l => Direction::Right,
-                KEY_j => Direction::Down,
-                KEY_k => Direction::Up,
-                _ => return None,
-            };
-            if shift {
-                Event::Command(Command::Shift(direction))
-            } else {
-                Event::Navigate(direction)
-            }
-        }
-    };
-    Some(Action::Policy(event))
+enum Action {
+    Shortcut(Shortcut),
+    Recover,
 }
-
 impl Host {
     pub(super) fn activate(&mut self, active: bool) {
         self.active = active;
         self.sync_focus();
         if !active {
+            self.deferred.clear();
             self.cancel_pointer();
             let keyboard = self.keyboard.clone();
             for code in keyboard.pressed_keys() {
@@ -83,39 +48,134 @@ impl Host {
             return;
         }
         let keyboard = self.keyboard.clone();
-        let action = keyboard.input(
-            self,
-            code,
-            state,
-            SERIAL_COUNTER.next_serial(),
-            time,
-            |host, mods, handle| {
+        let (action, changed) =
+            keyboard.input_intercept(self, code, state, |host, mods, handle| {
                 if state == KeyState::Released {
                     if let Some(i) = host.intercepted.iter().position(|k| *k == code) {
                         host.intercepted.swap_remove(i);
                         return FilterResult::Intercept(None);
                     }
-                } else if host.managed
+                } else if !mods.iso_level3_shift
+                    && !mods.iso_level5_shift
                     && let Some(symbol) = handle.raw_latin_sym_or_raw_current_sym()
-                    && let Some(action) = shortcut(mods, symbol.raw())
                 {
-                    host.intercepted.push(code);
-                    return FilterResult::Intercept(Some(action));
+                    let key = Key {
+                        symbol: symbol.raw(),
+                        logo: mods.logo,
+                        shift: mods.shift,
+                        ctrl: mods.ctrl,
+                        alt: mods.alt,
+                    };
+                    let action = if key == Key::RECOVERY {
+                        Some(Action::Recover)
+                    } else {
+                        host.engine.keys.get(&key).copied().map(Action::Shortcut)
+                    };
+                    if action.is_some() {
+                        host.intercepted.push(code);
+                        return FilterResult::Intercept(action);
+                    }
                 }
                 FilterResult::Forward
-            },
-        );
-        match action.flatten() {
-            Some(Action::Policy(event)) => self.dispatch(event),
-            Some(Action::Close) => {
-                if let Some(root) = keyboard.current_focus()
-                    && let Some(view) = self.mapped.values().find(|v| v.top.wl_surface() == &root)
-                {
-                    view.top.send_close();
+            });
+        let action = match action {
+            // Never hold back a release for a press already delivered. The
+            // client might otherwise repeat indefinitely during a stalled reply.
+            FilterResult::Forward if !changed && self.engine.busy() &&
+                (state==KeyState::Pressed || self.deferred.iter().any(|key|
+                    matches!(key.delivery,Delivery::Key(k,KeyState::Pressed,..) if k==code))) => {
+                self.defer(Delivery::Key(code, state, time, keyboard.modifier_state()));
+                return;
+            }
+            FilterResult::Forward => {
+                keyboard.input_forward(
+                    self,
+                    code,
+                    state,
+                    SERIAL_COUNTER.next_serial(),
+                    time,
+                    changed,
+                );
+                return;
+            }
+            FilterResult::Intercept(action) => action,
+        };
+        match action {
+            Some(Action::Shortcut(Shortcut::Policy(index))) => self.dispatch(Input::Binding(index)),
+            Some(Action::Shortcut(Shortcut::Close)) => {
+                if self.engine.busy() {
+                    self.defer(Delivery::Close)
+                } else {
+                    self.close_focused()
                 }
             }
-            Some(Action::Stop) => self.stop_manager(),
+            Some(Action::Shortcut(Shortcut::Stop)) => self.stop_manager(),
+            Some(Action::Recover) => {
+                self.stop_manager();
+                self.recover = true;
+            }
             None => {}
+        }
+    }
+
+    fn close_focused(&self) {
+        if let Some(root) = self.keyboard.current_focus()
+            && let Some(view) = self.mapped.values().find(|v| v.top.wl_surface() == &root)
+        {
+            view.top.send_close();
+        }
+    }
+
+    // A click or navigation can be followed by typing in the same wake.
+    // Bind delivery to that decision, never to whichever focus replies last.
+    fn defer(&mut self, delivery: Delivery) {
+        if self.deferred.len() >= 128 {
+            diagnostic!("wadi-nested: input queue exhausted");
+            self.stop_manager();
+        } else if let Some(sequence) = self.engine.fence() {
+            self.deferred.push_back(Deferred { sequence, delivery });
+        }
+    }
+    pub(super) fn deliver_keys(&mut self) {
+        let Some((sequence, obsolete)) = self.engine.completed.take() else {
+            return;
+        };
+        while let Some(next) = self.deferred.pop_front_if(|key| key.sequence <= sequence) {
+            if obsolete || !self.managed || !self.active || next.sequence != sequence {
+                continue;
+            }
+            match next.delivery {
+                Delivery::Close => self.close_focused(),
+                Delivery::Key(code, state, time, mods) => {
+                    let keyboard = self.keyboard.clone();
+                    let current = keyboard.modifier_state();
+                    let restore = keyboard.current_focus().filter(|_| current != mods);
+                    if let Some(root) = &restore {
+                        root.modifiers(
+                            &self.seat.clone(),
+                            self,
+                            mods,
+                            SERIAL_COUNTER.next_serial(),
+                        );
+                    }
+                    keyboard.input_forward(
+                        self,
+                        code,
+                        state,
+                        SERIAL_COUNTER.next_serial(),
+                        time,
+                        false,
+                    );
+                    if let Some(root) = restore {
+                        root.modifiers(
+                            &self.seat.clone(),
+                            self,
+                            current,
+                            SERIAL_COUNTER.next_serial(),
+                        );
+                    }
+                }
+            }
         }
     }
 }

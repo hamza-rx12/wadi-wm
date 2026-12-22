@@ -1,4 +1,4 @@
-use super::Host;
+use super::{Host, wm::Input as Event};
 use smithay::{
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
@@ -11,9 +11,9 @@ use smithay::{
     },
 };
 use wadi::{
-    desktop::{Command, OutputId, Placement},
+    desktop::OutputId,
     layout::{Rect, SizeHints, Slot, WindowId},
-    wm::{Change, Event, Output, Target, Window},
+    wm::{Change, Output, Target, Window},
 };
 
 pub(super) struct View {
@@ -46,9 +46,6 @@ impl Host {
             .find_map(|(&id, v)| (v.top.wl_surface() == root).then_some(id))
     }
     pub(super) fn committed(&mut self, top: ToplevelSurface) {
-        if !self.managed {
-            return;
-        }
         let existing = self.id(top.wl_surface());
         let id = existing.unwrap_or_else(|| {
             self.next_id += 1;
@@ -81,25 +78,32 @@ impl Host {
         self.forget_pointer(id);
         self.output.leave(root);
         self.dispatch(Event::Change(Change::Close(id)));
+        if self.engine.busy() {
+            self.sync_focus();
+        }
         self.dirty = true;
         true
     }
-    pub(super) fn dispatch(&mut self, event: Event<Command, Placement>) {
-        if !self.managed {
-            return;
-        }
+    pub(super) fn dispatch(&mut self, event: Event) {
         #[cfg(feature = "nested-fixture")]
         {
             self.counts.dispatches += 1;
         }
-        let decisions = match self.engine.dispatch([event]) {
-            Ok(d) => d,
+        let result = self.engine.dispatch(event);
+        self.apply_result(result);
+    }
+
+    pub(super) fn apply_result(&mut self, result: Result<bool, String>) {
+        match result {
+            Ok(false) => return,
             Err(error) => {
-                eprintln!("stopping embedded management: {error:?}");
+                diagnostic!("wadi-nested: management stopped: {error}");
                 self.stop_manager();
                 return;
             }
-        };
+            Ok(true) => {}
+        }
+        let decisions = self.engine.decisions();
         for (&id, view) in &mut self.mapped {
             let slot = match decisions.target(id) {
                 Some(Target::Placed(_, s)) => Some(s),
@@ -146,8 +150,31 @@ impl Host {
     }
     pub(super) fn stop_manager(&mut self) {
         self.managed = false;
+        self.deferred.clear();
+        if let Some(child) = self.engine.stop() {
+            self.retired = Some(child);
+            self.reap();
+        }
         self.cancel_pointer();
         self.sync_focus();
         self.dirty = true;
+    }
+
+    pub(super) fn reap(&mut self) {
+        if let Some(child) = &mut self.retired
+            && matches!(child.try_wait(), Ok(Some(_)))
+        {
+            self.retired = None;
+        }
+    }
+    pub(super) fn recover_manager(&mut self, embedded: bool) {
+        self.reap();
+        if self.retired.is_some() {
+            self.recover = true;
+            return;
+        }
+        self.managed = true;
+        let result = self.engine.recover(embedded).map_err(|e| e.to_string());
+        self.apply_result(result);
     }
 }

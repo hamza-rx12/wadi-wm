@@ -1,6 +1,6 @@
 //! Input uses the last successful submission, including its content clips.
 //! Smithay owns client click grabs. Only compositor bindings enter the engine.
-use super::Host;
+use super::{Host, wm::Input as Event};
 use smithay::{
     backend::{
         input::{
@@ -20,11 +20,7 @@ use smithay::{
 use wadi::{
     desktop::{DragKind, Edges},
     layout::{Slot, WindowId},
-    wm::Event,
 };
-
-const LEFT: u32 = 0x110;
-const RIGHT: u32 = 0x111;
 
 type Position = Point<f64, Logical>;
 type Focus = (WlSurface, Position);
@@ -38,6 +34,7 @@ struct Drag {
     id: WindowId,
     start: Position,
     button: u32,
+    resize: bool,
 }
 
 pub(super) struct Pointer {
@@ -213,18 +210,23 @@ impl Host {
                 };
                 let Some(hit) = self.hit(at) else { return };
                 let mods = self.keyboard.modifier_state();
-                if mods.logo
-                    && !mods.shift
-                    && !mods.alt
-                    && !mods.ctrl
-                    && !mods.iso_level3_shift
+                let key = crate::input::Key {
+                    symbol: button,
+                    logo: mods.logo,
+                    shift: mods.shift,
+                    alt: mods.alt,
+                    ctrl: mods.ctrl,
+                };
+                if !mods.iso_level3_shift
                     && !mods.iso_level5_shift
-                    && matches!(button, LEFT | RIGHT)
+                    && (self.engine.move_window == Some(key) || self.engine.resize == Some(key))
                 {
-                    self.begin_drag(hit.slot, at, button);
+                    self.begin_drag(hit.slot, at, button, self.engine.resize == Some(key));
                     return;
                 }
-                if self.engine.decisions().focus() != Some(hit.slot.id) {
+                // Another click may still be in flight, even when this
+                // window is the last confirmed focus.
+                if self.engine.busy() || self.engine.decisions().focus() != Some(hit.slot.id) {
                     self.dispatch(Event::Focus(hit.slot.id));
                 }
                 if hit.focus.is_none() || !self.managed {
@@ -260,8 +262,8 @@ impl Host {
         pointer.frame(self);
     }
 
-    fn begin_drag(&mut self, sample: Slot, start: Position, button: u32) {
-        let kind = if button == LEFT {
+    fn begin_drag(&mut self, sample: Slot, start: Position, button: u32, resize: bool) {
+        let kind = if !resize {
             DragKind::Move
         } else {
             DragKind::Resize(Edges {
@@ -279,14 +281,15 @@ impl Host {
             moving,
             kind,
         });
-        if self.managed && self.engine.policy().dragging(sample.id) {
+        if self.managed && self.engine.dragging(sample.id) {
             self.pointer.drag = Some(Drag {
                 id: sample.id,
                 start,
                 button,
+                resize,
             });
             self.point(start, None);
-            if button == RIGHT {
+            if resize {
                 self.resizing(sample.id, true);
             }
         }
@@ -309,7 +312,7 @@ impl Host {
 
     pub(super) fn end_drag(&mut self) {
         if let Some(drag) = self.pointer.drag.take() {
-            if drag.button == RIGHT {
+            if drag.resize {
                 self.resizing(drag.id, false);
             }
             self.dispatch(Event::EndDrag(drag.id));
@@ -319,7 +322,7 @@ impl Host {
         if self
             .pointer
             .drag
-            .is_some_and(|d| !self.engine.policy().dragging(d.id))
+            .is_some_and(|d| !self.engine.dragging(d.id))
         {
             self.end_drag();
         }

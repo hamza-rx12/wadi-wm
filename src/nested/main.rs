@@ -1,5 +1,26 @@
 //! Private, single-output Wayland development host.
 //! Protocol plumbing adapted from Smithay's minimal example (see LICENSE.smithay).
+macro_rules! diagnostic {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($arg)*);
+    }};
+}
+
+// Reuse the existing configuration and policy adapters in both executables.
+// River-only hooks (reload, observers and scripting helpers) stay dormant here.
+#[allow(dead_code)]
+#[path = "../active.rs"]
+mod active;
+#[allow(dead_code, unused_imports)]
+#[path = "../config/mod.rs"]
+mod config;
+#[path = "../../examples/floating_rust/mod.rs"]
+mod floating_rust;
+#[allow(dead_code)]
+#[path = "../input.rs"]
+mod input;
+
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod keyboard;
@@ -7,9 +28,10 @@ mod manager;
 mod pointer;
 mod protocol;
 mod render;
+mod wm;
 
 use signal_hook::{
-    consts::{SIGINT, SIGTERM},
+    consts::{SIGCHLD, SIGINT, SIGTERM},
     low_level::pipe,
 };
 use smithay::{
@@ -53,13 +75,18 @@ struct Host {
     seats: SeatState<Self>,
     keyboard: KeyboardHandle<Self>,
     intercepted: Vec<Keycode>,
+    seat: smithay::input::Seat<Self>,
+    deferred: std::collections::VecDeque<keyboard::Deferred>,
     pointer: pointer::Pointer,
     presented: Vec<render::Placement>,
     #[cfg(feature = "nested-fixture")]
     counts: fixture::Counts,
     active: bool,
     managed: bool,
-    engine: wadi::wm::Engine<wadi::desktop::Scrolling>,
+    engine: wm::Manager,
+    retired: Option<std::process::Child>,
+    recover: bool,
+    worker_ready: bool,
     next_id: u64,
     data_device: DataDeviceState,
     output: Output,
@@ -100,9 +127,34 @@ impl Host {
 }
 
 fn main() -> Result<()> {
-    if !std::env::args_os().skip(1).eq(["--wm-mode=embedded"]) {
-        return Err("usage: wadi-nested --wm-mode=embedded".into());
+    let mut args = std::env::args_os().skip(1);
+    let mut mode = None;
+    let mut path = None;
+    let mut worker = false;
+    let mut defaults = false;
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--config") if path.is_none() => {
+                path = Some(std::path::PathBuf::from(
+                    args.next().ok_or("missing configuration path")?,
+                ))
+            }
+            Some("--wm-mode=embedded") if mode.is_none() => mode = Some(true),
+            Some("--wm-mode=ipc") if mode.is_none() => mode = Some(false),
+            Some("--internal-worker") if mode.is_none() => worker = true,
+            Some("--defaults") if worker => defaults = true,
+            _ => {
+                return Err(
+                    "usage: wadi-nested [--wm-mode=ipc|--wm-mode=embedded] [--config FILE]".into(),
+                );
+            }
+        }
     }
+    if worker {
+        return wm::serve(path.as_deref(), defaults);
+    }
+    let embedded = mode.unwrap_or(false);
+    let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut display = Display::<Host>::new()?;
     let mut handle = display.handle();
     let (mut backend, events) = winit::init_from_attributes::<GlesRenderer>(
@@ -126,12 +178,17 @@ fn main() -> Result<()> {
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(Default::default(), 400, 25)?,
         pointer: pointer::Pointer::new(seat.add_pointer()),
+        seat,
+        deferred: Default::default(),
         presented: Vec::new(),
         #[cfg(feature = "nested-fixture")]
         counts: Default::default(),
         active: false,
         managed: true,
-        engine: Default::default(),
+        engine,
+        worker_ready: false,
+        recover: false,
+        retired: None,
         next_id: 0,
         intercepted: Vec::new(),
         seats,
@@ -177,22 +234,69 @@ fn main() -> Result<()> {
             Ok(PostAction::Remove)
         },
     )?;
+    if !embedded {
+        let (rx, tx) = UnixStream::pair()?;
+        pipe::register(SIGCHLD, tx)?;
+        sources.insert_source(
+            Generic::new(rx, Interest::READ, Mode::Level),
+            |_, pipe, host| {
+                use std::io::Read;
+                let _ = (&**pipe).read(&mut [0; 64])?;
+                host.reap();
+                Ok(PostAction::Continue)
+            },
+        )?;
+    }
     #[cfg(feature = "nested-fixture")]
     fixture::register(&sources)?;
     println!("WAYLAND_DISPLAY={}", path.display());
     let start = Instant::now();
+    let mut registration = None;
     loop {
+        if !state.managed
+            && let Some(token) = registration.take()
+        {
+            sources.remove(token);
+            state.worker_ready = false;
+        }
+
+        if registration.is_none()
+            && let Some(socket) = state.engine.socket()
+        {
+            registration = Some(sources.insert_source(
+                Generic::new(socket.try_clone()?, Interest::READ, Mode::Level),
+                |_, _, host| {
+                    host.worker_ready = true;
+                    Ok(PostAction::Continue)
+                },
+            )?);
+        }
         event_loop.dispatch(None, &mut state)?;
         if state.stop {
             break;
         }
         display.dispatch_clients(&mut state)?;
+        // Retire destroyed surfaces before accepting a simultaneously ready reply.
+        if std::mem::take(&mut state.worker_ready) && state.managed {
+            let result = state.engine.receive();
+            state.apply_result(result);
+            state.deliver_keys();
+        }
+        if std::mem::take(&mut state.recover) {
+            if let Some(token) = registration.take() {
+                sources.remove(token);
+            }
+            state.recover_manager(embedded);
+        }
         display.flush_clients()?;
         if state.dirty && !backend.window_size().is_empty() {
             state.render(&mut backend, start)?;
             state.dirty = false;
             display.flush_clients()?;
         }
+    }
+    if let Some(mut child) = state.retired.take() {
+        let _ = child.wait();
     }
     Ok(())
 }
