@@ -2,6 +2,8 @@
 mod decision;
 mod encode;
 mod schema;
+#[cfg(test)]
+mod tests;
 
 use super::script::{base_vm, budget};
 use mlua::{Error, Function, Lua, Result, StdLib, Table, Value, chunk::ChunkMode};

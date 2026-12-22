@@ -1,4 +1,6 @@
 //! Single live engine. Only the selected variant receives semantic events.
+#[cfg(test)]
+mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::{
     desktop::{Command, Placement, Scrolling},

@@ -1207,9 +1207,43 @@ def policy_selection(env, root):
         session.key("space")
         session.expect("native scrolling recovered", session.key("Escape", shift=True, ctrl=True))
         session.check_view([2, 3])
+        # Switch the same live clients to a tiny Lua policy. Reject its
+        # replacement, then trigger the original VM's bound action.
+        policy = root / "probe.lua"
+        policy.write_text("""
+            return {
+                descriptor={id="probe", version=1, actions={"fail"}},
+                initialize=function(live) assert(#live.windows==3) end,
+                update=function(_, event)
+                    if event.kind=="command" then error("active probe fault") end
+                    return true
+                end,
+                propose=function(v)
+                    local id, output = v.live.windows[1].id, v.live.outputs[1].id
+                    return {hide_rest=true, active=output, focus=id,
+                        targets={{id=id, output=output, x=0, y=0,
+                                  width=400, height=300, border=0}}}
+                end
+            }
+        """)
+        explicit.write_text("""
+            local w=require("wadi")
+            w.use(w.lua("probe.lua"))
+            w.bind("Super+Space",w.action("fail"))
+        """)
+        start = session.key("r", shift=True)
+        session.expect("configuration reloaded", start)
+        session.expect("focus=Some(WindowId(1))", start)
+        policy.write_text(policy.read_text().replace("assert(#live.windows==3)", "error('bad candidate')"))
+        start = session.key("r", shift=True)
+        session.expect("reload failed, keeping previous configuration", start)
+        start = session.key("space")
+        session.expect("active probe fault", start)
+        session.expect("native scrolling recovered", start)
+        session.expect("focus=Some(WindowId(2))", session.key("l"))
         if any(client.poll() is not None for client in clients):
             raise RuntimeError("a client exited during replacement")
-        print("native and Rust floating selection, settings reload, rollback and recovery passed")
+        print("native, Rust floating and Lua selection, settings reload, rollback and recovery passed")
     except Exception:
         print(session.path.read_text()[-5500:])
         raise

@@ -153,6 +153,7 @@ fn module_loading_checks_files_and_preserves_require_semantics() {
         "require('pipe')",
         "assert(loadfile('pipe.lua'))",
         "dofile('pipe.lua')",
+        "require('wadi').lua('pipe.lua')",
         "assert(package.searchpath('pipe',package.path))",
     ] {
         check_config(&file, source, Some("expected a regular file"));
@@ -250,6 +251,43 @@ fn policy_selection_validates_evaluated_config() {
         &file,
         "local f=require('wadi.wm.scrolling'); local t=f.new(); t.gaps=20; require('wadi').use(t)",
         None,
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn inspect_lua_policy_without_starting_handlers() {
+    let dir = std::env::temp_dir().join(format!("wadi-schema-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let file = dir.join("init.lua");
+    let policy = dir.join("policy.lua");
+    let select = "local w=require('wadi'); local p=w.lua('policy.lua'); w.use(p); w.action('flip')";
+    let valid = "return {descriptor={id='test',version=1,actions={'flip'}},initialize=error,update=error,propose=error}";
+    fs::write(&policy, valid).unwrap();
+    check_config(&file, select, None);
+    for (from, to, message) in [
+        ("version=1", "version=2", "schema version"),
+        ("version=1", "version=1.0", "integer version"),
+        ("'test'", "'scrolling'", "duplicate"),
+        ("'flip'", "'spawn'", "reserved"),
+        ("'flip'", "'flip','flip'", "duplicate"),
+        ("'flip'", "[2]='flip'", "dense"),
+    ] {
+        fs::write(&policy, valid.replace(from, to)).unwrap();
+        check_config(&file, select, Some(message));
+    }
+    fs::write(
+        &policy,
+        "error('large message '..string.rep('x',1024*1024))",
+    )
+    .unwrap();
+    check_config(&file, select, Some("large message"));
+    fs::write(&policy, "while true do end").unwrap();
+    check_config(&file, select, Some("budget"));
+    check_config(
+        &file,
+        "local w=require('wadi'); assert(not pcall(w.lua,'policy.lua')); w.lua('policy.lua')",
+        Some("only one Lua policy load attempt"),
     );
     fs::remove_dir_all(dir).unwrap();
 }

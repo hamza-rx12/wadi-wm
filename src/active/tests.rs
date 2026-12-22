@@ -1,0 +1,414 @@
+use super::*;
+use crate::input::{Action as KeyAction, Key};
+use std::{
+    fs,
+    os::unix::fs::DirBuilderExt,
+    path::PathBuf,
+    process::Command as Process,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
+use wadi::{
+    desktop::OutputId,
+    layout::{Direction, Rect, Slot},
+    wm::{Change, Invalid, Output, Proposal, Target, View, Window},
+};
+
+struct Profile(PathBuf);
+
+impl Profile {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = loop {
+            let dir = std::env::temp_dir().join(format!(
+                "wadi-lua-wm-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => break dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("could not create test profile directory: {e}"),
+            }
+        };
+        fs::write(
+            dir.join("init.lua"),
+            "local w=require('wadi'); w.use(w.lua('policy.lua')); w.bind('Super+T',w.action('test'))",
+        )
+        .unwrap();
+        Self(dir)
+    }
+
+    fn load(&self, code: &str) -> Config {
+        fs::write(self.0.join("policy.lua"), code).unwrap();
+        Config::load(Some(&self.0.join("init.lua"))).unwrap()
+    }
+}
+
+impl Drop for Profile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const AREA: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 800,
+    height: 600,
+};
+const OUTPUT: Output = Output {
+    id: OutputId(u64::MAX),
+    area: AREA,
+    usable: Some(AREA),
+};
+const FIRST: WindowId = WindowId(u64::MAX - 1);
+const SECOND: WindowId = WindowId(u64::MAX);
+
+#[derive(Default)]
+struct Probe(Vec<&'static str>);
+
+impl Policy for Probe {
+    type Command = Action;
+    type Placement = Placement;
+    type Settings = ();
+
+    fn initialize(&mut self, live: &Live, _: &()) -> Result<(), &'static str> {
+        assert!(live.windows().is_empty() && live.outputs().is_empty());
+        self.0.push("initialize");
+        Ok(())
+    }
+
+    fn update(
+        &mut self,
+        view: View<'_, ()>,
+        event: Event<Action, Placement>,
+    ) -> Result<bool, &'static str> {
+        self.0.push(match event {
+            Event::Change(Change::Connect(o)) => {
+                assert_eq!(o, OUTPUT);
+                assert_eq!(view.live.outputs(), &[OUTPUT]);
+                "connect"
+            }
+            Event::OpenWith(w, _) => {
+                assert_eq!(view.live.windows().last(), Some(&w));
+                assert_eq!(view.old_window, None);
+                "open"
+            }
+            Event::Change(Change::Update(w)) => {
+                assert_eq!(view.old_window, Some(Window::new(SECOND)));
+                assert_eq!(view.live.window(SECOND), Some(&w));
+                assert_eq!(w.parent, Some(FIRST));
+                assert_eq!(w.hints.min_width, 17);
+                "update"
+            }
+            Event::Change(Change::Output(o)) => {
+                assert_eq!(view.live.outputs(), &[o]);
+                "output"
+            }
+            Event::Focus(id) => {
+                assert_eq!(id, FIRST);
+                "focus"
+            }
+            Event::Navigate(Direction::Left) => "navigate",
+            Event::Change(Change::Close(id)) => {
+                assert_eq!(id, FIRST);
+                assert_eq!(view.old_window, Some(Window::new(FIRST)));
+                assert!(view.live.window(FIRST).is_none());
+                "close"
+            }
+            Event::Command(Action::Lua(0)) => "command",
+            _ => panic!("unexpected semantic event"),
+        });
+        assert_eq!(view.dirty, self.0.len() > 2);
+        Ok(true)
+    }
+
+    fn propose(&mut self, view: View<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
+        assert_eq!(
+            self.0,
+            [
+                "initialize",
+                "connect",
+                "open",
+                "open",
+                "update",
+                "output",
+                "output",
+                "focus",
+                "navigate",
+                "close",
+                "command"
+            ]
+        );
+        assert!(view.dirty);
+        out.target(Target::Placed(
+            OUTPUT.id,
+            Slot::new(SECOND, AREA, AREA, 0, false).unwrap(),
+        ));
+        out.restack(&[SECOND]);
+        out.active = Some(OUTPUT.id);
+        out.focus = Some(SECOND);
+        Ok(())
+    }
+}
+
+#[test]
+fn lua_matches_rust_semantic_batch_and_keeps_full_width_ids() {
+    let profile = Profile::new();
+    let mut config = profile.load(r#"
+        local first, second = '18446744073709551614', '18446744073709551615'
+        local seen = {}
+        return {
+            descriptor = {id='tiny', version=1, actions={'test'}},
+            initialize = function(live, settings)
+                assert(#live.windows == 0 and #live.outputs == 0)
+                assert(type(settings) == 'table')
+                seen[1] = 'initialize'
+            end,
+            update = function(view, e)
+                local w, o = view.live.windows, view.live.outputs
+                seen[#seen + 1] = e.kind
+                assert(view.dirty == (#seen > 2))
+                if e.kind == 'connect' then
+                    assert(e.output.id == second and o[1].id == second)
+                    assert(o[1].area.width == 800 and o[1].usable.height == 600)
+                    o[1].area.width = 9
+                elseif e.kind == 'open' then
+                    assert(e.window.id == (#w == 1 and first or second))
+                    assert(w[#w].id == e.window.id and view.old_window == nil)
+                    assert(o[1].area.width == 800)
+                    w[#w].id = '0'
+                elseif e.kind == 'update' then
+                    assert(e.window.id == second and view.old_window.id == second)
+                    assert(e.window.parent == first and view.old_window.parent == nil)
+                    assert(e.window.hints.min_width == 17)
+                elseif e.kind == 'output' then
+                    local height = seen[#seen - 1] == 'update' and 500 or 600
+                    assert(e.output.usable.height == height and o[1].usable.height == height)
+                elseif e.kind == 'focus' then
+                    assert(e.id == first)
+                elseif e.kind == 'navigate' then
+                    assert(e.direction == 'left')
+                elseif e.kind == 'close' then
+                    assert(e.id == first and view.old_window.id == first)
+                    assert(#w == 1 and w[1].id == second)
+                elseif e.kind == 'command' then
+                    assert(e.name == 'test')
+                end
+                return true
+            end,
+            propose = function(view)
+                assert(view.dirty)
+                assert(table.concat(seen, ' ') == 'initialize connect open open update output output focus navigate close command')
+                assert(view.previous.targets[1].id == second and view.previous.targets[1].hidden)
+                return {targets={{id=second,output=second,x=0,y=0,width=800,height=600,border=0,floating=false}},
+                        stack={second}, active=second, focus=second}
+            end,
+        }
+    "#);
+    let key = Key::parse("Super+T").unwrap();
+    let KeyAction::Lua(command) = config.keys[&key] else {
+        panic!("expected a direct Lua policy binding");
+    };
+    let mut lua = Active::new(&mut config);
+    let mut rust = Engine::new(Probe::default(), ());
+    let mut updated = Window::new(SECOND);
+    updated.parent = Some(FIRST);
+    updated.hints.min_width = 17;
+    let changed = Output {
+        usable: Some(Rect {
+            height: 500,
+            ..AREA
+        }),
+        ..OUTPUT
+    };
+    let events = || {
+        [
+            Event::Change(Change::Connect(OUTPUT)),
+            Event::OpenWith(Window::new(FIRST), Placement::default()),
+            Event::OpenWith(Window::new(SECOND), Placement::default()),
+            Event::Change(Change::Update(updated)),
+            Event::Change(Change::Update(updated)),
+            Event::Change(Change::Output(changed)),
+            Event::Change(Change::Output(changed)),
+            Event::Change(Change::Output(OUTPUT)),
+            Event::Focus(FIRST),
+            Event::Navigate(Direction::Left),
+            Event::Change(Change::Close(FIRST)),
+            Event::Command(Action::Lua(command)),
+        ]
+    };
+    for event in events() {
+        lua.push(event).unwrap();
+    }
+    assert_eq!(lua.finish().unwrap(), rust.dispatch(events()).unwrap());
+}
+
+fn policy(propose: &str, on_command: &str) -> String {
+    format!(
+        "local changed = false
+        return {{
+            descriptor = {{id='tiny',version=1,actions={{'test'}}}},
+            initialize = function() end,
+            update = function(_, e)
+                if e.kind == 'command' then {on_command}; changed = true end
+                return true
+            end,
+            propose = function(view)
+                local id = view.live.windows[1].id
+                local output = view.live.outputs[1].id
+                if changed then {propose} end
+                return {{targets={{{{id=id,output=output,x=0,y=0,width=800,height=600,border=0}}}},
+                        focus=id, active=output, hide_rest=true}}
+            end,
+        }}"
+    )
+}
+
+#[test]
+fn lua_rejects_invalid_proposals_atomically() {
+    let profile = Profile::new();
+    for (invalid, expected) in [
+        ("return false", None),
+        ("return {targets={{id=1,hidden=true}}}", None),
+        ("return {targets={{id='01',hidden=true}}}", None),
+        (
+            "return {targets={{id='18446744073709551616',hidden=true}}}",
+            None,
+        ),
+        (
+            "return {targets={{id='1',hidden=true}}}",
+            Some(Invalid::Window(WindowId(1))),
+        ),
+        (
+            "return {targets={{id=id,hidden=true}, {id=id,hidden=true}}}",
+            Some(Invalid::Duplicate(FIRST)),
+        ),
+        (
+            "return {targets={{id=id,hidden=true}, {id=id,hidden=true}, {id=id,hidden=true}}}",
+            None,
+        ),
+        ("return {targets={[2]={id=id,hidden=true}}}", None),
+        ("return {stack={id,id}}", Some(Invalid::Stack)),
+        ("return {stack={id}}", Some(Invalid::Stack)),
+        (
+            "return {targets={{id=id,output=output,x=2147483648,y=0,width=1,height=1,border=0}}}",
+            None,
+        ),
+        (
+            "return {targets={{id=id,output=output,x=0.5,y=0,width=1,height=1,border=0}}}",
+            None,
+        ),
+        (
+            "return {targets={{id=id,output=output,x=2147483647,y=0,width=1,height=1,border=0}}}",
+            None,
+        ),
+    ] {
+        let mut config = profile.load(&policy(invalid, ""));
+        let mut active = Active::new(&mut config);
+        populate(&mut active);
+        let accepted = active.finish().unwrap().clone();
+        assert_eq!(accepted.focus(), Some(FIRST));
+        active.push(Event::Command(Action::Lua(0))).unwrap();
+        let error = active.finish().unwrap_err();
+        if let Some(expected) = expected {
+            assert_eq!(error, Error::Invalid(expected), "{invalid}");
+        } else {
+            assert!(matches!(error, Error::Policy(_)), "{invalid}: {error:?}");
+        }
+        assert!(active.failed(), "{invalid}");
+        assert_eq!(&accepted, active.decisions(), "{invalid}");
+    }
+}
+
+fn populate(active: &mut Active) {
+    active.push(Event::Change(Change::Connect(OUTPUT))).unwrap();
+    for id in [FIRST, SECOND] {
+        active
+            .push(Event::Change(Change::Open(Window::new(id))))
+            .unwrap();
+    }
+}
+
+#[test]
+fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
+    const CASE: &str = "WADI_TEST_LUA_POLICY_FAULT";
+    let test = std::env::var(CASE);
+    if let Ok(index) = test {
+        let fault = [
+            "error('deliberate policy failure')",
+            "while true do pcall(function() while true do end end) end",
+            "local keep = {}; for i = 1, 64 do keep[i] = string.rep('x', 1024 * 1024) end",
+        ][index.parse::<usize>().unwrap()];
+        let profile = Profile::new();
+        let mut config = profile.load(&policy("return {hide_rest=true}", fault));
+        let mut active = Active::new(&mut config);
+        populate(&mut active);
+        active.finish().unwrap();
+        assert!(active.push(Event::Command(Action::Lua(0))).is_err());
+        assert!(active.failed());
+        assert_eq!(
+            active.push(Event::Change(Change::Close(FIRST))),
+            Err(Error::Failed)
+        );
+        let mut recovered = active.recover(&config);
+        assert!(matches!(recovered, Active::Native(_)));
+        assert_eq!(recovered.finish().unwrap().focus(), Some(SECOND));
+        assert_eq!(recovered.live().windows(), &[Window::new(SECOND)]);
+
+        let mut native_config = Config::default();
+        let mut native = Active::new(&mut native_config);
+        populate(&mut native);
+        let accepted = native.finish().unwrap().clone();
+        let bindings = native_config.keys.clone();
+        let next = profile.load(&policy(fault, "").replace("if changed then", "if true then"));
+        assert!(native.reload(&mut native_config, next).is_err());
+        assert_eq!(native.decisions(), &accepted);
+        assert!(matches!(native, Active::Native(_)));
+        assert_eq!(native_config.keys, bindings);
+        return;
+    }
+
+    for index in 0..3 {
+        let mut child = Process::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "active::tests::lua_faults_are_bounded_and_keep_inventory_recoverable",
+            ])
+            .env_clear()
+            .env(CASE, index.to_string())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("Lua policy fault case {index} timed out");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(status.success(), "Lua policy fault case {index}: {status}");
+    }
+}
+
+#[test]
+fn deferred_selection_keeps_panel_focus_baseline_without_authorizing_close() {
+    let profile = Profile::new();
+    let mut config = profile.load(&policy("", ""));
+    let mut active = Active::new(&mut config);
+    populate(&mut active);
+    assert_eq!(active.finish().unwrap().focus(), Some(FIRST));
+    let mut updated = Window::new(FIRST);
+    updated.hints.min_height = 16;
+    active.push(Event::Change(Change::Update(updated))).unwrap();
+    assert!(active.dirty());
+    assert_eq!(active.selected(), None);
+    let before = active.focus_before_actions();
+    assert_eq!(before, Some(FIRST));
+    assert_eq!(active.finish().unwrap().focus(), before);
+}

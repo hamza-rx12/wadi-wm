@@ -1,0 +1,260 @@
+use super::*;
+use wadi::{
+    desktop::{self, OutputId, Scrolling},
+    layout::{Direction, Rect},
+    wm::{Change, Engine, Output, Target, Window},
+};
+
+#[derive(Default)]
+struct CountedNative {
+    scrolling: Scrolling,
+    updates: usize,
+    proposals: usize,
+}
+
+impl Policy for CountedNative {
+    type Command = desktop::Command;
+    type Settings = desktop::Settings;
+    type Placement = desktop::Placement;
+    fn initialize(
+        &mut self,
+        l: &Live,
+        s: &Self::Settings,
+    ) -> std::result::Result<(), &'static str> {
+        self.scrolling.initialize(l, s)
+    }
+    fn update(
+        &mut self,
+        v: View<'_, Self::Settings>,
+        e: Event<Self::Command, Self::Placement>,
+    ) -> std::result::Result<bool, &'static str> {
+        self.updates += 1;
+        self.scrolling.update(v, e)
+    }
+    fn propose(
+        &mut self,
+        v: View<'_, Self::Settings>,
+        out: &mut Proposal,
+    ) -> std::result::Result<(), &'static str> {
+        self.proposals += 1;
+        self.scrolling.propose(v, out)
+    }
+}
+
+fn replay<P: Policy>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    let output = Output {
+        id: OutputId(1),
+        area,
+        usable: Some(area),
+    };
+    engine
+        .dispatch([
+            Event::Change(Change::Connect(output)),
+            Event::Change(Change::Open(Window::new(WindowId(1)))),
+            Event::Change(Change::Open(Window::new(WindowId(2)))),
+        ])
+        .unwrap();
+    assert_eq!(counts(engine.policy()), (3, 1));
+    let accepted = engine.decisions().clone();
+    for _ in 0..256 {
+        let d = engine.finish().unwrap();
+        assert_eq!(d, &accepted);
+        for target in d.targets() {
+            let Target::Placed(_, slot) = target else {
+                panic!("missing slot")
+            };
+            assert!(slot.frame((slot.width, slot.height)).is_some());
+        }
+    }
+    assert_eq!(counts(engine.policy()), (3, 1));
+    assert!(!engine.push(Event::Change(Change::Output(output))).unwrap());
+    assert_eq!(counts(engine.policy()), (3, 1));
+    for i in 0..64 {
+        let dir = if i % 2 == 0 {
+            Direction::Left
+        } else {
+            Direction::Right
+        };
+        let d = engine.dispatch([Event::Navigate(dir)]).unwrap();
+        assert_eq!(d.focus(), Some(WindowId(1 + i % 2)));
+    }
+    assert_eq!(counts(engine.policy()), (67, 65));
+    println!(
+        "{}: redraw 0/0, navigate 64/64 updates/proposals",
+        std::any::type_name::<P>()
+    );
+}
+
+#[test]
+fn policy_entries_on_redraw_and_navigation() {
+    replay(Engine::<CountedNative>::default(), |p| {
+        (p.updates, p.proposals)
+    });
+    let policy=LuaPolicy::parse(Path::new("count.lua"),r#"
+        updates, proposals = 0, 0
+        local focus = '2'
+        return {
+            descriptor={id='count',version=1},
+            initialize=function() end,
+            update=function(v,e)
+                updates=updates+1
+                if e.kind=='navigate' then
+                    assert(v.previous.focus==focus)
+                    focus=e.direction=='left' and '1' or '2'
+                end
+                return true
+            end,
+            propose=function(v)
+                proposals=proposals+1
+                local targets={}
+                if proposals==1 then
+                    for i,w in ipairs(v.live.windows) do
+                        targets[i]={id=w.id,output='1',x=(i-1)*400,y=0,width=400,height=600,border=0}
+                    end
+                end
+                return {targets=targets,focus=focus,active='1'}
+            end
+        }
+    "#).unwrap();
+    replay(
+        Engine::new(
+            policy,
+            Settings {
+                options: vec![],
+                border: 0,
+            },
+        ),
+        |p| {
+            let globals = p.lua.globals();
+            (
+                globals.raw_get("updates").unwrap(),
+                globals.raw_get("proposals").unwrap(),
+            )
+        },
+    );
+}
+
+#[test]
+fn policy_settings_share_validation_and_do_not_expose_config_capabilities() {
+    let policy=LuaPolicy::parse(Path::new("schema.lua"),r#"
+        assert(not require and not package and not wadi and not io and not os and not loadfile)
+        assert(not load and not print and not debug and not dofile and not coroutine)
+        return {
+            descriptor={id='schema',version=1,fields={
+                {name='step',description='step',kind='integer',min=1,max=9,default=3},
+                {name='width',description='width',kind='size',default=.5},
+                {name='sizes',description='sizes',kind='ratios',default={.2,.4}},
+                {name='side',description='side',kind='choice',choices={'left','right'},default='left'},
+                {name='group',description='group',kind='group',fields={
+                    {name='enabled',description='enable',kind='boolean',default=false}
+                }}
+            }},
+            initialize=function(_,s)
+                assert(s.border==2 and s.step==7 and s.sizes[2]==.4 and s.side=='left')
+                assert(s.width.pixels==220 and not s.group.enabled)
+            end,
+            update=function() return false end,
+            propose=function() error('empty inventory') end
+        }
+    "#).unwrap();
+    let config = Lua::new();
+    let settings = |s: &str| policy.settings(config.load(s).eval().unwrap(), 2);
+    for invalid in [
+        "{step=0}",
+        "{step=1.0}",
+        "{side='up'}",
+        "{sizes={.6,.5}}",
+        "{group={enabled=1}}",
+        "{border=3}",
+        "{width=0/0}",
+    ] {
+        assert!(settings(invalid).is_err(), "{invalid}");
+    }
+    let options = settings("{step=7,width={pixels=220}}").unwrap();
+    Engine::new(policy, options).finish().unwrap();
+}
+
+#[test]
+fn accept_drag_without_relayout_and_cancel_on_unplug() {
+    use wadi::{
+        desktop::{DragKind, Edges},
+        layout::Slot,
+    };
+    let policy = LuaPolicy::parse(
+        Path::new("drag.lua"),
+        r#"
+        return {
+            descriptor={id='drag',version=1},
+            initialize=function() end,
+            update=function(v,e)
+                if e.kind=='begin_drag' then
+                    assert(e.edges.bottom and not e.edges.left and e.moving)
+                    assert(e.sample.x==-10 and e.sample.area.x==-10 and e.sample.border==2)
+                    return false, e.sample.id, true
+                elseif e.kind=='drag' then
+                    assert(e.id=='1' and e.dx==-17 and e.dy==1)
+                elseif e.kind=='disconnect' then
+                    assert(e.id=='2' and #v.live.outputs==0)
+                    return true, nil, false
+                end
+                return false
+            end,
+            propose=function(v)
+                if #v.live.outputs==0 then return {hide_rest=true} end
+                return {targets={{id='1',output='2',x=-10,y=0,width=100,height=200,border=2}},
+                        active='2',focus='1'}
+            end
+        }
+    "#,
+    )
+    .unwrap();
+    let mut e = Engine::new(
+        policy,
+        Settings {
+            options: vec![],
+            border: 2,
+        },
+    );
+    let area = Rect {
+        x: -10,
+        y: 0,
+        width: 100,
+        height: 200,
+    };
+    let output = Output {
+        id: OutputId(2),
+        area,
+        usable: Some(area),
+    };
+    let id = WindowId(1);
+    e.dispatch([
+        Event::Change(Change::Connect(output)),
+        Event::Change(Change::Open(Window::new(id))),
+    ])
+    .unwrap();
+    e.push(Event::BeginDrag {
+        sample: Slot::new(id, area, area, 2, false).unwrap(),
+        moving: true,
+        kind: DragKind::Resize(Edges {
+            bottom: true,
+            ..Edges::default()
+        }),
+    })
+    .unwrap();
+    assert!(e.policy().dragging(id) && !e.dirty());
+    e.push(Event::Drag {
+        id,
+        delta: (-17, 1),
+    })
+    .unwrap();
+    e.push(Event::Change(Change::Disconnect(output.id)))
+        .unwrap();
+    assert!(!e.policy().dragging(id));
+    e.dispatch([Event::EndDrag(id)]).unwrap();
+}
