@@ -378,3 +378,21 @@ OSC 52 writes and Ctrl+Shift+V. The probe checks replacement, loss of
 focus, 16 repeats, a 512 KiB paste to a delayed PTY reader, a concurrent
 resize and the host FD count returning to baseline. After source exit the
 next paste produces no data and the recipient still accepts a key.
+
+## Layer panels
+
+Smithay 0.7.1 advertises zwlr_layer_shell_v1 v4. Wadi reads committed
+anchors, margins, interactivity and zones. An empty commit requests
+configuration. Only mapped surfaces reserve space. Positive single-edge
+and three-edge zones include the anchored margin. Neutral surfaces use
+the remainder and zone −1 uses the full output. The host arranges overlay
+through background in that order and reports only changed usable bounds.
+Top and overlay exclusive keyboard requests take precedence. On-demand
+surfaces can take focus on click. No shell is required.
+
+Run the fixture build with `python3 -B scripts/nested.py --panels` and
+again with `--mode embedded`. The shared test-shell example maps a 48 px
+panel, then requests 64 px plus 4 px margin. The probe checks application
+pixels, unchanged policy counters, exclusive and click focus, orderly
+removal and abrupt exit for all three policies. Layer commits currently
+invalidate the full output. Panel popups and v5 explicit edges are absent.

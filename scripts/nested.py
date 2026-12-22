@@ -858,6 +858,71 @@ def clipboard(root, outer):
         print("PASS private Foot clipboard replacement, focus, repeated transfers, slow reader, fd baseline and source exit")
 
 
+
+
+@contextmanager
+def probe(root, inner, role):
+    trace = root / role
+    with trace.open("wb") as events, run(inner, "target/release/examples/test-shell",
+                                         role, "probe", stdout=events) as client:
+        until(lambda: "ready" in trace.read_text())
+
+        def request(command):
+            before = len(trace.read_text())
+            client.stdin.write((command + "\n").encode())
+            client.stdin.flush()
+            until(lambda: "processed" in trace.read_text()[before:])
+            return trace.read_text()[before:]
+
+        yield client, request
+
+
+def panels(root, outer):
+    for policy in ("scrolling", "floating-rust", "floating"):
+        flags = [] if policy == "scrolling" else ["--config", f"examples/{policy}.lua"]
+        trace = root / "xdg"
+        with session(root, outer, *flags) as (host, inner), trace.open("wb") as events, run(
+            inner, "target/release/examples/test-xdg", "--menu", stdout=events
+        ):
+            packet(host, 1, 1)
+            blue, panel = bytes.fromhex("2266aa"), bytes.fromhex("ca5e18")
+
+            def top(height):
+                data = screenshot(outer)
+                if blue in data and data.count(panel) == height * 1280:
+                    return data.index(blue) // (1280 * 3)
+
+            origin = until(lambda: top(0))
+            for crash in (False, True):
+                with probe(root, inner, "panel") as (client, request):
+                    until(lambda: top(48) == origin + (48 if flags else 24))
+                    chord(host, 30)
+                    status(root, host)
+                    assert "key 30" in request("resize")
+                    assert "key 30" not in trace.read_text()
+                    until(lambda: top(64) == origin + (68 if flags else 34))
+                    before = query(root, host, 6, "metrics")
+                    request("demand")
+                    request("same")
+                    assert query(root, host, 6, "metrics")[4:] == before[4:]
+                    packet(host, 2, 100, 30)
+                    packet(host, 3, 0x110, 1)
+                    packet(host, 3, 0x110)
+                    chord(host, 48)
+                    status(root, host)
+                    assert "key 48" in request("none")
+                    if crash:
+                        client.kill()
+                    else:
+                        client.stdin.close()
+                    assert client.wait(timeout=3) == (-9 if crash else 0)
+                until(lambda: top(0) == origin)
+                start = len(trace.read_text())
+                chord(host, 46)
+                until(lambda: "key 46 parent" in trace.read_text()[start:])
+            print("PASS", policy, "panel reservation, resize, focus, unchanged area and crash")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -866,6 +931,7 @@ def main():
     parser.add_argument("--pacing", action="store_true")
     parser.add_argument("--xdg", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
+    parser.add_argument("--panels", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -882,6 +948,9 @@ def main():
                 outer["TEST_MODE"] = args.mode
             if args.clipboard:
                 clipboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.panels:
+                panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"

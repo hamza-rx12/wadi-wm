@@ -229,6 +229,11 @@ impl Host {
                 Some(self.output.clone())
             });
         }
+        for p in self.panels.items.iter().filter(|p| p.visible()) {
+            send_frames_surface_tree(p.surface.wl_surface(), &self.output, now, None, |_, _| {
+                Some(self.output.clone())
+            });
+        }
         self.refresh_pointer();
         Ok(())
     }
@@ -251,29 +256,53 @@ impl Host {
         };
         let (renderer, mut fb) = backend.bind()?;
         let mut draws = Vec::with_capacity(layers.len());
-        for place in layers {
-            let Some(outer) = place.outer.intersection(repaint) else {
-                continue;
-            };
-            let Some(root) = self.layer_surface(place) else {
-                continue;
-            };
-            let content = place
-                .content
-                .and_then(|r| r.intersection(repaint))
-                .map(|clip| {
+        for above in [false, true] {
+            for p in self
+                .panels
+                .items
+                .iter()
+                .filter(|p| p.visible() && p.above() == above)
+            {
+                if let Some(clip) = p.bounds.intersection(repaint) {
                     let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                         render_elements_from_surface_tree(
                             renderer,
-                            root,
-                            place.origin,
+                            p.surface.wl_surface(),
+                            p.bounds.loc,
                             1.,
                             1.,
                             Kind::Unspecified,
                         );
-                    (clip, elements)
-                });
-            draws.push((outer, place.popup.is_none().then_some(place.color), content));
+                    draws.push((clip, None, Some((clip, elements))));
+                }
+            }
+            if above {
+                break;
+            }
+            for place in layers {
+                let Some(outer) = place.outer.intersection(repaint) else {
+                    continue;
+                };
+                let Some(root) = self.layer_surface(place) else {
+                    continue;
+                };
+                let content = place
+                    .content
+                    .and_then(|r| r.intersection(repaint))
+                    .map(|clip| {
+                        let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                            render_elements_from_surface_tree(
+                                renderer,
+                                root,
+                                place.origin,
+                                1.,
+                                1.,
+                                Kind::Unspecified,
+                            );
+                        (clip, elements)
+                    });
+                draws.push((outer, place.popup.is_none().then_some(place.color), content));
+            }
         }
         let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
         frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[repaint])?;

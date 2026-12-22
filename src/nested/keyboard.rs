@@ -114,6 +114,7 @@ impl Host {
         let serial = SERIAL_COUNTER.next_serial();
         self.clipboard.event(serial);
         if state == KeyState::Pressed
+            && self.panels.focus().is_none()
             && self.keyboard.current_focus().is_some()
             && let Some(owner) = self.engine.decisions().focus()
         {

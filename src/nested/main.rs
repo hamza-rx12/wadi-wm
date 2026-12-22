@@ -24,6 +24,7 @@ mod clipboard;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod keyboard;
+mod layer;
 mod manager;
 mod pacing;
 mod pointer;
@@ -77,6 +78,8 @@ enum Management {
 
 struct Host {
     compositor: CompositorState,
+    layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
+    panels: layer::Panels,
     shell: XdgShellState,
     shm: ShmState,
     seats: SeatState<Self>,
@@ -186,6 +189,8 @@ fn main() -> Result<()> {
     let mut seat = seats.new_wl_seat(&handle, "nested");
     let mut state = Host {
         compositor: CompositorState::new::<Host>(&handle),
+        layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
+        panels: Default::default(),
         shell: XdgShellState::new::<Host>(&handle),
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(Default::default(), 400, 25)?,

@@ -6,11 +6,11 @@ mod buffer;
 mod connection;
 use std::{error::Error, io};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, delegate_noop,
+    Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_output::WlOutput, wl_registry,
-        wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_surface::WlSurface,
+        wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_keyboard, wl_output::WlOutput,
+        wl_registry, wl_seat::WlSeat, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_surface::WlSurface,
     },
 };
 use wayland_protocols::ext::session_lock::v1::client::{
@@ -26,8 +26,29 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 struct Client {
     shm: WlShm,
     ready: bool,
+    interactive: bool,
 }
 
+delegate_noop!(Client:ignore WlSeat);
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
+    fn event(
+        _: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Key {
+            key,
+            state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+            ..
+        } = event
+        {
+            println!("key {key}");
+        }
+    }
+}
 delegate_noop!(Client:ignore WlOutput);
 delegate_noop!(Client:ignore WlSurface);
 delegate_noop!(Client:ignore WlBuffer);
@@ -102,7 +123,14 @@ impl Dispatch<Panel, WlSurface> for Client {
                 height,
             } => {
                 proxy.ack_configure(serial);
-                buffer::paint(&state.shm, surface, width, height, 0, qh);
+                buffer::paint(
+                    &state.shm,
+                    surface,
+                    width,
+                    height,
+                    if state.interactive { 0xca5e18 } else { 0 },
+                    qh,
+                );
                 state.ready = true;
             }
             _ => panic!("unexpected panel event {event:?}"),
@@ -118,8 +146,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut client = Client {
         shm: globals.bind(&qh, 1..=1, ())?,
         ready: false,
+        interactive: std::env::args().nth(2).as_deref() == Some("probe"),
     };
     let mut lock = None;
+    if client.interactive {
+        let seat: WlSeat = globals.bind(&qh, 1..=5, ())?;
+        seat.get_keyboard(&qh, ());
+    }
     let mut panel = None;
     match std::env::args().nth(1).as_deref() {
         Some("lock") => {
@@ -150,7 +183,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             object.set_exclusive_zone(48);
             object.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
             surface.commit();
-            panel = Some(object);
+            panel = Some((object, surface));
         }
         _ => return Err("expected lock or panel".into()),
     }
@@ -159,11 +192,32 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     queue.roundtrip(&mut client)?;
     println!("ready");
-    io::stdin().read_line(&mut String::new())?;
+    loop {
+        let mut line = String::new();
+        if io::stdin().read_line(&mut line)? == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((panel, surface)) = &panel {
+            match line.trim() {
+                "resize" => {
+                    panel.set_size(0, 64);
+                    panel.set_exclusive_zone(64);
+                    panel.set_margin(4, 0, 0, 0);
+                }
+                "none" => panel.set_keyboard_interactivity(KeyboardInteractivity::None),
+                "demand" => panel.set_keyboard_interactivity(KeyboardInteractivity::OnDemand),
+                _ => {}
+            }
+            surface.commit();
+        }
+        queue.roundtrip(&mut client)?;
+        queue.roundtrip(&mut client)?;
+        println!("processed");
+    }
     if let Some(lock) = lock {
         lock.unlock_and_destroy();
     }
-    if let Some(panel) = panel {
+    if let Some((panel, _)) = panel {
         panel.destroy();
     }
     queue.roundtrip(&mut client)?;

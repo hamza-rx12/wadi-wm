@@ -53,7 +53,7 @@ impl CompositorHandler for Host {
         on_commit_buffer_handler::<Self>(root);
         let buffer =
             with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true);
-        if self.popup_commit(root, buffer) {
+        if self.panel_commit(root, buffer) || self.popup_commit(root, buffer) {
             return;
         }
         let Some(top) = self
@@ -68,6 +68,15 @@ impl CompositorHandler for Host {
             let mut ancestor = root.clone();
             while let Some(parent) = smithay::wayland::compositor::get_parent(&ancestor) {
                 ancestor = parent;
+            }
+            if self
+                .panels
+                .items
+                .iter()
+                .any(|p| p.surface.wl_surface() == &ancestor)
+            {
+                self.dirty = true;
+                self.frames.full = true;
             }
             if let Some(popup) = self
                 .popups

@@ -35,8 +35,11 @@ impl Host {
         let output = Output {
             id: OutputId(1),
             area,
-            usable: Some(area),
+            usable: self.panels.arrange(area),
         };
+        if self.engine.live().output(output.id) == Some(&output) {
+            return;
+        }
         self.dispatch(Event::Change(if first {
             Change::Connect(output)
         } else {
@@ -205,8 +208,10 @@ impl Host {
     }
 
     pub(super) fn sync_focus(&mut self) {
+        let panel = self.panels.focus().filter(|_| self.active);
         let focus = self.engine.decisions().focus().filter(|id| {
-            self.active
+            panel.is_none()
+                && self.active
                 && self.managed()
                 && self
                     .mapped
@@ -225,6 +230,7 @@ impl Host {
         }
         let root = self
             .popup_focus(focus)
+            .or(panel)
             .or_else(|| focus.map(|id| self.mapped[&id].top.wl_surface().clone()));
         if self.keyboard.current_focus() != root {
             let serial = SERIAL_COUNTER.next_serial();

@@ -26,7 +26,7 @@ type Position = Point<f64, Logical>;
 type Focus = (WlSurface, Position);
 
 struct Hit {
-    slot: Slot,
+    slot: Option<Slot>,
     focus: Option<Focus>,
 }
 #[derive(Clone, Copy)]
@@ -99,6 +99,37 @@ impl Host {
     }
 
     fn hit(&self, at: Position) -> Option<Hit> {
+        self.panel_hit(at, true)
+            .or_else(|| self.window_hit(at))
+            .or_else(|| self.panel_hit(at, false))
+    }
+    fn panel_hit(&self, at: Position, above: bool) -> Option<Hit> {
+        for p in self
+            .panels
+            .items
+            .iter()
+            .rev()
+            .filter(|p| p.visible() && p.above() == above)
+        {
+            let root = p.surface.wl_surface();
+            if p.bounds.to_f64().to_logical(1.).contains(at)
+                && self.popups.allows(root)
+                && let Some((surface, origin)) = under_from_surface_tree(
+                    root,
+                    at,
+                    (p.bounds.loc.x, p.bounds.loc.y),
+                    WindowSurfaceType::ALL,
+                )
+            {
+                return Some(Hit {
+                    slot: None,
+                    focus: Some((surface, origin.to_f64())),
+                });
+            }
+        }
+        None
+    }
+    fn window_hit(&self, at: Position) -> Option<Hit> {
         for place in self.presented.iter().rev() {
             if !place.outer.to_f64().to_logical(1.).contains(at) {
                 continue;
@@ -129,7 +160,7 @@ impl Host {
                 None
             }; // Host border, never pass a click through to a covered client.
             return Some(Hit {
-                slot: place.slot,
+                slot: Some(place.slot),
                 focus,
             });
         }
@@ -223,6 +254,17 @@ impl Host {
                     }
                     return;
                 };
+                let Some(slot) = hit.slot else {
+                    self.panels.selected = hit.focus.as_ref().map(|f| f.0.clone());
+                    self.sync_focus();
+                    self.point(at, hit.focus);
+                    self.pointer.forwarded.push(button);
+                    self.forward_button(button, state, time);
+                    return;
+                };
+                if self.panels.selected.take().is_some() {
+                    self.sync_focus();
+                }
                 let mods = self.keyboard.modifier_state();
                 let key = crate::input::Key {
                     symbol: button,
@@ -236,15 +278,15 @@ impl Host {
                     && !mods.iso_level5_shift
                     && (self.engine.move_window == Some(key) || self.engine.resize == Some(key))
                 {
-                    self.begin_drag(hit.slot, at, button, self.engine.resize == Some(key));
+                    self.begin_drag(slot, at, button, self.engine.resize == Some(key));
                     return;
                 }
                 // Another click may still be in flight, even when this
                 // window is the last confirmed focus.
                 if self.popups.grabbed().is_none()
-                    && (self.engine.busy() || self.engine.decisions().focus() != Some(hit.slot.id))
+                    && (self.engine.busy() || self.engine.decisions().focus() != Some(slot.id))
                 {
-                    self.dispatch(Event::Focus(hit.slot.id));
+                    self.dispatch(Event::Focus(slot.id));
                 }
                 if hit.focus.is_none() || !self.managed() {
                     return;
@@ -254,7 +296,7 @@ impl Host {
                 if self.pointer.hover != hit.focus {
                     self.point(at, hit.focus);
                 }
-                self.pointer.owner = Some(hit.slot.id);
+                self.pointer.owner = Some(slot.id);
             }
             self.pointer.forwarded.push(button);
         }

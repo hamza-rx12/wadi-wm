@@ -64,6 +64,8 @@ and input recipients. Toolkit and touch coverage remain open.
 
 S09 [private clipboard](nested.md#private-clipboard) passed two-terminal transfer, slow reader and source exit checks in both modes.
 
+S10 [layer panels](nested.md#layer-panels) passed reservation, focus and exit checks across three policies in both modes.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the
