@@ -31,17 +31,6 @@ use smithay::{
 pub(super) struct ClientState(CompositorClientState);
 impl ClientData for ClientState {}
 
-impl Host {
-    fn unmap(&mut self, root: &WlSurface) -> bool {
-        if let Some(index) = self.mapped.iter().position(|top| top.wl_surface() == root) {
-            self.mapped.remove(index);
-            self.output.leave(root);
-            self.dirty = true;
-            return true;
-        }
-        false
-    }
-}
 impl CompositorHandler for Host {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor
@@ -65,9 +54,8 @@ impl CompositorHandler for Host {
             return;
         };
         if with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true) {
-            if top.ensure_configured() && !self.mapped.contains(&top) {
-                self.output.enter(root);
-                self.mapped.push(top);
+            if top.ensure_configured() && top.is_initial_configure_sent() {
+                self.committed(top);
             }
         } else if self.unmap(root) {
             top.reset_initial_configure_sent();

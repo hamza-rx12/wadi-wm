@@ -1,5 +1,7 @@
 """Exercise the nested host entirely inside a disposable headless Sway."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+import argparse
+import struct
 import os
 from pathlib import Path
 import subprocess
@@ -39,9 +41,10 @@ def screenshot(env):
     return data
 
 
-def lifecycle(root, outer):
+@contextmanager
+def session(root, outer):
     log = root / "host"
-    with log.open("wb") as out, run(outer, "target/release/wadi-nested", stdout=out) as host:
+    with log.open("wb") as out, run(outer, "target/release/wadi-nested", "--wm-mode=embedded", stdout=out) as host:
         address = until(lambda: log.read_text().strip())
         assert address.startswith("WAYLAND_DISPLAY=/tmp/wadi-")
         socket = Path(address.split("=", 1)[1])
@@ -49,6 +52,19 @@ def lifecycle(root, outer):
         assert socket.parent.stat().st_mode & 0o777 == 0o700
         inner = dict(outer, WAYLAND_DISPLAY=str(socket), WADI_TEST_SOCKET=str(socket),
                      XDG_RUNTIME_DIR=str(socket.parent))
+        yield host, inner
+        stat = Path(f"/proc/{host.pid}/stat")
+        time.sleep(0.2)
+        before = stat.read_text().split()[13:15]
+        time.sleep(0.3)
+        assert stat.read_text().split()[13:15] == before, "host still busy after exit"
+        host.terminate()
+        assert host.wait(timeout=3) == 0
+        assert not socket.parent.exists()
+
+
+def lifecycle(root, outer):
+    with session(root, outer) as (_, inner):
         blue = bytes.fromhex("2266aa")
         trace = root / "xdg"
         with trace.open("wb") as events, run(
@@ -59,18 +75,107 @@ def lifecycle(root, outer):
             client.stdin.close()
             assert client.wait(timeout=3) == 0
         until(lambda: blue not in screenshot(outer))
-        stat = Path(f"/proc/{host.pid}/stat")
-        time.sleep(0.2)
-        before = stat.read_text().split()[13:15]
-        time.sleep(0.3)
-        assert stat.read_text().split()[13:15] == before, "host still busy after exit"
-        host.terminate()
-        assert host.wait(timeout=3) == 0
-        assert not socket.parent.exists()
         print("PASS private socket, configure, frame, 320x240 pixels, disconnect and shutdown")
 
 
+COLORS = ("aa1122", "22bb33", "3344cc")
+
+
+def packet(host, op, a, b=0):
+    host.stdin.write(struct.pack("<BHH", op, a, b))
+    host.stdin.flush()
+
+
+def chord(host, *keys):
+    for code in keys:
+        packet(host, 0, code, 1)
+    for code in reversed(keys):
+        packet(host, 0, code)
+
+
+def widths(outer):
+    data = screenshot(outer)
+    row = data[1280*350*3:1280*351*3]
+    return [row.count(bytes.fromhex(c)) for c in COLORS]
+
+
+def negotiation(root, outer):
+    trace = root / "delayed"
+    blue = bytes.fromhex("2266aa")
+    with session(root, outer) as (host, inner), trace.open("wb") as events, run(
+        inner, "target/release/examples/test-xdg", "--frame", stdout=events
+    ) as client:
+        packet(host, 1, 1)
+        until(lambda: screenshot(outer).count(blue) == 320 * 240)
+        client.stdin.write(b"hold\n")
+        client.stdin.flush()
+        until(lambda: "armed" in trace.read_text())
+        chord(host, 125, 13)
+        until(lambda: "holding 685x696" in trace.read_text())
+        assert screenshot(outer).count(blue) == 320 * 240
+        chord(host, 125, 12)
+        until(lambda: "holding 621x696" in trace.read_text())
+        client.stdin.write(b"resume\n")
+        client.stdin.flush()
+        until(lambda: screenshot(outer).count(blue) == 621 * 696)
+        client.stdin.write(b"hold\n")
+        client.stdin.flush()
+        until(lambda: trace.read_text().count("armed") == 2)
+        chord(host, 125, 12)
+        until(lambda: "holding 557x696" in trace.read_text())
+        until(lambda: screenshot(outer).count(blue) == 557 * 696)
+        client.stdin.close()
+        assert client.wait(timeout=3) == 0
+        print("PASS delayed and superseded configure, actual size and oversized clip")
+
+
+def terminals(root, outer):
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        logs = [root / f"keys-{i}" for i in range(3)]
+        clients = []
+        for i, color in enumerate(COLORS):
+            clients.append(stack.enter_context(run(
+                inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
+                "timeout", "45", "sh", "-c", 'stty -echo && exec cat > "$1"',
+                "record", logs[i])))
+            until(lambda: logs[i].exists() and widths(outer)[i] > 560)
+        assert not any(p.read_text().strip() for p in Path(f"/proc/{host.pid}/task").glob("*/children"))
+        until(lambda: widths(outer)[0] == 0)
+        chord(host, 30)
+        chord(host, 28)
+        until(lambda: logs[2].read_bytes() == b"a\n")
+        chord(host, 125, 35)  # Super+H
+        chord(host, 125, 35)
+        until(lambda: widths(outer)[2] == 0)
+        chord(host, 48)
+        chord(host, 28)
+        until(lambda: logs[0].read_bytes() == b"b\n")
+        chord(host, 125, 38)  # Super+L
+        chord(host, 125, 13)  # Super+Equal
+        until(lambda: widths(outer)[1] > 660 and 450 < widths(outer)[0] < 590)
+        chord(host, 46)
+        chord(host, 28)
+        until(lambda: logs[1].read_bytes() == b"c\n")
+        chord(host, 125, 16)  # Super+Q
+        until(lambda: clients[1].poll() is not None and widths(outer)[1] == 0)
+        clients[0].terminate()
+        clients[0].wait(timeout=3)
+        until(lambda: widths(outer)[0] == 0 and widths(outer)[2] > 560)
+        chord(host, 32)
+        chord(host, 28)
+        until(lambda: logs[2].read_bytes() == b"a\nd\n")
+        chord(host, 125, 42, 1)  # Stop management only
+        chord(host, 125, 16)
+        time.sleep(0.2)
+        assert host.poll() is None and clients[2].poll() is None and widths(outer)[2] > 560
+        print("PASS three Foot clients, reverse, clip, resize, focus, close, independent exit, stop")
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
         config = root / "config"
@@ -84,6 +189,9 @@ def main():
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             for _ in range(2):
                 lifecycle(root, outer)
+            if args.input:
+                negotiation(root, outer)
+                terminals(root, outer)
 
 
 if __name__ == "__main__":

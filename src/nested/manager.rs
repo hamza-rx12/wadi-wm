@@ -1,0 +1,146 @@
+use super::Host;
+use smithay::{
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel::State,
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
+    utils::{Physical, SERIAL_COUNTER, Size},
+    wayland::{
+        compositor::with_states,
+        shell::xdg::{SurfaceCachedState, ToplevelSurface},
+    },
+};
+use wadi::{
+    desktop::{Command, OutputId, Placement},
+    layout::{Rect, SizeHints, Slot, WindowId},
+    wm::{Change, Event, Output, Target, Window},
+};
+
+pub(super) struct View {
+    pub top: ToplevelSurface,
+    pub slot: Option<Slot>,
+}
+
+impl Host {
+    pub(super) fn output_changed(&mut self, size: Size<i32, Physical>, first: bool) {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: size.w,
+            height: size.h,
+        };
+        let output = Output {
+            id: OutputId(1),
+            area,
+            usable: Some(area),
+        };
+        self.dispatch(Event::Change(if first {
+            Change::Connect(output)
+        } else {
+            Change::Output(output)
+        }));
+    }
+    fn id(&self, root: &WlSurface) -> Option<WindowId> {
+        self.mapped
+            .iter()
+            .find_map(|(&id, v)| (v.top.wl_surface() == root).then_some(id))
+    }
+    pub(super) fn committed(&mut self, top: ToplevelSurface) {
+        if !self.managed {
+            return;
+        }
+        let existing = self.id(top.wl_surface());
+        let id = existing.unwrap_or_else(|| {
+            self.next_id += 1;
+            WindowId(self.next_id)
+        });
+        let mut window = Window::new(id);
+        window.parent = top.parent().and_then(|root| self.id(&root));
+        window.hints = with_states(top.wl_surface(), |states| {
+            let mut cached = states.cached_state.get::<SurfaceCachedState>();
+            let s = cached.current();
+            SizeHints {
+                min_width: s.min_size.w,
+                min_height: s.min_size.h,
+                max_width: s.max_size.w,
+                max_height: s.max_size.h,
+            }
+        });
+        if existing.is_none() {
+            self.mapped.insert(id, View { top, slot: None });
+            self.dispatch(Event::Change(Change::Open(window)));
+        } else if self.engine.live().window(id) != Some(&window) {
+            self.dispatch(Event::Change(Change::Update(window)));
+        }
+    }
+    pub(super) fn unmap(&mut self, root: &WlSurface) -> bool {
+        let Some(id) = self.id(root) else {
+            return false;
+        };
+        self.mapped.remove(&id);
+        self.output.leave(root);
+        self.dispatch(Event::Change(Change::Close(id)));
+        self.dirty = true;
+        true
+    }
+    pub(super) fn dispatch(&mut self, event: Event<Command, Placement>) {
+        if !self.managed {
+            return;
+        }
+        let decisions = match self.engine.dispatch([event]) {
+            Ok(d) => d,
+            Err(error) => {
+                eprintln!("stopping embedded management: {error:?}");
+                self.stop_manager();
+                return;
+            }
+        };
+        for (&id, view) in &mut self.mapped {
+            let slot = match decisions.target(id) {
+                Some(Target::Placed(_, s)) => Some(s),
+                _ => None,
+            };
+            if view.slot != slot {
+                view.slot = slot;
+                if let Some(s) = slot {
+                    view.top
+                        .with_pending_state(|state| state.size = Some((s.width, s.height).into()));
+                }
+            }
+        }
+        self.sync_focus();
+        self.dirty = true;
+    }
+
+    pub(super) fn sync_focus(&mut self) {
+        let focus = self.engine.decisions().focus().filter(|id| {
+            self.active
+                && self.managed
+                && self
+                    .mapped
+                    .get(id)
+                    .is_some_and(|view| view.slot.is_some() && view.top.alive())
+        });
+        for (&id, view) in &self.mapped {
+            view.top.with_pending_state(|s| {
+                if Some(id) == focus {
+                    s.states.set(State::Activated);
+                } else {
+                    s.states.unset(State::Activated);
+                }
+            });
+            view.top.send_pending_configure();
+        }
+        let root = focus.map(|id| self.mapped[&id].top.wl_surface().clone());
+        if self.keyboard.current_focus() != root {
+            self.keyboard
+                .clone()
+                .set_focus(self, root, SERIAL_COUNTER.next_serial());
+        }
+    }
+    pub(super) fn stop_manager(&mut self) {
+        self.managed = false;
+        self.sync_focus();
+        self.dirty = true;
+    }
+}

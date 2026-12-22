@@ -29,6 +29,9 @@ without restarting the desktop.
 S01 runs a native client on a [private Smithay output](nested.md). The
 River executable remains the default. This development host has no physical
 session support.
+S02 [embedded scrolling](nested.md#embedded-scrolling) passed three private
+Foot clients, delayed configure and focus checks. The host still lacks a
+full desktop protocol set and presentation pacing.
 
 ## River milestone review
 

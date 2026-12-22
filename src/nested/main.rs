@@ -1,5 +1,9 @@
 //! Private, single-output Wayland development host.
 //! Protocol plumbing adapted from Smithay's minimal example (see LICENSE.smithay).
+#[cfg(feature = "nested-fixture")]
+mod fixture;
+mod keyboard;
+mod manager;
 mod protocol;
 mod render;
 
@@ -12,7 +16,10 @@ use smithay::{
         renderer::gles::GlesRenderer,
         winit::{self, WinitEvent},
     },
-    input::{Seat, SeatState},
+    input::{
+        SeatState,
+        keyboard::{KeyboardHandle, Keycode},
+    },
     output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
@@ -21,10 +28,8 @@ use smithay::{
     },
     utils::{Physical, Size},
     wayland::{
-        compositor::CompositorState,
-        selection::data_device::DataDeviceState,
-        shell::xdg::{ToplevelSurface, XdgShellState},
-        shm::ShmState,
+        compositor::CompositorState, selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState, shm::ShmState,
     },
 };
 use std::{
@@ -45,10 +50,15 @@ struct Host {
     shell: XdgShellState,
     shm: ShmState,
     seats: SeatState<Self>,
-    _seat: Seat<Self>,
+    keyboard: KeyboardHandle<Self>,
+    intercepted: Vec<Keycode>,
+    active: bool,
+    managed: bool,
+    engine: wadi::wm::Engine<wadi::desktop::Scrolling>,
+    next_id: u64,
     data_device: DataDeviceState,
     output: Output,
-    mapped: Vec<ToplevelSurface>,
+    mapped: std::collections::BTreeMap<wadi::layout::WindowId, manager::View>,
     dirty: bool,
     stop: bool,
 }
@@ -69,6 +79,7 @@ impl Host {
         if let Some(old) = old {
             self.output.delete_mode(old);
         }
+        self.output_changed(size, old.is_none());
         self.dirty = true;
     }
     fn event(&mut self, event: WinitEvent) {
@@ -76,14 +87,15 @@ impl Host {
             WinitEvent::CloseRequested => self.stop = true,
             WinitEvent::Resized { size, .. } => self.resize(size),
             WinitEvent::Redraw => self.dirty = true,
-            _ => {}
+            WinitEvent::Focus(active) => self.activate(active),
+            WinitEvent::Input(event) => self.input(event),
         }
     }
 }
 
 fn main() -> Result<()> {
-    if std::env::args_os().len() != 1 {
-        return Err("usage: wadi-nested".into());
+    if !std::env::args_os().skip(1).eq(["--wm-mode=embedded"]) {
+        return Err("usage: wadi-nested --wm-mode=embedded".into());
     }
     let mut display = Display::<Host>::new()?;
     let mut handle = display.handle();
@@ -101,15 +113,21 @@ fn main() -> Result<()> {
     );
     output.create_global::<Host>(&handle);
     let mut seats = SeatState::new();
+    let mut seat = seats.new_wl_seat(&handle, "nested");
     let mut state = Host {
         compositor: CompositorState::new::<Host>(&handle),
         shell: XdgShellState::new::<Host>(&handle),
         shm: ShmState::new::<Host>(&handle, vec![]),
-        _seat: seats.new_wl_seat(&handle, "nested"),
+        keyboard: seat.add_keyboard(Default::default(), 400, 25)?,
+        active: false,
+        managed: true,
+        engine: Default::default(),
+        next_id: 0,
+        intercepted: Vec::new(),
         seats,
         data_device: DataDeviceState::new::<Host>(&handle),
         output,
-        mapped: Vec::new(),
+        mapped: Default::default(),
         dirty: true,
         stop: false,
     };
@@ -149,6 +167,8 @@ fn main() -> Result<()> {
             Ok(PostAction::Remove)
         },
     )?;
+    #[cfg(feature = "nested-fixture")]
+    fixture::register(&sources)?;
     println!("WAYLAND_DISPLAY={}", path.display());
     let start = Instant::now();
     loop {

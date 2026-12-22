@@ -6,6 +6,7 @@ default-run = "wadi"
 
 [features]
 nested = ["dep:smithay", "dep:tempfile"]
+nested-fixture = ["nested"]
 
 [[bin]]
 name = "wadi-nested"
