@@ -16,6 +16,237 @@ the requested content size was accepted. No protocol dispatch, clients,
 animation or output rendering are timed. Compare like workloads and repeat
 on the same CPU and power profile before drawing conclusions.
 
+## R17 River evaluation
+
+Measurements on 2026-12-22 compare R02 `ae4fe33` from a clean git archive with
+R16 `fdcf787` for the unchanged native benchmarks. The new dispatch
+benchmark landed at `89b5cbe`. The final Lua conversion changes and
+release measurements use `4eb5894`.
+
+AMD Ryzen AI 9 HX 370, Linux 7.3.6-17-omarchy x86_64, Rust 1.97.1,
+optimized bench and release profiles. CPU 2, quiet platform profile,
+powersave governor, energy preference power, 2 GHz ceiling, discharging
+at sampled boundaries. Frequency, temperature and other work were
+uncontrolled. No media, physical display or energy measurement.
+
+### Native comparison
+
+From the current checkout run the following in Bash. The archive keeps
+the pre-engine build separate without changing branches.
+
+```sh
+unset WADI_BENCH_ENGINE WADI_BENCH_SCALE CARGO_TARGET_DIR
+base=$(mktemp -d)
+git archive ae4fe33 | tar -x -C "$base"
+(cd "$base" && cargo test --release --locked --test scrolling_replay)
+for run in 1 2 3 4 5; do
+  (cd "$base" && taskset -c 2 cargo bench --locked --bench scrolling)
+  taskset -c 2 cargo bench --locked --bench layout
+  taskset -c 2 cargo bench --locked --bench scrolling
+  WADI_BENCH_ENGINE=1 taskset -c 2 cargo bench --locked --bench scrolling
+done
+```
+
+Median of five process medians in ns/step with their min–max. Each
+process discarded one warmup and timed nine batches of 1,048,576 slot
+visits per size. The [original workload](#compare-the-same-workload-across-revisions)
+and verifications are unchanged. The last engine process overlapped a
+profiler probe on CPU 2. I replaced that entire run with an isolated
+repeat. The excluded medians were 386, 5,597, 37,149 and 63,997 ns.
+
+| Columns | R02 direct | Current direct | Current engine | Original layout with frames |
+|---:|---:|---:|---:|---:|
+| 8 | 234 (230–237) | 230 (228–240) | 385 (380–400) | 272 (270–277) |
+| 64 | 1,621 (1,604–1,624) | 1,622 (1,611–1,703) | 2,179 (2,146–2,281) | 1,946 (1,921–1,974) |
+| 512 | 12,651 (12,463–12,718) | 12,776 (12,493–13,837) | 16,429 (16,204–16,648) | 14,970 (14,959–15,132) |
+| 2,048 | 50,828 (49,944–51,481) | 50,516 (49,653–52,474) | 64,591 (63,647–65,562) | 60,302 (59,733–61,998) |
+
+Direct medians differed from R02 by less than 2%. The engine added
+155, 557, 3,653 and 14,075 ns over current direct scrolling, about
+67%, 34%, 29% and 28%. This remains an open cost. The engine medians
+were within 2% of [R07](#r07-engine-comparison). Reviewing the ordered
+path showed that it already reuses proposal buffers. It still checks
+target IDs, output areas, geometry and focus, raises the selected ID
+and reads back every slot. The measurements combine these operations.
+Removing validation would change the contract. The layout column uses
+different navigation and frame work and cannot isolate validation.
+
+### Dispatch through the River adapter
+
+The [release benchmark](../src/river/evaluation.rs) lives in the
+binary's tests to keep host internals private. It creates River's real
+`State` without proxies, verifies the direct Super+H/L mappings and queues
+one action at a time. `apply_actions` converts it to a semantic event.
+`Active::push` translates it for the chosen policy. `finish` proposes,
+validates and commits. The timed loop consumes focus, output, stack and
+target slices through `black_box`. It excludes configuration, setup,
+Wayland transport, input parsing, client negotiation and presentation.
+
+Three live IDs open in order on one 1920×1080 output, border 2. Repeat
+left, left, right, right from ID 3. Accepted focus must be 2, 1, 2, 3
+with bottom-first stacks 132, 321, 312, 123. Both floating policies must
+return the same 320×200 rectangles at offsets 40, 80 and 120 on both
+axes. Scrolling must show 945×1060 columns at stride 955. The untimed
+preflight checks each slot, work area, ID and stacking decision.
+
+```sh
+cargo test --release --locked --bin wadi dispatch_contract -- --nocapture
+cargo test --release --locked --bin wadi policy_entries_on_redraw_and_navigation -- --nocapture
+bin=$(cargo test --release --locked --bin wadi --no-run --message-format=json |
+  python3 -c 'import json,sys;print(next(a["executable"] for a in map(json.loads,sys.stdin) if a.get("executable")))')
+unset WADI_BENCH_SCALE
+for run in 1 2 3 4 5; do
+  for name in scrolling floating_rust floating; do
+    WADI_POLICY=$name taskset -c 2 "$bin" --ignored --exact river::evaluation::dispatch_benchmark --nocapture
+  done
+done
+```
+
+Each process discarded one 2,048-step warmup and measured nine more
+2,048-step batches. Values are the median and range of five process
+medians in ns/step. The call columns describe one untimed four-step pass.
+
+| Policy | Before | After | Changed updates / proposals | Lua entries |
+|---|---:|---:|---:|---:|
+| Scrolling | 208 (207–222) | 209 (207–212) | 4 / 4 | 0 |
+| Rust floating | 303 (301–407) | 299 (297–310) | 4 / 4 | 0 |
+| Lua floating | 112,553 (112,352–113,360) | 97,361 (95,929–98,186) | 4 / 4 | 8 |
+
+The preflight counts clean-to-dirty navigation updates and complete
+target buffer swaps. This inference relies on one event per batch and
+complete ordered proposals. Each policy kept its target buffer through
+256 clean redraws with zero Lua entries. A separate counted replay
+instrumented native and Lua handlers directly and recorded 64 updates
+and 64 proposals on 64 moves, zero of each on 256 redraws. The binary
+test counts Lua budget installations after setup, including config
+callbacks if entered. The test-only counter increment remains in timed
+Lua calls. Formatting, checks and reporting are outside timing.
+
+### Steady allocation estimates
+
+Heaptrack was unavailable. I used the installed gperftools 2.19.3 heap
+profiler in separate runs. For the dispatch executable above run
+
+```sh
+profiles=$(mktemp -d)
+for name in scrolling floating_rust floating; do
+  for scale in 1 4; do
+    prefix="$profiles/$name-$scale"
+    env HEAP_PROFILE_ALLOCATION_INTERVAL=10000000000 HEAP_PROFILE_INUSE_INTERVAL=10000000000 \
+      LD_PRELOAD=libtcmalloc.so HEAPPROFILE="$prefix" WADI_POLICY=$name WADI_BENCH_SCALE=$scale \
+      "$bin" --ignored --exact river::evaluation::dispatch_benchmark --nocapture
+    head -1 "$prefix.0001.heap"
+  done
+done
+```
+
+For the native workloads use the [binary lookup](#allocations) in each
+checkout. Run the following once per binary, setting `name` to a unique
+label. Set `WADI_BENCH_ENGINE=1` only for the engine run and unset it
+otherwise.
+
+```sh
+for scale in 1 4; do
+  prefix="$profiles/$name-$scale"
+  env LD_PRELOAD=libtcmalloc.so HEAPPROFILE="$prefix" WADI_BENCH_SCALE=$scale "$bin"
+  head -1 "$prefix.0001.heap"
+done
+```
+
+Use the cumulative count and bytes in brackets from the exit profile.
+One pair per workload. These are whole-process totals including setup.
+Scaling increases warmup and measured work but keeps the fixture and
+preflight fixed. For dispatch divide differences by 61,440 extra steps.
+The native sweeps add 125,829,120 slot visits across four sizes.
+
+| Workload | Calls 1× | Calls 4× | Additional calls per step |
+|---|---:|---:|---:|
+| Original layout | 2,668 | 2,668 | 0 |
+| R02 direct | 2,672 | 2,672 | 0 |
+| Current direct | 2,672 | 2,672 | 0 |
+| Engine scrolling | 2,781 | 2,781 | 0 |
+| Queued scrolling | 656 | 656 | 0 |
+| Queued Rust floating | 1,967 | 1,967 | 0 |
+| Queued Lua floating before | 5,808,774 | 23,221,325 | 283.4 |
+| Queued Lua floating after | 3,350,399 | 13,389,695 | 163.4 |
+
+The profiler replaces the process allocator. Stacks included Rust heap
+growth and the vendored Lua allocator via mlua. It does not measure stack
+storage, direct mappings outside the allocator, compositor memory or
+client processes. Counts depend on allocator and build. Zero growth is
+evidence against recurring allocations on these specific paths. Ignore timings collected under profiling.
+
+The initial stacks showed repeated owned decimal strings, external Lua
+strings and table iterator key copies. Formatting IDs in a 20-byte stack
+buffer, borrowing key bytes once and traversing raw fields with mlua's
+`for_each` reduced allocation calls by 42% and median Lua dispatch time
+by 13.5%. Cumulative bytes per additional Lua step fell from about 11,510
+to 9,080. This measures allocation traffic, not retained memory. Fresh
+snapshot and result tables still allocate on every changed Lua batch.
+The three-client Lua result is about 326 times the Rust floating time.
+Large inventories, slow trusted callbacks and long-term GC behavior remain
+open. Keep scrolling as the default and recovery policy.
+
+### Paired River process measurements
+
+Build the locked release binary in each checkout. With `base` as above,
+run from the current checkout. The measurement script is identical at
+both revisions.
+
+```sh
+for run in 1 2 3; do
+  (cd "$base" && timeout 90s python3 -B scripts/measure.py)
+  timeout 90s python3 -B scripts/measure.py
+done
+```
+
+Unpinned, default scrolling, no user configuration, River 0.5.2 with
+pixman, two headless 1280×720 outputs, Foot 1.28.0 and wtype 0.4.
+Each startup value is the median of ten process launches to the
+first managed render trace. Each run uses a separate 100-key pass per
+trace mode with three terminals, no discarded keys. Timing cells show
+median / p95. Internal timestamps end at queuing finish requests before
+flush. Launch times also include wtype startup and verbose trace I/O.
+
+| Revision and run | Startup ms | Dispatch to manage finish µs | Dispatch to render finish µs | Launch to render trace ms |
+|---|---:|---:|---:|---:|
+| R02 1 | 2.433 | 9.738 / 39.534 | 1,887 / 3,550 | 6.506 / 9.030 |
+| R17 1 | 2.354 | 12.053 / 28.814 | 1,854 / 3,171 | 5.877 / 8.764 |
+| R02 2 | 2.177 | 8.576 / 36.708 | 1,832 / 4,792 | 6.227 / 8.989 |
+| R17 2 | 2.335 | 9.483 / 31.008 | 2,229 / 4,328 | 5.517 / 8.721 |
+| R02 3 | 2.128 | 8.406 / 36.388 | 2,324 / 4,526 | 6.886 / 10.261 |
+| R17 3 | 2.162 | 12.678 / 50.354 | 2,236 / 4,301 | 6.727 / 9.463 |
+
+Median manage time across the three medians rose from 8.576 to 12.053 µs
+and median render time from 1.887 to 2.229 ms. This remains open. The
+management path also reconciles seat focus, stacking, client proposals
+and protocol requests. The 209 ns isolated scrolling result excludes that
+work. The time to render includes waiting for River and clients. Three
+runs with overlapping ranges cannot isolate a single cause or determine
+input-to-photon latency. Keep the live and isolated results separate.
+
+After 500 ms settling, all twelve untraced 5.001–5.003 s idle samples
+recorded zero Wadi CPU ticks at 100 Hz and zero voluntary and involuntary
+switches. Here RSS and proportional set size (PSS) are for Wadi alone
+as a Wayland client. They exclude River and Foot. Medians and ranges
+are in KiB.
+
+| Workload | R02 RSS | R17 RSS | R02 PSS | R17 PSS |
+|---|---:|---:|---:|---:|
+| Empty | 3,768 (3,716–3,864) | 4,104 (4,096–4,192) | 1,376 (1,332–1,387) | 1,704 (1,660–1,713) |
+| Three terminals | 3,780 (3,728–3,880) | 4,116 (4,108–4,204) | 1,386 (1,341–1,400) | 1,713 (1,669–1,723) |
+
+The median PSS difference was 327 KiB with three clients and 328 KiB when empty.
+In three extra pairs on private River I sampled `/proc/PID/smaps` 750 ms
+after each untraced empty launch. Summing PSS for mappings whose path
+equaled the Wadi executable gave 1,136 (1,124–1,172) vs 1,456
+(1,384–1,488) KiB. Mappings without a file path had a median of 112 KiB
+in both. GNU `size` reported text growing from 1,605,658 to 1,913,706
+bytes. The evidence points primarily to more resident executable pages.
+The footprint increase remains real. These short trials cannot establish
+leak freedom, physical idle power or battery life. Earlier [R02 samples](#private-river-measurements)
+are historical process measurements under their own conditions.
+
 ## R02 native baseline
 
 Measured 2026-12-21 at `ae4fe33cc9751528cdc6bfaa78b028a7e5a47072` before
