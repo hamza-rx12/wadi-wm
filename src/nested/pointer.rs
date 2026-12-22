@@ -1,0 +1,347 @@
+//! Input uses the last successful submission, including its content clips.
+//! Smithay owns client click grabs. Only compositor bindings enter the engine.
+use super::Host;
+use smithay::{
+    backend::{
+        input::{
+            AbsolutePositionEvent, Axis, ButtonState, Event as _, InputEvent, KeyboardKeyEvent,
+            PointerAxisEvent, PointerButtonEvent,
+        },
+        winit::WinitInput,
+    },
+    desktop::{WindowSurfaceType, utils::under_from_surface_tree},
+    input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel::State,
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
+    utils::{Logical, Point, SERIAL_COUNTER},
+};
+use wadi::{
+    desktop::{DragKind, Edges},
+    layout::{Slot, WindowId},
+    wm::Event,
+};
+
+const LEFT: u32 = 0x110;
+const RIGHT: u32 = 0x111;
+
+type Position = Point<f64, Logical>;
+type Focus = (WlSurface, Position);
+
+struct Hit {
+    slot: Slot,
+    focus: Option<Focus>,
+}
+#[derive(Clone, Copy)]
+struct Drag {
+    id: WindowId,
+    start: Position,
+    button: u32,
+}
+
+pub(super) struct Pointer {
+    handle: PointerHandle<Host>,
+    position: Option<Position>,
+    hover: Option<Focus>,
+    forwarded: Vec<u32>,
+    owner: Option<WindowId>,
+    drag: Option<Drag>,
+    time: u32,
+}
+
+impl Pointer {
+    pub(super) fn new(handle: PointerHandle<Host>) -> Self {
+        Self {
+            handle,
+            position: None,
+            hover: None,
+            forwarded: Vec::new(),
+            owner: None,
+            drag: None,
+            time: 0,
+        }
+    }
+}
+
+impl Host {
+    pub(super) fn input(&mut self, input: InputEvent<WinitInput>) {
+        match input {
+            InputEvent::Keyboard { event } => {
+                self.key(event.key_code(), event.state(), event.time_msec())
+            }
+            InputEvent::PointerMotionAbsolute { event } => {
+                self.motion((event.x(), event.y()).into(), event.time_msec())
+            }
+            InputEvent::PointerButton { event } => {
+                self.button(event.button_code(), event.state(), event.time_msec())
+            }
+            InputEvent::PointerAxis { event }
+                if self.active && self.managed && self.pointer.drag.is_none() =>
+            {
+                let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
+                for axis in [Axis::Horizontal, Axis::Vertical] {
+                    if let Some(steps) = event.amount_v120(axis).filter(|v| *v != 0.) {
+                        frame = frame
+                            .v120(axis, steps.round() as i32)
+                            .value(axis, steps / 120. * 15.);
+                    } else if let Some(value) = event.amount(axis).filter(|v| *v != 0.) {
+                        frame = frame.value(axis, value);
+                    }
+                }
+                let pointer = self.pointer.handle.clone();
+                pointer.axis(self, frame);
+                pointer.frame(self);
+            }
+            _ => {}
+        }
+    }
+
+    fn hit(&self, at: Position) -> Option<Hit> {
+        for place in self.presented.iter().rev() {
+            if !place.outer.to_f64().to_logical(1.).contains(at) {
+                continue;
+            }
+            let Some(view) = self.mapped.get(&place.slot.id) else {
+                continue;
+            };
+            if !view.top.alive() {
+                continue;
+            }
+            let focus = if place
+                .content
+                .is_some_and(|clip| clip.to_f64().to_logical(1.).contains(at))
+            {
+                let Some((surface, origin)) = under_from_surface_tree(
+                    view.top.wl_surface(),
+                    at,
+                    place.origin,
+                    WindowSurfaceType::ALL,
+                ) else {
+                    continue;
+                };
+                Some((surface, origin.to_f64()))
+            } else {
+                None
+            }; // Host border, never pass a click through to a covered client.
+            return Some(Hit {
+                slot: place.slot,
+                focus,
+            });
+        }
+        None
+    }
+
+    pub(super) fn motion(&mut self, at: Position, time: u32) {
+        if self.pointer.position == Some(at) {
+            return;
+        }
+        self.pointer.position = Some(at);
+        self.pointer.time = time;
+        if !self.active || !self.managed {
+            return;
+        }
+        if let Some(drag) = self.pointer.drag {
+            let delta = at - drag.start;
+            self.dispatch(Event::Drag {
+                id: drag.id,
+                delta: (delta.x.round() as i32, delta.y.round() as i32),
+            });
+        } else {
+            self.point(at, self.hit(at).and_then(|h| h.focus));
+        }
+    }
+
+    fn point(&mut self, at: Position, focus: Option<Focus>) {
+        let pointer = self.pointer.handle.clone();
+        // While Smithay holds a client grab it uses the press origin. Force
+        // a fresh local coordinate on release even if only the origin moved.
+        self.pointer.hover = if self.pointer.forwarded.is_empty() {
+            focus.clone()
+        } else {
+            None
+        };
+        pointer.motion(
+            self,
+            focus,
+            &MotionEvent {
+                location: at,
+                serial: SERIAL_COUNTER.next_serial(),
+                time: self.pointer.time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    pub(super) fn refresh_pointer(&mut self) {
+        if self.active
+            && self.managed
+            && self.pointer.drag.is_none()
+            && self.pointer.forwarded.is_empty()
+            && let Some(at) = self.pointer.position
+        {
+            let focus = self.hit(at).and_then(|h| h.focus);
+            if self.pointer.hover != focus
+                || self.pointer.handle.current_focus().as_ref() != focus.as_ref().map(|f| &f.0)
+            {
+                self.point(at, focus);
+            }
+        }
+    }
+
+    pub(super) fn button(&mut self, button: u32, state: ButtonState, time: u32) {
+        if !self.active || !self.managed {
+            return;
+        }
+        self.pointer.time = time;
+        if let Some(drag) = self.pointer.drag {
+            if button == drag.button && state == ButtonState::Released {
+                self.end_drag();
+                self.refresh_pointer();
+            }
+            return;
+        }
+        if state == ButtonState::Released {
+            let Some(index) = self.pointer.forwarded.iter().position(|b| *b == button) else {
+                return;
+            };
+            self.pointer.forwarded.swap_remove(index);
+        } else {
+            if self.pointer.forwarded.is_empty() {
+                let Some(at) = self.pointer.position else {
+                    return;
+                };
+                let Some(hit) = self.hit(at) else { return };
+                let mods = self.keyboard.modifier_state();
+                if mods.logo
+                    && !mods.shift
+                    && !mods.alt
+                    && !mods.ctrl
+                    && !mods.iso_level3_shift
+                    && !mods.iso_level5_shift
+                    && matches!(button, LEFT | RIGHT)
+                {
+                    self.begin_drag(hit.slot, at, button);
+                    return;
+                }
+                if self.engine.decisions().focus() != Some(hit.slot.id) {
+                    self.dispatch(Event::Focus(hit.slot.id));
+                }
+                if hit.focus.is_none() || !self.managed {
+                    return;
+                }
+                // The outer window can gain focus and receive a press before
+                // the next redraw. Establish the nested enter first.
+                if self.pointer.hover != hit.focus {
+                    self.point(at, hit.focus);
+                }
+                self.pointer.owner = Some(hit.slot.id);
+            }
+            self.pointer.forwarded.push(button);
+        }
+        self.forward_button(button, state, time);
+        if self.pointer.forwarded.is_empty() {
+            self.pointer.owner = None;
+            self.refresh_pointer();
+        }
+    }
+
+    fn forward_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        let pointer = self.pointer.handle.clone();
+        pointer.button(
+            self,
+            &ButtonEvent {
+                serial: SERIAL_COUNTER.next_serial(),
+                button,
+                state,
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    fn begin_drag(&mut self, sample: Slot, start: Position, button: u32) {
+        let kind = if button == LEFT {
+            DragKind::Move
+        } else {
+            DragKind::Resize(Edges {
+                bottom: true,
+                right: true,
+                ..Edges::default()
+            })
+        };
+        let moving = self
+            .mapped
+            .get(&sample.id)
+            .is_some_and(|v| v.slot != Some(sample));
+        self.dispatch(Event::BeginDrag {
+            sample,
+            moving,
+            kind,
+        });
+        if self.managed && self.engine.policy().dragging(sample.id) {
+            self.pointer.drag = Some(Drag {
+                id: sample.id,
+                start,
+                button,
+            });
+            self.point(start, None);
+            if button == RIGHT {
+                self.resizing(sample.id, true);
+            }
+        }
+    }
+
+    fn resizing(&self, id: WindowId, active: bool) {
+        if let Some(view) = self.mapped.get(&id)
+            && view.top.alive()
+        {
+            view.top.with_pending_state(|s| {
+                if active {
+                    s.states.set(State::Resizing);
+                } else {
+                    s.states.unset(State::Resizing);
+                }
+            });
+            view.top.send_pending_configure();
+        }
+    }
+
+    pub(super) fn end_drag(&mut self) {
+        if let Some(drag) = self.pointer.drag.take() {
+            if drag.button == RIGHT {
+                self.resizing(drag.id, false);
+            }
+            self.dispatch(Event::EndDrag(drag.id));
+        }
+    }
+    pub(super) fn validate_drag(&mut self) {
+        if self
+            .pointer
+            .drag
+            .is_some_and(|d| !self.engine.policy().dragging(d.id))
+        {
+            self.end_drag();
+        }
+    }
+    pub(super) fn forget_pointer(&mut self, id: WindowId) {
+        if self.pointer.drag.is_some_and(|d| d.id == id) {
+            self.end_drag();
+        }
+        if self.pointer.owner == Some(id) {
+            let position = self.pointer.position;
+            self.cancel_pointer();
+            self.pointer.position = position;
+        }
+    }
+    pub(super) fn cancel_pointer(&mut self) {
+        self.end_drag();
+        while let Some(button) = self.pointer.forwarded.pop() {
+            self.forward_button(button, ButtonState::Released, self.pointer.time);
+        }
+        self.pointer.owner = None;
+        if let Some(at) = self.pointer.position.take() {
+            self.point(at, None);
+        }
+    }
+}

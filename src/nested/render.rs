@@ -21,10 +21,12 @@ use std::time::Instant;
 use wadi::layout::Slot;
 type Bounds = Rectangle<i32, Physical>;
 
-struct Placement {
-    origin: (i32, i32),
-    outer: Bounds,
-    content: Option<Bounds>,
+#[derive(Clone, Copy)]
+pub(super) struct Placement {
+    pub slot: Slot,
+    pub origin: (i32, i32),
+    pub outer: Bounds,
+    pub content: Option<Bounds>,
 }
 
 fn placement(slot: Slot, geometry: Rectangle<i32, smithay::utils::Logical>) -> Option<Placement> {
@@ -38,6 +40,7 @@ fn placement(slot: Slot, geometry: Rectangle<i32, smithay::utils::Logical>) -> O
         (f.content_width, f.content_height).into(),
     ));
     Some(Placement {
+        slot,
         origin: (
             f.x.saturating_sub(geometry.loc.x),
             f.y.saturating_sub(geometry.loc.y),
@@ -49,7 +52,7 @@ fn placement(slot: Slot, geometry: Rectangle<i32, smithay::utils::Logical>) -> O
 
 impl Host {
     pub(super) fn render(
-        &self,
+        &mut self,
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
         start: Instant,
     ) -> Result<()> {
@@ -107,12 +110,20 @@ impl Host {
         let _sync = frame.finish()?;
         drop(fb);
         backend.submit(Some(&damage))?;
+        // Only publish the stack and anchors once the swap has succeeded.
+        self.presented.clear();
+        #[cfg(feature = "nested-fixture")]
+        {
+            self.counts.submissions += 1;
+        }
         let now = start.elapsed();
-        for (root, _, _) in layers {
+        for (root, place, _) in layers {
+            self.presented.push(place);
             send_frames_surface_tree(root, &self.output, now, None, |_, _| {
                 Some(self.output.clone())
             });
         }
+        self.refresh_pointer();
         Ok(())
     }
 }

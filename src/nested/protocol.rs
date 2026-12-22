@@ -43,7 +43,6 @@ impl CompositorHandler for Host {
     }
     fn commit(&mut self, root: &WlSurface) {
         on_commit_buffer_handler::<Self>(root);
-        self.dirty = true;
         let Some(top) = self
             .shell
             .toplevel_surfaces()
@@ -51,8 +50,12 @@ impl CompositorHandler for Host {
             .find(|t| t.wl_surface() == root)
             .cloned()
         else {
+            // Cursor images are supplied by the outer window. Redrawing our
+            // entire scene on their commits would turn hover into frame work.
+            self.dirty |= smithay::wayland::compositor::get_parent(root).is_some();
             return;
         };
+        self.dirty = true;
         if with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true) {
             if top.ensure_configured() && top.is_initial_configure_sent() {
                 self.committed(top);

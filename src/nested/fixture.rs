@@ -7,7 +7,16 @@ use smithay::{
 };
 use std::io;
 
+#[derive(Default)]
+pub(super) struct Counts {
+    pub dispatches: u64,
+    pub submissions: u64,
+}
+
 pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
+    if std::env::var("WADI_NESTED_FIXTURE").as_deref() != Ok("1") {
+        return Ok(());
+    }
     if std::env::var("WLR_BACKENDS").as_deref() != Ok("headless") {
         return Err("fixture requires headless session".into());
     }
@@ -34,6 +43,20 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     0,
                 ),
                 1 => host.activate(x != 0),
+                2 => host.motion((f64::from(x), f64::from(y)).into(), 0),
+                3 => host.button(
+                    u32::from(x),
+                    if y == 0 {
+                        smithay::backend::input::ButtonState::Released
+                    } else {
+                        smithay::backend::input::ButtonState::Pressed
+                    },
+                    0,
+                ),
+                4 => println!(
+                    "counts {} {}",
+                    host.counts.dispatches, host.counts.submissions
+                ),
                 _ => return Err(io::Error::other("invalid input record")),
             }
             Ok(PostAction::Continue)

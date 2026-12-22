@@ -4,6 +4,7 @@
 mod fixture;
 mod keyboard;
 mod manager;
+mod pointer;
 mod protocol;
 mod render;
 
@@ -52,6 +53,10 @@ struct Host {
     seats: SeatState<Self>,
     keyboard: KeyboardHandle<Self>,
     intercepted: Vec<Keycode>,
+    pointer: pointer::Pointer,
+    presented: Vec<render::Placement>,
+    #[cfg(feature = "nested-fixture")]
+    counts: fixture::Counts,
     active: bool,
     managed: bool,
     engine: wadi::wm::Engine<wadi::desktop::Scrolling>,
@@ -79,6 +84,7 @@ impl Host {
         if let Some(old) = old {
             self.output.delete_mode(old);
         }
+        self.end_drag();
         self.output_changed(size, old.is_none());
         self.dirty = true;
     }
@@ -119,6 +125,10 @@ fn main() -> Result<()> {
         shell: XdgShellState::new::<Host>(&handle),
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(Default::default(), 400, 25)?,
+        pointer: pointer::Pointer::new(seat.add_pointer()),
+        presented: Vec::new(),
+        #[cfg(feature = "nested-fixture")]
+        counts: Default::default(),
         active: false,
         managed: true,
         engine: Default::default(),

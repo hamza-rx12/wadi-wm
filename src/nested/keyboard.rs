@@ -1,9 +1,6 @@
 use super::Host;
 use smithay::{
-    backend::{
-        input::{Event as _, InputEvent, KeyState, KeyboardKeyEvent},
-        winit::WinitInput,
-    },
+    backend::input::KeyState,
     input::keyboard::{FilterResult, Keycode, ModifiersState, keysyms::*},
     utils::SERIAL_COUNTER,
 };
@@ -61,15 +58,11 @@ fn shortcut(mods: &ModifiersState, symbol: u32) -> Option<Action> {
 }
 
 impl Host {
-    pub(super) fn input(&mut self, input: InputEvent<WinitInput>) {
-        if let InputEvent::Keyboard { event } = input {
-            self.key(event.key_code(), event.state(), event.time_msec());
-        }
-    }
     pub(super) fn activate(&mut self, active: bool) {
         self.active = active;
         self.sync_focus();
         if !active {
+            self.cancel_pointer();
             let keyboard = self.keyboard.clone();
             for code in keyboard.pressed_keys() {
                 keyboard.input::<(), _>(

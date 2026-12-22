@@ -78,6 +78,7 @@ impl Host {
             return false;
         };
         self.mapped.remove(&id);
+        self.forget_pointer(id);
         self.output.leave(root);
         self.dispatch(Event::Change(Change::Close(id)));
         self.dirty = true;
@@ -86,6 +87,10 @@ impl Host {
     pub(super) fn dispatch(&mut self, event: Event<Command, Placement>) {
         if !self.managed {
             return;
+        }
+        #[cfg(feature = "nested-fixture")]
+        {
+            self.counts.dispatches += 1;
         }
         let decisions = match self.engine.dispatch([event]) {
             Ok(d) => d,
@@ -108,6 +113,7 @@ impl Host {
                 }
             }
         }
+        self.validate_drag();
         self.sync_focus();
         self.dirty = true;
     }
@@ -140,6 +146,7 @@ impl Host {
     }
     pub(super) fn stop_manager(&mut self) {
         self.managed = false;
+        self.cancel_pointer();
         self.sync_focus();
         self.dirty = true;
     }

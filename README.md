@@ -20,6 +20,10 @@ Use reload for configuration changes and keep the manager running while
 locked. River 0.5.2 can omit an initial lock notification during
 [manager replacement](docs/protocols.md#replacing-the-manager).
 
+An optional [nested Smithay host](docs/nested.md) runs the same scrolling
+engine in a private window with keyboard and pointer input. River remains
+the default build.
+
 ## Build and check
 
 Use stable Rust, a C compiler and the libxkbcommon development files on
