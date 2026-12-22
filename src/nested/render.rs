@@ -24,10 +24,26 @@ pub(super) type Bounds = Rectangle<i32, Physical>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Placement {
     color: [u8; 3],
+    pub popup: Option<u64>,
+    pub anchor: (i32, i32),
     pub slot: Slot,
     pub origin: (i32, i32),
     pub outer: Bounds,
     pub content: Option<Bounds>,
+}
+
+fn geometry(
+    root: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+) -> Rectangle<i32, smithay::utils::Logical> {
+    let bbox = bbox_from_surface_tree(root, (0, 0));
+    with_states(root, |s| {
+        s.cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+    })
+    .and_then(|g| g.intersection(bbox))
+    .unwrap_or(bbox)
 }
 
 fn placement(slot: Slot, geometry: Rectangle<i32, smithay::utils::Logical>) -> Option<Placement> {
@@ -42,6 +58,8 @@ fn placement(slot: Slot, geometry: Rectangle<i32, smithay::utils::Logical>) -> O
     ));
     Some(Placement {
         color: [0; 3],
+        popup: None,
+        anchor: (f.x, f.y),
         slot,
         origin: (
             f.x.saturating_sub(geometry.loc.x),
@@ -63,6 +81,70 @@ fn damage(old: &[Placement], new: &[Placement]) -> Option<Bounds> {
         .reduce(|a, b| a.merge(b))
 }
 
+impl super::popup::Popups {
+    fn append_layers(
+        &mut self,
+        output: &smithay::output::Output,
+        place: Placement,
+        full: Bounds,
+        layers: &mut Vec<Placement>,
+        changed: &mut Option<Bounds>,
+    ) {
+        for popup in self
+            .items
+            .iter_mut()
+            .filter(|p| p.owner == place.slot.id && p.surface.alive())
+        {
+            let Some(parent) = layers
+                .iter()
+                .rev()
+                .find(|l| l.slot.id == place.slot.id && l.popup == popup.parent)
+            else {
+                continue;
+            };
+            if popup.needs_configure() {
+                popup.configure(parent.anchor, full.size.into(), None);
+            }
+            if !popup.mapped() {
+                continue;
+            }
+            let Some(rect) = popup.geometry() else {
+                continue;
+            };
+            let root = popup.surface.wl_surface();
+            let actual = geometry(root);
+            let x = parent.anchor.0.saturating_add(rect.loc.x);
+            let y = parent.anchor.1.saturating_add(rect.loc.y);
+            let Some(clip) = Bounds::new(
+                (x, y).into(),
+                (
+                    rect.size.w.min(actual.size.w),
+                    rect.size.h.min(actual.size.h),
+                )
+                    .into(),
+            )
+            .intersection(full) else {
+                continue;
+            };
+            output.enter(root);
+            if std::mem::take(&mut popup.damaged) {
+                *changed = Some(clip.merge(changed.unwrap_or(clip)));
+            }
+            layers.push(Placement {
+                popup: Some(popup.id),
+                anchor: (x, y),
+                origin: (
+                    x.saturating_sub(actual.loc.x),
+                    y.saturating_sub(actual.loc.y),
+                ),
+                outer: clip,
+                content: Some(clip),
+                ..place
+            });
+        }
+    }
+}
+
 impl Host {
     pub(super) fn render(
         &mut self,
@@ -76,7 +158,7 @@ impl Host {
         let mut changed = self.frames.full.then_some(full);
         let mut layers = std::mem::take(&mut self.scratch);
         layers.clear();
-        for id in self.engine.decisions().stack() {
+        for id in &self.stack {
             let Some(view) = self.mapped.get_mut(id) else {
                 continue;
             };
@@ -90,27 +172,29 @@ impl Host {
                     }
                     self.dirty |= active;
                 }
-                let bbox = bbox_from_surface_tree(root, (0, 0));
-                let geometry = with_states(root, |s| {
-                    s.cached_state
-                        .get::<SurfaceCachedState>()
-                        .current()
-                        .geometry
-                });
-                placement(
-                    slot,
-                    geometry.and_then(|g| g.intersection(bbox)).unwrap_or(bbox),
-                )
+                placement(slot, geometry(root))
             }) else {
                 self.output.leave(root);
                 continue;
             };
             self.output.enter(root);
-            place.color = self.engine.colors[usize::from(focus.as_ref() == Some(root))];
+            let focused = focus.as_ref() == Some(root)
+                || self
+                    .popups
+                    .grabbed()
+                    .is_some_and(|p| p.owner == *id && p.mapped());
+            place.color = self.engine.colors[usize::from(focused)];
             if std::mem::take(&mut view.damaged) {
                 changed = Some(place.outer.merge(changed.unwrap_or(place.outer)));
             }
             layers.push(place);
+            self.popups
+                .append_layers(&self.output, place, full, &mut layers, &mut changed);
+        }
+        for p in self.popups.items.iter().filter(|p| p.mapped()) {
+            if !layers.iter().any(|l| l.popup == Some(p.id)) {
+                self.output.leave(p.surface.wl_surface());
+            }
         }
         if let Some(region) = damage(&self.presented, &layers) {
             changed = Some(region.merge(changed.unwrap_or(region)));
@@ -133,11 +217,14 @@ impl Host {
         }
         let now = start.elapsed();
         for (index, place) in self.presented.iter().enumerate() {
-            let Some(view) = self.mapped.get_mut(&place.slot.id) else {
+            if place.popup.is_none()
+                && let Some(view) = self.mapped.get_mut(&place.slot.id)
+            {
+                view.presented_index = Some(index);
+            }
+            let Some(root) = self.layer_surface(place) else {
                 continue;
             };
-            view.presented_index = Some(index);
-            let root = view.top.wl_surface();
             send_frames_surface_tree(root, &self.output, now, None, |_, _| {
                 Some(self.output.clone())
             });
@@ -168,11 +255,13 @@ impl Host {
             let Some(outer) = place.outer.intersection(repaint) else {
                 continue;
             };
+            let Some(root) = self.layer_surface(place) else {
+                continue;
+            };
             let content = place
                 .content
                 .and_then(|r| r.intersection(repaint))
                 .map(|clip| {
-                    let root = self.mapped[&place.slot.id].top.wl_surface();
                     let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                         render_elements_from_surface_tree(
                             renderer,
@@ -184,13 +273,15 @@ impl Host {
                         );
                     (clip, elements)
                 });
-            draws.push((outer, place.color, content));
+            draws.push((outer, place.popup.is_none().then_some(place.color), content));
         }
         let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
         frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[repaint])?;
         for (outer, color, content) in draws {
-            let [r, g, b] = color.map(|v| f32::from(v) / 255.);
-            frame.clear(Color32F::new(r, g, b, 1.), &[outer])?;
+            if let Some(color) = color {
+                let [r, g, b] = color.map(|v| f32::from(v) / 255.);
+                frame.clear(Color32F::new(r, g, b, 1.), &[outer])?;
+            }
             if let Some((clip, elements)) = content {
                 draw_render_elements(&mut frame, 1., &elements, &[clip])?;
             }

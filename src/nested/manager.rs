@@ -43,11 +43,25 @@ impl Host {
             Change::Output(output)
         }));
     }
-    fn id(&self, root: &WlSurface) -> Option<WindowId> {
+    pub(super) fn id(&self, root: &WlSurface) -> Option<WindowId> {
         self.mapped
             .iter()
             .find_map(|(&id, v)| (v.top.wl_surface() == root).then_some(id))
     }
+    pub(super) fn update_parent(&mut self, top: &ToplevelSurface) {
+        let parent = top.parent().and_then(|root| self.id(&root));
+        if parent.is_none() {
+            set_parent(top, None);
+        }
+        if let Some(id) = self.id(top.wl_surface())
+            && let Some(mut window) = self.engine.live().window(id).copied()
+            && window.parent != parent
+        {
+            window.parent = parent;
+            self.dispatch(Event::Change(Change::Update(window)));
+        }
+    }
+
     pub(super) fn committed(&mut self, top: ToplevelSurface) {
         let existing = self.id(top.wl_surface());
         let id = existing.unwrap_or_else(|| {
@@ -98,6 +112,27 @@ impl Host {
         let Some(id) = self.id(root) else {
             return false;
         };
+        // Parent links are immediate, independent of the next buffer commit.
+        // Rewrite them before a remap can reuse the same wl_surface.
+        let parent = self
+            .engine
+            .live()
+            .window(id)
+            .and_then(|w| w.parent)
+            .and_then(|id| self.mapped.get(&id))
+            .map(|v| v.top.wl_surface().clone());
+        let children: Vec<_> = self
+            .shell
+            .toplevel_surfaces()
+            .iter()
+            .filter(|top| top.parent().as_ref() == Some(root))
+            .cloned()
+            .collect();
+        for child in children {
+            set_parent(&child, parent.clone());
+            self.update_parent(&child);
+        }
+        self.dismiss_owner(id);
         self.mapped.remove(&id);
         self.forget_pointer(id);
         self.output.leave(root);
@@ -131,6 +166,9 @@ impl Host {
             Ok(true) => {}
         }
         let decisions = self.engine.decisions();
+        self.stack.clear();
+        self.stack.extend_from_slice(decisions.stack());
+        order_transients(&mut self.stack, self.engine.live());
         let now = std::time::Instant::now();
         for (&id, view) in &mut self.mapped {
             let slot = match decisions.target(id) {
@@ -185,7 +223,9 @@ impl Host {
             });
             view.top.send_pending_configure();
         }
-        let root = focus.map(|id| self.mapped[&id].top.wl_surface().clone());
+        let root = self
+            .popup_focus(focus)
+            .or_else(|| focus.map(|id| self.mapped[&id].top.wl_surface().clone()));
         if self.keyboard.current_focus() != root {
             self.keyboard
                 .clone()
@@ -234,5 +274,56 @@ impl Host {
         self.management = Management::Fallback;
         let result = self.engine.recover(embedded).map_err(|e| e.to_string());
         self.apply_result(result);
+    }
+}
+
+fn set_parent(top: &ToplevelSurface, parent: Option<WlSurface>) {
+    with_states(top.wl_surface(), |s| {
+        if let Some(data) = s.data_map.get::<XdgToplevelSurfaceData>()
+            && let Ok(mut role) = data.lock()
+        {
+            role.parent = parent;
+        }
+    });
+}
+
+// Keep the policy's selection and geometry. Only correct inversions where
+// raising a parent would otherwise cover a dialog. Run once per decision.
+fn order_transients(stack: &mut [WindowId], live: &wadi::wm::Live) {
+    if !live.windows().iter().any(|w| w.parent.is_some()) {
+        return;
+    }
+    for i in 0..stack.len() {
+        // Smithay rejects cycles. Bound the walk independently of that check.
+        for _ in 0..stack.len() - i {
+            let Some(parent) = live.window(stack[i]).and_then(|w| w.parent) else {
+                break;
+            };
+            let Some(offset) = stack[i + 1..].iter().position(|id| *id == parent) else {
+                break;
+            };
+            stack[i..=i + 1 + offset].rotate_right(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transient_stack_keeps_ancestors_below_children() {
+        let mut inventory = wadi::wm::Inventory::default();
+        for i in 1..=4 {
+            let mut w = Window::new(WindowId(i));
+            if i == 2 || i == 3 {
+                w.parent = Some(WindowId(i - 1));
+            }
+            inventory.apply(Change::Open(w)).unwrap();
+        }
+        for order in [[3, 2, 1, 4], [1, 2, 3, 4], [2, 1, 3, 4], [3, 1, 2, 4]] {
+            let mut stack = order.map(WindowId);
+            order_transients(&mut stack, inventory.live());
+            assert_eq!(stack, [1, 2, 3, 4].map(WindowId));
+        }
     }
 }

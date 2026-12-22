@@ -21,7 +21,8 @@ use smithay::{
             },
         },
         shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
+            XdgShellState, XdgToplevelSurfaceData,
         },
         shm::{ShmHandler, ShmState},
     },
@@ -41,8 +42,27 @@ impl CompositorHandler for Host {
             .expect("all connections use ClientState")
             .0
     }
+    fn destroyed(&mut self, root: &WlSurface) {
+        // Disconnect can destroy wl_surface before its role resource.
+        if let Some(i) = self
+            .popups
+            .items
+            .iter()
+            .position(|p| p.surface.wl_surface() == root)
+        {
+            self.remove_popup(i, false);
+            self.sync_focus();
+        } else {
+            self.unmap(root);
+        }
+    }
     fn commit(&mut self, root: &WlSurface) {
         on_commit_buffer_handler::<Self>(root);
+        let buffer =
+            with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true);
+        if self.popup_commit(root, buffer) {
+            return;
+        }
         let Some(top) = self
             .shell
             .toplevel_surfaces()
@@ -56,6 +76,15 @@ impl CompositorHandler for Host {
             while let Some(parent) = smithay::wayland::compositor::get_parent(&ancestor) {
                 ancestor = parent;
             }
+            if let Some(popup) = self
+                .popups
+                .items
+                .iter_mut()
+                .find(|p| p.surface.wl_surface() == &ancestor)
+            {
+                popup.damaged = true;
+                self.dirty = true;
+            }
             if let Some(view) = self
                 .mapped
                 .values_mut()
@@ -67,12 +96,22 @@ impl CompositorHandler for Host {
             return;
         };
         self.dirty = true;
-        if with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true) {
+        if buffer {
             if top.ensure_configured() && top.is_initial_configure_sent() {
                 self.committed(top);
             }
         } else if self.unmap(root) {
-            top.reset_initial_configure_sent();
+            // Unmap discards the role state, including outstanding configures.
+            smithay::wayland::compositor::with_states(root, |states| {
+                if let Some(role) = states.data_map.get::<XdgToplevelSurfaceData>()
+                    && let Ok(mut role) = role.lock()
+                {
+                    *role = Default::default();
+                }
+                let mut cache = states.cached_state.get::<SurfaceCachedState>();
+                *cache.current() = Default::default();
+                *cache.pending() = Default::default();
+            });
         } else if !top.is_initial_configure_sent() {
             top.send_configure();
         }
@@ -87,11 +126,24 @@ impl XdgShellHandler for Host {
     fn toplevel_destroyed(&mut self, top: ToplevelSurface) {
         self.unmap(top.wl_surface());
     }
-    fn new_popup(&mut self, popup: PopupSurface, _: PositionerState) {
-        popup.send_popup_done();
+    fn parent_changed(&mut self, top: ToplevelSurface) {
+        self.update_parent(&top);
     }
-    fn grab(&mut self, _: PopupSurface, _: WlSeat, _: Serial) {}
-    fn reposition_request(&mut self, _: PopupSurface, _: PositionerState, _: u32) {}
+    fn new_popup(&mut self, popup: PopupSurface, positioner: PositionerState) {
+        self.add_popup(popup, positioner);
+    }
+    fn popup_destroyed(&mut self, popup: PopupSurface) {
+        if let Some(i) = self.popups.items.iter().position(|p| p.surface == popup) {
+            self.remove_popup(i, false);
+            self.sync_focus();
+        }
+    }
+    fn grab(&mut self, popup: PopupSurface, seat: WlSeat, serial: Serial) {
+        self.grab_popup(popup, seat, serial);
+    }
+    fn reposition_request(&mut self, popup: PopupSurface, positioner: PositionerState, token: u32) {
+        self.reposition(popup, positioner, token);
+    }
 }
 impl BufferHandler for Host {
     fn buffer_destroyed(&mut self, _: &WlBuffer) {}

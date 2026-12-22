@@ -88,14 +88,7 @@ impl Host {
                 return;
             }
             FilterResult::Forward => {
-                keyboard.input_forward(
-                    self,
-                    code,
-                    state,
-                    SERIAL_COUNTER.next_serial(),
-                    time,
-                    changed,
-                );
+                self.forward_key(code, state, time, changed);
                 return;
             }
             FilterResult::Intercept(action) => action,
@@ -115,6 +108,19 @@ impl Host {
             }
             None => {}
         }
+    }
+
+    fn forward_key(&mut self, code: Keycode, state: KeyState, time: u32, changed: bool) {
+        let serial = SERIAL_COUNTER.next_serial();
+        if state == KeyState::Pressed
+            && self.keyboard.current_focus().is_some()
+            && let Some(owner) = self.engine.decisions().focus()
+        {
+            self.popups.pressed(serial, owner);
+        }
+        self.keyboard
+            .clone()
+            .input_forward(self, code, state, serial, time, changed);
     }
 
     fn close_focused(&self) {
@@ -156,14 +162,7 @@ impl Host {
                             SERIAL_COUNTER.next_serial(),
                         );
                     }
-                    keyboard.input_forward(
-                        self,
-                        code,
-                        state,
-                        SERIAL_COUNTER.next_serial(),
-                        time,
-                        false,
-                    );
+                    self.forward_key(code, state, time, false);
                     if let Some(root) = restore {
                         root.modifiers(
                             &self.seat.clone(),

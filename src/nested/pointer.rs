@@ -109,16 +109,19 @@ impl Host {
             if !view.top.alive() {
                 continue;
             }
+            let Some(root) = self.layer_surface(place) else {
+                continue;
+            };
+            if !self.popups.allows(root) {
+                return None;
+            }
             let focus = if place
                 .content
                 .is_some_and(|clip| clip.to_f64().to_logical(1.).contains(at))
             {
-                let Some((surface, origin)) = under_from_surface_tree(
-                    view.top.wl_surface(),
-                    at,
-                    place.origin,
-                    WindowSurfaceType::ALL,
-                ) else {
+                let Some((surface, origin)) =
+                    under_from_surface_tree(root, at, place.origin, WindowSurfaceType::ALL)
+                else {
                     continue;
                 };
                 Some((surface, origin.to_f64()))
@@ -212,7 +215,14 @@ impl Host {
                 let Some(at) = self.pointer.position else {
                     return;
                 };
-                let Some(hit) = self.hit(at) else { return };
+                let Some(hit) = self.hit(at) else {
+                    if let Some(owner) = self.popups.grabbed().map(|p| p.owner) {
+                        self.dismiss_owner(owner);
+                        self.sync_focus();
+                        self.refresh_pointer();
+                    }
+                    return;
+                };
                 let mods = self.keyboard.modifier_state();
                 let key = crate::input::Key {
                     symbol: button,
@@ -221,7 +231,8 @@ impl Host {
                     alt: mods.alt,
                     ctrl: mods.ctrl,
                 };
-                if !mods.iso_level3_shift
+                if self.popups.grabbed().is_none()
+                    && !mods.iso_level3_shift
                     && !mods.iso_level5_shift
                     && (self.engine.move_window == Some(key) || self.engine.resize == Some(key))
                 {
@@ -230,7 +241,9 @@ impl Host {
                 }
                 // Another click may still be in flight, even when this
                 // window is the last confirmed focus.
-                if self.engine.busy() || self.engine.decisions().focus() != Some(hit.slot.id) {
+                if self.popups.grabbed().is_none()
+                    && (self.engine.busy() || self.engine.decisions().focus() != Some(hit.slot.id))
+                {
                     self.dispatch(Event::Focus(hit.slot.id));
                 }
                 if hit.focus.is_none() || !self.managed() {
@@ -254,10 +267,16 @@ impl Host {
 
     fn forward_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let pointer = self.pointer.handle.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        if state == ButtonState::Pressed
+            && let Some(id) = self.pointer.owner
+        {
+            self.popups.pressed(serial, id);
+        }
         pointer.button(
             self,
             &ButtonEvent {
-                serial: SERIAL_COUNTER.next_serial(),
+                serial,
                 button,
                 state,
                 time,
@@ -331,6 +350,20 @@ impl Host {
             self.end_drag();
         }
     }
+    pub(super) fn forget_popup_pointer(&mut self, root: &WlSurface) {
+        let Some(mut target) = self.pointer.handle.current_focus() else {
+            return;
+        };
+        while let Some(parent) = smithay::wayland::compositor::get_parent(&target) {
+            target = parent;
+        }
+        if &target == root {
+            let position = self.pointer.position;
+            self.cancel_pointer();
+            self.pointer.position = position;
+        }
+    }
+
     pub(super) fn forget_pointer(&mut self, id: WindowId) {
         if self.pointer.drag.is_some_and(|d| d.id == id) {
             self.end_drag();

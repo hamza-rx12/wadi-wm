@@ -204,6 +204,11 @@ impl Runner {
                     Event::OpenWith(w, placement)
                 }
                 Input::Change(c) => {
+                    if let Change::Update(window) = c
+                        && let Some(info) = self.metadata.get_mut(&window.id)
+                    {
+                        info.parent = window.parent;
+                    }
                     if let Change::Close(id) = c
                         && let Some(info) = self.metadata.remove(&id)
                     {

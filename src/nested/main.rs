@@ -26,6 +26,7 @@ mod keyboard;
 mod manager;
 mod pacing;
 mod pointer;
+mod popup;
 mod protocol;
 mod render;
 mod wm;
@@ -86,6 +87,8 @@ struct Host {
     seat: smithay::input::Seat<Self>,
     deferred: std::collections::VecDeque<keyboard::Deferred>,
     pointer: pointer::Pointer,
+    popups: popup::Popups,
+    stack: Vec<wadi::layout::WindowId>,
     presented: Vec<render::Placement>,
     scratch: Vec<render::Placement>,
     #[cfg(feature = "nested-fixture")]
@@ -189,8 +192,10 @@ fn main() -> Result<()> {
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(Default::default(), 400, 25)?,
         pointer: pointer::Pointer::new(seat.add_pointer()),
+        popups: Default::default(),
         seat,
         deferred: Default::default(),
+        stack: Vec::new(),
         presented: Vec::new(),
         scratch: Vec::new(),
         #[cfg(feature = "nested-fixture")]
