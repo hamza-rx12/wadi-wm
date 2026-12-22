@@ -1,4 +1,4 @@
-//! Metadata and typed bindings for statically linked policies.
+//! Metadata and typed bindings for window management policies.
 //! No policy instance is required to inspect the catalog.
 //!
 //! ```
@@ -40,7 +40,7 @@ pub type Options = Vec<(String, Value)>;
 pub enum Kind {
     Integer { min: i64, max: i64 },
     Boolean,
-    Choice(&'static [&'static str]),
+    Choice(Vec<String>),
     Size,
     Ratios,
     Group(Vec<Field>),
@@ -48,8 +48,8 @@ pub enum Kind {
 
 #[derive(Debug)]
 pub struct Field {
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     pub kind: Kind,
     pub default: Value,
 }
@@ -63,7 +63,7 @@ fn identifier(s: &str) -> bool {
 fn definitions(path: &str, fields: &[Field]) -> Result<(), String> {
     for (i, f) in fields.iter().enumerate() {
         let key = format!("{path}.{}", f.name);
-        if !identifier(f.name) || f.description.trim().is_empty() {
+        if !identifier(&f.name) || f.description.trim().is_empty() {
             return Err(format!(
                 "{key} requires a lowercase identifier and description"
             ));
@@ -104,8 +104,8 @@ pub(crate) fn validate(
     input: &[(String, Value)],
 ) -> Result<Options, String> {
     for (i, (name, _)) in input.iter().enumerate() {
-        if !fields.iter().any(|f| f.name == name) {
-            let allowed: Vec<_> = fields.iter().map(|f| f.name).collect();
+        if !fields.iter().any(|f| &f.name == name) {
+            let allowed: Vec<_> = fields.iter().map(|f| f.name.as_str()).collect();
             return Err(format!(
                 "{path}.{name} unknown field, expected one of {allowed:?}"
             ));
@@ -119,7 +119,7 @@ pub(crate) fn validate(
         let key = format!("{path}.{}", f.name);
         let value = input
             .iter()
-            .find(|(n, _)| n == f.name)
+            .find(|(n, _)| n == &f.name)
             .map_or(&f.default, |(_, v)| v);
         let checked = match (&f.kind, value) {
             (Kind::Group(children), Value::Group(entries)) => {
@@ -129,7 +129,7 @@ pub(crate) fn validate(
             (Kind::Integer { min, max }, Value::Integer(n)) if (min..=max).contains(&n) => {
                 value.clone()
             }
-            (Kind::Choice(names), Value::Choice(n)) if names.contains(&n.as_str()) => value.clone(),
+            (Kind::Choice(names), Value::Choice(n)) if names.contains(n) => value.clone(),
             (Kind::Size, Value::Size(Size::Ratio(1..=1000) | Size::Pixels(1..=MAX_PIXELS))) => {
                 value.clone()
             }
@@ -153,22 +153,22 @@ pub(crate) fn validate(
             (Kind::Group(_), _) => return Err(format!("{key} expected a group")),
             (kind, _) => return Err(format!("{key} expected {kind:?}")),
         };
-        result.push((f.name.to_owned(), checked));
+        result.push((f.name.clone(), checked));
     }
     Ok(result)
 }
 
 #[derive(Debug)]
 pub struct Descriptor {
-    id: &'static str,
+    id: String,
     version: u16,
     fields: Vec<Field>,
     actions: Vec<String>,
 }
 
 impl Descriptor {
-    pub fn id(&self) -> &'static str {
-        self.id
+    pub fn id(&self) -> &str {
+        &self.id
     }
     pub fn version(&self) -> u16 {
         self.version
@@ -180,7 +180,7 @@ impl Descriptor {
         &self.actions
     }
     pub fn validate(&self, input: &[(String, Value)]) -> Result<Options, String> {
-        validate(self.id, &self.fields, input)
+        validate(&self.id, &self.fields, input)
     }
 }
 
@@ -194,7 +194,7 @@ pub fn lookup<'a>(catalog: &[&'a Descriptor], id: &str) -> Result<&'a Descriptor
     catalog.iter().copied().find(|d| d.id == id).ok_or_else(|| {
         format!(
             "unknown policy {id:?}, available {:?}",
-            catalog.iter().map(|d| d.id).collect::<Vec<_>>()
+            catalog.iter().map(|d| d.id()).collect::<Vec<_>>()
         )
     })
 }
@@ -226,31 +226,32 @@ pub struct Definition<C> {
 
 impl<C: Copy> Definition<C> {
     pub fn new(
-        id: &'static str,
+        id: impl Into<String>,
         version: u16,
         fields: Vec<Field>,
         actions: Vec<(String, C)>,
     ) -> Result<Self, String> {
-        if !identifier(id) || version != 1 {
+        let id = id.into();
+        if !identifier(&id) || version != 1 {
             return Err(format!(
                 "{id:?} expected a lowercase policy ID and schema version 1, got {version}"
             ));
         }
         if let Some(reserved) = fields
             .iter()
-            .find(|f| matches!(f.name, "id" | "version" | "border" | "actions"))
+            .find(|f| matches!(f.name.as_str(), "id" | "version" | "border" | "actions"))
         {
             return Err(format!(
                 "{id}.{} reserved field, keep identity and appearance separate",
                 reserved.name
             ));
         }
-        definitions(id, &fields)?;
+        definitions(&id, &fields)?;
         let (actions, commands): (Vec<_>, Vec<_>) = actions.into_iter().unzip();
         for (i, name) in actions.iter().enumerate() {
             if !identifier(name)
                 || actions[..i].contains(name)
-                || fields.iter().any(|f| f.name == name)
+                || fields.iter().any(|f| &f.name == name)
                 || COMMON.iter().any(|(n, _)| *n == name)
                 || matches!(
                     name.as_str(),

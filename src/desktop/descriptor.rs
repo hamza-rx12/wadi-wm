@@ -7,9 +7,9 @@ use crate::{
 fn fields() -> Vec<Field> {
     let defaults = Settings::default();
     let layout = defaults.layout;
-    let pixels = |name, description, value| Field {
-        name,
-        description,
+    let pixels = |name: &str, description: &str, value| Field {
+        name: name.into(),
+        description: description.into(),
         kind: Kind::Integer { min: 0, max: 4096 },
         default: Value::Integer(i64::from(value)),
     };
@@ -21,20 +21,20 @@ fn fields() -> Vec<Field> {
             layout.margin,
         ),
         Field {
-            name: "center_focused_column",
-            description: "Center the selected column",
+            name: "center_focused_column".into(),
+            description: "Center the selected column".into(),
             kind: Kind::Boolean,
             default: Value::Boolean(layout.center),
         },
         Field {
-            name: "default_column_width",
-            description: "Initial column width in pixels or thousandths",
+            name: "default_column_width".into(),
+            description: "Initial column width in pixels or thousandths".into(),
             kind: Kind::Size,
             default: Value::Size(layout.width),
         },
         Field {
-            name: "column_widths",
-            description: "Ordered width presets in thousandths",
+            name: "column_widths".into(),
+            description: "Ordered width presets in thousandths".into(),
             kind: Kind::Ratios,
             default: Value::Ratios(defaults.column_widths),
         },

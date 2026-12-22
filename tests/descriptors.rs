@@ -6,8 +6,8 @@ use wadi::{
 
 fn distance() -> Field {
     Field {
-        name: "distance",
-        description: "Logical pixels",
+        name: "distance".into(),
+        description: "Logical pixels".into(),
         kind: Kind::Integer { min: 0, max: 50 },
         default: Value::Integer(12),
     }
@@ -20,11 +20,11 @@ fn reject_ambiguous_or_inconsistent_metadata() {
     assert!(define(1, vec![distance(), distance()]).is_err());
     for bad in [
         Field {
-            name: "id",
+            name: "id".into(),
             ..distance()
         },
         Field {
-            name: "border",
+            name: "border".into(),
             ..distance()
         },
         Field {
@@ -40,7 +40,7 @@ fn reject_ambiguous_or_inconsistent_metadata() {
             ..distance()
         },
         Field {
-            kind: Kind::Choice(&["a", "a"]),
+            kind: Kind::Choice(vec!["a".into(), "a".into()]),
             default: Value::Choice("a".into()),
             ..distance()
         },
@@ -73,8 +73,8 @@ fn validate_nested_fields_and_defaults_without_any_policy() {
         "demo",
         1,
         vec![Field {
-            name: "edges",
-            description: "Edge settings",
+            name: "edges".into(),
+            description: "Edge settings".into(),
             kind: Kind::Group(vec![distance()]),
             default: Value::Group(vec![]),
         }],
