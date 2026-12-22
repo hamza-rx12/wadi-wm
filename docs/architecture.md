@@ -117,8 +117,9 @@ The [configuration API](configuration.md) compiles direct bindings, placement
 rules and options to Rust data. Configuration with only native actions can
 release the VM. A Lua key callback runs during management and produces a
 bounded sequence of actions. Failure discards that sequence. No script runs
-inside layout or animation sampling. Observers receive metadata snapshots
-after a successful flush and cannot enqueue commands. They can remember
+inside native layout or animation sampling. An explicitly selected
+[Lua policy](#lua-policy-adapter) can compute targets during management.
+Observers receive metadata snapshots after a successful flush and cannot enqueue commands. They can remember
 state for the next key callback.
 
 SIGHUP and the reload shortcut request a fresh configuration after the
@@ -272,3 +273,30 @@ owns the current live inventory and dispatches only to the active variant.
 Lua registers factory identity during configuration evaluation and resolves
 direct actions before installation. Native policy dispatch takes typed events,
 and a native-only configuration can release Lua.
+
+## Lua policy adapter
+
+R13 loads a local policy source through the configuration file reader, then
+checks its descriptor with the same version 1 schema validator used by Rust
+policies. A policy owns a separate Lua VM with a 16 MiB memory cap and
+roughly 100,000 Lua instructions per callback. The VM does not expose
+configuration helpers, module loading, filesystem access, process launching
+or Wayland handles. Local policy source is trusted. The limits
+help Wadi recover from accidental loops and excessive allocation. Native
+library calls can still block the event loop.
+
+The adapter converts each engine event and view into fresh Lua tables. IDs are
+canonical decimal strings to avoid Lua number precision loss. Results must
+have the expected fields, dense bounded arrays and integer geometry. The
+existing engine validates live IDs, uniqueness, focus, output geometry and
+stacking before swapping accepted decisions. `update` can request a proposal
+and update the selected ID. `finish` invokes `propose` once after a dirty batch
+and skips it when the accepted targets remain current. Ordinary rendering
+does not call the policy.
+
+Lua policy reloads prepare a fresh VM and trial policy against the current
+inventory. The active VM remains installed if loading or the first proposal
+fails. Errors from an active callback quarantine that policy, after which the
+host rebuilds native scrolling from the full live inventory. Native-only
+configuration still releases its configuration VM when it has no callbacks or
+observers. See the [callback contract](configuration.md#lua-authored-policies).

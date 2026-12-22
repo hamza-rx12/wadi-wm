@@ -5,6 +5,31 @@ includes reproducible generated operation sequences. Its seed and failing
 step can be used to shrink a failure. It covers 32 seeds of 1000 transitions,
 changing dimensions and settings between steps.
 
+## Lua policy boundary
+
+Run the following replay without a display.
+
+```sh
+cargo test --locked --bin wadi policy_entries_on_redraw_and_navigation -- --nocapture
+```
+
+The test wraps native scrolling and increments counters inside Lua handlers.
+Each engine starts with one 800×600 output and two windows. Three ordered
+updates produce one proposal. The next 256 clean finishes compute frames
+from accepted slots. Both engines recorded zero updates and zero proposals
+during redraw, including no extra work for an identical output report.
+Alternating 64 left and right focus requests in separate batches produced
+64 updates and 64 proposals per engine. These are invocation counts.
+They do not establish latency, memory or power costs. Lua creates fresh
+snapshots proportional to inventory size on each relevant event.
+
+Run `cargo test --locked --bin wadi active::tests` for ordered event
+comparisons, malformed proposals and isolated faults. Each throwing,
+looping or memory-exhausting child has a five-second timeout. The private
+River suite also switches three clients to a tiny Lua policy, rejects a
+failed replacement, exercises the old binding and checks native recovery
+and navigation without losing a client.
+
 ## Scrolling contract
 
 R01 takes `ed82edb450c7d581bb0aeeec65f19e71db96b833` as the reference for

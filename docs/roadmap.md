@@ -69,9 +69,15 @@ R11 adds [atomic replacement](architecture.md#atomic-replacement).
 The private River suite exercises native reloads. Cross-policy activation
 was first exercised in the local host.
 
-R12 selects built-in Rust policies from Lua. The private River suite checks
-live switches, snap settings, invalid reloads and native recovery. Lua-authored
-policies remain future work.
+R12 selects built-in Rust policies from Lua. R13 adds a bounded Lua policy
+adapter over the semantic engine events and validated decisions. Focused tests
+compare event ordering with a Rust policy, preserve full-width IDs, reject
+invalid proposals, and run throwing, looping and memory-exhausting callbacks
+in timeout-controlled child processes. The private River suite checks live
+switches, Rust settings reload, rejection of a failing Lua candidate and
+native recovery with three clients. The [Lua adapter](configuration.md#lua-authored-policies)
+still needs a complete policy parity trial, runtime cost measurements and
+longer daily-use trials.
 
 ## Known issues and next trials
 

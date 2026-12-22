@@ -300,6 +300,114 @@ floating policy again.
 See the [example](../examples/floating-rust.lua) and
 [geometry and snapping rules](floating.md).
 
+### Lua-authored policies
+
+Load a trusted local file with `wadi.lua`. Relative paths start beside the
+init file. Use the returned options table exactly once with `wadi.use`.
+For a policy that declares a `step` setting and a `raise` command, the
+configuration would look like this.
+
+```lua
+local wadi = require("wadi")
+local wm = wadi.lua("policy.lua")
+wm.step = 16
+wadi.use(wm)
+wadi.bind("Super+Space", wadi.action("raise"))
+```
+
+The file returns a table with a `descriptor` table and three functions,
+`initialize`, `update` and `propose`. Keep private state in local variables
+captured by the functions. `--check-config` evaluates the top level and
+validates the descriptor, handlers, options and bindings without calling
+the handlers. There is one policy file load attempt per configuration.
+A descriptor for the settings above could look like this.
+
+```lua
+descriptor = {
+    id = "local_wm", version = 1, actions = {"raise"},
+    fields = {
+        {name="step", description="Move distance", kind="integer",
+         min=1, max=256, default=8},
+    },
+}
+```
+
+`actions` and `fields` are optional dense arrays. Use lowercase identifiers
+distinct from reserved names. Common directional focus is already available.
+Each field needs a name, description, kind and default. Use integer `min`
+and `max` for `integer`, a boolean for `boolean`, and a string from the
+`choices` array for `choice`. A `size` is a ratio or `{pixels=320}`.
+`ratios` is an increasing array of up to 64 ratios. Ratios range from
+0.001 to 1 and round to thousandths. A `group` has nested `fields` and
+uses their defaults instead of a group default. The same Rust validator
+checks defaults and overrides. `settings.border` comes from shared layout.
+
+#### Semantic callbacks
+
+All IDs are canonical unsigned decimal **strings**. Keep them as strings
+even when they look small. Lua numbers cannot represent every 64-bit ID.
+Each callback gets fresh snapshots. Mutating one cannot change host state.
+
+- `initialize(live, settings)` receives all current facts. `live.windows`
+  contains `id`, optional `parent`, `focusable` and `hints` with
+  `min_width`, `min_height`, `max_width` and `max_height`.
+  `live.outputs` contains `id`, full `area` and optional `usable` rectangles.
+- `update(view, event)` runs in delivery order. The view contains `live`,
+  `settings`, `dirty`, lifecycle-adjusted `previous` decisions and, for
+  window updates and closes, `old_window`. Return a boolean requesting
+  recalculation. Lifecycle changes other than window updates force it.
+  An optional second result gives the selected window ID for commands
+  in the same batch. Returning just `true` defers selection until proposal,
+  so a queued close cannot rely on a guessed selection.
+- `propose(view)` runs once for a dirty batch. Return a table containing
+  decisions. A clean batch reuses accepted targets. Redraws, animation
+  samples, ordinary pointer motion and identical reports need no policy call.
+
+| `event.kind` | Additional fields |
+|---|---|
+| `open`, `update` | `window` |
+| `connect`, `output` | `output` |
+| `close`, `disconnect`, `focus`, `end_drag` | `id` |
+| `navigate` | `direction` is `left`, `right`, `up` or `down` |
+| `command` | Declared action `name` |
+| `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags |
+| `drag` | `id` and cumulative logical deltas `dx`, `dy` |
+
+Accept a host-initiated grab with a third return value of `true` on
+`begin_drag`. For instance, `return false, event.sample.id, true` accepts
+without rearranging. Return `false` in that position to cancel, for
+example on output loss. Ending the drag or closing its window clears it.
+
+#### Decisions and failure
+
+`targets` is a dense array. Hide with `{id="1", hidden=true}` or place
+with `{id="1", output="2", x=0, y=0, width=400, height=300, border=2,
+floating=true}`. Positions are global logical coordinates. Sizes include
+borders. Geometry requires signed 32-bit integers with representable right
+and bottom edges and positive content size. Omitted `floating` is false.
+An omitted target retains its previous placement unless `hide_rest=true`.
+Cover every new window, including the initial inventory after replacement.
+
+Supply `active` and `focus` IDs explicitly or omit to clear. Optional
+`stack` lists every live window once, bottom first, including hidden ones.
+Omit it to preserve order. `raise_focus=true` raises the validated focus
+last. The engine validates the entire proposal before publication. Seat
+and lock rules still govern keyboard focus.
+
+The separate policy VM has no configuration, file, package, process or
+compositor APIs. The source must be regular UTF-8 text up to 1 MiB.
+Allow roughly one million Lua instructions at load and 100,000 per
+callback with a 16 MiB VM limit. Metadata strings allow 256 bytes, with
+up to 128 actions, 128 fields total, eight field levels and 64 choices per
+field. Target and stack arrays cannot exceed the live window count.
+
+Use trusted code only. Hooks cannot interrupt an expensive native library
+call or guarantee a wall-clock deadline. Each Lua reload trials a fresh VM
+even for a binding edit. Private state resets on success. A failed candidate
+keeps the old policy and bindings. A failed active callback or invalid
+decision triggers [native recovery](#native-recovery), removing direct Lua
+policy commands and restoring available scrolling defaults.
+
 ## Native recovery
 
 Press **Super+Ctrl+Shift+Escape** to reset window placement when the
