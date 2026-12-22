@@ -32,11 +32,10 @@ env -u WAYLAND_SOCKET WAYLAND_DISPLAY=/tmp/wadi-REPLACE/wayland-0 foot
 Close the client first. Close the host window or send it SIGINT or SIGTERM
 to end **only** the nested session. This disconnects any remaining nested
 clients and drops the temporary directory. SIGKILL bypasses cleanup.
-Use disposable clients. This is one scale-one output, shared memory and
+Use disposable clients. The default is one scale-one output, shared memory and
 [on-demand rendering](#frame-pacing). With no configuration both modes use
 native scrolling. See [dialogs and menus](#dialogs-and-menus) for xdg support.
-GPU client buffers
-and desktop protocols are outside this experiment.
+GPU client buffers remain outside this experiment.
 
 ## Dependency and protocol review
 
@@ -352,7 +351,7 @@ and types into the survivor. It also holds two successive toplevel sizes
 and acknowledges the newest one.
 
 River handles its own popup grabs and client fullscreen requests. These
-menu checks use the nested host only. This host has one seat and one
+menu checks use the nested host only. This host defaults to one seat and one
 scale-one output. It lacks touch grabs, modal dialog enforcement, client
 fullscreen and shell-owned popup parents. It clips away drawing outside
 popup window geometry, including shadows. The fixture covers explicit
@@ -423,3 +422,31 @@ creating a lock surface, checks black and then solid purple across the
 frame, attempts shortcuts and input, opens a dialog and panel, kills the
 private IPC worker, unlocks normally and checks input. A second locker
 exits abruptly. The display stays black even after the recovery chord.
+
+## Virtual outputs
+
+The ordinary host follows its single parent window. Only the fixture build
+accepts topology changes. Run `python3 -B scripts/nested.py --outputs` and
+repeat with `--mode embedded`. This also needs wayland-info.
+
+The test splits a private 1280 × 720 framebuffer. The left head starts at
+logical x = −640. The right advertises a rotated 720 × 640 mode at scale
+two. Its upright viewport is 640 × 720 pixels for 320 × 360 logical units.
+A click 20 pixels inside a client must arrive at (10, 10). Rotation changes
+the raw mode and transform together, keeping the upright viewport and
+registry name stable. Each new connection gets a fresh engine ID.
+
+Both modes passed with scrolling, Rust floating and Lua floating. The probe
+maps with no outputs, checks panel reservations and rotation, unplugs
+during a drag, counts surviving pixels on one head only, types into the
+survivor and reconnects after total output loss. IPC also loses the final
+head while its worker is paused. A locked hotplug shows black wherever
+the locker has supplied no cover. Destroying a lock role conservatively
+blanks all covers from that locker. A multi-surface locker still needs
+testing. The River suite separately exercises transfer, rotation, scale
+and zero outputs. River owns its own rendering and input mapping.
+
+These are synthetic integer scales and already oriented viewports.
+They do not test scanout rotation, monitor identity, fractional scaling,
+physical hotplug or a parent spanning monitors. No new workspace rules
+are involved.

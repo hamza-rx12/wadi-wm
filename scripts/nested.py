@@ -987,6 +987,110 @@ def locking(root, outer):
         print("PASS blank before locker, lock-only input, recovery isolation, unlock and fail-closed exit")
 
 
+def outputs(root, outer):
+    blue = bytes.fromhex("2266aa")
+    trace = root / "xdg"
+    for policy in ("scrolling", "floating-rust", "floating"):
+        flags = [] if policy == "scrolling" else ["--config", f"examples/{policy}.lua"]
+        with session(root, outer, *flags) as (host, inner), ExitStack() as stack:
+            packet(host, 1, 1)
+
+            def layout(n):
+                packet(host, 7, n)
+                until(lambda: status(root, host)[1:3] == (0, 0))
+
+            def registry():
+                return subprocess.check_output(["wayland-info", "-i", "wl_output"],
+                                               env=inner, timeout=3, text=True)
+
+            def locate(side):
+                data = screenshot(outer)
+                if blue not in data:
+                    return None
+                y, x = divmod(data.index(blue) // 3, 1280)
+                if (x >= 640) != side:
+                    return None
+                a = 0 if side else 640
+                assert all(blue not in data[(1280*i+a)*3:(1280*i+a+640)*3] for i in range(720))
+                return x, y, data.count(blue)
+
+            layout(3)
+            events = stack.enter_context(trace.open("wb"))
+            stack.enter_context(run(inner, "target/release/examples/test-xdg", "--menu", stdout=events))
+            until(lambda: "configured" in trace.read_text())
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            assert blue not in screenshot(outer)
+            layout(1)
+            info = registry()
+            assert info.count("interface: 'wl_output'") == 2
+            assert "x: -640, y: 0, scale: 1" in info and "scale: 2" in info
+            assert "output_transform: 90" in info and "width: 720 px, height: 640 px" in info
+            x, y, count = until(lambda: locate(False))
+            assert count == (316*196 if flags else 301*240), count
+            layout(4)
+            rotated = registry()
+            assert rotated.count("output_transform: normal") == 2
+            def globals_in(text):
+                return [line for line in text.splitlines() if "interface: 'wl_output'" in line]
+            assert globals_in(info) == globals_in(rotated)
+            with probe(root, inner, "panel") as (panel, request):
+                orange = bytes.fromhex("ca5e18")
+                until(lambda: screenshot(outer).count(orange) == 640*48)
+                request("resize")
+                until(lambda: screenshot(outer).count(orange) == 640*64)
+                panel.stdin.close()
+                assert panel.wait(timeout=3) == 0
+            until(lambda: orange not in screenshot(outer))
+            layout(1)
+            packet(host, 2, x+16, y+16)
+            packet(host, 0, 125, 1)
+            packet(host, 3, 0x110, 1)
+            packet(host, 2, x+24, y+24)
+            layout(2)
+            packet(host, 3, 0x110)
+            packet(host, 0, 125)
+            x, y, count = until(lambda: locate(True))
+            assert count == 4 * (316*196 if flags else 301*240), count
+            start = len(trace.read_text())
+            packet(host, 2, x+20, y+20)
+            packet(host, 3, 0x110, 1)
+            packet(host, 3, 0x110)
+            chord(host, 30)
+            until(lambda: "key 30 parent" in trace.read_text()[start:])
+            assert "enter parent 10 10" in trace.read_text()[start:], trace.read_text()
+            if not flags and outer.get("TEST_MODE") != "embedded":
+                pid, = workers(host)
+                fd = os.pidfd_open(pid)
+                try:
+                    signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                    until(lambda: Path(f"/proc/{pid}/stat").read_text().split()[2] == "T")
+                    chord(host, 125, 13)
+                    packet(host, 7, 3)
+                    until(lambda: blue not in screenshot(outer))
+                    assert status(root, host)[2] == 1
+                finally:
+                    signal.pidfd_send_signal(fd, signal.SIGCONT)
+                    os.close(fd)
+            layout(3)
+            layout(0)
+            until(lambda: locate(False))
+            with probe(root, inner, "lock") as (locker, request):
+                request("show")
+                purple = bytes.fromhex("8721ad")
+                until(lambda: screenshot(outer).count(purple) == 1280*720)
+                layout(1)
+                until(lambda: screenshot(outer).count(purple) == 640*720)
+                assert blue not in screenshot(outer)
+                layout(2)
+                until(lambda: screenshot(outer) == bytes(1280*720*3))
+                layout(0)
+                assert screenshot(outer) == bytes(1280*720*3)
+                locker.stdin.close()
+                assert locker.wait(timeout=3) == 0
+            until(lambda: locate(False))
+            print("PASS", policy, "mixed scale, rotation, drag unplug, zero outputs, reconnect and locked hotplug")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -997,6 +1101,7 @@ def main():
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
     parser.add_argument("--locking", action="store_true")
+    parser.add_argument("--outputs", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -1019,6 +1124,9 @@ def main():
                 return
             if args.locking:
                 locking(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.outputs:
+                outputs(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"

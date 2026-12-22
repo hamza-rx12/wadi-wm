@@ -1,4 +1,6 @@
-use super::{Host, Result};
+use super::{Host, Result, outputs::Projection};
+use wadi::desktop::OutputId;
+type Region = Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
     backend::{
         renderer::{
@@ -28,8 +30,10 @@ pub(super) struct Placement {
     pub anchor: (i32, i32),
     pub slot: Slot,
     pub origin: (i32, i32),
-    pub outer: Bounds,
-    pub content: Option<Bounds>,
+    pub head: OutputId,
+    pub outer: Region,
+    pixels: Bounds,
+    pub content: Option<Region>,
 }
 
 fn geometry(
@@ -46,17 +50,25 @@ fn geometry(
     .unwrap_or(bbox)
 }
 
-fn placement(slot: Slot, geometry: Rectangle<i32, smithay::utils::Logical>) -> Option<Placement> {
+fn placement(
+    head: OutputId,
+    projection: Projection,
+    slot: Slot,
+    geometry: Rectangle<i32, smithay::utils::Logical>,
+) -> Option<Placement> {
     let f = slot.frame(geometry.size.into())?;
-    let outer = Bounds::new(
+    let outer = Region::new(
         (f.x + f.clip.x, f.y + f.clip.y).into(),
         (f.clip.width, f.clip.height).into(),
     );
-    let content = outer.intersection(Bounds::new(
+    let outer = outer.intersection(projection.bounds())?;
+    let content = outer.intersection(Region::new(
         (f.x, f.y).into(),
         (f.content_width, f.content_height).into(),
     ));
     Some(Placement {
+        head,
+        pixels: projection.project(outer),
         color: [0; 3],
         popup: None,
         anchor: (f.x, f.y),
@@ -77,16 +89,16 @@ fn damage(old: &[Placement], new: &[Placement]) -> Option<Bounds> {
         .filter(|&i| old.get(i) != new.get(i))
         .flat_map(|i| [old.get(i), new.get(i)])
         .flatten()
-        .map(|p| p.outer)
+        .map(|p| p.pixels)
         .reduce(|a, b| a.merge(b))
 }
 
 impl super::popup::Popups {
     fn append_layers(
         &mut self,
-        output: &smithay::output::Output,
+        outputs: &super::outputs::Outputs,
         place: Placement,
-        full: Bounds,
+        projection: Projection,
         layers: &mut Vec<Placement>,
         changed: &mut Option<Bounds>,
     ) {
@@ -103,7 +115,7 @@ impl super::popup::Popups {
                 continue;
             };
             if popup.needs_configure() {
-                popup.configure(parent.anchor, full.size.into(), None);
+                popup.configure(parent.anchor, projection.bounds(), None);
             }
             if !popup.mapped() {
                 continue;
@@ -115,7 +127,7 @@ impl super::popup::Popups {
             let actual = geometry(root);
             let x = parent.anchor.0.saturating_add(rect.loc.x);
             let y = parent.anchor.1.saturating_add(rect.loc.y);
-            let Some(clip) = Bounds::new(
+            let Some(clip) = Region::new(
                 (x, y).into(),
                 (
                     rect.size.w.min(actual.size.w),
@@ -123,12 +135,13 @@ impl super::popup::Popups {
                 )
                     .into(),
             )
-            .intersection(full) else {
+            .intersection(projection.bounds()) else {
                 continue;
             };
-            output.enter(root);
+            outputs.membership(root, Some(place.head));
+            let pixels = projection.project(clip);
             if std::mem::take(&mut popup.damaged) {
-                *changed = Some(clip.merge(changed.unwrap_or(clip)));
+                *changed = Some(pixels.merge(changed.unwrap_or(pixels)));
             }
             layers.push(Placement {
                 popup: Some(popup.id),
@@ -138,6 +151,7 @@ impl super::popup::Popups {
                     y.saturating_sub(actual.loc.y),
                 ),
                 outer: clip,
+                pixels,
                 content: Some(clip),
                 ..place
             });
@@ -155,30 +169,38 @@ impl Host {
         let full = Bounds::from_size(size);
         if let Some(screen) = &mut self.screen {
             let (renderer, mut fb) = backend.bind()?;
-            let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = screen
-                .root()
-                .map(|root| {
-                    render_elements_from_surface_tree(
-                        renderer,
-                        root,
-                        (0, 0),
-                        1.,
-                        1.,
-                        Kind::Unspecified,
-                    )
-                })
-                .unwrap_or_default();
+            let mut covers = Vec::new();
+            for head in &self.outputs.heads {
+                if let Some(root) = screen.root(head.id) {
+                    let p = head.projection;
+                    let scale = f64::from(p.scale);
+                    let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                        render_elements_from_surface_tree(
+                            renderer,
+                            root,
+                            p.pixels.loc,
+                            scale,
+                            1.,
+                            Kind::Unspecified,
+                        );
+                    covers.push((p.pixels, scale, elements));
+                }
+            }
             let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
             frame.clear(Color32F::new(0., 0., 0., 1.), &[full])?;
-            draw_render_elements(&mut frame, 1., &elements, &[full])?;
+            for (clip, scale, elements) in covers {
+                draw_render_elements(&mut frame, scale, &elements, &[clip])?;
+            }
             let _sync = frame.finish()?;
             drop(fb);
             backend.submit(Some(&[full]))?;
             self.frames.submitted(full);
-            if let Some(root) = screen.root() {
-                send_frames_surface_tree(root, &self.output, start.elapsed(), None, |_, _| {
-                    Some(self.output.clone())
-                });
+            for head in &self.outputs.heads {
+                if let Some(root) = screen.root(head.id) {
+                    send_frames_surface_tree(root, &head.output, start.elapsed(), None, |_, _| {
+                        Some(head.output.clone())
+                    });
+                }
             }
             self.dirty = screen.submitted();
             #[cfg(feature = "nested-fixture")]
@@ -198,6 +220,10 @@ impl Host {
                 continue;
             };
             let root = view.top.wl_surface();
+            let Some(head) = view.head.and_then(|id| self.outputs.get(id)) else {
+                self.outputs.membership(root, None);
+                continue;
+            };
             let Some(mut place) = view.slot.and_then(|mut slot| {
                 if let Some(motion) = view.motion {
                     let (sample, active) = motion.sample(slot, now);
@@ -207,12 +233,12 @@ impl Host {
                     }
                     self.dirty |= active;
                 }
-                placement(slot, geometry(root))
+                placement(head.id, head.projection, slot, geometry(root))
             }) else {
-                self.output.leave(root);
+                self.outputs.membership(root, None);
                 continue;
             };
-            self.output.enter(root);
+            self.outputs.membership(root, Some(head.id));
             let focused = focus.as_ref() == Some(root)
                 || self
                     .popups
@@ -220,15 +246,20 @@ impl Host {
                     .is_some_and(|p| p.owner == *id && p.mapped());
             place.color = self.engine.colors[usize::from(focused)];
             if std::mem::take(&mut view.damaged) {
-                changed = Some(place.outer.merge(changed.unwrap_or(place.outer)));
+                changed = Some(place.pixels.merge(changed.unwrap_or(place.pixels)));
             }
             layers.push(place);
-            self.popups
-                .append_layers(&self.output, place, full, &mut layers, &mut changed);
+            self.popups.append_layers(
+                &self.outputs,
+                place,
+                head.projection,
+                &mut layers,
+                &mut changed,
+            );
         }
         for p in self.popups.items.iter().filter(|p| p.mapped()) {
             if !layers.iter().any(|l| l.popup == Some(p.id)) {
-                self.output.leave(p.surface.wl_surface());
+                self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
         if let Some(region) = damage(&self.presented, &layers) {
@@ -260,13 +291,19 @@ impl Host {
             let Some(root) = self.layer_surface(place) else {
                 continue;
             };
-            send_frames_surface_tree(root, &self.output, now, None, |_, _| {
-                Some(self.output.clone())
+            let Some(head) = self.outputs.get(place.head) else {
+                continue;
+            };
+            send_frames_surface_tree(root, &head.output, now, None, |_, _| {
+                Some(head.output.clone())
             });
         }
         for p in self.panels.items.iter().filter(|p| p.visible()) {
-            send_frames_surface_tree(p.surface.wl_surface(), &self.output, now, None, |_, _| {
-                Some(self.output.clone())
+            let Some(head) = self.outputs.get(p.head) else {
+                continue;
+            };
+            send_frames_surface_tree(p.surface.wl_surface(), &head.output, now, None, |_, _| {
+                Some(head.output.clone())
             });
         }
         self.refresh_pointer();
@@ -298,24 +335,38 @@ impl Host {
                 .iter()
                 .filter(|p| p.visible() && p.above() == above)
             {
-                if let Some(clip) = p.bounds.intersection(repaint) {
+                let Some(head) = self.outputs.get(p.head) else {
+                    continue;
+                };
+                let proj = head.projection;
+                let scale = f64::from(proj.scale);
+                if let Some(clip) = proj
+                    .project(p.bounds)
+                    .intersection(proj.pixels)
+                    .and_then(|r| r.intersection(repaint))
+                {
                     let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                         render_elements_from_surface_tree(
                             renderer,
                             p.surface.wl_surface(),
-                            p.bounds.loc,
-                            1.,
+                            proj.origin(p.bounds.loc.into()),
+                            scale,
                             1.,
                             Kind::Unspecified,
                         );
-                    draws.push((clip, None, Some((clip, elements))));
+                    draws.push((clip, None, Some((clip, scale, elements))));
                 }
             }
             if above {
                 break;
             }
             for place in layers {
-                let Some(outer) = place.outer.intersection(repaint) else {
+                let Some(head) = self.outputs.get(place.head) else {
+                    continue;
+                };
+                let proj = head.projection;
+                let scale = f64::from(proj.scale);
+                let Some(outer) = place.pixels.intersection(repaint) else {
                     continue;
                 };
                 let Some(root) = self.layer_surface(place) else {
@@ -323,18 +374,18 @@ impl Host {
                 };
                 let content = place
                     .content
-                    .and_then(|r| r.intersection(repaint))
+                    .and_then(|r| proj.project(r).intersection(repaint))
                     .map(|clip| {
                         let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                             render_elements_from_surface_tree(
                                 renderer,
                                 root,
-                                place.origin,
-                                1.,
+                                proj.origin(place.origin),
+                                scale,
                                 1.,
                                 Kind::Unspecified,
                             );
-                        (clip, elements)
+                        (clip, scale, elements)
                     });
                 draws.push((outer, place.popup.is_none().then_some(place.color), content));
             }
@@ -346,8 +397,8 @@ impl Host {
                 let [r, g, b] = color.map(|v| f32::from(v) / 255.);
                 frame.clear(Color32F::new(r, g, b, 1.), &[outer])?;
             }
-            if let Some((clip, elements)) = content {
-                draw_render_elements(&mut frame, 1., &elements, &[clip])?;
+            if let Some((clip, scale, elements)) = content {
+                draw_render_elements(&mut frame, scale, &elements, &[clip])?;
             }
         }
         let _sync = frame.finish()?;
@@ -361,6 +412,23 @@ impl Host {
 mod tests {
     use super::*;
     use wadi::layout::{Rect, WindowId};
+    fn placement(slot: Slot, geometry: Region) -> Option<Placement> {
+        super::placement(
+            OutputId(1),
+            Projection {
+                area: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 80,
+                },
+                pixels: Bounds::from_size((100, 80).into()),
+                scale: 1,
+            },
+            slot,
+            geometry,
+        )
+    }
 
     #[test]
     fn clips_large_buffers_and_centers_small_window_geometry() {
@@ -385,16 +453,16 @@ mod tests {
         .unwrap();
         let big = placement(slot, Rectangle::new((3, 4).into(), (200, 150).into())).unwrap();
         assert_eq!(big.origin, (-11, 3));
-        assert_eq!(big.outer, Bounds::new((0, 5).into(), (54, 54).into()));
+        assert_eq!(big.outer, Region::new((0, 5).into(), (54, 54).into()));
         assert_eq!(
             big.content,
-            Some(Bounds::new((0, 7).into(), (52, 50).into()))
+            Some(Region::new((0, 7).into(), (52, 50).into()))
         );
         let small = placement(slot, Rectangle::from_size((20, 10).into())).unwrap();
         assert_eq!(small.origin, (12, 27));
         assert_eq!(
             small.content,
-            Some(Bounds::new((12, 27).into(), (20, 10).into()))
+            Some(Region::new((12, 27).into(), (20, 10).into()))
         );
     }
 
@@ -428,13 +496,13 @@ mod tests {
         assert_eq!(damage(&[a, b], &[a, b]), None);
         assert_eq!(
             damage(&[a, b], &[moved, b]),
-            Some(a.outer.merge(moved.outer))
+            Some(a.pixels.merge(moved.pixels))
         );
-        assert_eq!(damage(&[a, b], &[b, a]), Some(a.outer.merge(b.outer)));
-        assert_eq!(damage(&[a, b], &[a]), Some(b.outer));
+        assert_eq!(damage(&[a, b], &[b, a]), Some(a.pixels.merge(b.pixels)));
+        assert_eq!(damage(&[a, b], &[a]), Some(b.pixels));
         assert_eq!(
             damage(&[a], &[Placement { color: [1; 3], ..a }]),
-            Some(a.outer)
+            Some(a.pixels)
         );
     }
 }

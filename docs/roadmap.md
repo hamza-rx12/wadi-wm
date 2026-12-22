@@ -67,6 +67,7 @@ S09 [private clipboard](nested.md#private-clipboard) passed two-terminal transfe
 S10 [layer panels](nested.md#layer-panels) passed reservation, focus and exit checks across three policies in both modes.
 
 S11 [session lock](nested.md#private-session-lock) passed private lock transitions and loss tests. Parent presentation timing remains a safety gap.
+S12 [virtual outputs](nested.md#virtual-outputs) passed mixed-scale, drag removal and locked hotplug checks in both modes. Physical output handling remains open.
 
 ## River milestone review
 

@@ -20,28 +20,38 @@ use smithay::{
         SessionLockManagerState, SessionLockState, SessionLocker,
     },
 };
+use wadi::desktop::OutputId;
 
 pub(super) struct Screen {
     owner: Lock,
     pending: Option<SessionLocker>,
     blank_submitted: bool,
-    surface: Option<LockSurface>,
+    surfaces: Vec<Cover>,
+}
+struct Cover {
+    head: OutputId,
+    surface: LockSurface,
     mapped: bool,
 }
-
 impl Screen {
-    pub fn root(&self) -> Option<&WlSurface> {
-        self.surface
-            .as_ref()
-            .filter(|s| s.alive() && self.mapped && self.owner.is_alive())
-            .map(|s| s.wl_surface())
+    pub fn root(&self, id: OutputId) -> Option<&WlSurface> {
+        self.surfaces
+            .iter()
+            .find(|c| c.head == id && c.mapped && c.surface.alive() && self.owner.is_alive())
+            .map(|c| c.surface.wl_surface())
     }
-    pub fn resize(&mut self, w: i32, h: i32) {
-        if let Some(s) = &self.surface
-            && s.alive()
+    pub fn remove(&mut self, id: OutputId) {
+        self.surfaces.retain(|c| c.head != id);
+    }
+    pub fn resize(&mut self, id: OutputId, w: i32, h: i32) {
+        if let Some(c) = self
+            .surfaces
+            .iter()
+            .find(|c| c.head == id && c.surface.alive())
         {
-            s.with_pending_state(|state| state.size = Some((w as u32, h as u32).into()));
-            s.send_configure();
+            c.surface
+                .with_pending_state(|state| state.size = Some((w as u32, h as u32).into()));
+            c.surface.send_configure();
         }
     }
     pub fn submitted(&mut self) -> bool {
@@ -66,12 +76,12 @@ impl Screen {
 impl Host {
     pub fn lock_commit(&mut self, root: &WlSurface, buffer: bool) -> bool {
         if let Some(screen) = &mut self.screen
-            && screen
-                .surface
-                .as_ref()
-                .is_some_and(|s| s.wl_surface() == root)
+            && let Some(c) = screen
+                .surfaces
+                .iter_mut()
+                .find(|c| c.surface.wl_surface() == root)
         {
-            screen.mapped = buffer;
+            c.mapped = buffer;
             self.dirty = true;
             self.sync_focus();
             return true;
@@ -82,7 +92,7 @@ impl Host {
         let root = self
             .screen
             .as_ref()
-            .and_then(Screen::root)
+            .and_then(|screen| self.outputs.heads.iter().find_map(|h| screen.root(h.id)))
             .filter(|_| self.active)
             .cloned();
         if self.keyboard.current_focus() != root {
@@ -104,8 +114,7 @@ impl SessionLockHandler for Host {
             owner: confirmation.ext_session_lock().clone(),
             pending: Some(confirmation),
             blank_submitted: false,
-            surface: None,
-            mapped: false,
+            surfaces: Vec::new(),
         });
         self.clipboard.focus(None, SERIAL_COUNTER.next_serial());
         let active = self.active;
@@ -126,14 +135,15 @@ impl SessionLockHandler for Host {
     }
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
         if let Some(screen) = &mut self.screen
-            && self.output.owns(&output)
-            && let Some(mode) = self.output.current_mode()
+            && let Some(head) = self.outputs.heads.iter().find(|h| h.output.owns(&output))
         {
-            surface.with_pending_state(|s| {
-                s.size = Some((mode.size.w as u32, mode.size.h as u32).into())
+            let a = head.projection.area;
+            surface.with_pending_state(|s| s.size = Some((a.width as u32, a.height as u32).into()));
+            screen.surfaces.push(Cover {
+                head: head.id,
+                surface,
+                mapped: false,
             });
-            screen.surface = Some(surface);
-            screen.mapped = false;
         }
     }
 }
@@ -165,8 +175,7 @@ impl Dispatch<Surface, ExtLockSurfaceUserData> for Host {
         if let Some(screen) = &mut host.screen
             && screen.owner.id().same_client_as(&surface.id())
         {
-            screen.surface = None;
-            screen.mapped = false;
+            screen.surfaces.clear();
             host.dirty = true;
             host.lock_focus();
         }

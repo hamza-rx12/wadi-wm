@@ -1,6 +1,8 @@
 //! Layer reservations use committed state. Empty initial commits configure
 //! a surface but do not reduce the usable area until a buffer arrives.
-use super::{Host, render::Bounds};
+use super::Host;
+use wadi::desktop::OutputId;
+type Bounds = smithay::utils::Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
     delegate_layer_shell,
     reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
@@ -15,6 +17,7 @@ use smithay::{
 use wadi::layout::Rect;
 
 pub(super) struct Panel {
+    pub head: OutputId,
     pub surface: LayerSurface,
     state: State,
     ready: bool,
@@ -64,7 +67,7 @@ fn axis(
     };
     (
         left.saturating_add(offset)
-            .clamp(-length, length.saturating_add(start)),
+            .clamp(start.saturating_sub(length), start.saturating_add(length)),
         size.min(length.max(1)),
     )
 }
@@ -110,12 +113,14 @@ impl Panels {
             .or_else(|| active().find(|p| Some(p.surface.wl_surface()) == self.selected.as_ref()))
             .map(|p| p.surface.wl_surface().clone())
     }
-    pub fn arrange(&mut self, area: Rect) -> Option<Rect> {
+    pub fn arrange(&mut self, head: OutputId, area: Rect) -> Option<Rect> {
         let mut usable = area;
         self.items.sort_by_key(|p| p.state.layer as u8);
         for exclusive in [true, false] {
             for p in self.items.iter_mut().rev().filter(|p| {
-                p.ready && matches!(p.state.exclusive_zone, Zone::Exclusive(_)) == exclusive
+                p.head == head
+                    && p.ready
+                    && matches!(p.state.exclusive_zone, Zone::Exclusive(_)) == exclusive
             }) {
                 let s = p.state;
                 let r = if s.exclusive_zone == Zone::DontCare {
@@ -158,9 +163,7 @@ impl Panels {
 
 impl Host {
     fn refresh_panels(&mut self) {
-        if let Some(mode) = self.output.current_mode() {
-            self.output_changed(mode.size, false);
-        }
+        self.report_outputs();
         self.frames.full = true;
         self.dirty = true;
         self.sync_focus();
@@ -179,9 +182,9 @@ impl Host {
         }
         panel.ready = buffer || !panel.mapped;
         if buffer {
-            self.output.enter(root);
+            self.outputs.membership(root, Some(panel.head));
         } else if panel.mapped {
-            self.output.leave(root);
+            self.outputs.membership(root, None);
             if self.panels.selected.as_ref() == Some(root) {
                 self.panels.selected = None;
             }
@@ -220,11 +223,17 @@ impl WlrLayerShellHandler for Host {
         _: Layer,
         _: String,
     ) {
-        if output.is_some_and(|o| !self.output.owns(&o)) {
+        let Some(head) = self
+            .outputs
+            .heads
+            .iter()
+            .find(|h| output.as_ref().is_none_or(|o| h.output.owns(o)))
+        else {
             surface.send_close();
             return;
-        }
+        };
         self.panels.items.push(Panel {
+            head: head.id,
             surface,
             state: State::default(),
             ready: false,
@@ -237,7 +246,7 @@ impl WlrLayerShellHandler for Host {
         if self.panels.selected.as_ref() == Some(surface.wl_surface()) {
             self.panels.selected = None;
         }
-        self.output.leave(surface.wl_surface());
+        self.outputs.membership(surface.wl_surface(), None);
         self.forget_popup_pointer(surface.wl_surface());
         self.refresh_panels();
     }

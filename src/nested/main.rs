@@ -27,6 +27,7 @@ mod keyboard;
 mod layer;
 mod lock;
 mod manager;
+mod outputs;
 mod pacing;
 mod pointer;
 mod popup;
@@ -47,13 +48,11 @@ use smithay::{
         SeatState,
         keyboard::{KeyboardHandle, Keycode},
     },
-    output::{Mode as OutputMode, Output, PhysicalProperties, Subpixel},
     reexports::{
         calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
         wayland_server::{Display, ListeningSocket},
         winit::window::Window,
     },
-    utils::{Physical, Size},
     wayland::{compositor::CompositorState, shell::xdg::XdgShellState, shm::ShmState},
 };
 use std::{
@@ -105,7 +104,7 @@ struct Host {
     worker_ready: bool,
     next_id: u64,
     clipboard: clipboard::Clipboard,
-    output: Output,
+    outputs: outputs::Outputs,
     mapped: std::collections::BTreeMap<wadi::layout::WindowId, manager::View>,
     dirty: bool,
     frames: pacing::Frames,
@@ -113,29 +112,6 @@ struct Host {
 }
 
 impl Host {
-    fn resize(&mut self, size: Size<i32, Physical>) {
-        if size.is_empty() {
-            return;
-        }
-        let mode = OutputMode { size, refresh: 0 };
-        let old = self.output.current_mode();
-        if old == Some(mode) {
-            return;
-        }
-        self.output
-            .change_current_state(Some(mode), None, None, None);
-        self.output.set_preferred(mode);
-        if let Some(old) = old {
-            self.output.delete_mode(old);
-        }
-        if let Some(screen) = &mut self.screen {
-            screen.resize(size.w, size.h);
-        }
-        self.end_drag();
-        self.frames.full = true;
-        self.output_changed(size, old.is_none());
-        self.dirty = true;
-    }
     fn event(&mut self, event: WinitEvent) {
         match event {
             WinitEvent::CloseRequested => self.stop = true,
@@ -181,16 +157,6 @@ fn main() -> Result<()> {
     let (mut backend, events) = winit::init_from_attributes::<GlesRenderer>(
         Window::default_attributes().with_title("Wadi nested"),
     )?;
-    let output = Output::new(
-        "nested".into(),
-        PhysicalProperties {
-            size: (0, 0).into(),
-            subpixel: Subpixel::Unknown,
-            make: "Wadi".into(),
-            model: "winit".into(),
-        },
-    );
-    output.create_global::<Host>(&handle);
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, "nested");
     let mut state = Host {
@@ -224,7 +190,7 @@ fn main() -> Result<()> {
         intercepted: Vec::new(),
         seats,
         clipboard: clipboard::Clipboard::new(&handle),
-        output,
+        outputs: outputs::Outputs::new(handle.clone()),
         mapped: Default::default(),
         dirty: true,
         frames: Default::default(),

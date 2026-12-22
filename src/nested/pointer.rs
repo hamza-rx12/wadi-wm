@@ -100,8 +100,17 @@ impl Host {
 
     fn hit(&self, at: Position) -> Option<Hit> {
         if let Some(screen) = &self.screen {
-            let (s, origin) =
-                under_from_surface_tree(screen.root()?, at, (0, 0), WindowSurfaceType::ALL)?;
+            let head = self
+                .outputs
+                .heads
+                .iter()
+                .find(|h| h.projection.bounds().to_f64().contains(at))?;
+            let (s, origin) = under_from_surface_tree(
+                screen.root(head.id)?,
+                at,
+                head.projection.bounds().loc,
+                WindowSurfaceType::ALL,
+            )?;
             return Some(Hit {
                 slot: None,
                 focus: Some((s, origin.to_f64())),
@@ -120,7 +129,11 @@ impl Host {
             .filter(|p| p.visible() && p.above() == above)
         {
             let root = p.surface.wl_surface();
-            if p.bounds.to_f64().to_logical(1.).contains(at)
+            if p.bounds.to_f64().contains(at)
+                && self
+                    .outputs
+                    .get(p.head)
+                    .is_some_and(|head| head.projection.bounds().to_f64().contains(at))
                 && self.popups.allows(root)
                 && let Some((surface, origin)) = under_from_surface_tree(
                     root,
@@ -139,7 +152,7 @@ impl Host {
     }
     fn window_hit(&self, at: Position) -> Option<Hit> {
         for place in self.presented.iter().rev() {
-            if !place.outer.to_f64().to_logical(1.).contains(at) {
+            if !place.outer.to_f64().contains(at) {
                 continue;
             }
             let Some(view) = self.mapped.get(&place.slot.id) else {
@@ -154,10 +167,7 @@ impl Host {
             if !self.popups.allows(root) {
                 return None;
             }
-            let focus = if place
-                .content
-                .is_some_and(|clip| clip.to_f64().to_logical(1.).contains(at))
-            {
+            let focus = if place.content.is_some_and(|clip| clip.to_f64().contains(at)) {
                 let Some((surface, origin)) =
                     under_from_surface_tree(root, at, place.origin, WindowSurfaceType::ALL)
                 else {
@@ -176,6 +186,15 @@ impl Host {
     }
 
     pub(super) fn motion(&mut self, at: Position, time: u32) {
+        let Some(at) = self
+            .outputs
+            .heads
+            .iter()
+            .find_map(|h| h.projection.logical(at))
+        else {
+            self.cancel_pointer();
+            return;
+        };
         if self.pointer.position == Some(at) {
             return;
         }

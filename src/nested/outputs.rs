@@ -1,0 +1,286 @@
+//! Virtual heads share one oriented parent framebuffer. Output transforms
+//! describe the raw mode, while viewport coordinates are already upright.
+use super::{Host, render::Bounds, wm::Input};
+use smithay::{
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    reexports::wayland_server::{
+        DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
+    },
+    utils::{Logical, Physical, Point, Size, Transform},
+};
+use wadi::{
+    desktop::OutputId,
+    layout::Rect,
+    wm::{Change, Output as Facts},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Projection {
+    pub area: Rect,
+    pub pixels: Bounds,
+    pub scale: i32,
+}
+impl Projection {
+    pub fn origin(self, (x, y): (i32, i32)) -> (i32, i32) {
+        (
+            self.pixels.loc.x + (x - self.area.x) * self.scale,
+            self.pixels.loc.y + (y - self.area.y) * self.scale,
+        )
+    }
+    pub fn project(self, r: smithay::utils::Rectangle<i32, Logical>) -> Bounds {
+        Bounds::new(
+            self.origin(r.loc.into()).into(),
+            r.size.to_physical(self.scale),
+        )
+    }
+    pub fn logical(self, p: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+        if !self.pixels.to_f64().to_logical(1.).contains(p) {
+            return None;
+        }
+        Some(
+            (
+                f64::from(self.area.x)
+                    + (p.x - f64::from(self.pixels.loc.x)) / f64::from(self.scale),
+                f64::from(self.area.y)
+                    + (p.y - f64::from(self.pixels.loc.y)) / f64::from(self.scale),
+            )
+                .into(),
+        )
+    }
+    pub fn bounds(self) -> smithay::utils::Rectangle<i32, Logical> {
+        smithay::utils::Rectangle::new(
+            (self.area.x, self.area.y).into(),
+            (self.area.width, self.area.height).into(),
+        )
+    }
+}
+
+pub(super) struct Head {
+    pub id: OutputId,
+    pub output: Output,
+    pub projection: Projection,
+    global: GlobalId,
+    port: u8,
+}
+pub(super) struct Outputs {
+    pub heads: Vec<Head>,
+    display: DisplayHandle,
+    next: u64,
+    pub layout: u16,
+    pub size: Size<i32, Physical>,
+}
+impl Outputs {
+    pub fn new(display: DisplayHandle) -> Self {
+        Self {
+            heads: Vec::new(),
+            display,
+            next: 0,
+            layout: 0,
+            size: Default::default(),
+        }
+    }
+    pub fn get(&self, id: OutputId) -> Option<&Head> {
+        self.heads.iter().find(|h| h.id == id)
+    }
+    pub fn membership(&self, root: &WlSurface, id: Option<OutputId>) {
+        for head in &self.heads {
+            if Some(head.id) == id {
+                head.output.enter(root);
+            } else {
+                head.output.leave(root);
+            }
+        }
+    }
+}
+fn layout(size: Size<i32, Physical>, preset: u16) -> Vec<(u8, Projection, Transform)> {
+    let (w, h) = (size.w, size.h);
+    let single = Projection {
+        area: Rect {
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+        },
+        pixels: Bounds::from_size(size),
+        scale: 1,
+    };
+    if preset == 0 || w < 4 || h < 2 {
+        return vec![(0, single, Transform::Normal)];
+    }
+    let mut heads = Vec::new();
+    if preset == 1 || preset == 4 {
+        heads.push((
+            0,
+            Projection {
+                area: Rect {
+                    x: -w / 2,
+                    width: w / 2,
+                    ..single.area
+                },
+                pixels: Bounds::from_size((w / 2, h).into()),
+                scale: 1,
+            },
+            Transform::Normal,
+        ));
+    }
+    if preset != 3 {
+        heads.push((
+            1,
+            Projection {
+                area: Rect {
+                    x: 0,
+                    y: 0,
+                    width: w / 4,
+                    height: h / 2,
+                },
+                pixels: Bounds::new((w / 2, 0).into(), (w / 4 * 2, h / 2 * 2).into()),
+                scale: 2,
+            },
+            if preset == 4 {
+                Transform::Normal
+            } else {
+                Transform::_90
+            },
+        ));
+    }
+    heads
+}
+
+impl Host {
+    pub fn resize(&mut self, size: Size<i32, Physical>) {
+        self.topology(size, self.outputs.layout);
+    }
+    pub fn topology(&mut self, size: Size<i32, Physical>, preset: u16) {
+        if size.is_empty() || (size == self.outputs.size && self.outputs.layout == preset) {
+            return;
+        }
+        self.cancel_pointer();
+        self.presented.clear();
+        self.outputs.size = size;
+        self.outputs.layout = preset;
+        let layout = layout(size, preset);
+        for i in (0..self.outputs.heads.len()).rev() {
+            if layout
+                .iter()
+                .any(|(port, _, _)| *port == self.outputs.heads[i].port)
+            {
+                continue;
+            }
+            let old = self.outputs.heads.remove(i);
+            for view in self.mapped.values_mut() {
+                old.output.leave(view.top.wl_surface());
+                if view.head == Some(old.id) {
+                    view.head = None;
+                    view.slot = None;
+                    view.motion = None;
+                }
+            }
+            for popup in &self.popups.items {
+                old.output.leave(popup.surface.wl_surface());
+            }
+            self.panels.items.retain(|p| {
+                if p.head != old.id {
+                    return true;
+                }
+                old.output.leave(p.surface.wl_surface());
+                p.surface.send_close();
+                false
+            });
+            if let Some(screen) = &mut self.screen {
+                screen.remove(old.id);
+            }
+            self.outputs.display.remove_global::<Host>(old.global);
+            self.dispatch(Input::Change(Change::Disconnect(old.id)));
+        }
+        for (port, projection, transform) in layout {
+            let head = if let Some(i) = self.outputs.heads.iter().position(|h| h.port == port) {
+                &mut self.outputs.heads[i]
+            } else {
+                self.outputs.next += 1;
+                let output = Output::new(
+                    format!("nested-{port}"),
+                    PhysicalProperties {
+                        size: (0, 0).into(),
+                        subpixel: Subpixel::Unknown,
+                        make: "Wadi".into(),
+                        model: "winit".into(),
+                    },
+                );
+                let global = output.create_global::<Host>(&self.outputs.display);
+                let index = self.outputs.heads.len();
+                self.outputs.heads.push(Head {
+                    id: OutputId(self.outputs.next),
+                    output,
+                    projection,
+                    global,
+                    port,
+                });
+                &mut self.outputs.heads[index]
+            };
+            head.projection = projection;
+            let area = projection.area;
+            let mode = Mode {
+                size: transform.transform_size(projection.pixels.size),
+                refresh: 0,
+            };
+            let old = head.output.current_mode();
+            head.output.change_current_state(
+                Some(mode),
+                Some(transform),
+                Some(Scale::Integer(projection.scale)),
+                Some((area.x, area.y).into()),
+            );
+            head.output.set_preferred(mode);
+            if let Some(old) = old.filter(|m| *m != mode) {
+                head.output.delete_mode(old);
+            }
+            if let Some(screen) = &mut self.screen {
+                screen.resize(head.id, area.width, area.height);
+            }
+        }
+        self.report_outputs();
+        self.sync_focus();
+        self.frames.full = true;
+        self.dirty = true;
+    }
+    pub fn report_outputs(&mut self) {
+        for i in 0..self.outputs.heads.len() {
+            let head = &self.outputs.heads[i];
+            let id = head.id;
+            let area = head.projection.area;
+            let facts = Facts {
+                id,
+                area,
+                usable: self.panels.arrange(id, area),
+            };
+            let change = match self.engine.live().output(id) {
+                Some(old) if *old == facts => continue,
+                Some(_) => Change::Output(facts),
+                None => Change::Connect(facts),
+            };
+            self.dispatch(Input::Change(change));
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn oriented_pixel_roundtrip() {
+        for width in 1277..1284 {
+            for (_, p, t) in layout((width, 720).into(), 1) {
+                let a = p.area;
+                let point = (a.x + a.width - 1, a.y + a.height - 1);
+                let (x, y) = p.origin(point);
+                assert_eq!(
+                    p.logical((x as f64, y as f64).into()),
+                    Some((point.0 as f64, point.1 as f64).into())
+                );
+                assert_eq!(p.project(p.bounds()), p.pixels);
+                if t == Transform::_90 {
+                    assert_eq!(t.transform_size(p.pixels.size).w, 720);
+                }
+            }
+        }
+    }
+}

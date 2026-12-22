@@ -42,8 +42,14 @@ impl Popup {
         })
     }
 
-    pub fn configure(&self, parent: (i32, i32), size: (i32, i32), token: Option<u32>) {
-        let target = Rectangle::new((-parent.0, -parent.1).into(), size.into());
+    pub fn configure(
+        &self,
+        parent: (i32, i32),
+        mut target: Rectangle<i32, Logical>,
+        token: Option<u32>,
+    ) {
+        target.loc.x -= parent.0;
+        target.loc.y -= parent.1;
         let geometry = self.positioner.get_unconstrained_geometry(target);
         self.surface.with_pending_state(|state| {
             state.positioner = self.positioner;
@@ -164,8 +170,10 @@ impl Host {
             .presented
             .iter()
             .find(|p| p.slot.id == popup.owner && p.popup == popup.parent);
-        if let (Some(parent), Some(mode)) = (parent, self.output.current_mode()) {
-            popup.configure(parent.anchor, mode.size.into(), token);
+        if let Some(parent) = parent
+            && let Some(head) = self.outputs.get(parent.head)
+        {
+            popup.configure(parent.anchor, head.projection.bounds(), token);
         } else if token.is_some() {
             self.remove_popup(index, true);
             self.sync_focus();
@@ -234,7 +242,7 @@ impl Host {
                 self.popups.press = None;
             }
             self.forget_popup_pointer(p.surface.wl_surface());
-            self.output.leave(p.surface.wl_surface());
+            self.outputs.membership(p.surface.wl_surface(), None);
             if (notify || i != index) && p.surface.alive() {
                 p.surface.send_popup_done();
             }

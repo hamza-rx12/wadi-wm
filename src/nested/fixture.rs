@@ -82,6 +82,7 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                         c.wakes, c.deadlines, c.redraws, c.submissions, c.dispatches
                     );
                 }
+                7 if x <= 4 => host.topology(host.outputs.size, x),
                 _ => return Err(io::Error::other("invalid input record")),
             }
             Ok(PostAction::Continue)

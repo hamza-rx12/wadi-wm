@@ -4,7 +4,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Physical, SERIAL_COUNTER, Size},
+    utils::SERIAL_COUNTER,
     wayland::{
         compositor::with_states,
         shell::xdg::{SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
@@ -12,12 +12,13 @@ use smithay::{
 };
 use wadi::{
     desktop::OutputId,
-    layout::{Rect, SizeHints, Slot, WindowId},
-    wm::{Change, Output, Target, Window},
+    layout::{SizeHints, Slot, WindowId},
+    wm::{Change, Target, Window},
 };
 
 pub(super) struct View {
     pub top: ToplevelSurface,
+    pub head: Option<OutputId>,
     pub slot: Option<Slot>,
     pub motion: Option<wadi::layout::motion::Motion>,
     pub presented_index: Option<usize>,
@@ -25,27 +26,6 @@ pub(super) struct View {
 }
 
 impl Host {
-    pub(super) fn output_changed(&mut self, size: Size<i32, Physical>, first: bool) {
-        let area = Rect {
-            x: 0,
-            y: 0,
-            width: size.w,
-            height: size.h,
-        };
-        let output = Output {
-            id: OutputId(1),
-            area,
-            usable: self.panels.arrange(area),
-        };
-        if self.engine.live().output(output.id) == Some(&output) {
-            return;
-        }
-        self.dispatch(Event::Change(if first {
-            Change::Connect(output)
-        } else {
-            Change::Output(output)
-        }));
-    }
     pub(super) fn id(&self, root: &WlSurface) -> Option<WindowId> {
         self.mapped
             .iter()
@@ -100,6 +80,7 @@ impl Host {
                 id,
                 View {
                     top,
+                    head: None,
                     slot: None,
                     motion: None,
                     presented_index: None,
@@ -138,7 +119,7 @@ impl Host {
         self.dismiss_owner(id);
         self.mapped.remove(&id);
         self.forget_pointer(id);
-        self.output.leave(root);
+        self.outputs.membership(root, None);
         self.dispatch(Event::Change(Change::Close(id)));
         if self.engine.busy() {
             self.sync_focus();
@@ -174,10 +155,13 @@ impl Host {
         order_transients(&mut self.stack, self.engine.live());
         let now = std::time::Instant::now();
         for (&id, view) in &mut self.mapped {
-            let slot = match decisions.target(id) {
-                Some(Target::Placed(_, s)) => Some(s),
-                _ => None,
+            let (head, slot) = match decisions.target(id) {
+                Some(Target::Placed(output, s)) if self.outputs.get(output).is_some() => {
+                    (Some(output), Some(s))
+                }
+                _ => (None, None),
             };
+            view.head = head;
             let animate = self.engine.animation.enabled && !self.pointer.dragging(id);
             if !animate {
                 view.motion = None;
