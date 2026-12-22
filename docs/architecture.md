@@ -20,6 +20,7 @@ Try `cargo test --doc` to step through a three-column layout.
 | [src/wm.rs](../src/wm.rs) and [engine.rs](../src/wm/engine.rs) | Maintain the logical inventory, dispatch events and validate one decision batch |
 | [src/desktop.rs](../src/desktop.rs) and [space.rs](../src/desktop/space.rs) | Own output-local workspaces, floating windows and focus policy |
 | [src/desktop/output.rs](../src/desktop/output.rs) | Choose a neighboring screen from current logical rectangles and transfer focus, a window or a workspace |
+| [src/active.rs](../src/active.rs) | Route semantic input to one scrolling, Rust floating or Lua policy and coordinate replacement |
 | [src/main.rs](../src/main.rs) | Parse CLI options and report failures |
 | [src/input.rs](../src/input.rs) | Define typed actions, XKB key descriptions and default shortcuts |
 | [src/config](../src/config/) | Load files, run Lua, validate settings, compile rules and dispatch observers |
@@ -39,7 +40,7 @@ contains the private compositor harness and dev-only Wayland clients.
 | Question | Source of truth |
 |---|---|
 | Which objects and client sizes has River announced? | `State.windows`, `outputs` and `seats` hold proxies and observations. A window's `actual` comes from the dimensions event. The engine inventory stores content bounds and live logical IDs. |
-| Where should the window belong? | The engine's single scrolling `Desktop` groups each ID in exactly one workspace and layer. It keeps a selection even with no attached output. |
+| Where should the window belong? | The active policy owns grouping. Scrolling uses one `Desktop` with workspaces and layers. The floating examples use an ordered set of windows without workspaces. |
 | Which window can receive keys? | Each seat remembers its focus request. Layer focus and session lock can interrupt it. Seats currently share the desktop selection. |
 | Which size and position does the layout want? | The engine accepts one target per ID. A window caches its placed `slot` for presentation. Explicit hiding clears it. |
 | What should be visible now? | `Motion` samples the target at render time. `Slot::frame` reconciles that sample with actual client content and the output. |
@@ -286,7 +287,9 @@ help Wadi recover from accidental loops and excessive allocation. Native
 library calls can still block the event loop.
 
 The adapter converts each engine event and view into fresh Lua tables. IDs are
-canonical decimal strings to avoid Lua number precision loss. Results must
+canonical decimal strings to avoid Lua number precision loss. Wadi formats
+each ID into at most 20 stack bytes before Lua interns it. Fresh snapshots
+still incur [measurable allocation and conversion costs](performance.md#steady-allocation-estimates). Results must
 have the expected fields, dense bounded arrays and integer geometry. The
 existing engine validates live IDs, uniqueness, focus, output geometry and
 stacking before swapping accepted decisions. `update` can request a proposal

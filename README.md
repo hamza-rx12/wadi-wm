@@ -41,6 +41,11 @@ For centered columns and vertical navigation with Super+Ctrl+arrows, try
 the [alternate configuration](examples/arrows.lua). It uses Super+R and
 Super+Shift+R to cycle column widths and Super+Ctrl+R to reload.
 
+Scrolling remains the default and recovery policy. The [local floating
+examples](docs/floating.md) use the same settings in Rust and Lua.
+See the [River review](docs/roadmap.md#river-milestone-review) and
+[measured costs](docs/performance.md#r17-river-evaluation) before trying them.
+
 ## Try it
 
 With River, Python 3, Foot, wtype and grim, run

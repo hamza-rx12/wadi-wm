@@ -24,74 +24,39 @@ without restarting the desktop.
 | 11. Scripting | Compile rules, load modules, isolate observer errors and replace bindings atomically | [Lua scenarios](testing.md) including stale IDs and a protocol trace of a callback-only reload |
 | 12. Readiness | Validate recovery, resource use and latency under sustained use | [First measurements](performance.md) and [stress results](testing.md) available. Hardware and longer trials remain open. |
 
-## Separating policy from the host
+## River milestone review
 
-R01 records the [scrolling contract](testing.md#scrolling-contract) on River.
-R02 adds a [display-free replay](testing.md#scrolling-replay) and a
-[native cost baseline](performance.md#r02-native-baseline) for navigation
-and arrangement. The replay checks target and clip geometry. River node
-order and physical display timing remain outside that test.
-[Interchangeable policies and a later Smithay host](decisions/0004-scrolling-contract.md)
-remain planned.
+**Ready for owner review as a River candidate.** Keep scrolling as the
+default and recovery policy. The interchangeable policies passed the
+private River 0.5.2 suite. Hardware, sustained workloads and power remain
+unverified. See the [boundary decision](decisions/0004-scrolling-contract.md).
 
-R03 adds [atomic decision validation](architecture.md#live-facts-and-decisions).
-Pure tests cover rejected batches and 5,000 lifecycle steps including
-retirement with zero outputs.
+| Milestone | Evidence |
+|---|---|
+| R01 · Scrolling contract | [River interactions](testing.md#scrolling-contract) map to repeatable scenarios. |
+| R02 · Baseline | [Replay](testing.md#scrolling-replay) and [native benchmark](performance.md#r02-native-baseline) fix inputs, clips and expected geometry. |
+| R03 · Decisions | [Validation tests](../tests/decisions.rs) cover atomic rejection and 5,000 lifecycle steps including zero outputs. |
+| R04 · Scrolling actions | [Desktop tests](../tests/desktop.rs) cover ordered edits, sizing, transfers and stale drags. |
+| R05 · Rust engine | [Replay](../tests/scrolling_replay.rs) checks accepted stack, focus, targets and frames. |
+| R06 · River input | [Private suite](testing.md#private-integration-session) checks focus requests, output changes and lock interruption. |
+| R07 · Presentation | [Scene](../src/river/scene.rs) applies validated stacking and visibility. Pixel checks exercise clipping and overlap. |
+| R08 · Descriptors | [Catalog tests](../tests/descriptors.rs) validate schemas and typed commands independently of construction. |
+| R09 · Rust floating | The [public Rust example](../examples/floating_rust/mod.rs) passes the three-window fixture and snapping boundaries. |
+| R10 · Recovery | [Quarantine replay](../tests/recovery.rs) retains late arrivals and retires closed clients. The private suite checks the recovery chord and lock suppression. |
+| R11 · Replacement | [Atomic trials](../tests/replacement.rs) keep accepted state and bindings on failure. |
+| R12 · Lua selection | [CLI matrix](../tests/cli.rs) checks both floating IDs, computed options, unsupported actions and forged selections. |
+| R13 · Lua policy | [Adapter tests](../src/active/tests.rs) preserve full-width IDs and contain invalid decisions, loops and memory faults in timed tests. |
+| R14 · Parity | [Paired replay](testing.md#floating-parity-and-reload) compares both implementations. Settings preserve positions. Replacing source resets private history. |
+| R15 · Editor support | [LuaLS 3.19.1](testing.md#luals-settings) completed both factories and diagnosed unknown fields. Refresh explicitly after schema edits. |
+| R16 · Real clients | [Screenshots and input records](testing.md#live-floating-clients) show both survivors reachable after unplug, recovery and handoff. |
+| R17 · Costs | [Measurements](performance.md#r17-river-evaluation) show no recurring native allocations in the tested sweeps. Validation overhead, Lua allocations and higher Wadi process memory remain open. |
 
-R04 moves [scrolling commands and drag geometry](architecture.md#scrolling-commands)
-into the display-independent desktop. Ordered edits and stale drags have
-direct regression coverage.
-
-R05 drives the replay through the [Rust engine](architecture.md#dispatching-a-policy-batch).
-It checks the accepted stack as well as focus and geometry.
-
-R06 feeds River lifecycle and actions into one engine. The private suite
-checks exact focus request counts, lock interruption, output loss and
-client survival.
-
-R07 [presents accepted targets and stacking](architecture.md#presenting-decisions).
-Tests cover overlapping placements, explicit hiding, clipped clients and
-policy-free redraws. [Measured engine overhead](performance.md#r07-engine-comparison)
-remains relevant for large layouts. Physical latency and power remain open.
-
-R08 adds [local policy definitions](architecture.md#local-policy-definitions).
-The loader uses scrolling metadata and keeps existing Lua names.
-
-R09 registers [floating_rust](floating.md) in a local development example.
-The public API replay checks geometry, stacking, snapping and output loss.
-
-R10 adds [native recovery](configuration.md#native-recovery). Fault
-injection covers invalid batches and late lifecycle changes. Headless
-River checks client survival, the reserved chord and lock suppression.
-
-R11 adds [atomic replacement](architecture.md#atomic-replacement).
-The private River suite exercises native reloads. Cross-policy activation
-was first exercised in the local host.
-
-R12 selects built-in Rust policies from Lua. R13 adds a bounded Lua policy
-adapter over the semantic engine events and validated decisions. Focused tests
-compare event ordering with a Rust policy, preserve full-width IDs, reject
-invalid proposals, and run throwing, looping and memory-exhausting callbacks
-in timeout-controlled child processes. The private River suite checks live
-switches, Rust settings reload, rejection of a failing Lua candidate and
-native recovery with three clients.
-
-R14 adds an independent [Lua floating policy](floating.md) alongside
-the Rust example. Both pass the shared decision replay and configuration
-matrix. [Private River checks](testing.md#floating-parity-and-reload)
-cover settings, local module replacement and rollback with three clients.
-Changing policy code resets private history.
-
-R15 generates [LuaLS settings](configuration.md#neovim-completion-with-luals)
-offline from the validated policy descriptors. The [LuaLS 3.19.1 check](testing.md#luals-settings)
-confirms completion and unknown-field diagnostics on both floating factories.
-Refresh definitions explicitly after schema edits.
-
-R16 checks [both floating profiles](testing.md#live-floating-clients) on
-private River with screenshot samples and per-client input records.
-Two survivors remained reachable across unplug, recovery and handoff.
-Fault ordering during recovery is covered in replay. Runtime costs and
-physical daily-use trials remain open.
+Use the [disposable trial](floating.md#configure-the-example) or the private
+suite before any personal session. Super+Ctrl+Shift+Escape rebuilds
+scrolling when Wadi is responsive and unlocked. This can discard private
+placement history. Super+Shift+Escape releases management and leaves River
+running. Avoid handoff under lock. Review the [recovery limits](configuration.md#native-recovery)
+before testing failures.
 
 ## Known issues and next trials
 

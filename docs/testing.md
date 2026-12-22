@@ -5,6 +5,15 @@ includes reproducible generated operation sequences. Its seed and failing
 step can be used to shrink a failure. It covers 32 seeds of 1000 transitions,
 changing dimensions and settings between steps.
 
+## Production dispatch replay
+
+`cargo test --release --locked --bin wadi dispatch_contract -- --nocapture`
+checks queued navigation through River's action handler and all three
+policies without a Wayland connection. It verifies geometry and focus
+after each move, then reuses the targets for 256 redraws. The longer
+`dispatch_benchmark` is ignored in routine tests and run explicitly in
+the [release measurement procedure](performance.md#dispatch-through-the-river-adapter).
+
 ## Lua policy boundary
 
 Run the following replay without a display.
