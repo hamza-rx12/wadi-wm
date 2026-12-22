@@ -29,10 +29,12 @@ jobs:
       - run: target/release/wadi --check-config examples/arrows.lua
       - run: cargo build --release --examples --locked
       - run: python3 -m compileall -q scripts
+      - name: Build headless River image
+        timeout-minutes: 8
+        run: docker build --progress=plain --tag wadi-headless:check - < .github/river.Containerfile
       - name: Exercise Wadi on headless River
         timeout-minutes: 8
         run: |
-          docker build --tag wadi-headless:check - < .github/river.Containerfile
           docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
             --read-only --tmpfs /tmp:rw,nosuid,nodev \
             -v "$PWD/scripts:/wadi/scripts:ro" \

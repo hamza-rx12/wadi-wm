@@ -108,11 +108,14 @@ release binaries. The [container](../.github/river.Containerfile) supplies
 River, Foot, a font, XKB data and test tools from Fedora 45. This adds a
 package download to CI. The Fedora base is pinned by digest. Fedora and
 updates packages can change, so check the versions in the build log when
-investigating a failure.
+investigating a failure. The image build and the test have separate
+eight-minute limits so a download stall is distinguishable from a stalled
+private session.
 
 To reproduce this environment, build the release binary and examples,
-then run the two Docker commands in **Exercise Wadi on headless River**
-from the repository root. Only the image build needs network access.
+then run the Docker commands from **Build headless River image** and
+**Exercise Wadi on headless River** in the repository root. Only the
+image build needs network access.
 The test process runs as an unprivileged user with read-only mounts of
 the scripts, examples and release directory. Its display sockets and
 configurations live under a temporary `/tmp`. No host display is mounted.
