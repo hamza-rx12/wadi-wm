@@ -236,6 +236,11 @@ impl<P: Policy> Engine<P> {
             dirty: self.dirty,
             old_window,
         };
+        #[cfg(feature = "nested-fixture")]
+        super::CALLS.with(|c| {
+            let (u, p) = c.get();
+            c.set((u + 1, p));
+        });
         match self.policy.update(view, event) {
             Ok(changed) => {
                 self.dirty |= changed || lifecycle;
@@ -266,6 +271,11 @@ impl<P: Policy> Engine<P> {
             dirty: self.dirty,
             old_window: None,
         };
+        #[cfg(feature = "nested-fixture")]
+        super::CALLS.with(|c| {
+            let (u, p) = c.get();
+            c.set((u, p + 1));
+        });
         self.policy.propose(view, out).map_err(Error::Policy)?;
         if let Some(e) = out.invalid.take() {
             return Err(Error::Invalid(e));

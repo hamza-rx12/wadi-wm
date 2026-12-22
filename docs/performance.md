@@ -609,3 +609,52 @@ frames. There were no observed Wadi exits or failed test assertions. This
 checks short-run resource behavior under client and configuration churn.
 It leaves ordinary application shutdown, physical presentation and memory
 retention over a full workday open for longer trials.
+
+## Nested frame pacing
+
+Run from the repository root with the [private fixture tools](nested.md).
+The counters compile only with the fixture feature. Restore the ordinary
+binary after testing.
+
+```sh
+cargo build --release --locked --examples
+cargo build --release --locked --features nested-fixture --bin wadi-nested
+python3 -B scripts/nested.py --pacing
+python3 -B scripts/nested.py --pacing --mode embedded
+cargo build --release --locked --features nested --bin wadi-nested
+```
+
+One sequential run on an AMD Ryzen AI 9 HX 370, Linux 7.3.6-17-omarchy,
+Rust 1.97.1, Sway 1.12 headless pixman at 1280 × 720 and software EGL.
+The Lua floating policy managed a static shared-memory client. The client
+requested a callback per repaint. The fixture waited for each callback,
+then checked the clipped 316 × 196 purple region. A 400 ms linear move
+advanced 32 pixels. A reverse move was interrupted after about 140 ms
+and returned to the previous endpoint. Resize used native scrolling and
+Super+Equal with three Foot clients in a fresh session.
+
+| Mode and phase | s | Wakes | Timed waits | Redraws | Swaps | Updates | Proposals | Lua | CPU ticks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| IPC idle | 2.000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| IPC pixels | 0.488 | 35 | 0 | 12 | 12 | 0 | 0 | 0 | 11 |
+| IPC motion | 0.617 | 49 | 4 | 27 | 27 | 1 | 1 | 2 | 24 |
+| IPC interrupt | 0.779 | 80 | 8 | 37 | 36 | 2 | 2 | 4 | 27 |
+| IPC settled | 2.000 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| IPC resize | 0.396 | 11 | 3 | 2 | 2 | 1 | 1 | 0 | 11 |
+| Embedded idle | 2.000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Embedded pixels | 0.487 | 35 | 0 | 12 | 12 | 0 | 0 | 0 | 13 |
+| Embedded motion | 0.617 | 49 | 0 | 27 | 27 | 1 | 1 | 2 | 24 |
+| Embedded interrupt | 0.777 | 73 | 0 | 37 | 36 | 2 | 2 | 4 | 27 |
+| Embedded settled | 2.000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Embedded resize | 0.389 | 8 | 0 | 2 | 2 | 1 | 1 | 0 | 11 |
+
+Wakes count calloop dispatch returns less one fixture observation. Timed
+waits count dispatches with a deadline, including early returns while the
+same worker reply is outstanding. Redraw opportunities can skip a swap.
+Updates and proposals count actual policy calls. Lua counts policy VM
+entries. CPU sums host and worker user and system ticks at 100 Hz from
+/proc, excluding clients and Sway. Durations include deliberate waits
+and screenshot checks. Sampling is coarse and boundary events may spill
+into the next interval. Neither static interval produced periodic work.
+These are synthetic tests without a video player, physical scanout
+timestamps or an input latency measurement.

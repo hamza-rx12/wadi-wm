@@ -1,4 +1,8 @@
 //! A separately owned, capability-limited Lua VM for one local WM.
+#[cfg(feature = "nested-fixture")]
+thread_local! {
+    pub(crate) static LUA_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 mod decision;
 mod encode;
 mod schema;
@@ -206,6 +210,8 @@ impl LuaPolicy {
         phase: &'static str,
         call: impl FnOnce(&mut Self) -> Result<T>,
     ) -> std::result::Result<T, &'static str> {
+        #[cfg(feature = "nested-fixture")]
+        LUA_CALLS.set(LUA_CALLS.get() + 1);
         budget(&self.lua, 100)
             .and_then(|()| call(self))
             .map_err(|error| {

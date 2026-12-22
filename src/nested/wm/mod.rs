@@ -10,6 +10,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use wadi::layout::motion::{Animation, Easing};
 use wadi::{
     desktop::DragKind,
     layout::{Slot, WindowId},
@@ -63,6 +64,7 @@ impl From<Chord> for Key {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Profile {
+    motion: Option<(std::time::Duration, bool)>,
     colors: [[u8; 3]; 2],
     keys: Vec<(Chord, Shortcut)>,
     move_window: Option<Chord>,
@@ -136,6 +138,10 @@ impl Runner {
         self.actions = actions;
         self.ids = ids;
         Profile {
+            motion: self.config.animation.enabled.then_some((
+                self.config.animation.duration,
+                self.config.animation.easing == Easing::Linear,
+            )),
             keys,
             colors: [self.config.inactive_border, self.config.focused_border],
             move_window: self.config.mouse.move_window.map(Into::into),
@@ -264,9 +270,12 @@ enum Backend {
 }
 
 pub struct Manager {
+    #[cfg(feature = "nested-fixture")]
+    pub calls: [u64; 3],
     backend: Backend,
     path: Option<PathBuf>,
     pending_profile: Option<Profile>,
+    pub animation: Animation,
     pub colors: [[u8; 3]; 2],
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
@@ -280,8 +289,11 @@ pub struct Manager {
 impl Manager {
     pub fn new(embedded: bool, path: Option<&Path>) -> crate::Result<Self> {
         let mut manager = Self {
+            #[cfg(feature = "nested-fixture")]
+            calls: [0; 3],
             backend: Backend::Stopped,
             path: path.map(Path::to_owned),
+            animation: Animation::default(),
             colors: [[64; 3], [112, 202, 192]],
             pending_profile: None,
             completed: None,
@@ -296,6 +308,18 @@ impl Manager {
         Ok(manager)
     }
     fn install(&mut self, profile: Profile) {
+        self.animation = profile
+            .motion
+            .map(|(duration, linear)| Animation {
+                enabled: true,
+                duration,
+                easing: if linear {
+                    Easing::Linear
+                } else {
+                    Easing::EaseOutCubic
+                },
+            })
+            .unwrap_or_default();
         self.colors = profile.colors;
         self.keys = profile
             .keys
@@ -393,6 +417,10 @@ impl Manager {
                     .map_err(|e| format!("{e:?}"))?;
                 self.drag = runner.drag;
                 self.stop_requested = runner.stop;
+                #[cfg(feature = "nested-fixture")]
+                {
+                    self.calls = crate::fixture::calls();
+                }
                 if let Some(profile) = runner.profile.take() {
                     self.install(profile);
                 }
@@ -408,6 +436,10 @@ impl Manager {
         let Some((reply, obsolete)) = w.receive()? else {
             return Ok(false);
         };
+        #[cfg(feature = "nested-fixture")]
+        {
+            self.calls = reply.calls;
+        }
         if let Some(profile) = reply.profile {
             self.pending_profile = Some(profile);
         }

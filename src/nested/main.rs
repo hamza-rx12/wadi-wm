@@ -24,6 +24,7 @@ mod input;
 mod fixture;
 mod keyboard;
 mod manager;
+mod pacing;
 mod pointer;
 mod protocol;
 mod render;
@@ -86,6 +87,7 @@ struct Host {
     deferred: std::collections::VecDeque<keyboard::Deferred>,
     pointer: pointer::Pointer,
     presented: Vec<render::Placement>,
+    scratch: Vec<render::Placement>,
     #[cfg(feature = "nested-fixture")]
     counts: fixture::Counts,
     active: bool,
@@ -99,6 +101,7 @@ struct Host {
     output: Output,
     mapped: std::collections::BTreeMap<wadi::layout::WindowId, manager::View>,
     dirty: bool,
+    frames: pacing::Frames,
     stop: bool,
 }
 
@@ -119,6 +122,7 @@ impl Host {
             self.output.delete_mode(old);
         }
         self.end_drag();
+        self.frames.full = true;
         self.output_changed(size, old.is_none());
         self.dirty = true;
     }
@@ -126,7 +130,7 @@ impl Host {
         match event {
             WinitEvent::CloseRequested => self.stop = true,
             WinitEvent::Resized { size, .. } => self.resize(size),
-            WinitEvent::Redraw => self.dirty = true,
+            WinitEvent::Redraw => self.frames.ready(),
             WinitEvent::Focus(active) => self.activate(active),
             WinitEvent::Input(event) => self.input(event),
         }
@@ -188,6 +192,7 @@ fn main() -> Result<()> {
         seat,
         deferred: Default::default(),
         presented: Vec::new(),
+        scratch: Vec::new(),
         #[cfg(feature = "nested-fixture")]
         counts: Default::default(),
         active: false,
@@ -203,6 +208,7 @@ fn main() -> Result<()> {
         output,
         mapped: Default::default(),
         dirty: true,
+        frames: Default::default(),
         stop: false,
     };
     state.resize(backend.window_size());
@@ -278,7 +284,22 @@ fn main() -> Result<()> {
                 },
             )?);
         }
-        event_loop.dispatch(state.engine.timeout(), &mut state)?;
+        let mut timeout = state.engine.timeout();
+        if state.dirty
+            && !backend.window_size().is_empty()
+            && let Some(wait) = state.frames.request(backend.window())
+        {
+            timeout = Some(timeout.map_or(wait, |other| other.min(wait)));
+        }
+        #[cfg(feature = "nested-fixture")]
+        {
+            state.counts.deadlines += u64::from(timeout.is_some());
+        }
+        event_loop.dispatch(timeout, &mut state)?;
+        #[cfg(feature = "nested-fixture")]
+        {
+            state.counts.wakes += 1;
+        }
         if state.stop {
             break;
         }
@@ -299,9 +320,13 @@ fn main() -> Result<()> {
             state.recover_manager(embedded);
         }
         display.flush_clients()?;
-        if state.dirty && !backend.window_size().is_empty() {
-            state.render(&mut backend, start)?;
+        if state.frames.take_ready() && !backend.window_size().is_empty() {
+            #[cfg(feature = "nested-fixture")]
+            {
+                state.counts.redraws += 1;
+            }
             state.dirty = false;
+            state.render(&mut backend, start)?;
             display.flush_clients()?;
         }
     }

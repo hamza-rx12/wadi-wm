@@ -87,6 +87,8 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             Snapshot::encode(runner.active.decisions(), runner.drag)
         })();
         channel.send(&Reply {
+            #[cfg(feature = "nested-fixture")]
+            calls: crate::fixture::calls(),
             stop: runner.stop,
             stamp: expected,
             result,

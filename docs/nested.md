@@ -32,8 +32,8 @@ env -u WAYLAND_SOCKET WAYLAND_DISPLAY=/tmp/wadi-REPLACE/wayland-0 foot
 Close the client first. Close the host window or send it SIGINT or SIGTERM
 to end **only** the nested session. This disconnects any remaining nested
 clients and drops the temporary directory. SIGKILL bypasses cleanup.
-Use disposable clients. This is one scale-one output, shared memory, full
-redraw on commits and no presentation clock. With no configuration both modes use
+Use disposable clients. This is one scale-one output, shared memory and
+[on-demand rendering](#frame-pacing). With no configuration both modes use
 native scrolling. Popups, clipboard transfer, GPU client buffers
 and desktop protocols are outside this experiment.
 
@@ -265,3 +265,31 @@ repeat with `--mode embedded`. Both use temporary config roots and three
 Foot clients. Check overlap, visible edges, focus after rollback, source
 replacement and closing a client during reload. The paired Rust replay
 also compares decisions and bindings through rejected trials.
+
+## Frame pacing
+
+The host requests one winit redraw for pending changes. On a Wayland
+parent, Smithay 0.7.1 calls `pre_present_notify` during submit. winit
+waits for the parent wl_surface frame callback before the next requested
+redraw. This gives a drawing opportunity without physical presentation
+timestamps. The loop can service input, commits, disconnects and worker
+replies independently. Its only timed wait on Wayland is the outstanding
+worker deadline. For an X11 parent the host limits requested redraws to
+the reported monitor refresh rate or 30 Hz if unknown. That fallback is
+untested. No idle animation timer runs in either case.
+
+Translations use the existing optional `wadi.animation` settings, disabled
+by default. Interruption uses the last submitted placement. Size and output
+changes snap. A sample that rounds to the previous position still needs
+a swap to arm another callback while moving. Effects remain off.
+
+A commit invalidates its visible window tree. The host combines changed
+bounds, including previous positions and stack changes, into one rectangle.
+It repaints intersecting layers back to front. For reused EGL buffers it
+includes up to three previous damage rectangles. Unknown or older buffers,
+resizes and exposure fall back to a full repaint. The host sends callbacks
+for visible trees after successful submission. These bounds are conservative
+and can include covered pixels.
+
+See [nested measurements](performance.md#nested-frame-pacing) for the
+fixture commands, workload and limits.

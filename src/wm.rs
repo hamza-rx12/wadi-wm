@@ -1,6 +1,17 @@
 //! Logical inventory and atomic window decisions. No display handles or wire IDs.
 pub mod descriptor;
 mod engine;
+
+#[cfg(feature = "nested-fixture")]
+thread_local! {
+    static CALLS: std::cell::Cell<(u64,u64)> = const { std::cell::Cell::new((0,0)) };
+}
+
+#[cfg(feature = "nested-fixture")]
+#[doc(hidden)]
+pub fn policy_calls() -> (u64, u64) {
+    CALLS.get()
+}
 use crate::desktop::OutputId;
 use crate::layout::{Rect, SizeHints, Slot, WindowId};
 pub use engine::{Candidate, Engine, Error, Event, Policy, Proposal, View};

@@ -48,6 +48,10 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
+    pub(super) fn dragging(&self, id: WindowId) -> bool {
+        self.drag.is_some_and(|d| d.id == id)
+    }
+
     pub(super) fn new(handle: PointerHandle<Host>) -> Self {
         Self {
             handle,

@@ -326,14 +326,102 @@ def pointer(root, outer):
         print("PASS 256 motions with zero policy calls, grab recipients, clipped edge, overlap, move, resize, focus interruption, grabbed exit and idle")
 
 
-def status(root, host):
+def query(root, host, op, expected):
     path = root / "host"
     before = len(path.read_text().splitlines())
-    packet(host, 5, 0)
+    packet(host, op, 0)
     until(lambda: len(path.read_text().splitlines()) > before)
     label, *data = path.read_text().splitlines()[-1].split()
-    assert label == "wm"
+    assert label == expected
     return tuple(map(int, data))
+
+
+def status(root, host):
+    return query(root, host, 5, "wm")
+
+
+@contextmanager
+def measure(root, host, name, *, idle=False, actions=0):
+    pids = [host.pid, *workers(host)]
+
+    def snapshot():
+        counters = query(root, host, 6, "metrics")
+        ticks = sum(sum(map(int, Path(f"/proc/{pid}/stat").read_text().split()[13:15]))
+                    for pid in pids)
+        return (*counters, ticks)
+
+    before = snapshot()
+    start = time.monotonic()
+    yield
+    elapsed = time.monotonic() - start
+    values = [b - a for a, b in zip(before, snapshot())]
+    values[0] -= 1  # Exclude the wake for the observation itself.
+    print(name, f"{elapsed:.3f}s", *values)
+    _, _, redraws, swaps, events, updates, proposals, lua, _ = values
+    assert events == updates == proposals == actions
+    if not actions:
+        assert lua == 0
+    if idle:
+        assert values[1:4] == [0, 0, 0]
+    elif name == "pixels":
+        assert swaps == 12
+    elif name in ("motion", "interrupt"):
+        assert 2 < swaps <= redraws < 100 and lua == actions * 2
+    else:
+        assert swaps > 0
+
+
+def pacing(root, outer):
+    from shutil import copytree
+
+    print("phase seconds wakes timed_waits redraws swaps events updates proposals lua ticks",
+          os.sysconf("SC_CLK_TCK"), "Hz")
+    copytree("examples/wadi", root / "wadi")
+    config = root / "motion.lua"
+    config.write_text(Path("examples/floating.lua").read_text()
+                      + '\nwadi.animation{enabled=true,duration=400,easing="linear"}\n')
+    trace = root / "frames"
+    with session(root, outer, "--config", config) as (host, inner), trace.open("wb") as out, run(
+        inner, "target/release/examples/test-xdg", "--frame", stdout=out
+    ) as client:
+        packet(host, 1, 1)
+        until(lambda: trace.read_text().count("frame") == 1)
+        time.sleep(0.3)
+        with measure(root, host, "idle", idle=True):
+            time.sleep(2)
+        with measure(root, host, "pixels"):
+            for i in range(12):
+                client.stdin.write(b"repaint\n")
+                client.stdin.flush()
+                until(lambda: trace.read_text().count("frame") == i + 2)
+
+        def left():
+            data = screenshot(outer)
+            purple = bytes.fromhex("8844dd")
+            assert data.count(purple) == 316 * 196, data.count(purple)
+            return data.find(purple) // 3 % 1280
+
+        start = left()
+        with measure(root, host, "motion", actions=1):
+            chord(host, 125, 42, 38)
+            time.sleep(0.6)
+            assert left() == start + 32
+        with measure(root, host, "interrupt", actions=2):
+            chord(host, 125, 42, 35)
+            time.sleep(0.14)
+            mid = left()
+            assert start < mid < start + 32
+            chord(host, 125, 42, 38)
+            time.sleep(0.6)
+            assert left() == start + 32
+        with measure(root, host, "settled", idle=True):
+            time.sleep(2)
+    with trio(root, outer) as (host, _, _):
+        time.sleep(0.3)
+        with measure(root, host, "resize", actions=1):
+            chord(host, 125, 13)
+            until(lambda: widths(outer)[2] > 660)
+            time.sleep(0.3)
 
 
 def delayed(root, outer):
@@ -570,6 +658,7 @@ def main():
     parser.add_argument("--input", action="store_true")
     parser.add_argument("--mode", choices=("ipc", "embedded"))
     parser.add_argument("--reload", action="store_true")
+    parser.add_argument("--pacing", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -584,6 +673,9 @@ def main():
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             if args.mode:
                 outer["TEST_MODE"] = args.mode
+            if args.pacing:
+                pacing(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
             if args.reload:
                 outer["WADI_NESTED_FIXTURE"] = "1"
                 reload_profiles(root, outer)

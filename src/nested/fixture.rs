@@ -7,10 +7,18 @@ use smithay::{
 };
 use std::io;
 
+pub(super) fn calls() -> [u64; 3] {
+    let (updates, proposals) = wadi::wm::policy_calls();
+    [updates, proposals, crate::config::policy::LUA_CALLS.get()]
+}
+
 #[derive(Default)]
 pub(super) struct Counts {
     pub dispatches: u64,
     pub submissions: u64,
+    pub wakes: u64,
+    pub deadlines: u64,
+    pub redraws: u64,
 }
 
 pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
@@ -64,6 +72,14 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                         u8::from(busy),
                         host.mapped.len(),
                         u8::from(host.managed())
+                    );
+                }
+                6 => {
+                    let c = &host.counts;
+                    let [updates, proposals, lua] = host.engine.calls;
+                    println!(
+                        "metrics {} {} {} {} {} {updates} {proposals} {lua}",
+                        c.wakes, c.deadlines, c.redraws, c.submissions, c.dispatches
                     );
                 }
                 _ => return Err(io::Error::other("invalid input record")),

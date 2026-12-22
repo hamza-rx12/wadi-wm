@@ -298,6 +298,8 @@ fn queue_preserves_lifecycle_and_bounds_cumulative_motion() {
             _ => assert!(matches!(event, Input::Change(Change::Close(W(1))))),
         }
         peer.send(&Reply {
+            #[cfg(feature = "nested-fixture")]
+            calls: [0; 3],
             stop: false,
             stamp: request.stamp,
             result: Err("test".into()),
@@ -326,6 +328,8 @@ fn rejects_stale_session_sequence_and_excess_data() {
         let (mut w, mut peer) = test_socket();
         w.submit(open(1)).unwrap();
         peer.send(&Reply {
+            #[cfg(feature = "nested-fixture")]
+            calls: [0; 3],
             stop: false,
             stamp,
             result: Err("test".into()),

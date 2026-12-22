@@ -22,6 +22,8 @@ pub struct Request {
 
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
+    #[cfg(feature = "nested-fixture")]
+    pub calls: [u64; 3],
     pub stop: bool,
     pub stamp: Stamp,
     pub result: Result<Snapshot, String>,

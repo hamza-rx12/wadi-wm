@@ -52,7 +52,18 @@ impl CompositorHandler for Host {
         else {
             // Cursor images are supplied by the outer window. Redrawing our
             // entire scene on their commits would turn hover into frame work.
-            self.dirty |= smithay::wayland::compositor::get_parent(root).is_some();
+            let mut ancestor = root.clone();
+            while let Some(parent) = smithay::wayland::compositor::get_parent(&ancestor) {
+                ancestor = parent;
+            }
+            if let Some(view) = self
+                .mapped
+                .values_mut()
+                .find(|v| v.top.wl_surface() == &ancestor)
+            {
+                view.damaged = true;
+                self.dirty = true;
+            }
             return;
         };
         self.dirty = true;

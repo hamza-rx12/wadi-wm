@@ -32,7 +32,7 @@ session support.
 
 S02 [embedded scrolling](nested.md#embedded-scrolling) passed three private
 Foot clients, delayed configure and focus checks. The host still lacks a
-full desktop protocol set and presentation pacing.
+full desktop protocol set.
 
 S03 [nested pointer tests](nested.md#pointer-input) verified button recipients,
 clipped overlap, border focus and interrupted grabs. Real device routing and
@@ -51,6 +51,11 @@ failures still affect the entire session.
 S06 [live reload](nested.md#live-reload) shares configuration, validated
 switching and rollback across IPC and embedded mode. Paired replay and
 private three-client checks passed. Metadata is sampled at map or recovery.
+
+S07 [frame pacing](nested.md#frame-pacing) uses parent frame opportunities
+and tracks damage. Static and pixel-only [measurements](performance.md#nested-frame-pacing)
+passed in both modes on headless Wayland. Hardware feedback, X11 fallback
+and video playback remain unverified.
 
 ## River milestone review
 

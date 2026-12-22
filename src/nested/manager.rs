@@ -19,6 +19,9 @@ use wadi::{
 pub(super) struct View {
     pub top: ToplevelSurface,
     pub slot: Option<Slot>,
+    pub motion: Option<wadi::layout::motion::Motion>,
+    pub presented_index: Option<usize>,
+    pub damaged: bool,
 }
 
 impl Host {
@@ -63,6 +66,9 @@ impl Host {
                 max_height: s.max_size.h,
             }
         });
+        if let Some(view) = self.mapped.get_mut(&id) {
+            view.damaged = true;
+        }
         if existing.is_none() {
             let info = with_states(top.wl_surface(), |s| {
                 let role = s.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;
@@ -73,7 +79,16 @@ impl Host {
                 })
             })
             .unwrap_or_default();
-            self.mapped.insert(id, View { top, slot: None });
+            self.mapped.insert(
+                id,
+                View {
+                    top,
+                    slot: None,
+                    motion: None,
+                    presented_index: None,
+                    damaged: true,
+                },
+            );
             self.dispatch(Event::Open(window, Box::new(info)));
         } else if self.engine.live().window(id) != Some(&window) {
             self.dispatch(Event::Change(Change::Update(window)));
@@ -116,12 +131,29 @@ impl Host {
             Ok(true) => {}
         }
         let decisions = self.engine.decisions();
+        let now = std::time::Instant::now();
         for (&id, view) in &mut self.mapped {
             let slot = match decisions.target(id) {
                 Some(Target::Placed(_, s)) => Some(s),
                 _ => None,
             };
+            let animate = self.engine.animation.enabled && !self.pointer.dragging(id);
+            if !animate {
+                view.motion = None;
+            }
             if view.slot != slot {
+                if animate {
+                    // Interruption starts from the last successful swap.
+                    let from = view
+                        .presented_index
+                        .and_then(|i| self.presented.get(i))
+                        .filter(|p| p.slot.id == id)
+                        .map(|p| p.slot)
+                        .or(view.slot);
+                    view.motion = from.zip(slot).and_then(|(from, to)| {
+                        wadi::layout::motion::Motion::start(from, to, self.engine.animation, now)
+                    });
+                }
                 view.slot = slot;
                 if let Some(s) = slot {
                     view.top
