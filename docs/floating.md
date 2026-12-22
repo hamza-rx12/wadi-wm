@@ -37,6 +37,11 @@ implementations instead rebuilds the cascade from the live windows.
 Super+Ctrl+Shift+Escape recovers scrolling. Super+Shift+Escape releases
 the manager role and leaves River running.
 
+For a hands-off trial, use the [private client checks](testing.md#live-floating-clients).
+The harness creates its own socket, records input inside temporary Foot
+clients and disables only a virtual output. Never run the input or output
+commands separately against a personal session.
+
 ## Implement the policy
 
 The [factory](../examples/wadi/wm/floating.lua) runs in the configuration

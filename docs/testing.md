@@ -55,6 +55,48 @@ option. Editing only the Lua implementation changes movement from 32 to
 error and a failing initializer, the previous key still moves the same
 client from its last position and all three clients remain alive.
 
+### Live floating clients
+
+From the checkout, with River, Foot, grim, wtype, wlr-randr 0.5, US XKB
+data and coreutils available, run the paired replay and the full suite.
+
+```sh
+cargo test --locked --bin wadi config::policy::tests::floating
+cargo test --locked --test recovery
+cargo test --locked --bin wadi active::tests
+cargo build --release --locked
+cargo build --release --locked --examples
+python3 -B scripts/headless.py --outputs --keyboard --pointer --shell --xdg
+```
+
+With `--outputs`, each floating profile gets a separate disposable River
+session. Three Foot clients record unmodified A and Return from the private
+test keyboard into separate files with echo off. Each check compares all
+three input histories. The terminals have a 60-second lifetime limit.
+At y=160, samples at x=60, 100 and 200 initially show red, green and blue
+on the occupied output. Focusing green raises it over blue at x=200.
+Moving twice from x=80 reaches 16, including a move after an unknown
+module rejection. Changing the threshold from 0 to 16 brings green to
+x=10 in the screenshot. Closing green exposes blue and sends it input.
+
+On River 0.5.2 both profiles kept red and blue visible and focusable on
+the remaining output after unplug. Native recovery produced two separate
+half-width tiles in order. Each received its own test input. Both survived
+manager handoff on the same compositor. The separate selection scenario
+above checks source edits, invalid options, initialization rollback and
+an active exception followed by visible native tiles. The shell scenario
+checks lock suppression including the reserved recovery shortcut and
+manager restart under lock.
+
+The fault ordering is deterministic in replay. `tests/recovery.rs` injects
+duplicate and stale IDs, broken geometry and explicit failure, then opens
+a client, closes another and disconnects the output during quarantine.
+After reconnect the test checks each survivor exactly once in targets and
+stack and focuses each in turn. `active::tests` covers Lua decision errors
+and isolates loops, exceptions and memory exhaustion in timed children.
+These replays do not establish how a physical unplug races a real client
+exit. Screenshot probes sample parts of the composited image, not scanout.
+
 ### LuaLS settings
 
 Run from the checkout with Python 3 and LuaLS available.

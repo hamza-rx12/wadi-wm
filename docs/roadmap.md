@@ -85,8 +85,13 @@ Changing policy code resets private history.
 R15 generates [LuaLS settings](configuration.md#neovim-completion-with-luals)
 offline from the validated policy descriptors. The [LuaLS 3.19.1 check](testing.md#luals-settings)
 confirms completion and unknown-field diagnostics on both floating factories.
-Refresh definitions explicitly after schema edits. Broader River scenarios,
-runtime cost measurements and daily-use trials remain open.
+Refresh definitions explicitly after schema edits.
+
+R16 checks [both floating profiles](testing.md#live-floating-clients) on
+private River with screenshot samples and per-client input records.
+Two survivors remained reachable across unplug, recovery and handoff.
+Fault ordering during recovery is covered in replay. Runtime costs and
+physical daily-use trials remain open.
 
 ## Known issues and next trials
 
