@@ -82,6 +82,7 @@ P04 [damage measurements](repaint.md) support sparse borders for disjoint opaque
 P06 [frame timing](frame-latency.md) separates host submission from client response. Parent presentation is still unknown.
 P07 [retention](retention.md) checks resource lifetimes and prevents observed renderer handle inheritance on worker recovery.
 P08 [worker measurements](worker.md) support keeping bounded asynchronous IPC and embedded mode.
+P09 [performance review](performance-review.md) defers physical testing pending reliable lock presentation and independent cover-loss evidence.
 
 ## River milestone review
 
