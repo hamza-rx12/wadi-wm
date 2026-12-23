@@ -53,6 +53,21 @@ impl CompositorHandler for Host {
         }
     }
     fn commit(&mut self, root: &WlSurface) {
+        #[cfg(feature = "nested-fixture")]
+        if self.counts.trace.is_some() {
+            use smithay::wayland::compositor::{SurfaceAttributes, with_states};
+            let id = self.id(root).map_or(0, |id| id.0);
+            with_states(root, |states| {
+                let mut cache = states.cached_state.get::<SurfaceAttributes>();
+                let attrs = cache.current();
+                trace_frame!(
+                    self,
+                    "commit {id} {} {}",
+                    attrs.buffer.is_some(),
+                    attrs.damage.len()
+                );
+            });
+        }
         on_commit_buffer_handler::<Self>(root);
         let buffer =
             with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true);
@@ -127,6 +142,16 @@ impl CompositorHandler for Host {
 }
 
 impl XdgShellHandler for Host {
+    #[cfg(feature = "nested-fixture")]
+    fn ack_configure(&mut self, _: WlSurface, configure: smithay::wayland::shell::xdg::Configure) {
+        use smithay::wayland::shell::xdg::Configure;
+        let serial = match configure {
+            Configure::Toplevel(c) => c.serial,
+            Configure::Popup(c) => c.serial,
+        };
+        trace_frame!(self, "ack {}", u32::from(serial));
+    }
+
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.shell
     }

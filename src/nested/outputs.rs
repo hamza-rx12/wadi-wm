@@ -241,6 +241,7 @@ impl Host {
         self.report_outputs();
         self.sync_focus();
         self.frames.full = true;
+        trace_frame!(self, "outputs");
         self.dirty = true;
     }
     pub fn report_outputs(&mut self) {

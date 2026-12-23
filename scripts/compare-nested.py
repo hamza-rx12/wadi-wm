@@ -1,16 +1,19 @@
 """Compare private release desktops using the same three Foot clients."""
+import argparse
 import math
 import os
 from statistics import median
+import sys
 import time
 
 from perf_stack import cpu_ticks, memory, private_stack
 from nested import COLORS, chord, packet, query, run, screenshot, until, widths
 
 
-def trial(mode, cycles):
+def trial(mode, cycles, trace=False, gpu=False):
     river = mode == "river"
-    with private_stack(mode) as lab:
+    with private_stack(mode, probe=trace, software=not gpu,
+                       parent_renderer="gles2" if gpu else "pixman") as lab:
         stack, root, outer, inner, host = lab.stack, lab.root, lab.outer, lab.inner, lab.host
         keyboard, send, pids = lab.keyboard, lab.send, lab.pids
         for index, color in enumerate(COLORS):
@@ -100,12 +103,33 @@ def trial(mode, cycles):
             time.sleep(0.2)
 
         time.sleep(0.5)
+        if trace:
+            print("trace", mode, file=sys.stderr, flush=True)
+            packet(host, 9, 1)
         idle = sample(lambda: time.sleep(2))
         active = sample(workload)
+        if trace:
+            packet(host, 9, 0)
+            query(root, host, 6, "metrics")  # flush the trace before copying
+            print((root / "renderer").read_text(), file=sys.stderr, flush=True)
+            if (root / "parent").exists():
+                for line in (root / "parent").read_text().splitlines():
+                    if "GL renderer:" in line:
+                        print(line, file=sys.stderr)
         return idle, active, times
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--trace", action="store_true", help="trace private nested frames to stderr")
+    parser.add_argument("--gpu-parent", action="store_true", help="trace on a headless GLES parent")
+    args = parser.parse_args()
+    if args.gpu_parent and not args.trace:
+        parser.error("--gpu-parent requires --trace")
+    if args.trace:
+        for mode in ("embedded", "ipc"):
+            print(mode, trial(mode, 18, trace=True, gpu=args.gpu_parent)[:2], flush=True)
+        return
     modes = ["river", "embedded", "ipc"]
     results = {mode: [] for mode in modes}
     for i in range(3):

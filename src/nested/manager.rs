@@ -131,6 +131,7 @@ impl Host {
         #[cfg(feature = "nested-fixture")]
         {
             self.counts.dispatches += 1;
+            trace_frame!(self, "dispatch");
         }
         let result = timed!(self, policy, self.engine.dispatch(event));
         self.apply_result(result);
@@ -149,6 +150,7 @@ impl Host {
             }
             Ok(true) => {}
         }
+        trace_frame!(self, "decision");
         let decisions = self.engine.decisions();
         self.stack.clear();
         self.stack.extend_from_slice(decisions.stack());
@@ -167,6 +169,7 @@ impl Host {
                 view.motion = None;
             }
             if view.slot != slot {
+                trace_frame!(self, "geometry {}", id.0);
                 if animate {
                     // Interruption starts from the last successful swap.
                     let from = view
@@ -214,13 +217,16 @@ impl Host {
                     s.states.unset(State::Activated);
                 }
             });
-            view.top.send_pending_configure();
+            if let Some(_serial) = view.top.send_pending_configure() {
+                trace_frame!(self, "configure {} {}", id.0, u32::from(_serial));
+            }
         }
         let root = self
             .popup_focus(focus)
             .or(panel)
             .or_else(|| focus.map(|id| self.mapped[&id].top.wl_surface().clone()));
         if self.keyboard.current_focus() != root {
+            trace_frame!(self, "focus");
             let serial = SERIAL_COUNTER.next_serial();
             self.clipboard.focus(root.as_ref(), serial);
             self.keyboard.clone().set_focus(self, root, serial);

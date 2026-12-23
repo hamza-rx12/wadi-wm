@@ -206,6 +206,7 @@ impl Host {
             #[cfg(feature = "nested-fixture")]
             {
                 self.counts.submissions += 1;
+                trace_frame!(self, "swap");
             }
             self.refresh_pointer();
             return Ok(());
@@ -232,6 +233,7 @@ impl Host {
                         view.motion = None;
                     }
                     self.dirty |= active;
+                    trace_frame!(self, "motion {active}");
                 }
                 placement(head.id, head.projection, slot, geometry(root))
             }) else {
@@ -280,6 +282,7 @@ impl Host {
         #[cfg(feature = "nested-fixture")]
         {
             self.counts.submissions += 1;
+            trace_frame!(self, "swap");
         }
         let now = start.elapsed();
         for (index, place) in self.presented.iter().enumerate() {

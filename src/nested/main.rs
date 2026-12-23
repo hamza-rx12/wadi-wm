@@ -7,6 +7,16 @@ macro_rules! diagnostic {
     }};
 }
 
+// Trace only the private fixture, with one monotonic origin per replay.
+macro_rules! trace_frame {
+    ($host:ident, $($arg:tt)*) => {
+        #[cfg(feature = "nested-fixture")]
+        if let Some(origin) = $host.counts.trace {
+            diagnostic!("frame {} {}", origin.elapsed().as_micros(), format_args!($($arg)*));
+        }
+    };
+}
+
 // Only an explicitly enabled fixture records inclusive wall time.
 // In ordinary builds the expression is evaluated without any clock access.
 macro_rules! timed {
@@ -131,7 +141,10 @@ impl Host {
         match event {
             WinitEvent::CloseRequested => self.stop = true,
             WinitEvent::Resized { size, .. } => self.resize(size),
-            WinitEvent::Redraw => self.frames.ready(),
+            WinitEvent::Redraw => {
+                trace_frame!(self, "opportunity {}", self.frames.exposed());
+                self.frames.ready();
+            }
             WinitEvent::Focus(active) => self.activate(active),
             WinitEvent::Input(event) => self.input(event),
         }
@@ -328,6 +341,7 @@ fn main() -> Result<()> {
             #[cfg(feature = "nested-fixture")]
             {
                 state.counts.redraws += 1;
+                trace_frame!(state, "redraw");
             }
             state.dirty = false;
             timed!(state, render, state.render(&mut backend, start))?;

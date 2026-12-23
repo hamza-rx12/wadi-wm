@@ -76,7 +76,8 @@ on active rendering cost and reliability.
 
 P01 [fixed-cadence workloads](workloads.md) separate capture overhead from desktop work.
 P02 [cost attribution](attribution.md) identifies software rendering threads as the leading CPU cost in the private fixture.
-P03 [renderer isolation](renderer-isolation.md) verified a large software GLES cost. Review P05 before P04, then P06 and targeted P07. Defer IPC tuning.
+P03 [renderer isolation](renderer-isolation.md) verified a large software GLES cost.
+P05 [submission traces](submissions.md) found a client update after focus. Keep callback delivery intact.
 
 ## River milestone review
 

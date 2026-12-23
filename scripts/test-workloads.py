@@ -11,11 +11,20 @@ import unittest
 from unittest.mock import patch
 
 import workloads
+from frames import reasons
 from isolation import identity
 from profile_report import windows
 
 
 class Sampler(unittest.TestCase):
+    def test_ack_alone_does_not_explain_a_swap(self):
+        counts = reasons([(1, "focus", []), (2, "swap", []), (3, "ack", ["8"]),
+                          (4, "swap", []), (5, "commit", ["1", "false", "0"]),
+                          (6, "commit", ["1", "true", "1"]), (7, "swap", [])])
+        self.assertEqual(counts["swap-focus"], 1)
+        self.assertEqual(counts["swap-unclassified"], 1)
+        self.assertEqual(counts["swap-buffer"], 1)
+
     def test_renderer_requires_context_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

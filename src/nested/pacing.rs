@@ -42,6 +42,11 @@ impl Frames {
         None
     }
 
+    #[cfg(feature = "nested-fixture")]
+    pub fn exposed(&self) -> bool {
+        !self.pending
+    }
+
     pub fn ready(&mut self) {
         // An unsolicited redraw can expose content previously obscured.
         self.full |= !self.pending;

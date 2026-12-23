@@ -82,6 +82,7 @@ impl Host {
                 .find(|c| c.surface.wl_surface() == root)
         {
             c.mapped = buffer;
+            trace_frame!(self, "lock");
             self.dirty = true;
             self.sync_focus();
             return true;
@@ -124,6 +125,7 @@ impl SessionLockHandler for Host {
         self.panels.selected = None;
         self.presented.clear();
         self.frames.full = true;
+        trace_frame!(self, "lock");
         self.dirty = true;
     }
     fn unlock(&mut self) {
@@ -176,6 +178,7 @@ impl Dispatch<Surface, ExtLockSurfaceUserData> for Host {
             && screen.owner.id().same_client_as(&surface.id())
         {
             screen.surfaces.clear();
+            trace_frame!(host, "lock-state");
             host.dirty = true;
             host.lock_focus();
         }

@@ -26,6 +26,7 @@ pub(super) fn calls() -> [u64; 3] {
 
 #[derive(Default)]
 pub(super) struct Counts {
+    pub trace: Option<std::time::Instant>,
     pub timing: Timing,
     pub dispatches: u64,
     pub submissions: u64,
@@ -53,7 +54,13 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
             let [op, a, b, c, d] = packet;
             let x = u16::from_le_bytes([a, b]);
             let y = u16::from_le_bytes([c, d]);
+            if op <= 3 {
+                trace_frame!(host, "input {op} {x} {y}");
+            }
             match op {
+                9 => {
+                    host.counts.trace = (x != 0).then(std::time::Instant::now);
+                }
                 0 => host.key(
                     (u32::from(x) + 8).into(),
                     if y == 0 {
