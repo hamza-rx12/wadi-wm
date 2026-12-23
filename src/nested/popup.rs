@@ -241,7 +241,7 @@ impl Host {
             if p.grabbed && self.popups.grabbed().is_none() {
                 self.popups.press = None;
             }
-            self.forget_popup_pointer(p.surface.wl_surface());
+            self.forget_surface_pointer(p.surface.wl_surface());
             self.outputs.membership(p.surface.wl_surface(), None);
             if (notify || i != index) && p.surface.alive() {
                 p.surface.send_popup_done();

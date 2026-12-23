@@ -424,7 +424,7 @@ impl Host {
             self.end_drag();
         }
     }
-    pub(super) fn forget_popup_pointer(&mut self, root: &WlSurface) {
+    pub(super) fn forget_surface_pointer(&mut self, root: &WlSurface) {
         let Some(mut target) = self.pointer.handle.current_focus() else {
             return;
         };

@@ -301,3 +301,22 @@ transitions only. Revisit ordinary support with safe ownership of the
 parent connection and surface, per-commit feedback, visible coverage of
 all heads and explicit handling of discard, disconnect and output change.
 The nested window cannot secure its parent session.
+
+### Lock surface identity
+
+Smithay 0.7.1 session_lock/lock.rs tracks a list of wl_output resources
+until unlock. A client can bind the same output twice, and destroying
+one role does not release the recorded binding. Its LockSurface exposes
+the root but hides the role resource needed to retire a specific cover.
+Keep Smithay manager admission and confirmation. Handle the lock object's
+requests and cover roles directly in the nested adapter. Validate the
+owner before granting unlock or creating a cover. Identify a duplicate
+by the live output ID across bindings, and retire by exact role or root.
+An unplug retires its cover even if the old client objects survive.
+
+Only one configure per cover can be outstanding. Acknowledge its exact
+serial, coalesce further size changes, and use the committed logical
+surface size after Smithay buffer processing. A stale size stays hidden
+until a matching commit. The XML requires a null attachment to fail.
+Destroying an active cover instead restores opaque black on its head.
+No production lock global is enabled by these fixture checks.

@@ -971,10 +971,10 @@ def pending_exit(root, outer):
 
 
 @contextmanager
-def probe(root, inner, role, *, observer=None, exercise=False):
+def probe(root, inner, role, *, observer=None, exercise=False, stderr=None):
     trace = root / role
     with trace.open("wb") as events, run(inner, "target/release/examples/test-shell",
-                                         role, "probe", stdout=events) as client:
+                                         role, "probe", stdout=events, stderr=stderr) as client:
         if observer:
             observe_blank(root, *observer, trace, exercise)
         until(lambda: "ready" in trace.read_text())
@@ -1100,6 +1100,79 @@ def locking(root, outer):
         print("PASS blank before locker, lock-only input, recovery isolation, unlock and fail-closed exit")
 
 
+def covers(root, outer):
+    black, purple, green = ("000000", "8721ad", "158561")
+
+    def frame(left, right):
+        expected = (bytes.fromhex(left)*640 + bytes.fromhex(right)*640)*720
+        until(lambda: screenshot(outer) == expected)
+
+    with session(root, outer) as (host, inner):
+        packet(host, 1, 1)
+        packet(host, 7, 1)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            log = request("pair")
+            frame(purple, green)
+            right = next(line.split()[-1] for line in log.splitlines()
+                         if line.startswith("cover 158561 "))
+            children = workers(host)
+            fd = os.pidfd_open(children[0]) if children else None
+            try:
+                if fd is not None:
+                    signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                    until(lambda: Path(f"/proc/{children[0]}/stat").read_text().split()[2] == "T")
+                request("drop-first")
+                frame(black, green)
+                chord(host, 30)
+                status(root, host)
+                request("pump")
+                log = (root / "lock").read_text().splitlines()
+                assert [s for s in log if s.startswith("focus ")][-1] == f"focus {right}"
+                assert "key 30" in log
+                request("replace")
+                frame(purple, green)
+                request("release-root")
+                check_repaint(root, outer, host)
+                frame(purple, green)
+            finally:
+                if fd is not None:
+                    signal.pidfd_send_signal(fd, signal.SIGCONT)
+                    os.close(fd)
+            check_repaint(root, outer, host)
+            packet(host, 7, 2)
+            frame(black, green)
+            packet(host, 7, 1)
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            frame(black, green)
+            request("clear")
+            frame(black, black)
+            before = query(root, host, 6, "metrics")
+            time.sleep(.3)
+            assert query(root, host, 6, "metrics")[1:4] == before[1:4]
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: ticket(root, host) == 0)
+        print("PASS independent covers, surviving focus, replacement, reconnect and idle")
+
+    for bad, reason in (("duplicate", "head already covered"), ("null", "missing lock buffer"),
+                        ("wrong-size", "incorrect lock buffer size"),
+                        ("invalid-serial", "unknown lock configure")):
+        error = root / "lock-error"
+        with session(root, outer) as (host, inner), error.open("wb") as log:
+            packet(host, 7, 1)
+            with probe(root, inner, "lock", observer=(outer, host), stderr=log) as (locker, request):
+                request("pair")
+                frame(purple, green)
+                locker.stdin.write((bad + "\n").encode())
+                locker.stdin.flush()
+                assert locker.wait(timeout=3) != 0
+                assert reason in error.read_text()
+                frame(black, black)
+                assert host.poll() is None
+        print("PASS rejected", bad, "and blanked after locker disconnect")
+
+
 def outputs(root, outer):
     blue = bytes.fromhex("2266aa")
     trace = root / "xdg"
@@ -1197,6 +1270,8 @@ def outputs(root, outer):
                 purple = bytes.fromhex("8721ad")
                 until(lambda: screenshot(outer).count(purple) == 1280*720)
                 layout(1)
+                until(lambda: screenshot(outer) == bytes(1280*720*3))
+                request("pump")
                 until(lambda: screenshot(outer).count(purple) == 640*720)
                 check_repaint(root, outer, host)
                 assert blue not in screenshot(outer)
@@ -1222,6 +1297,7 @@ def main():
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
     parser.add_argument("--lock-unavailable", action="store_true")
+    parser.add_argument("--covers", action="store_true")
     parser.add_argument("--locking", action="store_true")
     parser.add_argument("--outputs", action="store_true")
     args = parser.parse_args()
@@ -1249,6 +1325,9 @@ def main():
                 return
             if args.lock_unavailable:
                 unavailable(root, outer)
+                return
+            if args.covers:
+                covers(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.locking:
                 unavailable(root, dict(outer, WADI_NESTED_FIXTURE="1"))

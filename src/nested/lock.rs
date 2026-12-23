@@ -5,7 +5,7 @@ use smithay::{
     reexports::{
         wayland_protocols::ext::session_lock::v1::server::{
             ext_session_lock_manager_v1::ExtSessionLockManagerV1 as Manager,
-            ext_session_lock_surface_v1::ExtSessionLockSurfaceV1 as Surface,
+            ext_session_lock_surface_v1::{self as role, ExtSessionLockSurfaceV1 as Surface},
             ext_session_lock_v1::{self as protocol, ExtSessionLockV1 as Lock},
         },
         wayland_server::{
@@ -15,9 +15,10 @@ use smithay::{
         },
     },
     utils::SERIAL_COUNTER,
+    wayland::compositor::{self, BufferAssignment, SurfaceAttributes},
     wayland::session_lock::{
-        ExtLockSurfaceUserData, LockSurface, SessionLockHandler, SessionLockManagerGlobalData,
-        SessionLockManagerState, SessionLockState, SessionLocker,
+        LockSurface, SessionLockHandler, SessionLockManagerGlobalData, SessionLockManagerState,
+        SessionLockState, SessionLocker,
     },
 };
 use wadi::desktop::OutputId;
@@ -31,8 +32,37 @@ pub(super) struct Screen {
 }
 struct Cover {
     head: OutputId,
-    surface: LockSurface,
+    role: Surface,
+    root: WlSurface,
+    desired: (i32, i32),
+    sent: Option<(u32, (i32, i32))>,
+    acked: Option<(i32, i32)>,
     mapped: bool,
+}
+impl Cover {
+    // Coalesce resizes while one configure is outstanding. Never expose
+    // a previous-size buffer on a newly sized head.
+    fn configure(&mut self) {
+        if self.sent.is_none() && self.acked != Some(self.desired) {
+            let serial = SERIAL_COUNTER.next_serial().into();
+            let (w, h) = self.desired;
+            self.role.configure(serial, w as u32, h as u32);
+            self.sent = Some((serial, self.desired));
+        }
+    }
+
+    fn ack(&mut self, serial: u32) {
+        if let Some((expected, size)) = self.sent
+            && expected == serial
+        {
+            self.acked = Some(size);
+            self.sent = None;
+            self.configure();
+        } else {
+            self.role
+                .post_error(role::Error::InvalidSerial, "unknown lock configure");
+        }
+    }
 }
 impl Screen {
     pub fn root(&self, id: OutputId) -> Option<&WlSurface> {
@@ -43,8 +73,14 @@ impl Screen {
         }
         self.surfaces
             .iter()
-            .find(|c| c.head == id && c.mapped && c.surface.alive() && self.owner.is_alive())
-            .map(|c| c.surface.wl_surface())
+            .find(|c| {
+                c.head == id
+                    && c.mapped
+                    && c.root.is_alive()
+                    && c.role.is_alive()
+                    && self.owner.is_alive()
+            })
+            .map(|c| &c.root)
     }
     pub fn remove(&mut self, id: OutputId) {
         self.surfaces.retain(|c| c.head != id);
@@ -52,12 +88,12 @@ impl Screen {
     pub fn resize(&mut self, id: OutputId, w: i32, h: i32) {
         if let Some(c) = self
             .surfaces
-            .iter()
-            .find(|c| c.head == id && c.surface.alive())
+            .iter_mut()
+            .find(|c| c.head == id && c.desired != (w, h) && c.root.is_alive() && c.role.is_alive())
         {
-            c.surface
-                .with_pending_state(|state| state.size = Some((w as u32, h as u32).into()));
-            c.surface.send_configure();
+            c.desired = (w, h);
+            c.mapped = false;
+            c.configure();
         }
     }
     #[cfg(feature = "nested-fixture")]
@@ -93,20 +129,58 @@ impl Screen {
     }
 }
 impl Host {
-    pub fn lock_commit(&mut self, root: &WlSurface, buffer: bool) -> bool {
-        if let Some(screen) = &mut self.screen
-            && let Some(c) = screen
-                .surfaces
-                .iter_mut()
-                .find(|c| c.surface.wl_surface() == root)
-        {
-            c.mapped = buffer;
-            trace_frame!(self, "lock");
-            self.dirty = true;
-            self.sync_focus();
-            return true;
+    fn retire_cover(&mut self, matches: impl Fn(&Cover) -> bool) -> bool {
+        let Some(screen) = &mut self.screen else {
+            return false;
+        };
+        let Some(index) = screen.surfaces.iter().position(matches) else {
+            return false;
+        };
+        let cover = screen.surfaces.remove(index);
+        self.forget_surface_pointer(&cover.root);
+        trace_frame!(self, "lock-state");
+        self.dirty = true;
+        self.lock_focus();
+        true
+    }
+
+    pub fn retire_lock_root(&mut self, root: &WlSurface) -> bool {
+        self.retire_cover(|c| c.root == *root)
+    }
+
+    pub fn lock_commit(&mut self, root: &WlSurface) -> bool {
+        let Some(c) = self
+            .screen
+            .as_mut()
+            .and_then(|s| s.surfaces.iter_mut().find(|c| c.root == *root))
+        else {
+            return false;
+        };
+        let size = smithay::backend::renderer::utils::with_renderer_surface_state(root, |s| {
+            s.surface_size().map(Into::into)
+        })
+        .flatten();
+        c.mapped = false;
+        if c.acked.is_none() {
+            c.role.post_error(
+                role::Error::CommitBeforeFirstAck,
+                "lock configure not acknowledged",
+            );
+        } else if size.is_none() {
+            c.role
+                .post_error(role::Error::NullBuffer, "missing lock buffer");
+        } else if size != c.acked {
+            c.role.post_error(
+                role::Error::DimensionsMismatch,
+                "incorrect lock buffer size",
+            );
+        } else {
+            c.mapped = size == Some(c.desired);
         }
-        false
+        trace_frame!(self, "lock");
+        self.dirty = true;
+        self.sync_focus();
+        true
     }
     pub fn lock_focus(&mut self) {
         let root = self
@@ -155,79 +229,118 @@ impl SessionLockHandler for Host {
         self.frames.full = true;
         self.activate(active);
     }
-    fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
-        if let Some(screen) = &mut self.screen
-            && let Some(head) = self.outputs.heads.iter().find(|h| h.output.owns(&output))
-        {
-            let a = head.projection.area;
-            surface.with_pending_state(|s| s.size = Some((a.width as u32, a.height as u32).into()));
-            screen.surfaces.push(Cover {
-                head: head.id,
-                surface,
-                mapped: false,
-            });
-        }
-    }
+    // Only manager creation and confirmation use Smithay's handler.
+    // Its surface helper hides the role ID and reserves the output binding
+    // until unlock, preventing independent retirement and replacement.
+    fn new_surface(&mut self, _: LockSurface, _: WlOutput) {}
 }
 
-// Bind requests to the accepted lock object before entering Smithay. The
-// generic unlock callback itself carries neither a client nor a lock ID.
 delegate_global_dispatch!(Host:[Manager:SessionLockManagerGlobalData]=>SessionLockManagerState);
 delegate_dispatch!(Host:[Manager:()]=>SessionLockManagerState);
-impl Dispatch<Surface, ExtLockSurfaceUserData> for Host {
+impl Dispatch<Surface, ()> for Host {
     fn request(
         host: &mut Self,
-        client: &Client,
+        _: &Client,
         surface: &Surface,
-        req: <Surface as Resource>::Request,
-        data: &ExtLockSurfaceUserData,
-        dh: &DisplayHandle,
-        init: &mut DataInit<'_, Self>,
+        req: role::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
     ) {
-        <SessionLockManagerState as Dispatch<Surface, ExtLockSurfaceUserData, Host>>::request(
-            host, client, surface, req, data, dh, init,
-        );
+        if let role::Request::AckConfigure { serial } = req
+            && let Some(c) = host
+                .screen
+                .as_mut()
+                .and_then(|s| s.surfaces.iter_mut().find(|c| c.role == *surface))
+        {
+            c.ack(serial);
+        }
     }
     fn destroyed(
         host: &mut Self,
         _: smithay::reexports::wayland_server::backend::ClientId,
         surface: &Surface,
-        _: &ExtLockSurfaceUserData,
+        _: &(),
     ) {
-        if let Some(screen) = &mut host.screen
-            && screen.owner.id().same_client_as(&surface.id())
-        {
-            screen.surfaces.clear();
-            trace_frame!(host, "lock-state");
-            host.dirty = true;
-            host.lock_focus();
-        }
+        host.retire_cover(|c| c.role == *surface);
     }
 }
+
 impl Dispatch<Lock, SessionLockState> for Host {
     fn request(
         host: &mut Self,
-        client: &Client,
+        _: &Client,
         lock: &Lock,
         req: protocol::Request,
-        data: &SessionLockState,
-        dh: &DisplayHandle,
+        _: &SessionLockState,
+        _: &DisplayHandle,
         init: &mut DataInit<'_, Self>,
     ) {
-        let owner = host.screen.as_ref().filter(|s| s.owner == *lock);
+        let owner = host.screen.as_mut().filter(|s| s.owner == *lock);
         match req {
-            protocol::Request::UnlockAndDestroy if owner.is_none_or(|s| s.pending.is_some()) => {
-                lock.post_error(protocol::Error::InvalidUnlock, "lock has not been granted");
-                return;
+            protocol::Request::UnlockAndDestroy => {
+                if owner.is_some_and(|s| s.pending.is_none()) {
+                    host.unlock();
+                } else {
+                    lock.post_error(protocol::Error::InvalidUnlock, "lock has not been granted");
+                }
             }
-            protocol::Request::GetLockSurface { .. } if owner.is_none() => {
-                lock.post_error(protocol::Error::AlreadyConstructed, "inactive lock");
-                return;
+            protocol::Request::Destroy => {
+                if owner.is_some_and(|s| s.pending.is_none()) {
+                    lock.post_error(protocol::Error::InvalidDestroy, "lock already granted");
+                }
+            }
+            protocol::Request::GetLockSurface {
+                id,
+                surface,
+                output,
+            } => {
+                let role = init.init(id, ());
+                let Some(screen) = owner else {
+                    lock.post_error(protocol::Error::AlreadyConstructed, "inactive lock");
+                    return;
+                };
+                let Some(head) = host.outputs.heads.iter().find(|h| h.output.owns(&output)) else {
+                    return;
+                };
+                if screen.surfaces.iter().any(|c| c.head == head.id) {
+                    lock.post_error(protocol::Error::DuplicateOutput, "head already covered");
+                    return;
+                }
+                if compositor::give_role(&surface, "ext_session_lock_surface_v1").is_err() {
+                    lock.post_error(protocol::Error::Role, "surface already has a role");
+                    return;
+                }
+                let pending = compositor::with_states(&surface, |s| {
+                    matches!(
+                        s.cached_state.get::<SurfaceAttributes>().pending().buffer,
+                        Some(BufferAssignment::NewBuffer(_))
+                    )
+                });
+                if pending
+                    || smithay::backend::renderer::utils::with_renderer_surface_state(
+                        &surface,
+                        |s| s.buffer().is_some(),
+                    )
+                    .unwrap_or(false)
+                {
+                    lock.post_error(protocol::Error::AlreadyConstructed, "existing buffer");
+                    return;
+                }
+                let a = head.projection.area;
+                let mut cover = Cover {
+                    head: head.id,
+                    root: surface,
+                    role,
+                    desired: (a.width, a.height),
+                    sent: None,
+                    acked: None,
+                    mapped: false,
+                };
+                cover.configure();
+                screen.surfaces.push(cover);
             }
             _ => {}
         }
-        <SessionLockManagerState as Dispatch<Lock, SessionLockState, Host>>::request(
-            host, client, lock, req, data, dh, init,
-        );
     }
 }

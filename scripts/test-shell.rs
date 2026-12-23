@@ -6,7 +6,7 @@ mod buffer;
 mod connection;
 use std::{error::Error, io};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_keyboard, wl_output::WlOutput,
@@ -39,6 +39,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let wl_keyboard::Event::Enter { ref surface, .. } = event {
+            println!("focus {}", surface.id().protocol_id());
+        }
         if let wl_keyboard::Event::Key {
             key,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
@@ -86,12 +89,12 @@ impl Dispatch<Lock, ()> for Client {
     }
 }
 
-impl Dispatch<LockSurface, WlSurface> for Client {
+impl Dispatch<LockSurface, (WlSurface, u32)> for Client {
     fn event(
         state: &mut Self,
         proxy: &LockSurface,
         event: ext_session_lock_surface_v1::Event,
-        surface: &WlSurface,
+        (surface, color): &(WlSurface, u32),
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
@@ -107,7 +110,7 @@ impl Dispatch<LockSurface, WlSurface> for Client {
                 surface,
                 width,
                 height,
-                if state.interactive { 0x8721ad } else { 0 },
+                if state.interactive { *color } else { 0 },
                 qh,
             );
         }
@@ -160,22 +163,38 @@ fn main() -> Result<(), Box<dyn Error>> {
         let seat: WlSeat = globals.bind(&qh, 1..=5, ())?;
         seat.get_keyboard(&qh, ());
     }
-    let add_surfaces = |object: &Lock| {
-        for global in globals.contents().clone_list() {
-            if global.interface == "wl_output" {
-                let output: WlOutput = globals.registry().bind(global.name, 1, &qh, ());
-                let surface = compositor.create_surface(&qh, ());
-                object.get_lock_surface(&surface, &output, &qh, surface.clone());
-            }
+    let interactive = client.interactive;
+    let add = |lock: &Lock, output: &WlOutput, color: u32| {
+        let surface = compositor.create_surface(&qh, ());
+        if interactive {
+            println!("cover {color:x} {}", surface.id().protocol_id());
         }
+        let role = lock.get_lock_surface(&surface, output, &qh, (surface.clone(), color));
+        (role, surface)
     };
+    let outputs = || {
+        globals
+            .contents()
+            .clone_list()
+            .into_iter()
+            .filter(|g| g.interface == "wl_output")
+            .map(|g| {
+                globals
+                    .registry()
+                    .bind::<WlOutput, _, _>(g.name, 1, &qh, ())
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut covers = Vec::new();
+    let mut first = None;
+    let mut retired = None;
     let mut panel = None;
     match std::env::args().nth(1).as_deref() {
         Some("lock") => {
             let manager: LockManager = globals.bind(&qh, 1..=1, ())?;
             let object = manager.lock(&qh, ());
             if !client.interactive {
-                add_surfaces(&object);
+                covers.extend(outputs().iter().map(|output| add(&object, output, 0)));
             }
             lock = Some(object);
         }
@@ -209,10 +228,42 @@ fn main() -> Result<(), Box<dyn Error>> {
         if io::stdin().read_line(&mut line)? == 0 || line.trim().is_empty() {
             break;
         }
-        if line.trim() == "show"
-            && let Some(lock) = &lock
-        {
-            add_surfaces(lock);
+        if let Some(lock) = &lock {
+            match line.trim() {
+                "show" => covers.extend(outputs().iter().map(|output| add(lock, output, 0x8721ad))),
+                "pair" => {
+                    let heads = outputs();
+                    for (head, color) in heads.iter().zip([0x8721ad, 0x158561]) {
+                        covers.push(add(lock, head, color));
+                    }
+                    first = heads.into_iter().next();
+                }
+                "drop-first" => {
+                    let (role, root) = covers.remove(0);
+                    role.destroy();
+                    retired = Some(root);
+                }
+                "replace" => {
+                    covers.push(add(lock, first.as_ref().ok_or("no first head")?, 0x8721ad))
+                }
+                "release-root" => retired.take().ok_or("no retired root")?.destroy(),
+                "invalid-serial" => covers[0].0.ack_configure(0),
+                "wrong-size" => buffer::paint(&client.shm, &covers[0].1, 20, 20, 0, &qh),
+                "duplicate" => {
+                    add(lock, &outputs()[0], 0x8721ad);
+                }
+                "null" => {
+                    covers[0].1.attach(None, 0, 0);
+                    covers[0].1.commit();
+                }
+                "clear" => {
+                    for (role, root) in covers.drain(..) {
+                        role.destroy();
+                        root.destroy();
+                    }
+                }
+                _ => {}
+            }
         }
         if let Some((panel, surface)) = &panel {
             match line.trim() {

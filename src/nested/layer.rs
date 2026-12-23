@@ -247,7 +247,7 @@ impl WlrLayerShellHandler for Host {
             self.panels.selected = None;
         }
         self.outputs.membership(surface.wl_surface(), None);
-        self.forget_popup_pointer(surface.wl_surface());
+        self.forget_surface_pointer(surface.wl_surface());
         self.refresh_panels();
     }
 }

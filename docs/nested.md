@@ -445,7 +445,28 @@ Idle and settled intervals produced no redraws. An initial IPC unplug
 test observed the tiled size before it established that the drag had
 moved the client. It passed on retry. The test now waits for visible
 movement before unplug and retains the final size and input assertions.
-Independent cover retirement is left to P11.
+
+
+### Independent cover lifetime
+
+Run `python3 -B scripts/nested.py --mode ipc --covers` and repeat with
+`--mode embedded` on the fixture build. Two solid colors span separate
+halves of the parent, with the right head at scale two. Destroying the
+first role leaves only that half black. Keyboard focus follows the live
+cover. The first output binding can be reused immediately and destroying
+the previous root later must leave the replacement intact. IPC pauses
+the real worker during this sequence. The test compares every RGB pixel,
+disconnects and reconnects a head, retires both surfaces and checks idle
+and authorized unlock. Separate sessions check the exact errors for
+duplicate output bindings, null buffers, wrong sizes and invalid serials.
+A protocol error disconnects the locker and leaves the session black.
+Both modes passed these cases, the locking, output, panel, XDG, input
+and pacing suites. The shared River shell fixture passed after keeping
+cover diagnostics exclusive to the interactive probe.
+
+The output test also holds a resized cover black until the locker pumps
+the new configure and commits a matching buffer. A shared framebuffer
+still cannot establish independent physical presentation.
 
 ## Virtual outputs
 
@@ -465,9 +486,8 @@ maps with no outputs, checks panel reservations and rotation, unplugs
 during a drag, counts surviving pixels on one head only, types into the
 survivor and reconnects after total output loss. IPC also loses the final
 head while its worker is paused. A locked hotplug shows black wherever
-the locker has supplied no cover. Destroying a lock role conservatively
-blanks all covers from that locker. A multi-surface locker still needs
-testing. The River suite separately exercises transfer, rotation, scale
+the locker has supplied no cover. Destroying one lock role now
+retires only its cover. The River suite separately exercises transfer, rotation, scale
 and zero outputs. River owns its own rendering and input mapping.
 
 These are synthetic integer scales and already oriented viewports.
