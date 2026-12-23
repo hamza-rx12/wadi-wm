@@ -3,6 +3,8 @@
 Use stable Rust with rustfmt and Clippy. Start with [the protocol
 notes](docs/protocols.md) and [architecture](docs/architecture.md).
 Pick a narrow acceptance criterion from [the roadmap](docs/roadmap.md).
+Update [current status](docs/status.md) in the same commit as progress,
+new findings, resolved problems or changes in priority.
 Use a feature or fix branch, include regression coverage and keep commits
 small enough to review independently. Explain protocol versions, user-visible
 changes and any untested environments. Keep Cargo.lock in version control.

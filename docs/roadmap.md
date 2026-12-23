@@ -1,5 +1,7 @@
 # Roadmap and acceptance criteria
 
+See [current status](status.md) for active problems, recent evidence and the next check.
+
 Wadi is ready for experiments in an isolated River session. Development has
 reached an end-to-end scrolling desktop. Daily use on a physical machine
 remains a separate verification milestone.

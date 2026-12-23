@@ -13,7 +13,8 @@ Both captures come from the [same headless River session](docs/layout.md#try-the
 
 **Development build.** Wadi has managed real Wayland applications in private
 River 0.5.2 sessions. Use a disposable session while hardware, suspend and
-long-running application tests remain open. See [known issues](docs/roadmap.md)
+long-running application tests remain open. See [current priorities](docs/status.md),
+[known issues](docs/roadmap.md#known-issues-and-next-trials)
 and [stress results](docs/testing.md).
 
 Use reload for configuration changes and keep the manager running while

@@ -59,6 +59,10 @@ long-term direction.
 - For each milestone define acceptance, research constraints, implement with
   tests, verify practically, review, document and commit. Prioritize a small
   usable end-to-end manager. Keep docs/roadmap.md honest about gaps.
+- Read docs/status.md before planning work. Update it in the same commit
+  whenever work advances, a problem appears or changes, or priorities shift.
+  Record evidence, remaining uncertainty and the next check. Follow the
+  maintenance instructions in that file.
 - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace` and `cargo build --release`. Never hide failures.
   Add regression tests for fixes, generated sequences for layout invariants
