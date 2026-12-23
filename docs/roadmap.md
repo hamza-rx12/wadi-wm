@@ -81,6 +81,7 @@ P05 [submission traces](submissions.md) found a client update after focus. Keep 
 P04 [damage measurements](repaint.md) support sparse borders for disjoint opaque tiles at buffer age one.
 P06 [frame timing](frame-latency.md) separates host submission from client response. Parent presentation is still unknown.
 P07 [retention](retention.md) checks resource lifetimes and prevents observed renderer handle inheritance on worker recovery.
+P08 [worker measurements](worker.md) support keeping bounded asynchronous IPC and embedded mode.
 
 ## River milestone review
 

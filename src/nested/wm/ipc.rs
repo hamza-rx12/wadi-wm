@@ -22,17 +22,31 @@ pub(super) const QUEUE: usize = 128;
 struct Channel {
     socket: UnixDatagram,
     bytes: Box<[u8]>,
+    #[cfg(test)]
+    sent: (u128, usize),
+    #[cfg(test)]
+    received: (u128, usize),
 }
 impl Channel {
     fn new(socket: UnixDatagram) -> Self {
         Self {
             socket,
+            #[cfg(test)]
+            sent: (0, 0),
+            #[cfg(test)]
+            received: (0, 0),
             bytes: vec![0; LIMIT + 1].into_boxed_slice(),
         }
     }
     fn send(&mut self, packet: &impl Serialize) -> io::Result<()> {
+        #[cfg(test)]
+        let start = Instant::now();
         let bytes =
             postcard::to_slice(packet, &mut self.bytes[..LIMIT]).map_err(io::Error::other)?;
+        #[cfg(test)]
+        {
+            self.sent = (start.elapsed().as_nanos(), bytes.len());
+        }
         if self.socket.send(bytes)? != bytes.len() {
             return Err(io::Error::other("short WM packet"));
         }
@@ -46,8 +60,14 @@ impl Channel {
         if len > LIMIT {
             return Err(io::Error::other("oversized WM packet"));
         }
+        #[cfg(test)]
+        let start = Instant::now();
         let (value, rest) =
             postcard::take_from_bytes(&self.bytes[..len]).map_err(io::Error::other)?;
+        #[cfg(test)]
+        {
+            self.received = (start.elapsed().as_nanos(), len);
+        }
         if !rest.is_empty() {
             return Err(io::Error::other("trailing WM data"));
         }

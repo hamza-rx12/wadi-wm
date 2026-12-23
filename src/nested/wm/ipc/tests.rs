@@ -25,6 +25,7 @@ fn worker_process() {
 }
 
 struct Pair {
+    sample: [u128; 6],
     embedded: Runner,
     profile: Profile,
     worker: Worker,
@@ -36,6 +37,7 @@ impl Pair {
         let worker = Worker::start(Some(path), false).unwrap();
         assert_ne!(worker.stamp.session, u64::from(std::process::id()));
         Self {
+            sample: [0; 6],
             embedded,
             profile,
             worker,
@@ -57,8 +59,8 @@ impl Pair {
     }
     #[track_caller]
     fn step(&mut self, events: &[Input]) -> Result<Decisions, String> {
+        let start = Instant::now();
         self.worker.send(events).unwrap();
-        let local = self.embedded.apply(events).cloned();
         let mut fds = [PollFd::new(self.worker.socket(), PollFlags::IN)];
         assert_eq!(
             poll(
@@ -72,6 +74,18 @@ impl Pair {
             1
         );
         let (reply, obsolete) = self.worker.receive().unwrap().unwrap();
+        let round_trip = start.elapsed();
+        let start = Instant::now();
+        let local = self.embedded.apply(events).cloned();
+        let channel = &self.worker.channel;
+        self.sample = [
+            start.elapsed().as_nanos(),
+            round_trip.as_nanos(),
+            channel.sent.0,
+            channel.received.0,
+            channel.sent.1 as u128,
+            channel.received.1 as u128,
+        ];
         assert!(!obsolete);
         if reply.stamp.sequence == 1 {
             assert_eq!(reply.profile.as_ref(), Some(&self.profile))
@@ -423,4 +437,106 @@ fn worker_spawn_marks_inheritable_host_handles_without_closing_them() {
     let _worker = Worker::start(None, true).unwrap();
     assert!(fcntl_getfd(&handle).unwrap().contains(FdFlags::CLOEXEC));
     assert!(handle.metadata().is_ok());
+}
+
+// Run serially so the host thread and its real child can be sampled separately.
+#[test]
+#[ignore = "release-only private worker measurements"]
+fn worker_cost() {
+    use wadi::desktop::Edges;
+    for path in [
+        "examples/init.lua",
+        "examples/floating-rust.lua",
+        "examples/floating.lua",
+    ] {
+        let mut p = Pair::new(Path::new(path));
+        p.step(&[connect(1, 0), open(1), open(2), open(3)]).unwrap();
+        for (label, kind) in [
+            ("motion", DragKind::Move),
+            (
+                "resize",
+                DragKind::Resize(Edges {
+                    right: true,
+                    bottom: true,
+                    ..Edges::default()
+                }),
+            ),
+        ] {
+            let Some(Target::Placed(_, sample)) = p.host.decisions().target(W(3)) else {
+                panic!()
+            };
+            p.step(&[Input::BeginDrag {
+                sample,
+                moving: false,
+                kind,
+            }])
+            .unwrap();
+            measure(&mut p, path, label, 1000, |i| Input::Drag {
+                id: W(3),
+                delta: ((i % 64) - 32, i % 20),
+            });
+            p.step(&[Input::EndDrag(W(3))]).unwrap();
+        }
+        let reload = p.binding("Super+Shift+R");
+        measure(&mut p, path, "reload", 30, |_| reload.clone());
+    }
+}
+
+fn runtime(proc: &str) -> (u64, u64) {
+    let cpu = std::fs::read_to_string(format!("/proc/{proc}/schedstat")).unwrap();
+    let status = std::fs::read_to_string(format!("/proc/{proc}/status")).unwrap();
+    let switches = status
+        .lines()
+        .filter(|s| s.contains("ctxt_switches:"))
+        .map(|s| s.split_whitespace().last().unwrap().parse::<u64>().unwrap())
+        .sum();
+    (
+        cpu.split_whitespace().next().unwrap().parse().unwrap(),
+        switches,
+    )
+}
+
+fn measure(p: &mut Pair, path: &str, label: &str, count: i32, event: impl Fn(i32) -> Input) {
+    let pid = p.worker.stamp.session.to_string();
+    let mut samples = Vec::with_capacity(count as usize);
+    // The Rust test harness runs the child policy on a separate thread.
+    let child_runtime = || {
+        std::fs::read_dir(format!("/proc/{pid}/task"))
+            .unwrap()
+            .map(|entry| {
+                runtime(&format!(
+                    "{pid}/task/{}",
+                    entry.unwrap().file_name().to_string_lossy()
+                ))
+            })
+            .fold((0, 0), |(cpu, switches), (c, s)| (cpu + c, switches + s))
+    };
+    let worker = child_runtime();
+    let host = runtime("thread-self");
+    for i in 0..count {
+        p.step(&[event(i)]).unwrap();
+        samples.push(p.sample);
+    }
+    let end = runtime("thread-self");
+    let child = child_runtime();
+    assert!(child.0 > worker.0);
+    println!(
+        "cost,{path},{label},{count},{},{},{},{}",
+        end.0 - host.0,
+        child.0 - worker.0,
+        end.1 - host.1,
+        child.1 - worker.1
+    );
+    for i in 0..samples[0].len() {
+        samples.sort_unstable_by_key(|s| s[i]);
+        let n = samples.len();
+        println!(
+            "dist,{path},{label},{i},{},{},{},{},{}",
+            samples[0][i],
+            samples[n / 2][i],
+            samples[(n * 95).div_ceil(100) - 1][i],
+            samples[(n * 99).div_ceil(100) - 1][i],
+            samples[n - 1][i]
+        );
+    }
 }
