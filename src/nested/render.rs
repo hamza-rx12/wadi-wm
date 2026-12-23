@@ -407,6 +407,7 @@ impl Host {
                     "borders {}",
                     rects.iter().map(|r| r.size.w * r.size.h).sum::<i32>()
                 );
+                trace_frame!(self, "submit");
                 timed!(self, submit, backend.submit(Some(&rects)))?;
                 return Ok(());
             }
@@ -496,6 +497,7 @@ impl Host {
         }
         let _sync = frame.finish()?;
         drop(fb);
+        trace_frame!(self, "submit");
         timed!(self, submit, backend.submit(Some(&[changed])))?;
         Ok(())
     }

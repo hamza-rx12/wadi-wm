@@ -79,6 +79,7 @@ P02 [cost attribution](attribution.md) identifies software rendering threads as 
 P03 [renderer isolation](renderer-isolation.md) verified a large software GLES cost.
 P05 [submission traces](submissions.md) found a client update after focus. Keep callback delivery intact.
 P04 [damage measurements](repaint.md) support sparse borders for disjoint opaque tiles at buffer age one.
+P06 [frame timing](frame-latency.md) separates host submission from client response. Parent presentation is still unknown.
 
 ## River milestone review
 

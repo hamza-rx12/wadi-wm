@@ -12,11 +12,25 @@ from unittest.mock import patch
 
 import workloads
 from frames import reasons
+from latency import actions, stages
 from isolation import identity
 from profile_report import windows
 
 
 class Sampler(unittest.TestCase):
+    def test_frames_stay_with_their_input_and_configure(self):
+        key = ["0", "35", "1"]
+        groups = list(actions([(1, "input", key), (2, "input", key),
+                               (3, "configure", ["1", "41"]), (4, "ack", ["40"]),
+                               (5, "commit", ["1", "true", "1"]), (6, "swap", []),
+                               (7, "ack", ["41"]), (8, "commit", ["2", "true", "1"]),
+                               (9, "commit", ["1", "true", "1"]), (10, "swap", [])]))
+        self.assertEqual([g[0] for g in groups], ["focus", "scroll"])
+        self.assertNotIn("swap", stages(groups[0][1]))
+        sample = stages(groups[1][1])
+        self.assertEqual((sample["swap"], sample["client"], sample["client_swap"]),
+                         (.004, .007, .008))
+
     def test_ack_alone_does_not_explain_a_swap(self):
         counts = reasons([(1, "focus", []), (2, "swap", []), (3, "ack", ["8"]),
                           (4, "swap", []), (5, "commit", ["1", "false", "0"]),
