@@ -1,14 +1,12 @@
 # Wadi status
 
-**P14 architecture review complete. H01 deferred.** River remains the default build and reference
+**P15 complete. H01 deferred.** River remains the default build and reference
 compositor. Wadi's optional Smithay host runs inside another compositor.
 No physical session has been validated.
 
-**Next proposed investigation** — P15 will trace why IPC submitted
-17–20 frames for the same five output changes that took 10 in embedded
-mode. Compare policy replies, client commits and damage before deciding
-whether any submissions can be skipped. Hardware experiments need
-P17 review, an isolated target, independent recovery and separate authorization.
+**Next** — P16 will measure stability over hours, including application
+and output churn, policy reloads and worker recovery. Hardware experiments
+need P17 review, isolation, independent recovery and separate authorization.
 
 ## Open problems in priority order
 
@@ -17,11 +15,14 @@ P17 review, an isolated target, independent recovery and separate authorization.
 | 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | For a direct backend, prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
 | 2. Direct hardware support remains unverified | The parent handles displays and input. The render-only GPU tests leave DRM/KMS, libinput, session switching, hotplug, suspend and device recovery untested. | Evaluate the [isolated experiment criteria](decisions/0005-backend-presentation.md#two-different-acceptance-decisions) at P17. Keep locking disabled for initial bring-up. |
 | 3. Software rendering costs much more CPU | Both nested modes used 80–85 CPU ms/action on llvmpipe versus 2.9–3.8 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
-| 4. IPC submits more frames during output changes | Five virtual output changes produced 17–20 swaps with IPC and 10 with embedded management. The cause and how many swaps are avoidable remain open. | Trace policy replies, client commits and damage for the same sequence before suppressing any redraw. |
+| 4. IPC output-change cost explained | A temporary focus loss while waiting for validated placement triggered additional client updates. IPC used 16–20 swaps versus 10 embedded. | Keep these draws. Recheck if output batching or activation changes. |
 | 5. Long-term stability remains unverified | Descriptor counts stayed flat over three windows. Settled software PSS rose by about 5 MiB. These samples cannot establish a leak or rule one out. | Repeat application and output churn over hours. Track settled PSS, descriptors, idle work and recovery across fresh sessions. |
 
 ## Verified progress
 
+- **P15** — [Output traces](output-submissions.md) accounted for all
+  observed swaps. No production scheduling changes. Both modes passed
+  input, pacing, locking, cover and output tests.
 - **P14** — [Backend decision](decisions/0005-backend-presentation.md)
   separates a disposable display test from standalone lock support.
   Retain Winit for nested work. Smithay’s page-flip event lacks a Wadi

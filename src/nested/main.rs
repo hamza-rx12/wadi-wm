@@ -330,6 +330,7 @@ fn main() -> Result<()> {
         // Retire destroyed surfaces before accepting a simultaneously ready reply.
         if std::mem::take(&mut state.worker_ready) && state.managed() {
             let result = timed!(state, policy, state.engine.receive());
+            trace_frame!(state, "reply {:?}", state.engine.completed);
             state.apply_result(result);
             state.deliver_keys();
         }

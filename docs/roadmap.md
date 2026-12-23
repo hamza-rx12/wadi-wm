@@ -94,6 +94,8 @@ P13 [parent presentation traces](presentation-feedback.md) found no per-commit f
 
 P14 [backend presentation decision](decisions/0005-backend-presentation.md) separates isolated single-output bring-up from standalone lock requirements. H01 awaits P17 review, a disposable target, a recovery plan and explicit authorization.
 
+P15 [output submission traces](output-submissions.md) explain the IPC gap through focus, geometry and buffer changes. Preserve repaint and input safety.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the
