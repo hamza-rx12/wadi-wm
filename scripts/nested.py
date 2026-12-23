@@ -945,10 +945,17 @@ def observe_blank(root, outer, host, trace, exercise):
     reply(14, current)
 
 
-def unavailable(root, outer):
-    with session(root, outer) as (_, inner):
+def unavailable(root, outer, trace=False):
+    # Trace only the host's connection to the disposable parent.
+    env = dict(outer, WAYLAND_DEBUG="client") if trace else outer
+    with session(root, env) as (_, inner):
+        inner.pop("WAYLAND_DEBUG", None)
         info = subprocess.check_output(["wayland-info"], env=inner, text=True, timeout=3)
         assert "wl_compositor" in info and "ext_session_lock_manager_v1" not in info
+        if trace:
+            with run(inner, "foot", "-d", "error", "-o",
+                     f"colors-dark.background={COLORS[0]}", "sleep", "15"):
+                until(lambda: widths(outer)[0] > 560)
     print("PASS no session lock without a private presentation observer")
 
 
@@ -1297,6 +1304,8 @@ def main():
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
     parser.add_argument("--lock-unavailable", action="store_true")
+    parser.add_argument("--presentation-trace", choices=("pixman", "gles2"),
+                        help="trace host requests on a private parent during the unsupported lock check")
     parser.add_argument("--covers", action="store_true")
     parser.add_argument("--locking", action="store_true")
     parser.add_argument("--outputs", action="store_true")
@@ -1309,6 +1318,9 @@ def main():
                    XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp,
                    WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
                    WLR_RENDERER="pixman", LIBGL_ALWAYS_SOFTWARE="1")
+        if args.presentation_trace == "gles2":
+            env.pop("LIBGL_ALWAYS_SOFTWARE")
+            env.update(WLR_RENDERER="gles2", WLR_RENDER_DRM_DEVICE="/dev/dri/renderD128")
         with run(env, "sway", "-c", config):
             display = until(lambda: next((s for s in root.glob("wayland-*") if s.is_socket()), None))
             outer = dict(env, WAYLAND_DISPLAY=str(display))
@@ -1323,8 +1335,8 @@ def main():
             if args.panels:
                 panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
-            if args.lock_unavailable:
-                unavailable(root, outer)
+            if args.lock_unavailable or args.presentation_trace:
+                unavailable(root, outer, trace=bool(args.presentation_trace))
                 return
             if args.covers:
                 covers(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))

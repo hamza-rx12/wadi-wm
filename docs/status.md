@@ -1,20 +1,20 @@
 # Wadi status
 
-**P12 complete. H01 deferred.** River remains the default build and reference
+**P13 complete. P14 and H01 deferred.** River remains the default build and reference
 compositor. Wadi's optional Smithay host runs inside another compositor.
 No physical session has been validated.
 
-**Next proposed investigation** — Determine whether the nested host can
-tell when each active output has actually displayed a lock frame. Trace
-the feedback available through Wayland, Winit and Smithay. Document how
-to handle delayed or discarded frames and output removal before changing
-lock behavior. Hardware experiments need separate authorization.
+**Next proposed investigation** — P15 will trace why IPC submitted
+17–20 frames for the same five output changes that took 10 in embedded
+mode. Compare policy replies, client commits and damage before deciding
+whether any submissions can be skipped. Hardware experiments need
+separate authorization.
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | Establish reliable completion per head and keep the opaque fallback if confirmation fails. See [P10](nested.md#private-session-lock) and [P11](nested.md#independent-cover-lifetime). |
+| 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | Revisit only with a safe API for commit feedback and evidence of coverage on every head. See [P13](presentation-feedback.md). |
 | 2. Direct hardware support remains unverified | The parent handles displays and input. The render-only GPU tests leave DRM/KMS, libinput, session switching, hotplug, suspend and device recovery untested. | Before H01, review the presentation path and a safe return to a working session. See [hardware prerequisites](performance-review.md#hardware-prerequisites). |
 | 3. Software rendering costs much more CPU | Both nested modes used 80–85 CPU ms/action on llvmpipe versus 2.9–3.8 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
 | 4. IPC submits more frames during output changes | Five virtual output changes produced 17–20 swaps with IPC and 10 with embedded management. The cause and how many swaps are avoidable remain open. | Trace policy replies, client commits and damage for the same sequence before suppressing any redraw. |
@@ -22,6 +22,10 @@ lock behavior. Hardware experiments need separate authorization.
 
 ## Verified progress
 
+- **P13** — [Parent traces](presentation-feedback.md) showed Mesa binding
+  the presentation protocol but no requests for individual frame feedback
+  in four ordinary runs. Winit lacks a safe API for that evidence.
+  P14 is deferred. The ordinary protocol remains withheld.
 - **P12** (`8466d85`) — [Repeated rendering](sustained.md) covered 27 private
   windows. All settled samples recorded zero CPU ticks. Instrumented nested
   hosts submitted no idle frames. Both IPC stacks recovered once under

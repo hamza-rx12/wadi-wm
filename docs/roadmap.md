@@ -90,6 +90,8 @@ P10 [lock confirmation](nested.md#private-session-lock) removes the second-redra
 P11 [independent covers](nested.md#independent-cover-lifetime) isolates role loss and replacement on virtual heads. Physical presentation remains unverified.
 P12 [sustained rendering](sustained.md) compares repeated private windows and defers H01 pending per-head presentation evidence.
 
+P13 [parent presentation traces](presentation-feedback.md) found no per-commit feedback or safe Winit route to it. P14 is deferred pending completion and coverage evidence.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

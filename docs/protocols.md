@@ -300,7 +300,8 @@ The [private observer](nested.md#private-session-lock) exercises state
 transitions only. Revisit ordinary support with safe ownership of the
 parent connection and surface, per-commit feedback, visible coverage of
 all heads and explicit handling of discard, disconnect and output change.
-The nested window cannot secure its parent session.
+The nested window cannot secure its parent session. See the
+[P13 traces and backend options](presentation-feedback.md).
 
 ### Lock surface identity
 
