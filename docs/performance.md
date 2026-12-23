@@ -16,6 +16,8 @@ the requested content size was accepted. No protocol dispatch, clients,
 animation or output rendering are timed. Compare like workloads and repeat
 on the same CPU and power profile before drawing conclusions.
 
+See the [fixed-cadence private workloads](workloads.md) for nested and River comparisons.
+
 ## R17 River evaluation
 
 Measurements on 2026-12-22 compare R02 `ae4fe33` from a clean git archive with

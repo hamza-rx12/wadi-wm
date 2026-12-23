@@ -74,6 +74,8 @@ S13 [nested evaluation](nested-evaluation.md) compares three private stacks.
 Defer physical testing pending lock presentation evidence and follow-up
 on active rendering cost and reliability.
 
+P01 [fixed-cadence workloads](workloads.md) separate capture overhead from desktop work.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the
