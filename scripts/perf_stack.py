@@ -32,7 +32,8 @@ def memory(pids):
 
 
 @contextmanager
-def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pixman"):
+def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pixman",
+                  ordinary=False, lock_probe=False):
     river = mode == "river"
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="wadi-compare-", dir="/tmp"))
@@ -78,7 +79,11 @@ def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pix
 
             pids = [parent.pid, host.pid]
         else:
-            outer.update(TEST_MODE=mode, WADI_NESTED_FIXTURE="1")
+            outer["TEST_MODE"] = mode
+            if not ordinary:
+                outer["WADI_NESTED_FIXTURE"] = "1"
+                if lock_probe:
+                    outer["WADI_NESTED_LOCK_PROBE"] = "1"
             stderr = None
             if probe:
                 outer["WADI_RENDERER_PROBE"] = "1"
@@ -90,7 +95,8 @@ def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pix
                 host_env.pop("LIBGL_ALWAYS_SOFTWARE", None)
             host, inner = stack.enter_context(session(root, host_env, *flags, stderr=stderr))
             inner["LIBGL_ALWAYS_SOFTWARE"] = "1"  # identical client environment across host selections
-            packet(host, 1, 1)
+            if not ordinary:
+                packet(host, 1, 1)
             keyboard = send = None
             pids = [parent.pid, host.pid, *workers(host)]
         yield SimpleNamespace(

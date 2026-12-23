@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import workloads
+from sustained_report import report
 from frames import reasons
 from latency import actions, stages
 from isolation import identity
@@ -18,6 +19,24 @@ from profile_report import windows
 
 
 class Sampler(unittest.TestCase):
+    def test_sustained_windows_keep_observers_and_modes_separate(self):
+        tags = dict(mode="ipc", forced=False, ordinary=True, round=0)
+        rows = [dict(tags, phase=phase, capture=capture, count=3, counters=[],
+                     cpu_ms=[90 if capture else 6], missed=1, observed_ms=[3, 7])
+                for phase in ("empty", "updates") for capture in (False, True)]
+        idle = dict(tags, phase="settled", pss=23.5, fds=[30, 4], idle_ticks=0, swaps=None)
+        result, = report(map(json.dumps, rows + [idle]))
+        self.assertEqual(result[5:11], (3, 2, "", 1, 5, 7))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            list(report(map(json.dumps, rows)))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            list(report(map(json.dumps, rows + [rows[0], idle])))
+        with self.assertRaisesRegex(ValueError, "mixed"):
+            list(report(map(json.dumps, rows + [dict(idle, forced=True)])))
+
+    def test_ordinary_does_not_request_fixture_counters(self):
+        self.assertEqual(workloads.counters(SimpleNamespace(ordinary=True, mode="ipc")), ())
+
     def test_frames_stay_with_their_input_and_configure(self):
         key = ["0", "35", "1"]
         groups = list(actions([(1, "input", key), (2, "input", key),

@@ -86,6 +86,7 @@ P09 [performance review](performance-review.md) defers physical testing pending 
 
 P10 [lock confirmation](nested.md#private-session-lock) removes the second-redraw grant. Ordinary builds withhold the protocol. Real parent feedback remains open.
 P11 [independent covers](nested.md#independent-cover-lifetime) isolates role loss and replacement on virtual heads. Physical presentation remains unverified.
+P12 [sustained rendering](sustained.md) compares repeated private windows and defers H01 pending per-head presentation evidence.
 
 ## River milestone review
 

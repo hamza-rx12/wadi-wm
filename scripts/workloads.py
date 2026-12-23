@@ -32,6 +32,8 @@ def span(data, color):
 
 
 def counters(lab):
+    if getattr(lab, "ordinary", False):
+        return ()
     return query(lab.root, lab.host, 6, "metrics") if lab.mode in ("ipc", "embedded") else ()
 
 
@@ -100,11 +102,11 @@ def terminal(lab, color, *command):
     return proc
 
 
-def desktop(lab, repeat):
+def desktop(lab, repeat, fifo=None):
     red, green, blue = COLORS
     idle = lambda _: None
     pair(lab, "empty", idle, lambda data, _: len(set(data[i:i+3] for i in range(0, len(data), 3))) == 1)
-    fifo = lab.root / "paint"
+    fifo = fifo or lab.root / "paint"
     os.mkfifo(fifo)
     terminal(lab, red, "cat", fifo)
     until(lambda: widths(lab.outer)[0] > 560)
@@ -117,6 +119,8 @@ def desktop(lab, repeat):
             return span(data, red if i % 2 else blue)[1] > 560
 
         pair(lab, "updates", paint, painted, .10, repeat * 2)
+        if getattr(lab, "ordinary", False):
+            return
         if lab.mode != "river":
             pair(lab, "outputs", lambda i: packet(lab.host, 7, 1-i%2),
                  lambda data, i: (span(data, red)[1] > 500 if i%2 else
