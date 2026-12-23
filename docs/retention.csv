@@ -1,0 +1,457 @@
+revision,mode,renderer,cycle,stage,process,mapped,inventory,toplevels,popups,panels,heads,shown,spare,VmRSS,VmHWM,RssShmem,fds,pss,heap,mesa,anon,other
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",0,empty,host,0,0,0,0,0,1,0,0,155884,155884,3640,28,88330,25524,35048,11864,15894
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,three,host,3,3,3,0,0,1,4,4,175240,175240,13692,39,100435,33692,35528,11912,19303
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating-rust,host,3,3,3,0,0,1,4,4,173604,188264,8356,37,101467,37072,35528,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating,host,3,3,3,0,0,1,4,4,173604,188264,8356,37,101467,37072,35528,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,scrolling,host,3,3,3,0,0,1,4,4,176704,188264,11456,37,103017,37072,35528,11912,18505
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,recovered,host,3,3,3,0,0,1,4,4,176768,188264,11520,38,103009,37072,35488,11912,18537
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,settled,host,0,0,0,0,0,1,4,4,172488,188264,7240,28,100878,37072,35488,11912,16406
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,three,host,3,3,3,0,0,1,4,4,178940,188264,13692,39,104095,37072,35488,11912,19623
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating-rust,host,3,3,3,0,0,1,4,4,183164,190848,8356,37,110987,46632,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating,host,3,3,3,0,0,1,4,4,183164,190848,8356,37,110987,46632,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,scrolling,host,3,3,3,0,0,1,4,4,186264,190848,11456,37,112537,46632,35488,11912,18505
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,recovered,host,3,3,3,0,0,1,4,4,186328,190848,11520,38,112569,46632,35488,11912,18537
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,settled,host,0,0,0,0,0,1,4,4,182048,190848,7240,28,110438,46632,35488,11912,16406
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,three,host,3,3,3,0,0,1,4,4,178456,190848,13692,39,103610,36588,35488,11912,19622
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating-rust,host,3,3,3,0,0,1,4,4,183164,190848,8356,37,110986,46632,35488,11912,16954
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating,host,3,3,3,0,0,1,4,4,183164,190848,8356,37,110986,46632,35488,11912,16954
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,scrolling,host,3,3,3,0,0,1,4,4,186264,190848,11456,37,112536,46632,35488,11912,18504
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,recovered,host,3,3,3,0,0,1,4,4,186328,190848,11520,38,112568,46632,35488,11912,18536
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,settled,host,0,0,0,0,0,1,4,4,182048,190848,7240,28,110437,46632,35488,11912,16405
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,three,host,3,3,3,0,0,1,4,4,188500,190848,13692,39,113655,46632,35488,11912,19623
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating-rust,host,3,3,3,0,0,1,4,4,184452,190932,8356,37,112275,47920,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating,host,3,3,3,0,0,1,4,4,184452,190932,8356,37,112275,47920,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,scrolling,host,3,3,3,0,0,1,4,4,187552,190932,11456,37,113825,47920,35488,11912,18505
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,recovered,host,3,3,3,0,0,1,4,4,187616,190932,11520,38,113857,47920,35488,11912,18537
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,settled,host,0,0,0,0,0,1,4,4,183336,190932,7240,28,111726,47920,35488,11912,16406
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,three,host,3,3,3,0,0,1,4,4,189788,190932,13692,39,114943,47920,35488,11912,19623
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating-rust,host,3,3,3,0,0,1,4,4,186504,191744,8356,37,114327,49972,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating,host,3,3,3,0,0,1,4,4,186504,191744,8356,37,114327,49972,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,scrolling,host,3,3,3,0,0,1,4,4,189604,191744,11456,37,115877,49972,35488,11912,18505
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,recovered,host,3,3,3,0,0,1,4,4,189668,191744,11520,38,115909,49972,35488,11912,18537
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,settled,host,0,0,0,0,0,1,4,4,185388,191744,7240,28,113778,49972,35488,11912,16406
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,three,host,3,3,3,0,0,1,4,4,180064,191744,13692,39,105219,38196,35488,11912,19623
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating-rust,host,3,3,3,0,0,1,4,4,171636,191744,8356,37,99459,35104,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating,host,3,3,3,0,0,1,4,4,171636,191744,8356,37,99459,35104,35488,11912,16955
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,scrolling,host,3,3,3,0,0,1,4,4,177828,191744,11456,37,104101,38196,35488,11912,18505
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,recovered,host,3,3,3,0,0,1,4,4,177892,191744,11520,38,104133,38196,35488,11912,18537
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,settled,host,0,0,0,0,0,1,4,4,175220,191744,7240,28,103610,39804,35488,11912,16406
+before,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,idle,host,0,0,0,0,0,1,4,4,175220,191744,7240,28,103610,39804,35488,11912,16406
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",0,empty,host,0,0,0,0,0,1,0,0,155988,155988,3640,32,87690,25924,35050,11864,14852
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",0,empty,worker,0,0,0,0,0,1,0,0,5048,5048,0,4,1655,84,0,48,1523
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,three,host,3,3,3,0,0,1,4,4,175400,175400,13692,43,99744,34148,35530,11912,18154
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,three,worker,3,3,3,0,0,1,4,4,5112,5112,0,4,1609,84,0,48,1477
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating-rust,host,3,3,3,0,0,1,4,4,168580,176108,8356,41,95379,32664,35530,11912,15273
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating-rust,worker,3,3,3,0,0,1,4,4,6160,6160,0,4,2201,160,0,56,1985
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating,host,3,3,3,0,0,1,4,4,168580,176108,8356,41,95379,32664,35530,11912,15273
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating,worker,3,3,3,0,0,1,4,4,6228,6228,0,4,2269,224,0,56,1989
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,scrolling,host,3,3,3,0,0,1,4,4,173164,176108,11456,41,98413,34148,35530,11912,16823
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,scrolling,worker,3,3,3,0,0,1,4,4,6240,6240,0,4,2281,236,0,56,1989
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,recovered,host,3,3,3,0,0,1,4,4,173228,176108,11520,42,98594,34148,35490,11912,17044
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,recovered,worker,3,3,3,0,0,1,4,4,5160,5160,0,6,1611,84,0,48,1479
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,settled,host,0,0,0,0,0,1,4,4,165324,176108,7240,32,92838,30524,35490,11912,14912
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,settled,worker,0,0,0,0,0,1,4,4,5160,5160,0,6,1612,84,0,48,1480
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,three,host,3,3,3,0,0,1,4,4,174864,176108,13692,43,99144,33612,35490,11912,18130
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,three,worker,3,3,3,0,0,1,4,4,5160,5160,0,6,1611,84,0,48,1479
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating-rust,host,3,3,3,0,0,1,4,4,168048,176108,8356,41,94707,32132,35490,11912,15173
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating-rust,worker,3,3,3,0,0,1,4,4,6344,6344,0,6,2315,160,0,56,2099
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating,host,3,3,3,0,0,1,4,4,168048,176108,8356,41,94707,32132,35490,11912,15173
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating,worker,3,3,3,0,0,1,4,4,6412,6412,0,6,2383,224,0,56,2103
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,scrolling,host,3,3,3,0,0,1,4,4,172628,176108,11456,41,97737,33612,35490,11912,16723
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,scrolling,worker,3,3,3,0,0,1,4,4,6424,6424,0,6,2395,236,0,56,2103
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,recovered,host,3,3,3,0,0,1,4,4,172692,176108,11520,42,98022,33612,35490,11912,17008
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,recovered,worker,3,3,3,0,0,1,4,4,5212,5212,0,6,1642,84,0,48,1510
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,settled,host,0,0,0,0,0,1,4,4,165240,176108,7240,32,92718,30440,35490,11912,14876
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,settled,worker,0,0,0,0,0,1,4,4,5212,5212,0,6,1643,84,0,48,1511
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,three,host,3,3,3,0,0,1,4,4,176068,176108,13692,43,100280,34816,35490,11912,18062
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,three,worker,3,3,3,0,0,1,4,4,5276,5276,0,6,1674,84,0,48,1542
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating-rust,host,3,3,3,0,0,1,4,4,169252,176108,8356,41,95935,33336,35490,11912,15197
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating-rust,worker,3,3,3,0,0,1,4,4,6336,6336,0,6,2289,160,0,56,2073
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating,host,3,3,3,0,0,1,4,4,169252,176108,8356,41,95935,33336,35490,11912,15197
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating,worker,3,3,3,0,0,1,4,4,6404,6404,0,6,2357,224,0,56,2077
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,scrolling,host,3,3,3,0,0,1,4,4,173832,176108,11456,41,98965,34816,35490,11912,16747
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,scrolling,worker,3,3,3,0,0,1,4,4,6416,6416,0,6,2369,236,0,56,2077
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,recovered,host,3,3,3,0,0,1,4,4,173896,176108,11520,42,99340,34816,35490,11912,17122
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,recovered,worker,3,3,3,0,0,1,4,4,4908,4908,0,6,1514,84,0,48,1382
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,settled,host,0,0,0,0,0,1,4,4,165240,176108,7240,32,92832,30440,35490,11912,14990
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,settled,worker,0,0,0,0,0,1,4,4,4908,4908,0,6,1517,84,0,48,1385
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,three,host,3,3,3,0,0,1,4,4,174780,176108,13692,43,99074,33528,35490,11912,18144
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,three,worker,3,3,3,0,0,1,4,4,5036,5036,0,6,1578,84,0,48,1446
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating-rust,host,3,3,3,0,0,1,4,4,167964,176108,8356,41,94765,32048,35490,11912,15315
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating-rust,worker,3,3,3,0,0,1,4,4,6008,6008,0,6,2157,160,0,56,1941
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating,host,3,3,3,0,0,1,4,4,167964,176108,8356,41,94733,32048,35490,11912,15283
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating,worker,3,3,3,0,0,1,4,4,6140,6140,0,6,2257,224,0,56,1977
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,scrolling,host,3,3,3,0,0,1,4,4,172544,176108,11456,41,97763,33528,35490,11912,16833
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,scrolling,worker,3,3,3,0,0,1,4,4,6152,6152,0,6,2269,236,0,56,1977
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,recovered,host,3,3,3,0,0,1,4,4,172608,176108,11520,42,98046,33528,35490,11912,17116
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,recovered,worker,3,3,3,0,0,1,4,4,5060,5060,0,6,1579,84,0,48,1447
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,settled,host,0,0,0,0,0,1,4,4,165224,176108,7240,32,92810,30424,35490,11912,14984
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,settled,worker,0,0,0,0,0,1,4,4,5060,5060,0,6,1581,84,0,48,1449
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,three,host,3,3,3,0,0,1,4,4,178628,178628,13692,43,102916,37376,35490,11912,18138
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,three,worker,3,3,3,0,0,1,4,4,5188,5188,0,6,1643,84,0,48,1511
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating-rust,host,3,3,3,0,0,1,4,4,169236,176108,8356,41,96035,33320,35490,11912,15313
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating-rust,worker,3,3,3,0,0,1,4,4,6112,6112,0,6,2163,160,0,56,1947
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating,host,3,3,3,0,0,1,4,4,169236,176108,8356,41,96003,33320,35490,11912,15281
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating,worker,3,3,3,0,0,1,4,4,6244,6244,0,6,2263,224,0,56,1983
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,scrolling,host,3,3,3,0,0,1,4,4,173816,176108,11456,41,99033,34800,35490,11912,16831
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,scrolling,worker,3,3,3,0,0,1,4,4,6256,6256,0,6,2275,236,0,56,1983
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,recovered,host,3,3,3,0,0,1,4,4,173880,176108,11520,42,99240,34800,35490,11912,17038
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,recovered,worker,3,3,3,0,0,1,4,4,5072,5072,0,6,1602,84,0,48,1470
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,settled,host,0,0,0,0,0,1,4,4,166512,176108,7240,32,94020,31712,35490,11912,14906
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,settled,worker,0,0,0,0,0,1,4,4,5072,5072,0,6,1604,84,0,48,1472
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,three,host,3,3,3,0,0,1,4,4,180236,180236,13692,43,104478,38984,35490,11912,18092
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,three,worker,3,3,3,0,0,1,4,4,5136,5136,0,6,1634,84,0,48,1502
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating-rust,host,3,3,3,0,0,1,4,4,173860,179760,8356,41,100539,37944,35490,11912,15193
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating-rust,worker,3,3,3,0,0,1,4,4,6256,6256,0,6,2287,160,0,56,2071
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating,host,3,3,3,0,0,1,4,4,173860,179760,8356,41,100539,37944,35490,11912,15193
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating,worker,3,3,3,0,0,1,4,4,6324,6324,0,6,2355,224,0,56,2075
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,scrolling,host,3,3,3,0,0,1,4,4,176960,179760,11456,41,102089,37944,35490,11912,16743
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,scrolling,worker,3,3,3,0,0,1,4,4,6336,6336,0,6,2367,236,0,56,2075
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,recovered,host,3,3,3,0,0,1,4,4,177024,179760,11520,42,102358,37944,35490,11912,17012
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,recovered,worker,3,3,3,0,0,1,4,4,5160,5160,0,6,1636,84,0,48,1504
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,settled,host,0,0,0,0,0,1,4,4,165224,179760,7240,32,92706,30424,35490,11912,14880
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,settled,worker,0,0,0,0,0,1,4,4,5160,5160,0,6,1637,84,0,48,1505
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,idle,host,0,0,0,0,0,1,4,4,165224,179760,7240,32,92706,30424,35490,11912,14880
+before,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,idle,worker,0,0,0,0,0,1,4,4,5160,5160,0,6,1637,84,0,48,1505
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",0,empty,host,0,0,0,0,0,1,0,0,118764,118764,64,26,40314,10476,8733,5872,15233
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,three,host,3,3,3,0,0,1,4,4,126396,126396,6516,37,44499,11160,8767,5968,18604
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating-rust,host,3,3,3,0,0,1,4,4,121420,130568,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating,host,3,3,3,0,0,1,4,4,121420,130568,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,scrolling,host,3,3,3,0,0,1,4,4,124520,130568,4280,35,43741,11200,8767,5968,17806
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,recovered,host,3,3,3,0,0,1,4,4,124584,130568,4344,36,43773,11200,8767,5968,17838
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,settled,host,0,0,0,0,0,1,4,4,120304,130568,64,26,41642,11200,8767,5968,15707
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,three,host,3,3,3,0,0,1,4,4,126756,130568,6516,37,44859,11200,8767,5968,18924
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating-rust,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,scrolling,host,3,3,3,0,0,1,4,4,124520,130588,4280,35,43741,11200,8767,5968,17806
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,recovered,host,3,3,3,0,0,1,4,4,124584,130588,4344,36,43773,11200,8767,5968,17838
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,settled,host,0,0,0,0,0,1,4,4,120304,130588,64,26,41642,11200,8767,5968,15707
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,three,host,3,3,3,0,0,1,4,4,126756,130588,6516,37,44859,11200,8767,5968,18924
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating-rust,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,scrolling,host,3,3,3,0,0,1,4,4,124520,130588,4280,35,43741,11200,8767,5968,17806
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,recovered,host,3,3,3,0,0,1,4,4,124584,130588,4344,36,43773,11200,8767,5968,17838
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,settled,host,0,0,0,0,0,1,4,4,120304,130588,64,26,41642,11200,8767,5968,15707
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,three,host,3,3,3,0,0,1,4,4,126756,130588,6516,37,44859,11200,8767,5968,18924
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating-rust,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,scrolling,host,3,3,3,0,0,1,4,4,124520,130588,4280,35,43741,11200,8767,5968,17806
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,recovered,host,3,3,3,0,0,1,4,4,124584,130588,4344,36,43773,11200,8767,5968,17838
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,settled,host,0,0,0,0,0,1,4,4,120304,130588,64,26,41642,11200,8767,5968,15707
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,three,host,3,3,3,0,0,1,4,4,126756,130588,6516,37,44859,11200,8767,5968,18924
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating-rust,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,scrolling,host,3,3,3,0,0,1,4,4,124520,130588,4280,35,43741,11200,8767,5968,17806
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,recovered,host,3,3,3,0,0,1,4,4,124584,130588,4344,36,43773,11200,8767,5968,17838
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,settled,host,0,0,0,0,0,1,4,4,120304,130588,64,26,41642,11200,8767,5968,15707
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,three,host,3,3,3,0,0,1,4,4,126756,130588,6516,37,44859,11200,8767,5968,18924
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating-rust,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating,host,3,3,3,0,0,1,4,4,121420,130588,1180,35,42191,11200,8767,5968,16256
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,scrolling,host,3,3,3,0,0,1,4,4,124520,130588,4280,35,43741,11200,8767,5968,17806
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,recovered,host,3,3,3,0,0,1,4,4,124584,130588,4344,36,43773,11200,8767,5968,17838
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,settled,host,0,0,0,0,0,1,4,4,120304,130588,64,26,41642,11200,8767,5968,15707
+before,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,idle,host,0,0,0,0,0,1,4,4,120304,130588,64,26,41642,11200,8767,5968,15707
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",0,empty,host,0,0,0,0,0,1,0,0,118988,118988,64,30,39473,10584,8736,5880,14273
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",0,empty,worker,0,0,0,0,0,1,0,0,5072,5072,0,4,1636,84,0,48,1504
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,three,host,3,3,3,0,0,1,4,4,126656,126656,6516,41,43623,11268,8770,5964,17621
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,three,worker,3,3,3,0,0,1,4,4,5136,5136,0,4,1626,84,0,48,1494
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating-rust,host,3,3,3,0,0,1,4,4,121356,126984,1180,39,40774,11304,8770,5964,14736
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating-rust,worker,3,3,3,0,0,1,4,4,6168,6168,0,4,2213,160,0,56,1997
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating,host,3,3,3,0,0,1,4,4,121356,126984,1180,39,40774,11304,8770,5964,14736
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating,worker,3,3,3,0,0,1,4,4,6236,6236,0,4,2281,224,0,56,2001
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,scrolling,host,3,3,3,0,0,1,4,4,124456,126984,4280,39,42324,11304,8770,5964,16286
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,scrolling,worker,3,3,3,0,0,1,4,4,6248,6248,0,4,2293,236,0,56,2001
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,recovered,host,3,3,3,0,0,1,4,4,124520,126984,4344,40,42565,11304,8770,5964,16527
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,recovered,worker,3,3,3,0,0,1,4,4,5156,5156,0,4,1631,84,0,48,1499
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,settled,host,0,0,0,0,0,1,4,4,120240,126984,64,30,40433,11304,8770,5964,14395
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,settled,worker,0,0,0,0,0,1,4,4,5156,5156,0,4,1632,84,0,48,1500
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,three,host,3,3,3,0,0,1,4,4,126692,126984,6516,41,43651,11304,8770,5964,17613
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,three,worker,3,3,3,0,0,1,4,4,5156,5156,0,4,1631,84,0,48,1499
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating-rust,host,3,3,3,0,0,1,4,4,121356,126984,1180,39,40694,11304,8770,5964,14656
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating-rust,worker,3,3,3,0,0,1,4,4,6344,6344,0,4,2339,160,0,56,2123
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating,host,3,3,3,0,0,1,4,4,121356,126984,1180,39,40694,11304,8770,5964,14656
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating,worker,3,3,3,0,0,1,4,4,6412,6412,0,4,2407,224,0,56,2127
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,scrolling,host,3,3,3,0,0,1,4,4,124456,126984,4280,39,42244,11304,8770,5964,16206
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,scrolling,worker,3,3,3,0,0,1,4,4,6424,6424,0,4,2419,236,0,56,2127
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,recovered,host,3,3,3,0,0,1,4,4,124520,126984,4344,40,42621,11304,8770,5964,16583
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,recovered,worker,3,3,3,0,0,1,4,4,4968,4968,0,4,1584,84,0,48,1452
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,settled,host,0,0,0,0,0,1,4,4,120240,126984,64,30,40489,11304,8770,5964,14451
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,settled,worker,0,0,0,0,0,1,4,4,4968,4968,0,4,1586,84,0,48,1454
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,three,host,3,3,3,0,0,1,4,4,126692,126984,6516,41,43643,11304,8770,5964,17605
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,three,worker,3,3,3,0,0,1,4,4,5096,5096,0,4,1648,84,0,48,1516
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating-rust,host,3,3,3,0,0,1,4,4,121356,127260,1180,39,40814,11304,8770,5964,14776
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating-rust,worker,3,3,3,0,0,1,4,4,6008,6008,0,4,2163,160,0,56,1947
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating,host,3,3,3,0,0,1,4,4,121356,127260,1180,39,40782,11304,8770,5964,14744
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating,worker,3,3,3,0,0,1,4,4,6140,6140,0,4,2263,224,0,56,1983
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,scrolling,host,3,3,3,0,0,1,4,4,124456,127260,4280,39,42332,11304,8770,5964,16294
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,scrolling,worker,3,3,3,0,0,1,4,4,6152,6152,0,4,2275,236,0,56,1983
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,recovered,host,3,3,3,0,0,1,4,4,124520,127260,4344,40,42533,11304,8770,5964,16495
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,recovered,worker,3,3,3,0,0,1,4,4,5224,5224,0,4,1670,84,0,48,1538
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,settled,host,0,0,0,0,0,1,4,4,120240,127260,64,30,40401,11304,8770,5964,14363
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,settled,worker,0,0,0,0,0,1,4,4,5224,5224,0,4,1673,84,0,48,1541
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,three,host,3,3,3,0,0,1,4,4,126692,127260,6516,41,43587,11304,8770,5964,17549
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,three,worker,3,3,3,0,0,1,4,4,5288,5288,0,4,1702,84,0,48,1570
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating-rust,host,3,3,3,0,0,1,4,4,121376,127260,1180,39,40742,11324,8770,5964,14684
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating-rust,worker,3,3,3,0,0,1,4,4,6328,6328,0,4,2317,160,0,56,2101
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating,host,3,3,3,0,0,1,4,4,121376,127260,1180,39,40742,11324,8770,5964,14684
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating,worker,3,3,3,0,0,1,4,4,6396,6396,0,4,2385,224,0,56,2105
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,scrolling,host,3,3,3,0,0,1,4,4,124476,127260,4280,39,42292,11324,8770,5964,16234
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,scrolling,worker,3,3,3,0,0,1,4,4,6408,6408,0,4,2397,236,0,56,2105
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,recovered,host,3,3,3,0,0,1,4,4,124540,127260,4344,40,42555,11324,8770,5964,16497
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,recovered,worker,3,3,3,0,0,1,4,4,5172,5172,0,4,1661,84,0,48,1529
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,settled,host,0,0,0,0,0,1,4,4,120260,127260,64,30,40423,11324,8770,5964,14365
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,settled,worker,0,0,0,0,0,1,4,4,5172,5172,0,4,1662,84,0,48,1530
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,three,host,3,3,3,0,0,1,4,4,126712,127260,6516,41,43641,11324,8770,5964,17583
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,three,worker,3,3,3,0,0,1,4,4,5172,5172,0,4,1661,84,0,48,1529
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating-rust,host,3,3,3,0,0,1,4,4,121376,127260,1180,39,40716,11324,8770,5964,14658
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating-rust,worker,3,3,3,0,0,1,4,4,6356,6356,0,4,2337,160,0,56,2121
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating,host,3,3,3,0,0,1,4,4,121376,127260,1180,39,40716,11324,8770,5964,14658
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating,worker,3,3,3,0,0,1,4,4,6424,6424,0,4,2405,224,0,56,2125
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,scrolling,host,3,3,3,0,0,1,4,4,124476,127260,4280,39,42266,11324,8770,5964,16208
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,scrolling,worker,3,3,3,0,0,1,4,4,6436,6436,0,4,2417,236,0,56,2125
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,recovered,host,3,3,3,0,0,1,4,4,124540,127260,4344,40,42591,11324,8770,5964,16533
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,recovered,worker,3,3,3,0,0,1,4,4,5100,5100,0,4,1625,84,0,48,1493
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,settled,host,0,0,0,0,0,1,4,4,120260,127260,64,30,40459,11324,8770,5964,14401
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,settled,worker,0,0,0,0,0,1,4,4,5100,5100,0,4,1626,84,0,48,1494
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,three,host,3,3,3,0,0,1,4,4,126712,127260,6516,41,43677,11324,8770,5964,17619
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,three,worker,3,3,3,0,0,1,4,4,5100,5100,0,4,1625,84,0,48,1493
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating-rust,host,3,3,3,0,0,1,4,4,121376,127260,1180,39,40720,11324,8770,5964,14662
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating-rust,worker,3,3,3,0,0,1,4,4,6348,6348,0,4,2333,160,0,56,2117
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating,host,3,3,3,0,0,1,4,4,121376,127260,1180,39,40720,11324,8770,5964,14662
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating,worker,3,3,3,0,0,1,4,4,6416,6416,0,4,2401,224,0,56,2121
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,scrolling,host,3,3,3,0,0,1,4,4,124476,127260,4280,39,42270,11324,8770,5964,16212
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,scrolling,worker,3,3,3,0,0,1,4,4,6428,6428,0,4,2413,236,0,56,2121
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,recovered,host,3,3,3,0,0,1,4,4,124540,127260,4344,40,42637,11324,8770,5964,16579
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,recovered,worker,3,3,3,0,0,1,4,4,5064,5064,0,4,1590,84,0,48,1458
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,settled,host,0,0,0,0,0,1,4,4,120260,127260,64,30,40505,11324,8770,5964,14447
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,settled,worker,0,0,0,0,0,1,4,4,5064,5064,0,4,1591,84,0,48,1459
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,idle,host,0,0,0,0,0,1,4,4,120260,127260,64,30,40505,11324,8770,5964,14447
+before,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,idle,worker,0,0,0,0,0,1,4,4,5064,5064,0,4,1591,84,0,48,1459
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",0,empty,host,0,0,0,0,0,1,0,0,155936,155936,3640,28,86054,25628,33798,11868,14760
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,three,host,3,3,3,0,0,1,4,4,175248,175248,13692,39,98102,33816,34265,11916,18105
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating-rust,host,3,3,3,0,0,1,4,4,174764,188376,8356,37,100286,38412,34265,11916,15693
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating,host,3,3,3,0,0,1,4,4,174764,188376,8356,37,100286,38412,34265,11916,15693
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,scrolling,host,3,3,3,0,0,1,4,4,177864,188376,11456,37,101836,38412,34265,11916,17243
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,recovered,host,3,3,3,0,0,1,4,4,177928,188376,11520,38,101828,38412,34225,11916,17275
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",1,settled,host,0,0,0,0,0,1,4,4,173648,188376,7240,28,99697,38412,34225,11916,15144
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,three,host,3,3,3,0,0,1,4,4,180100,188376,13692,39,102915,38412,34225,11916,18362
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating-rust,host,3,3,3,0,0,1,4,4,181000,188676,8356,37,106483,44648,34225,11916,15694
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating,host,3,3,3,0,0,1,4,4,181000,188676,8356,37,106483,44648,34225,11916,15694
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,scrolling,host,3,3,3,0,0,1,4,4,184100,188676,11456,37,108033,44648,34225,11916,17244
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,recovered,host,3,3,3,0,0,1,4,4,184164,188676,11520,38,108065,44648,34225,11916,17276
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",2,settled,host,0,0,0,0,0,1,4,4,179884,188676,7240,28,105933,44648,34225,11916,15144
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,three,host,3,3,3,0,0,1,4,4,186336,188676,13692,39,109151,44648,34225,11916,18362
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating-rust,host,3,3,3,0,0,1,4,4,186212,191912,8356,37,111695,49860,34225,11916,15694
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating,host,3,3,3,0,0,1,4,4,186212,191912,8356,37,111695,49860,34225,11916,15694
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,scrolling,host,3,3,3,0,0,1,4,4,189312,191912,11456,37,113245,49860,34225,11916,17244
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,recovered,host,3,3,3,0,0,1,4,4,189376,191912,11520,38,113277,49860,34225,11916,17276
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",3,settled,host,0,0,0,0,0,1,4,4,185096,191912,7240,28,111147,49860,34225,11916,15146
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,three,host,3,3,3,0,0,1,4,4,191548,191912,13692,39,114364,49860,34225,11916,18363
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating-rust,host,3,3,3,0,0,1,4,4,186212,193380,8356,37,111696,49860,34225,11916,15695
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating,host,3,3,3,0,0,1,4,4,186212,193380,8356,37,111696,49860,34225,11916,15695
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,scrolling,host,3,3,3,0,0,1,4,4,189312,193380,11456,37,113246,49860,34225,11916,17245
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,recovered,host,3,3,3,0,0,1,4,4,189376,193380,11520,38,113278,49860,34225,11916,17277
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",4,settled,host,0,0,0,0,0,1,4,4,185096,193380,7240,28,111145,49860,34225,11916,15144
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,three,host,3,3,3,0,0,1,4,4,191548,193380,13692,39,114364,49860,34225,11916,18363
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating-rust,host,3,3,3,0,0,1,4,4,186212,193380,8356,37,111696,49860,34225,11916,15695
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating,host,3,3,3,0,0,1,4,4,186212,193380,8356,37,111696,49860,34225,11916,15695
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,scrolling,host,3,3,3,0,0,1,4,4,189312,193380,11456,37,113246,49860,34225,11916,17245
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,recovered,host,3,3,3,0,0,1,4,4,189376,193380,11520,38,113278,49860,34225,11916,17277
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",5,settled,host,0,0,0,0,0,1,4,4,185096,193380,7240,28,111145,49860,34225,11916,15144
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,three,host,3,3,3,0,0,1,4,4,191548,193380,13692,39,114365,49860,34225,11916,18364
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating-rust,host,3,3,3,0,0,1,4,4,187060,193724,8356,37,112545,50708,34225,11916,15696
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating,host,3,3,3,0,0,1,4,4,187060,193724,8356,37,112545,50708,34225,11916,15696
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,scrolling,host,3,3,3,0,0,1,4,4,190160,193724,11456,37,114098,50708,34225,11916,17249
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,recovered,host,3,3,3,0,0,1,4,4,190224,193724,11520,38,114130,50708,34225,11916,17281
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,settled,host,0,0,0,0,0,1,4,4,171148,193724,7240,28,97200,35912,34225,11916,15147
+after,embedded,"llvmpipe (LLVM 23.1.5, 256 bits)",6,idle,host,0,0,0,0,0,1,4,4,171148,193724,7240,28,97197,35912,34225,11916,15144
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",0,empty,host,0,0,0,0,0,1,0,0,155992,155992,3640,32,84984,25696,33798,11868,13622
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",0,empty,worker,0,0,0,0,0,1,0,0,5120,5120,0,4,1628,84,0,48,1496
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,three,host,3,3,3,0,0,1,4,4,175424,175424,13692,43,97079,33940,34265,11916,16958
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,three,worker,3,3,3,0,0,1,4,4,5248,5248,0,4,1679,84,0,48,1547
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating-rust,host,3,3,3,0,0,1,4,4,173476,175424,8356,41,97616,37324,34265,11916,14111
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating-rust,worker,3,3,3,0,0,1,4,4,6308,6308,0,4,2305,160,0,60,2085
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating,host,3,3,3,0,0,1,4,4,173476,175424,8356,41,97616,37324,34265,11916,14111
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,floating,worker,3,3,3,0,0,1,4,4,6376,6376,0,4,2373,224,0,60,2089
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,scrolling,host,3,3,3,0,0,1,4,4,176576,176576,11456,41,99166,37324,34265,11916,15661
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,scrolling,worker,3,3,3,0,0,1,4,4,6388,6388,0,4,2385,236,0,60,2089
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,recovered,host,3,3,3,0,0,1,4,4,176640,176640,11520,42,99517,37324,34265,11916,16012
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,recovered,worker,3,3,3,0,0,1,4,4,4920,4920,0,4,1574,84,0,48,1442
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,settled,host,0,0,0,0,0,1,4,4,172360,175424,7240,32,97383,37324,34265,11916,13878
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",1,settled,worker,0,0,0,0,0,1,4,4,4920,4920,0,4,1575,84,0,48,1443
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,three,host,3,3,3,0,0,1,4,4,176380,176380,13692,43,98107,34892,34265,11916,17034
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,three,worker,3,3,3,0,0,1,4,4,5048,5048,0,4,1638,84,0,48,1506
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating-rust,host,3,3,3,0,0,1,4,4,174428,177076,8356,41,98708,38276,34265,11916,14251
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating-rust,worker,3,3,3,0,0,1,4,4,5900,5900,0,4,2139,160,0,60,1919
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating,host,3,3,3,0,0,1,4,4,174428,177076,8356,41,98708,38276,34265,11916,14251
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,floating,worker,3,3,3,0,0,1,4,4,5968,5968,0,4,2207,224,0,60,1923
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,scrolling,host,3,3,3,0,0,1,4,4,177528,177528,11456,41,100258,38276,34265,11916,15801
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,scrolling,worker,3,3,3,0,0,1,4,4,5980,5980,0,4,2219,236,0,60,1923
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,recovered,host,3,3,3,0,0,1,4,4,177592,177592,11520,42,100421,38276,34265,11916,15964
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,recovered,worker,3,3,3,0,0,1,4,4,5060,5060,0,4,1601,84,0,48,1469
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,settled,host,0,0,0,0,0,1,4,4,168448,177076,7240,32,93423,33412,34265,11916,13830
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",2,settled,worker,0,0,0,0,0,1,4,4,5060,5060,0,4,1602,84,0,48,1470
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,three,host,3,3,3,0,0,1,4,4,179276,179276,13692,43,101019,37788,34265,11916,17050
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,three,worker,3,3,3,0,0,1,4,4,5060,5060,0,4,1599,84,0,48,1467
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating-rust,host,3,3,3,0,0,1,4,4,172460,180316,8356,41,96640,36308,34265,11916,14151
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating-rust,worker,3,3,3,0,0,1,4,4,6176,6176,0,4,2239,160,0,60,2019
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating,host,3,3,3,0,0,1,4,4,172460,180316,8356,41,96640,36308,34265,11916,14151
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,floating,worker,3,3,3,0,0,1,4,4,6244,6244,0,4,2307,224,0,60,2023
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,scrolling,host,3,3,3,0,0,1,4,4,177040,180316,11456,41,99670,37788,34265,11916,15701
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,scrolling,worker,3,3,3,0,0,1,4,4,6256,6256,0,4,2319,236,0,60,2023
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,recovered,host,3,3,3,0,0,1,4,4,177104,180316,11520,42,99861,37788,34265,11916,15892
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,recovered,worker,3,3,3,0,0,1,4,4,5116,5116,0,4,1665,84,0,48,1533
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,settled,host,0,0,0,0,0,1,4,4,174432,180316,7240,32,99334,39396,34265,11916,13757
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",3,settled,worker,0,0,0,0,0,1,4,4,5116,5116,0,4,1666,84,0,48,1534
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,three,host,3,3,3,0,0,1,4,4,180884,180884,13692,43,102558,39396,34265,11916,16981
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,three,worker,3,3,3,0,0,1,4,4,5116,5116,0,4,1665,84,0,48,1533
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating-rust,host,3,3,3,0,0,1,4,4,167752,180316,8356,41,91837,31600,34265,11916,14056
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating-rust,worker,3,3,3,0,0,1,4,4,6288,6288,0,4,2344,160,0,60,2124
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating,host,3,3,3,0,0,1,4,4,167752,180316,8356,41,91837,31600,34265,11916,14056
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,floating,worker,3,3,3,0,0,1,4,4,6356,6356,0,4,2412,224,0,60,2128
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,scrolling,host,3,3,3,0,0,1,4,4,172332,180316,11456,41,94867,33080,34265,11916,15606
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,scrolling,worker,3,3,3,0,0,1,4,4,6368,6368,0,4,2424,236,0,60,2128
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,recovered,host,3,3,3,0,0,1,4,4,172396,180316,11520,42,95224,33080,34265,11916,15963
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,recovered,worker,3,3,3,0,0,1,4,4,5084,5084,0,4,1600,84,0,48,1468
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,settled,host,0,0,0,0,0,1,4,4,169724,180316,7240,32,94695,34688,34265,11916,13826
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",4,settled,worker,0,0,0,0,0,1,4,4,5084,5084,0,4,1601,84,0,48,1469
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,three,host,3,3,3,0,0,1,4,4,177464,180316,13692,43,99204,35976,34265,11916,17047
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,three,worker,3,3,3,0,0,1,4,4,5084,5084,0,4,1599,84,0,48,1467
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating-rust,host,3,3,3,0,0,1,4,4,170648,180316,8356,41,94768,34496,34265,11916,14091
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating-rust,worker,3,3,3,0,0,1,4,4,6316,6316,0,4,2314,160,0,60,2094
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating,host,3,3,3,0,0,1,4,4,170648,180316,8356,41,94769,34496,34265,11916,14092
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,floating,worker,3,3,3,0,0,1,4,4,6384,6384,0,4,2382,224,0,60,2098
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,scrolling,host,3,3,3,0,0,1,4,4,175228,180316,11456,41,97799,35976,34265,11916,15642
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,scrolling,worker,3,3,3,0,0,1,4,4,6396,6396,0,4,2394,236,0,60,2098
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,recovered,host,3,3,3,0,0,1,4,4,175292,180316,11520,42,98080,35976,34225,11916,15963
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,recovered,worker,3,3,3,0,0,1,4,4,5100,5100,0,4,1601,84,0,48,1469
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,settled,host,0,0,0,0,0,1,4,4,167908,180316,7240,32,92843,32872,34225,11916,13830
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",5,settled,worker,0,0,0,0,0,1,4,4,5100,5100,0,4,1602,84,0,48,1470
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,three,host,3,3,3,0,0,1,4,4,179060,180316,13692,43,100762,37572,34225,11916,17049
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,three,worker,3,3,3,0,0,1,4,4,5100,5100,0,4,1601,84,0,48,1469
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating-rust,host,3,3,3,0,0,1,4,4,178476,180328,8356,41,102557,42324,34225,11916,14092
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating-rust,worker,3,3,3,0,0,1,4,4,6352,6352,0,4,2316,160,0,60,2096
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating,host,3,3,3,0,0,1,4,4,178476,180328,8356,41,102557,42324,34225,11916,14092
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,floating,worker,3,3,3,0,0,1,4,4,6420,6420,0,4,2384,224,0,60,2100
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,scrolling,host,3,3,3,0,0,1,4,4,181576,181576,11456,41,104107,42324,34225,11916,15642
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,scrolling,worker,3,3,3,0,0,1,4,4,6432,6432,0,4,2396,236,0,60,2100
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,recovered,host,3,3,3,0,0,1,4,4,181640,181640,11520,42,104428,42324,34225,11916,15963
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,recovered,worker,3,3,3,0,0,1,4,4,5056,5056,0,4,1602,84,0,48,1470
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,settled,host,0,0,0,0,0,1,4,4,168204,180352,7240,32,93139,33168,34225,11916,13830
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,settled,worker,0,0,0,0,0,1,4,4,5056,5056,0,4,1603,84,0,48,1471
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,idle,host,0,0,0,0,0,1,4,4,168204,180352,7240,32,93135,33168,34225,11916,13826
+after,ipc,"llvmpipe (LLVM 23.1.5, 256 bits)",6,idle,worker,0,0,0,0,0,1,4,4,5056,5056,0,4,1602,84,0,48,1470
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",0,empty,host,0,0,0,0,0,1,0,0,118880,118880,64,26,38550,10484,7776,5888,14402
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,three,host,3,3,3,0,0,1,4,4,126488,126488,6516,37,42707,11168,7805,5976,17758
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating-rust,host,3,3,3,0,0,1,4,4,121516,130044,1180,35,40403,11208,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating,host,3,3,3,0,0,1,4,4,121516,130044,1180,35,40403,11208,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,scrolling,host,3,3,3,0,0,1,4,4,124616,130044,4280,35,41954,11208,7805,5976,16965
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,recovered,host,3,3,3,0,0,1,4,4,124680,130044,4344,36,41986,11208,7805,5976,16997
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,settled,host,0,0,0,0,0,1,4,4,120400,130044,64,26,39853,11208,7805,5976,14864
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,three,host,3,3,3,0,0,1,4,4,126852,130044,6516,37,43071,11208,7805,5976,18082
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating-rust,host,3,3,3,0,0,1,4,4,121516,130044,1180,35,40403,11208,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating,host,3,3,3,0,0,1,4,4,121516,130044,1180,35,40403,11208,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,scrolling,host,3,3,3,0,0,1,4,4,124616,130044,4280,35,41953,11208,7805,5976,16964
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,recovered,host,3,3,3,0,0,1,4,4,124680,130044,4344,36,41985,11208,7805,5976,16996
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,settled,host,0,0,0,0,0,1,4,4,120400,130044,64,26,39853,11208,7805,5976,14864
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,three,host,3,3,3,0,0,1,4,4,126852,130044,6516,37,43071,11208,7805,5976,18082
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating-rust,host,3,3,3,0,0,1,4,4,121516,130044,1180,35,40403,11208,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating,host,3,3,3,0,0,1,4,4,121516,130044,1180,35,40403,11208,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,scrolling,host,3,3,3,0,0,1,4,4,124616,130044,4280,35,41953,11208,7805,5976,16964
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,recovered,host,3,3,3,0,0,1,4,4,124680,130044,4344,36,41985,11208,7805,5976,16996
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,settled,host,0,0,0,0,0,1,4,4,120400,130044,64,26,39853,11208,7805,5976,14864
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,three,host,3,3,3,0,0,1,4,4,126856,130044,6516,37,43075,11212,7805,5976,18082
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating-rust,host,3,3,3,0,0,1,4,4,121520,130188,1180,35,40407,11212,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating,host,3,3,3,0,0,1,4,4,121520,130188,1180,35,40407,11212,7805,5976,15414
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,scrolling,host,3,3,3,0,0,1,4,4,124620,130188,4280,35,41957,11212,7805,5976,16964
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,recovered,host,3,3,3,0,0,1,4,4,124684,130188,4344,36,41989,11212,7805,5976,16996
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,settled,host,0,0,0,0,0,1,4,4,120404,130188,64,26,39857,11212,7805,5976,14864
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,three,host,3,3,3,0,0,1,4,4,126856,130188,6516,37,43076,11212,7805,5976,18083
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating-rust,host,3,3,3,0,0,1,4,4,121520,130188,1180,35,40408,11212,7805,5976,15415
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating,host,3,3,3,0,0,1,4,4,121520,130188,1180,35,40408,11212,7805,5976,15415
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,scrolling,host,3,3,3,0,0,1,4,4,124620,130188,4280,35,41958,11212,7805,5976,16965
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,recovered,host,3,3,3,0,0,1,4,4,124684,130188,4344,36,41990,11212,7805,5976,16997
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,settled,host,0,0,0,0,0,1,4,4,120404,130188,64,26,39857,11212,7805,5976,14864
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,three,host,3,3,3,0,0,1,4,4,126856,130188,6516,37,43074,11212,7805,5976,18081
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating-rust,host,3,3,3,0,0,1,4,4,121520,130188,1180,35,40406,11212,7805,5976,15413
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating,host,3,3,3,0,0,1,4,4,121520,130188,1180,35,40406,11212,7805,5976,15413
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,scrolling,host,3,3,3,0,0,1,4,4,124620,130188,4280,35,41958,11212,7805,5976,16965
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,recovered,host,3,3,3,0,0,1,4,4,124684,130188,4344,36,41990,11212,7805,5976,16997
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,settled,host,0,0,0,0,0,1,4,4,120404,130188,64,26,39858,11212,7805,5976,14865
+after,embedded,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,idle,host,0,0,0,0,0,1,4,4,120404,130188,64,26,39856,11212,7805,5976,14863
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",0,empty,host,0,0,0,0,0,1,0,0,118952,118952,64,30,37474,10564,7776,5884,13250
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",0,empty,worker,0,0,0,0,0,1,0,0,5156,5156,0,4,1687,84,0,48,1555
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,three,host,3,3,3,0,0,1,4,4,126704,126704,6516,41,41682,11252,7805,5968,16657
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,three,worker,3,3,3,0,0,1,4,4,5220,5220,0,4,1669,84,0,48,1537
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating-rust,host,3,3,3,0,0,1,4,4,121400,127184,1180,39,38869,11284,7805,5968,13812
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating-rust,worker,3,3,3,0,0,1,4,4,6276,6276,0,4,2300,160,0,60,2080
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating,host,3,3,3,0,0,1,4,4,121400,127184,1180,39,38869,11284,7805,5968,13812
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,floating,worker,3,3,3,0,0,1,4,4,6344,6344,0,4,2368,224,0,60,2084
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,scrolling,host,3,3,3,0,0,1,4,4,124500,127184,4280,39,40419,11284,7805,5968,15362
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,scrolling,worker,3,3,3,0,0,1,4,4,6356,6356,0,4,2380,236,0,60,2084
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,recovered,host,3,3,3,0,0,1,4,4,124564,127184,4344,40,40656,11284,7805,5968,15599
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,recovered,worker,3,3,3,0,0,1,4,4,5112,5112,0,4,1660,84,0,48,1528
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,settled,host,0,0,0,0,0,1,4,4,120284,127184,64,30,38524,11284,7805,5968,13467
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",1,settled,worker,0,0,0,0,0,1,4,4,5112,5112,0,4,1662,84,0,48,1530
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,three,host,3,3,3,0,0,1,4,4,126736,127184,6516,41,41742,11284,7805,5968,16685
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,three,worker,3,3,3,0,0,1,4,4,5112,5112,0,4,1660,84,0,48,1528
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating-rust,host,3,3,3,0,0,1,4,4,121400,127184,1180,39,38999,11284,7805,5968,13942
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating-rust,worker,3,3,3,0,0,1,4,4,5900,5900,0,4,2137,160,0,60,1917
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating,host,3,3,3,0,0,1,4,4,121400,127184,1180,39,38999,11284,7805,5968,13942
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,floating,worker,3,3,3,0,0,1,4,4,5968,5968,0,4,2205,224,0,60,1921
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,scrolling,host,3,3,3,0,0,1,4,4,124500,127184,4280,39,40549,11284,7805,5968,15492
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,scrolling,worker,3,3,3,0,0,1,4,4,5980,5980,0,4,2217,236,0,60,1921
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,recovered,host,3,3,3,0,0,1,4,4,124564,127184,4344,40,40664,11284,7805,5968,15607
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,recovered,worker,3,3,3,0,0,1,4,4,5212,5212,0,4,1661,84,0,48,1529
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,settled,host,0,0,0,0,0,1,4,4,120284,127184,64,30,38531,11284,7805,5968,13474
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2,settled,worker,0,0,0,0,0,1,4,4,5212,5212,0,4,1662,84,0,48,1530
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,three,host,3,3,3,0,0,1,4,4,126736,127184,6516,41,41686,11284,7805,5968,16629
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,three,worker,3,3,3,0,0,1,4,4,5340,5340,0,4,1725,84,0,48,1593
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating-rust,host,3,3,3,0,0,1,4,4,121400,127184,1180,39,38939,11284,7805,5968,13882
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating-rust,worker,3,3,3,0,0,1,4,4,6140,6140,0,4,2202,160,0,60,1982
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating,host,3,3,3,0,0,1,4,4,121400,127184,1180,39,38907,11284,7805,5968,13850
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,floating,worker,3,3,3,0,0,1,4,4,6272,6272,0,4,2302,224,0,60,2018
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,scrolling,host,3,3,3,0,0,1,4,4,124500,127184,4280,39,40457,11284,7805,5968,15400
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,scrolling,worker,3,3,3,0,0,1,4,4,6284,6284,0,4,2314,236,0,60,2018
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,recovered,host,3,3,3,0,0,1,4,4,124568,127184,4344,40,40704,11288,7805,5968,15643
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,recovered,worker,3,3,3,0,0,1,4,4,5072,5072,0,4,1623,84,0,48,1491
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,settled,host,0,0,0,0,0,1,4,4,120288,127184,64,30,38573,11288,7805,5968,13512
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3,settled,worker,0,0,0,0,0,1,4,4,5072,5072,0,4,1624,84,0,48,1492
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,three,host,3,3,3,0,0,1,4,4,126740,127184,6516,41,41726,11288,7805,5968,16665
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,three,worker,3,3,3,0,0,1,4,4,5200,5200,0,4,1687,84,0,48,1555
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating-rust,host,3,3,3,0,0,1,4,4,121404,127184,1180,39,38946,11288,7805,5968,13885
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating-rust,worker,3,3,3,0,0,1,4,4,6072,6072,0,4,2195,160,0,60,1975
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating,host,3,3,3,0,0,1,4,4,121404,127184,1180,39,38914,11288,7805,5968,13853
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,floating,worker,3,3,3,0,0,1,4,4,6204,6204,0,4,2295,224,0,60,2011
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,scrolling,host,3,3,3,0,0,1,4,4,124504,127184,4280,39,40464,11288,7805,5968,15403
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,scrolling,worker,3,3,3,0,0,1,4,4,6216,6216,0,4,2307,236,0,60,2011
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,recovered,host,3,3,3,0,0,1,4,4,124588,127184,4344,40,40728,11308,7805,5968,15647
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,recovered,worker,3,3,3,0,0,1,4,4,5000,5000,0,4,1563,84,0,48,1431
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,settled,host,0,0,0,0,0,1,4,4,120308,127184,64,30,38597,11308,7805,5968,13516
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4,settled,worker,0,0,0,0,0,1,4,4,5000,5000,0,4,1564,84,0,48,1432
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,three,host,3,3,3,0,0,1,4,4,126760,127184,6516,41,41750,11308,7805,5968,16669
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,three,worker,3,3,3,0,0,1,4,4,5128,5128,0,4,1627,84,0,48,1495
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating-rust,host,3,3,3,0,0,1,4,4,121424,127184,1180,39,38968,11308,7805,5968,13887
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating-rust,worker,3,3,3,0,0,1,4,4,6064,6064,0,4,2196,160,0,60,1976
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating,host,3,3,3,0,0,1,4,4,121424,127184,1180,39,38936,11308,7805,5968,13855
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,floating,worker,3,3,3,0,0,1,4,4,6196,6196,0,4,2296,224,0,60,2012
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,scrolling,host,3,3,3,0,0,1,4,4,124524,127184,4280,39,40486,11308,7805,5968,15405
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,scrolling,worker,3,3,3,0,0,1,4,4,6208,6208,0,4,2308,236,0,60,2012
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,recovered,host,3,3,3,0,0,1,4,4,124608,127184,4344,40,40676,11328,7805,5968,15575
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,recovered,worker,3,3,3,0,0,1,4,4,5216,5216,0,4,1661,84,0,48,1529
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,settled,host,0,0,0,0,0,1,4,4,120328,127184,64,30,38544,11328,7805,5968,13443
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",5,settled,worker,0,0,0,0,0,1,4,4,5216,5216,0,4,1662,84,0,48,1530
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,three,host,3,3,3,0,0,1,4,4,126780,127184,6516,41,41730,11328,7805,5968,16629
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,three,worker,3,3,3,0,0,1,4,4,5280,5280,0,4,1693,84,0,48,1561
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating-rust,host,3,3,3,0,0,1,4,4,121444,127184,1180,39,38883,11328,7805,5968,13782
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating-rust,worker,3,3,3,0,0,1,4,4,6348,6348,0,4,2338,160,0,60,2118
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating,host,3,3,3,0,0,1,4,4,121444,127184,1180,39,38883,11328,7805,5968,13782
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,floating,worker,3,3,3,0,0,1,4,4,6416,6416,0,4,2406,224,0,60,2122
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,scrolling,host,3,3,3,0,0,1,4,4,124544,127184,4280,39,40433,11328,7805,5968,15332
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,scrolling,worker,3,3,3,0,0,1,4,4,6428,6428,0,4,2418,236,0,60,2122
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,recovered,host,3,3,3,0,0,1,4,4,124608,127184,4344,40,40708,11328,7805,5968,15607
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,recovered,worker,3,3,3,0,0,1,4,4,5104,5104,0,4,1627,84,0,48,1495
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,settled,host,0,0,0,0,0,1,4,4,120328,127184,64,30,38576,11328,7805,5968,13475
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,settled,worker,0,0,0,0,0,1,4,4,5104,5104,0,4,1629,84,0,48,1497
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,idle,host,0,0,0,0,0,1,4,4,120328,127184,64,30,38574,11328,7805,5968,13473
+after,ipc,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",6,idle,worker,0,0,0,0,0,1,4,4,5104,5104,0,4,1628,84,0,48,1496

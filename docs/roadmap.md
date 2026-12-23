@@ -80,6 +80,7 @@ P03 [renderer isolation](renderer-isolation.md) verified a large software GLES c
 P05 [submission traces](submissions.md) found a client update after focus. Keep callback delivery intact.
 P04 [damage measurements](repaint.md) support sparse borders for disjoint opaque tiles at buffer age one.
 P06 [frame timing](frame-latency.md) separates host submission from client response. Parent presentation is still unknown.
+P07 [retention](retention.md) checks resource lifetimes and prevents observed renderer handle inheritance on worker recovery.
 
 ## River milestone review
 

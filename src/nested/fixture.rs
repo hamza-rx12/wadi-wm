@@ -59,6 +59,17 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                 trace_frame!(host, "input {op} {x} {y}");
             }
             match op {
+                12 => println!(
+                    "resources {} {} {} {} {} {} {} {}",
+                    host.mapped.len(),
+                    host.engine.live().windows().len(),
+                    host.shell.toplevel_surfaces().len(),
+                    host.popups.items.len(),
+                    host.panels.items.len(),
+                    host.outputs.heads.len(),
+                    host.presented.capacity(),
+                    host.scratch.capacity()
+                ),
                 11 => host.counts.boxes = x != 0,
                 10 => {
                     host.frames.full = true;

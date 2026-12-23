@@ -138,6 +138,10 @@ impl Worker {
                 cmd.env("WADI_TEST_DEFAULTS", "1");
             }
         }
+        // Mesa may open inheritable renderer descriptors after initial startup.
+        // Keep host handles open, but exclude them from a replacement worker.
+        // Command installs the private socket as stdin before exec.
+        close_fds::set_fds_cloexec_threadsafe(3, &[]);
         let child = cmd
             .stdin(Stdio::from(child))
             .stdout(Stdio::null())

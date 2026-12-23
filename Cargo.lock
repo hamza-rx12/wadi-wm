@@ -208,6 +208,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "close_fds"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc416f33de9d59e79e57560f450d21ff8393adcf1cdfc3e6d8fb93d5f88a2ed"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "cobs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1623,6 +1633,7 @@ name = "wadi"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "close_fds",
  "mlua",
  "postcard",
  "rustix 1.1.6",

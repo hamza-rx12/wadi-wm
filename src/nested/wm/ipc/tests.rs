@@ -414,3 +414,13 @@ fn reload_keeps_history_and_rejects_bad_trials_in_both_modes() {
     let end = p.step(&[p.binding("Super+Shift+R")]).unwrap();
     assert!(matches!(end.target(W(3)),Some(Target::Placed(_,s)) if !s.floating));
 }
+
+#[test]
+fn worker_spawn_marks_inheritable_host_handles_without_closing_them() {
+    use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
+    let handle = tempfile::tempfile().unwrap();
+    fcntl_setfd(&handle, FdFlags::empty()).unwrap();
+    let _worker = Worker::start(None, true).unwrap();
+    assert!(fcntl_getfd(&handle).unwrap().contains(FdFlags::CLOEXEC));
+    assert!(handle.metadata().is_ok());
+}
