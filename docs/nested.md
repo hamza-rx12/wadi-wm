@@ -231,8 +231,8 @@ run. Super+Shift+Escape and a binding calling `wadi.stop()` explicitly stop
 management without spending a retry or ending the compositor. Existing
 surfaces can still paint. New windows remain parked until recovery.
 Super+Ctrl+Shift+Escape requests a fresh native fallback even while the
-worker is stuck. Only the active outer window can use nested input. There
-is no nested session-lock protocol yet. Never use this host as a locker.
+worker is stuck. Only the active outer window can use nested input. Ordinary
+builds withhold the session-lock protocol. See [private session lock](#private-session-lock).
 
 Embedded mode shares the host thread and address space. A fatal failure can
 end the session and a stuck handler can prevent both dispatch and recovery.
@@ -403,7 +403,14 @@ parent compositor and its own shortcuts, captures and stored images remain
 outside the lock boundary. A lost locker leaves this disposable session
 locked. Closing the nested host disconnects its clients.
 
-The host implements ext-session-lock-v1 with Smithay 0.7.1. It gates the
+Ordinary builds do not advertise ext-session-lock-v1. Winit does not
+expose a safe way to obtain presentation feedback for the submitted
+surface. See the [protocol assessment](protocols.md#nested-lock-confirmation).
+A locker that requires the global cannot lock this host. Keep using the
+parent session's own lock.
+
+Only the headless test fixture with an explicit observer enables Smithay
+0.7.1 session locking. It gates the
 accepted lock object before Smithay dispatch, clears deferred keys, grabs
 and clipboard focus on entry, and routes keys exclusively to a mapped
 locker. Ordinary decisions and worker replacement cannot select the
@@ -411,17 +418,34 @@ unlocked rendering path. That path resumes only on the granted object's
 unlock request. Lock rendering always starts with opaque black. It never
 reuses normal scene layers. Missing lock content stays black.
 
-The locked event follows an opaque swap and another parent redraw and
-swap. This is a nested boundary. Winit does not expose reliable physical
-presentation feedback here, so this cannot establish the protocol's
-physical presentation guarantee. An occluded parent can delay confirmation.
+Before confirmation, all cover buffers are withheld and a successful
+black submission with at least one head gets a ticket from the host swap
+counter. The private harness waits for an all-black parent capture,
+checks the ticket again and returns it over the fixture pipe. A newer
+submission, topology change, discard or owner loss invalidates the old
+ticket. Exhaustion of the 32-bit fixture namespace stops confirmations.
+A discard requests one replacement. Silence causes no redraws or retries.
+The capture checks all pixels of one private framebuffer. It cannot prove
+physical presentation or identify which of two black frames was displayed.
 
-Use the fixture build with `python3 -B scripts/nested.py --locking` and
-repeat with `--mode embedded`. The test waits for confirmation before
-creating a lock surface, checks black and then solid purple across the
-frame, attempts shortcuts and input, opens a dialog and panel, kills the
-private IPC worker, unlocks normally and checks input. A second locker
-exits abruptly. The display stays black even after the recovery chord.
+With the `nested-fixture` release build, run
+`python3 -B scripts/nested.py --mode ipc --locking` and repeat with
+`--mode embedded`. The harness sets `WADI_NESTED_LOCK_PROBE=1` only
+inside the private lock and output cases. It checks a missing observer,
+owner exit before confirmation, stale and discarded tickets, a second
+redraw, topology changes including zero heads, and delayed confirmation.
+It then checks black and purple pixels, exclusive input, worker recovery,
+authorized unlock and abrupt locker loss. Use `--lock-unavailable` with
+the ordinary build to verify the missing global. Both checks need
+wayland-info. Never enable the fixture on a personal desktop.
+
+P10 verification on the P09 machine passed the ordinary registry checks
+and fixture locking, outputs, pacing and input scenarios in both modes.
+Idle and settled intervals produced no redraws. An initial IPC unplug
+test observed the tiled size before it established that the drag had
+moved the client. It passed on retry. The test now waits for visible
+movement before unplug and retains the final size and input assertions.
+Independent cover retirement is left to P11.
 
 ## Virtual outputs
 

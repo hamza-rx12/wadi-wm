@@ -156,6 +156,10 @@ impl Host {
         }
         self.cancel_pointer();
         self.presented.clear();
+        #[cfg(feature = "nested-fixture")]
+        if let Some(screen) = &mut self.screen {
+            screen.invalidate();
+        }
         self.outputs.size = size;
         self.outputs.layout = preset;
         let layout = layout(size, preset);

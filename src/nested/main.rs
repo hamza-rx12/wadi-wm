@@ -191,13 +191,19 @@ fn main() -> Result<()> {
     drop(probe);
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, "nested");
+    // Winit exposes no safe presentation feedback for the submitted surface.
+    // Only the private test harness can observe the entire parent framebuffer.
+    #[cfg(feature = "nested-fixture")]
+    let lock_observer = fixture::lock_observer();
+    #[cfg(not(feature = "nested-fixture"))]
+    let lock_observer = false;
     let mut state = Host {
         compositor: CompositorState::new::<Host>(&handle),
         layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
         screen: None,
         lock_manager: smithay::wayland::session_lock::SessionLockManagerState::new::<Host, _>(
             &handle,
-            |_| true,
+            move |_| lock_observer,
         ),
         panels: Default::default(),
         shell: XdgShellState::new::<Host>(&handle),

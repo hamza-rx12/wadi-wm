@@ -904,11 +904,79 @@ def clipboard(root, outer):
 
 
 
+def ticket(root, host):
+    return query(root, host, 13, "blank")[0]
+
+
+def observe_blank(root, outer, host, trace, exercise):
+    def reply(op, value):
+        packet(host, op, value & 65535, value >> 16)
+
+    def replacement(previous):
+        value = ticket(root, host)
+        return value if value != previous else None
+
+    black = bytes(1280 * 720 * 3)
+    current = until(lambda: ticket(root, host))
+    until(lambda: screenshot(outer) == black)
+    if exercise:
+        # A second redraw, missing feedback and an obsolete observation must
+        # all leave the client waiting. A discard requests one replacement.
+        packet(host, 10, 0)
+        newer = until(lambda: replacement(current))
+        reply(14, current)
+        assert ticket(root, host) == newer
+        reply(15, newer)
+        retry = until(lambda: replacement(newer))
+        packet(host, 7, 1)
+        until(lambda: replacement(retry))
+        reply(14, retry)
+        packet(host, 7, 3)
+        check_repaint(root, outer, host)
+        assert ticket(root, host) == 0
+        packet(host, 7, 0)
+        current = until(lambda: ticket(root, host))
+        before = query(root, host, 6, "metrics")
+        time.sleep(.25)
+        assert query(root, host, 6, "metrics")[1:4] == before[1:4]
+        assert "ready" not in trace.read_text()
+    until(lambda: screenshot(outer) == black)
+    assert ticket(root, host) == current
+    reply(14, current)
+
+
+def unavailable(root, outer):
+    with session(root, outer) as (_, inner):
+        info = subprocess.check_output(["wayland-info"], env=inner, text=True, timeout=3)
+        assert "wl_compositor" in info and "ext_session_lock_manager_v1" not in info
+    print("PASS no session lock without a private presentation observer")
+
+
+def pending_exit(root, outer):
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        stack.enter_context(run(inner, "target/release/examples/test-xdg", "--frame",
+                                stdout=subprocess.DEVNULL))
+        until(lambda: bytes.fromhex("2266aa") in screenshot(outer))
+        client = stack.enter_context(run(inner, "target/release/examples/test-shell",
+                                         "lock", "probe", stdout=subprocess.DEVNULL))
+        current = until(lambda: ticket(root, host))
+        client.kill()
+        client.wait(timeout=3)
+        until(lambda: ticket(root, host) == 0)
+        packet(host, 14, current & 65535, current >> 16)
+        until(lambda: screenshot(outer) == bytes(1280 * 720 * 3))
+        check_repaint(root, outer, host)
+        assert screenshot(outer) == bytes(1280 * 720 * 3)
+    print("PASS lost pending owner stays black and rejects late confirmation")
+
+
 @contextmanager
-def probe(root, inner, role):
+def probe(root, inner, role, *, observer=None, exercise=False):
     trace = root / role
     with trace.open("wb") as events, run(inner, "target/release/examples/test-shell",
                                          role, "probe", stdout=events) as client:
+        if observer:
+            observe_blank(root, *observer, trace, exercise)
         until(lambda: "ready" in trace.read_text())
 
         def request(command):
@@ -981,7 +1049,7 @@ def locking(root, outer):
         until(lambda: bytes.fromhex("2266aa") in screenshot(outer))
         packet(host, 0, 30, 1)
         until(lambda: "key 30 parent" in trace.read_text())
-        with probe(root, inner, "lock") as (locker, request):
+        with probe(root, inner, "lock", observer=(outer, host), exercise=True) as (locker, request):
             assert screenshot(outer) == black
             packet(host, 0, 30)
             chord(host, 48)
@@ -1019,7 +1087,7 @@ def locking(root, outer):
         until(lambda: bytes.fromhex("e08723") in screenshot(outer))
         chord(host, 48)
         until(lambda: "key 48 dialog" in trace.read_text())
-        with probe(root, inner, "lock") as (locker, request):
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
             request("show")
             until(lambda: screenshot(outer) == cover)
             locker.kill()
@@ -1087,10 +1155,14 @@ def outputs(root, outer):
                 assert panel.wait(timeout=3) == 0
             until(lambda: orange not in screenshot(outer))
             layout(1)
+            x, y, _ = until(lambda: locate(False))
             packet(host, 2, x+16, y+16)
             packet(host, 0, 125, 1)
             packet(host, 3, 0x110, 1)
             packet(host, 2, x+24, y+24)
+            # A completed worker reply can precede presentation. Unplug
+            # only once the drag is visible on the source head.
+            until(lambda: (pos := locate(False)) and pos[:2] != (x, y))
             layout(2)
             packet(host, 3, 0x110)
             packet(host, 0, 125)
@@ -1120,7 +1192,7 @@ def outputs(root, outer):
             layout(3)
             layout(0)
             until(lambda: locate(False))
-            with probe(root, inner, "lock") as (locker, request):
+            with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
                 request("show")
                 purple = bytes.fromhex("8721ad")
                 until(lambda: screenshot(outer).count(purple) == 1280*720)
@@ -1149,6 +1221,7 @@ def main():
     parser.add_argument("--xdg", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
+    parser.add_argument("--lock-unavailable", action="store_true")
     parser.add_argument("--locking", action="store_true")
     parser.add_argument("--outputs", action="store_true")
     args = parser.parse_args()
@@ -1174,11 +1247,17 @@ def main():
             if args.panels:
                 panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
+            if args.lock_unavailable:
+                unavailable(root, outer)
+                return
             if args.locking:
-                locking(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                unavailable(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                observed = dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1")
+                pending_exit(root, observed)
+                locking(root, observed)
                 return
             if args.outputs:
-                outputs(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                outputs(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"

@@ -202,10 +202,12 @@ impl Host {
                     });
                 }
             }
-            self.dirty = screen.submitted();
             #[cfg(feature = "nested-fixture")]
             {
                 self.counts.submissions += 1;
+                if !self.outputs.heads.is_empty() {
+                    screen.submitted(self.counts.submissions);
+                }
                 trace_frame!(self, "swap");
             }
             self.refresh_pointer();

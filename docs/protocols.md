@@ -274,3 +274,30 @@ appends newly announced nodes and removes closing ones.
 implements `place_top` by removing and appending a node. Wadi establishes
 the requested order even if the initial insertion order changes. A seat
 focus request alone has no role in this calculation.
+
+## Nested lock confirmation
+
+The [session lock XML](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/ext-session-lock/ext-session-lock-v1.xml)
+requires a locked frame on every output and no possible exposure of
+sensitive content before `locked`. The reviewed local XML is
+`staging/ext-session-lock/ext-session-lock-v1.xml` under
+`/usr/share/wayland-protocols`. Smithay 0.7.1's SessionLocker sends
+`locked` on explicit grant and `finished` on drop without a grant.
+The manager's client filter controls registry visibility.
+
+The private headless Sway parent advertised `wp_presentation` version 2.
+In `stable/presentation-time/presentation-time.xml`, feedback belongs
+to a particular surface submission and terminates with `presented` or
+`discarded`. A different connection's surface cannot stand in for the
+window. Smithay 0.7.1 Winit submit calls pre_present_notify and swaps EGL
+buffers. Winit 0.30.13 uses wl_surface.frame to pace future redraws.
+A second redraw gives no proof that the previous submission was shown.
+
+Winit exposes raw handles here. Importing a foreign display and surface
+through wayland-backend 0.3.17 requires unsafe calls, forbidden by this
+checkout. The ordinary host therefore withholds the manager global.
+The [private observer](nested.md#private-session-lock) exercises state
+transitions only. Revisit ordinary support with safe ownership of the
+parent connection and surface, per-commit feedback, visible coverage of
+all heads and explicit handling of discard, disconnect and output change.
+The nested window cannot secure its parent session.

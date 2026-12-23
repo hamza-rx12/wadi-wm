@@ -25,7 +25,8 @@ use wadi::desktop::OutputId;
 pub(super) struct Screen {
     owner: Lock,
     pending: Option<SessionLocker>,
-    blank_submitted: bool,
+    #[cfg(feature = "nested-fixture")]
+    blank: Option<u32>,
     surfaces: Vec<Cover>,
 }
 struct Cover {
@@ -35,6 +36,11 @@ struct Cover {
 }
 impl Screen {
     pub fn root(&self, id: OutputId) -> Option<&WlSurface> {
+        // Keep pending frames unconditionally black, even if a client
+        // supplies cover buffers before it receives locked.
+        if self.pending.is_some() {
+            return None;
+        }
         self.surfaces
             .iter()
             .find(|c| c.head == id && c.mapped && c.surface.alive() && self.owner.is_alive())
@@ -54,23 +60,36 @@ impl Screen {
             c.surface.send_configure();
         }
     }
-    pub fn submitted(&mut self) -> bool {
-        if self.pending.is_none() {
+    #[cfg(feature = "nested-fixture")]
+    pub fn submitted(&mut self, submission: u64) {
+        // The counter spans lock lifetimes. Exhaustion disables confirmation
+        // instead of recycling a ticket from an earlier frame.
+        if self.pending.is_some() {
+            self.blank = u32::try_from(submission).ok();
+        }
+    }
+
+    #[cfg(feature = "nested-fixture")]
+    pub fn invalidate(&mut self) {
+        self.blank = None;
+    }
+
+    #[cfg(feature = "nested-fixture")]
+    pub fn ticket(&self) -> u32 {
+        self.blank.filter(|_| self.owner.is_alive()).unwrap_or(0)
+    }
+
+    #[cfg(feature = "nested-fixture")]
+    pub fn observe(&mut self, ticket: u32, presented: bool) -> bool {
+        if ticket == 0 || self.ticket() != ticket {
             return false;
         }
-        if self.blank_submitted {
-            // Wait for a second parent redraw opportunity after the opaque
-            // swap. This boundary belongs to the nested output only.
-            if let Some(locker) = self.pending.take()
-                && self.owner.is_alive()
-            {
-                locker.lock();
-            }
-            false
-        } else {
-            self.blank_submitted = true;
-            true
+        self.invalidate();
+        if presented && let Some(locker) = self.pending.take() {
+            locker.lock();
         }
+        // Retry an explicitly discarded blank, or show pre-grant covers.
+        !presented || self.surfaces.iter().any(|c| c.mapped)
     }
 }
 impl Host {
@@ -114,7 +133,8 @@ impl SessionLockHandler for Host {
         self.screen = Some(Screen {
             owner: confirmation.ext_session_lock().clone(),
             pending: Some(confirmation),
-            blank_submitted: false,
+            #[cfg(feature = "nested-fixture")]
+            blank: None,
             surfaces: Vec::new(),
         });
         self.clipboard.focus(None, SERIAL_COUNTER.next_serial());

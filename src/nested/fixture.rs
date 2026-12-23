@@ -36,6 +36,12 @@ pub(super) struct Counts {
     pub redraws: u64,
 }
 
+pub(super) fn lock_observer() -> bool {
+    std::env::var("WADI_NESTED_LOCK_PROBE").as_deref() == Ok("1")
+        && std::env::var("WADI_NESTED_FIXTURE").as_deref() == Ok("1")
+        && std::env::var("WLR_BACKENDS").as_deref() == Ok("headless")
+}
+
 pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
     if std::env::var("WADI_NESTED_FIXTURE").as_deref() != Ok("1") {
         return Ok(());
@@ -59,6 +65,16 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                 trace_frame!(host, "input {op} {x} {y}");
             }
             match op {
+                13 => println!("blank {}", host.screen.as_ref().map_or(0, |s| s.ticket())),
+                14 | 15 => {
+                    let ticket = u32::from_le_bytes([a, b, c, d]);
+                    if let Some(screen) = &mut host.screen
+                        && screen.observe(ticket, op == 14)
+                    {
+                        host.dirty = true;
+                        host.lock_focus();
+                    }
+                }
                 12 => println!(
                     "resources {} {} {} {} {} {} {} {}",
                     host.mapped.len(),

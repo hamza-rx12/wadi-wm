@@ -84,6 +84,8 @@ P07 [retention](retention.md) checks resource lifetimes and prevents observed re
 P08 [worker measurements](worker.md) support keeping bounded asynchronous IPC and embedded mode.
 P09 [performance review](performance-review.md) defers physical testing pending reliable lock presentation and independent cover-loss evidence.
 
+P10 [lock confirmation](nested.md#private-session-lock) removes the second-redraw grant. Ordinary builds withhold the protocol. Real parent feedback and P11 independent cover lifetime remain open.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the
