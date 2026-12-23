@@ -60,6 +60,17 @@ impl CompositorHandler for Host {
             with_states(root, |states| {
                 let mut cache = states.cached_state.get::<SurfaceAttributes>();
                 let attrs = cache.current();
+                use smithay::wayland::compositor::Damage;
+                for damage in &attrs.damage {
+                    match damage {
+                        Damage::Surface(r) => {
+                            trace_frame!(self, "surface {id} {} {}", r.size.w, r.size.h);
+                        }
+                        Damage::Buffer(r) => {
+                            trace_frame!(self, "buffer {id} {} {}", r.size.w, r.size.h);
+                        }
+                    }
+                }
                 trace_frame!(
                     self,
                     "commit {id} {} {}",

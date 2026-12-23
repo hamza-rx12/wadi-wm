@@ -26,6 +26,7 @@ pub(super) fn calls() -> [u64; 3] {
 
 #[derive(Default)]
 pub(super) struct Counts {
+    pub boxes: bool,
     pub trace: Option<std::time::Instant>,
     pub timing: Timing,
     pub dispatches: u64,
@@ -58,6 +59,11 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                 trace_frame!(host, "input {op} {x} {y}");
             }
             match op {
+                11 => host.counts.boxes = x != 0,
+                10 => {
+                    host.frames.full = true;
+                    host.dirty = true;
+                }
                 9 => {
                     host.counts.trace = (x != 0).then(std::time::Instant::now);
                 }

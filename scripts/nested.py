@@ -138,6 +138,7 @@ def negotiation(root, outer):
         chord(host, 125, 12)
         until(lambda: "holding 557x696" in trace.read_text())
         until(lambda: screenshot(outer).count(blue) == 557 * 696)
+        check_repaint(root, outer, host)
         client.stdin.close()
         assert client.wait(timeout=3) == 0
         print("PASS delayed and superseded configure, actual size and oversized clip")
@@ -336,6 +337,15 @@ def query(root, host, op, expected):
     return tuple(map(int, data))
 
 
+def check_repaint(root, outer, host):
+    """Compare a settled incremental frame with a fresh full draw of the same scene."""
+    before = query(root, host, 6, "metrics")[3]
+    pixels = screenshot(outer)
+    packet(host, 10, 0)
+    until(lambda: query(root, host, 6, "metrics")[3] > before)
+    assert screenshot(outer) == pixels, "full repaint changed settled pixels"
+
+
 def status(root, host):
     return query(root, host, 5, "wm")
 
@@ -422,6 +432,38 @@ def pacing(root, outer):
             chord(host, 125, 13)
             until(lambda: widths(outer)[2] > 660)
             time.sleep(0.3)
+
+
+def damage(root, outer):
+    import random
+
+    # Hold both activation configures so a later client repaint cannot
+    # hide an incorrect border. Compare each focus state before releasing.
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        for i in range(2):
+            path = root / f"held-{i}"
+            client = stack.enter_context(run(inner, "target/release/examples/test-xdg",
+                                            "--frame", stdout=stack.enter_context(path.open("wb"))))
+            until(lambda: "frame" in path.read_text())
+            client.stdin.write(b"hold\n")
+            client.stdin.flush()
+            until(lambda: "armed" in path.read_text())
+        for key in (35, 38, 35, 38):
+            swaps = query(root, host, 6, "metrics")[3]
+            chord(host, 125, key)
+            until(lambda: query(root, host, 6, "metrics")[3] > swaps)
+            check_repaint(root, outer, host)
+        print("PASS border pixels while both clients withhold activation commits")
+
+    rng = random.Random(732)
+    with trio(root, outer) as (host, _, _):
+        for _ in range(24):
+            chord(host, 125, rng.choice((35, 38, 12, 13)))
+            until(lambda: status(root, host)[1:] == (0, 0, 3, 1))
+            time.sleep(.15)
+            check_repaint(root, outer, host)
+        print("PASS 24 incremental/full RGB comparisons for focus, scrolling and resize")
 
 
 def delayed(root, outer):
@@ -707,6 +749,7 @@ def xdg(root, outer, policy):
         send("menu")
         corner = until(lambda: locate(pink, 144*84))
         assert corner == (1098 if flags else 1136, 636), corner
+        check_repaint(root, outer, host)
         recipient("menu")
         press(pink, "menu")
         assert "enter menu 12 11" in trace.read_text()
@@ -722,6 +765,7 @@ def xdg(root, outer, policy):
         press(pink, "menu")
         send("apply-position")
         until(lambda: (at := locate(pink, 144*84)) and at != corner)
+        check_repaint(root, outer, host)
         press(pink, "menu")
         send("submenu")
         until(lambda: locate(green, 100*56))
@@ -901,6 +945,7 @@ def panels(root, outer):
                     assert "key 30" in request("resize")
                     assert "key 30" not in trace.read_text()
                     until(lambda: top(64) == origin + (68 if flags else 34))
+                    check_repaint(root, outer, host)
                     before = query(root, host, 6, "metrics")
                     request("demand")
                     request("same")
@@ -1051,6 +1096,7 @@ def outputs(root, outer):
             packet(host, 0, 125)
             x, y, count = until(lambda: locate(True))
             assert count == 4 * (316*196 if flags else 301*240), count
+            check_repaint(root, outer, host)
             start = len(trace.read_text())
             packet(host, 2, x+20, y+20)
             packet(host, 3, 0x110, 1)
@@ -1080,9 +1126,11 @@ def outputs(root, outer):
                 until(lambda: screenshot(outer).count(purple) == 1280*720)
                 layout(1)
                 until(lambda: screenshot(outer).count(purple) == 640*720)
+                check_repaint(root, outer, host)
                 assert blue not in screenshot(outer)
                 layout(2)
                 until(lambda: screenshot(outer) == bytes(1280*720*3))
+                check_repaint(root, outer, host)
                 layout(0)
                 assert screenshot(outer) == bytes(1280*720*3)
                 locker.stdin.close()
@@ -1097,6 +1145,7 @@ def main():
     parser.add_argument("--mode", choices=("ipc", "embedded"))
     parser.add_argument("--reload", action="store_true")
     parser.add_argument("--pacing", action="store_true")
+    parser.add_argument("--damage", action="store_true")
     parser.add_argument("--xdg", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
@@ -1116,6 +1165,9 @@ def main():
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             if args.mode:
                 outer["TEST_MODE"] = args.mode
+            if args.damage:
+                damage(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
             if args.clipboard:
                 clipboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return

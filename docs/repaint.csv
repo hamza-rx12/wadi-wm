@@ -1,0 +1,49 @@
+exact,mode,boxes,index,renderer,cpu_ms,swaps,borders,full,painted,submitted,first_ms
+False,embedded,True,0,"llvmpipe (LLVM 23.1.5, 256 bits)",112.9369121,20,0,0,17346600,17346600,5.0895
+False,embedded,False,0,"llvmpipe (LLVM 23.1.5, 256 bits)",108.48242039999998,20,0,0,17346600,17346600,4.9295
+False,embedded,False,1,"llvmpipe (LLVM 23.1.5, 256 bits)",106.35499190000003,20,0,0,17346600,17346600,4.781000000000001
+False,embedded,True,1,"llvmpipe (LLVM 23.1.5, 256 bits)",106.50687209999998,20,0,0,17346600,17346600,4.797499999999999
+False,embedded,True,2,"llvmpipe (LLVM 23.1.5, 256 bits)",101.40543450000001,20,0,0,17346600,17346600,4.3260000000000005
+False,embedded,False,2,"llvmpipe (LLVM 23.1.5, 256 bits)",103.33729120000002,20,0,0,17346600,17346600,4.4495000000000005
+False,ipc,True,0,"llvmpipe (LLVM 23.1.5, 256 bits)",105.23789719999999,20,0,0,17346600,17346600,4.8445
+False,ipc,False,0,"llvmpipe (LLVM 23.1.5, 256 bits)",114.97104230000002,20,0,0,17346600,17346600,5.152
+False,ipc,False,1,"llvmpipe (LLVM 23.1.5, 256 bits)",104.59885399999999,20,0,0,17346600,17346600,5.0175
+False,ipc,True,1,"llvmpipe (LLVM 23.1.5, 256 bits)",104.18639809999999,20,0,0,17346600,17346600,4.734999999999999
+False,ipc,True,2,"llvmpipe (LLVM 23.1.5, 256 bits)",109.33268310000001,20,0,0,17346600,17346600,4.9375
+False,ipc,False,2,"llvmpipe (LLVM 23.1.5, 256 bits)",105.01906080000003,20,0,0,17346600,17346600,4.821
+False,embedded,True,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.7610628999999998,20,0,0,17347980,17346600,0.832
+False,embedded,False,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.1055695,20,0,1,17400870,17346600,0.7095
+False,embedded,False,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.8622047,20,0,1,17400870,17346600,0.5275000000000001
+False,embedded,True,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.9019384,20,0,1,17400870,17346600,0.6485000000000001
+False,embedded,True,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.8592706999999997,20,0,1,17400870,17346600,0.427
+False,embedded,False,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.9318576,20,0,1,17400870,17346600,0.6835
+False,ipc,True,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.615374,21,0,0,18215310,17337630,0.8765000000000001
+False,ipc,False,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.0960628,20,0,1,17400870,17346600,0.7685
+False,ipc,False,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.9519083000000004,20,0,1,17400870,17346600,0.8180000000000001
+False,ipc,True,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.4195406999999998,20,0,1,17400870,17346600,0.694
+False,ipc,True,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.8477769000000004,20,0,1,17400870,17346600,0.8925
+False,ipc,False,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4.182823999999999,20,0,1,17400870,17346600,1.225
+True,embedded,True,0,"llvmpipe (LLVM 23.1.5, 256 bits)",115.67882840000001,20,0,0,17640000,17640000,4.778499999999999
+True,embedded,False,0,"llvmpipe (LLVM 23.1.5, 256 bits)",58.58786480000001,20,10,0,8925680,8925680,3.255
+True,embedded,False,1,"llvmpipe (LLVM 23.1.5, 256 bits)",58.85150540000001,20,10,0,8925680,8925680,1.8344999999999998
+True,embedded,True,1,"llvmpipe (LLVM 23.1.5, 256 bits)",113.96968000000004,20,0,0,17640000,17640000,4.4605
+True,embedded,True,2,"llvmpipe (LLVM 23.1.5, 256 bits)",113.51929909999998,20,0,0,17640000,17640000,4.1035
+True,embedded,False,2,"llvmpipe (LLVM 23.1.5, 256 bits)",63.0708939,20,10,0,8925680,8925680,1.666
+True,ipc,True,0,"llvmpipe (LLVM 23.1.5, 256 bits)",111.510658,20,0,0,17640000,17640000,4.3004999999999995
+True,ipc,False,0,"llvmpipe (LLVM 23.1.5, 256 bits)",54.479938100000005,20,10,0,8925680,8925680,1.527
+True,ipc,False,1,"llvmpipe (LLVM 23.1.5, 256 bits)",59.952534200000024,20,10,0,8925680,8925680,2.4485
+True,ipc,True,1,"llvmpipe (LLVM 23.1.5, 256 bits)",110.29130960000002,20,0,0,17640000,17640000,4.393000000000001
+True,ipc,True,2,"llvmpipe (LLVM 23.1.5, 256 bits)",114.39384019999997,20,0,0,17640000,17640000,4.6385000000000005
+True,ipc,False,2,"llvmpipe (LLVM 23.1.5, 256 bits)",61.32141909999999,20,10,0,8925680,8925680,1.8205
+True,embedded,True,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.8018125999999994,22,0,0,19404000,17626000,0.821
+True,embedded,False,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.1175968999999997,20,0,1,17679600,17640000,0.744
+True,embedded,False,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.3123113,20,0,1,17679600,17640000,1.2385
+True,embedded,True,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.0781189,20,0,1,17679600,17640000,0.7525
+True,embedded,True,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.4755788,20,0,1,17679600,17640000,0.8385
+True,embedded,False,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",2.806993,20,0,1,17679600,17640000,0.829
+True,ipc,True,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4.5350451,21,0,0,18522000,17633000,1.1255
+True,ipc,False,0,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4.1521932999999995,20,0,1,17679600,17640000,1.4020000000000001
+True,ipc,False,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.5323523000000003,20,0,1,17679600,17640000,1.2614999999999998
+True,ipc,True,1,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.5720093,20,0,1,17679600,17640000,1.3145
+True,ipc,True,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",4.212451,20,0,1,17679600,17640000,1.2985
+True,ipc,False,2,"AMD Radeon 890M Graphics (radeonsi, strix1, ACO, DRM 3.64, 7.3.6-17-omarchy)",3.527852,20,0,1,17679600,17640000,1.3279999999999998

@@ -264,6 +264,9 @@ impl Host {
                 self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
+        let clean = changed.is_none();
+        #[cfg(feature = "nested-fixture")]
+        let clean = clean && !self.counts.boxes;
         if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
             changed = Some(region.merge(changed.unwrap_or(region)));
         }
@@ -276,7 +279,11 @@ impl Host {
             self.scratch = layers;
             return Ok(());
         };
-        timed!(self, draw, self.draw(backend, &layers, full, changed))?;
+        timed!(
+            self,
+            draw,
+            self.draw(backend, &layers, full, changed, clean)
+        )?;
         self.frames.submitted(changed);
         self.scratch = std::mem::replace(&mut self.presented, layers);
         #[cfg(feature = "nested-fixture")]
@@ -313,12 +320,66 @@ impl Host {
         Ok(())
     }
 
+    // Only unchanged, disjoint tiles on the most recent buffer qualify.
+    // Translucent content blends against the border color beneath it.
+    fn borders(&self, layers: &[Placement]) -> Option<Vec<(Color32F, Vec<Bounds>)>> {
+        use smithay::backend::renderer::utils::with_renderer_surface_state;
+        if !self.panels.items.is_empty() || self.presented.len() != layers.len() {
+            return None;
+        }
+        // Bound the pairwise overlap check and submit at most two sets
+        // of four strips. Focus can reorder otherwise unchanged tiles.
+        if layers.len() > 8 {
+            return None;
+        }
+        let mut borders = Vec::new();
+        for (i, place) in layers.iter().enumerate() {
+            if place.popup.is_some() || layers[..i].iter().any(|p| p.pixels.overlaps(place.pixels))
+            {
+                return None;
+            }
+            let old = self
+                .presented
+                .get(self.mapped.get(&place.slot.id)?.presented_index?)?;
+            if old == place {
+                continue;
+            }
+            let recolored = Placement {
+                color: place.color,
+                ..*old
+            };
+            if borders.len() == 2 || recolored != *place {
+                return None;
+            }
+            let content = place.content?;
+            let mut local = content;
+            local.loc.x = local.loc.x.checked_sub(place.origin.0)?;
+            local.loc.y = local.loc.y.checked_sub(place.origin.1)?;
+            let opaque = with_renderer_surface_state(self.layer_surface(place)?, |s| {
+                s.opaque_regions()
+                    .is_some_and(|rs| rs.iter().any(|r| r.contains_rect(local)))
+            })?;
+            if !opaque {
+                return None;
+            }
+            let inner = self.outputs.get(place.head)?.projection.project(content);
+            let strips = place.pixels.subtract_rect(inner);
+            if strips.is_empty() {
+                return None;
+            }
+            let [r, g, b] = place.color.map(|v| f32::from(v) / 255.);
+            borders.push((Color32F::new(r, g, b, 1.), strips));
+        }
+        (!borders.is_empty()).then_some(borders)
+    }
+
     fn draw(
         &mut self,
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
         layers: &[Placement],
         full: Bounds,
         changed: Bounds,
+        clean: bool,
     ) -> Result<()> {
         let size = full.size;
         // EGL age is defined only after binding the resized surface.
@@ -326,10 +387,39 @@ impl Host {
             full
         } else {
             drop(backend.bind()?.1);
-            self.frames
-                .repaint(full, changed, backend.buffer_age().unwrap_or(0))
+            let age = backend.buffer_age().unwrap_or(0);
+            trace_frame!(self, "age {age}");
+            if clean
+                && age == 1
+                && let Some(borders) = self.borders(layers)
+            {
+                let (renderer, mut fb) = backend.bind()?;
+                let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
+                let mut rects = Vec::with_capacity(8);
+                for (color, strips) in borders {
+                    frame.clear(color, &strips)?;
+                    rects.extend(strips);
+                }
+                let _sync = frame.finish()?;
+                drop(fb);
+                trace_frame!(
+                    self,
+                    "borders {}",
+                    rects.iter().map(|r| r.size.w * r.size.h).sum::<i32>()
+                );
+                timed!(self, submit, backend.submit(Some(&rects)))?;
+                return Ok(());
+            }
+            self.frames.repaint(full, changed, age)
         };
         let (renderer, mut fb) = backend.bind()?;
+        trace_frame!(
+            self,
+            "area {} {} {}",
+            changed.size.w * changed.size.h,
+            repaint.size.w * repaint.size.h,
+            full.size.w * full.size.h
+        );
         let mut draws = Vec::with_capacity(layers.len());
         for above in [false, true] {
             for p in self
