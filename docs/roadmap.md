@@ -88,9 +88,11 @@ P09 [performance review](performance-review.md) defers physical testing pending 
 
 P10 [lock confirmation](nested.md#private-session-lock) removes the second-redraw grant. Ordinary builds withhold the protocol. Real parent feedback remains open.
 P11 [independent covers](nested.md#independent-cover-lifetime) isolates role loss and replacement on virtual heads. Physical presentation remains unverified.
-P12 [sustained rendering](sustained.md) compares repeated private windows and defers H01 pending per-head presentation evidence.
+P12 [sustained rendering](sustained.md) compared repeated private windows and recorded the original H01 deferral.
 
-P13 [parent presentation traces](presentation-feedback.md) found no per-commit feedback or safe Winit route to it. P14 is deferred pending completion and coverage evidence.
+P13 [parent presentation traces](presentation-feedback.md) found no per-commit feedback or safe Winit route to it. Ordinary nested locking remains unavailable.
+
+P14 [backend presentation decision](decisions/0005-backend-presentation.md) separates isolated single-output bring-up from standalone lock requirements. H01 awaits P17 review, a disposable target, a recovery plan and explicit authorization.
 
 ## River milestone review
 

@@ -1,6 +1,6 @@
 # Wadi status
 
-**P13 complete. P14 and H01 deferred.** River remains the default build and reference
+**P14 architecture review complete. H01 deferred.** River remains the default build and reference
 compositor. Wadi's optional Smithay host runs inside another compositor.
 No physical session has been validated.
 
@@ -8,24 +8,28 @@ No physical session has been validated.
 17–20 frames for the same five output changes that took 10 in embedded
 mode. Compare policy replies, client commits and damage before deciding
 whether any submissions can be skipped. Hardware experiments need
-separate authorization.
+P17 review, an isolated target, independent recovery and separate authorization.
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | Revisit only with a safe API for commit feedback and evidence of coverage on every head. See [P13](presentation-feedback.md). |
-| 2. Direct hardware support remains unverified | The parent handles displays and input. The render-only GPU tests leave DRM/KMS, libinput, session switching, hotplug, suspend and device recovery untested. | Before H01, review the presentation path and a safe return to a working session. See [hardware prerequisites](performance-review.md#hardware-prerequisites). |
+| 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | For a direct backend, prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
+| 2. Direct hardware support remains unverified | The parent handles displays and input. The render-only GPU tests leave DRM/KMS, libinput, session switching, hotplug, suspend and device recovery untested. | Evaluate the [isolated experiment criteria](decisions/0005-backend-presentation.md#two-different-acceptance-decisions) at P17. Keep locking disabled for initial bring-up. |
 | 3. Software rendering costs much more CPU | Both nested modes used 80–85 CPU ms/action on llvmpipe versus 2.9–3.8 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
 | 4. IPC submits more frames during output changes | Five virtual output changes produced 17–20 swaps with IPC and 10 with embedded management. The cause and how many swaps are avoidable remain open. | Trace policy replies, client commits and damage for the same sequence before suppressing any redraw. |
 | 5. Long-term stability remains unverified | Descriptor counts stayed flat over three windows. Settled software PSS rose by about 5 MiB. These samples cannot establish a leak or rule one out. | Repeat application and output churn over hours. Track settled PSS, descriptors, idle work and recovery across fresh sessions. |
 
 ## Verified progress
 
-- **P13** — [Parent traces](presentation-feedback.md) showed Mesa binding
+- **P14** — [Backend decision](decisions/0005-backend-presentation.md)
+  separates a disposable display test from standalone lock support.
+  Retain Winit for nested work. Smithay’s page-flip event lacks a Wadi
+  submission ID, so late events across resets need explicit handling.
+- **P13** (`2490664`) — [Parent traces](presentation-feedback.md) showed Mesa binding
   the presentation protocol but no requests for individual frame feedback
   in four ordinary runs. Winit lacks a safe API for that evidence.
-  P14 is deferred. The ordinary protocol remains withheld.
+  The ordinary protocol remains withheld.
 - **P12** (`8466d85`) — [Repeated rendering](sustained.md) covered 27 private
   windows. All settled samples recorded zero CPU ticks. Instrumented nested
   hosts submitted no idle frames. Both IPC stacks recovered once under

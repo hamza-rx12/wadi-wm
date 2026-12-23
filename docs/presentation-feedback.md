@@ -1,6 +1,6 @@
 # P13 · Can the nested host confirm a lock?
 
-**Defer P14 on the current backend.** Keep the ordinary lock manager
+**Defer ordinary nested locking.** [P14](decisions/0005-backend-presentation.md) revises the hardware prerequisites. Keep the ordinary lock manager
 unadvertised. P10 removed the redraw heuristic. P13 checked both the
 actual requests and the supported client APIs. No lock behavior changed.
 

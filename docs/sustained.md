@@ -1,6 +1,6 @@
 # P12 · Repeated nested rendering
 
-**Defer H01.** Keep River as the reference. The evidence for each lock
+**P12 recommendation at the time of testing** — Defer H01. See [P14](decisions/0005-backend-presentation.md) for the revised experiment criteria. Keep River as the reference. The evidence for each lock
 prerequisite is independent of the cost of rendering.
 
 * [P10](nested.md#private-session-lock) withholds the lock protocol in

@@ -9,6 +9,8 @@ The optional [nested host](nested.md#asynchronous-worker) owns its own
 Wayland display. Its `src/nested/wm` adapter runs the same policy sources
 directly or in one child process. The host validates returned decisions
 against a separate live inventory before updating presentation.
+The [backend presentation decision](decisions/0005-backend-presentation.md)
+describes which guarantees a future direct display host must provide.
 
 ## Where to start reading
 
