@@ -21,9 +21,14 @@ const OPTIONS: Options = Options {
     center: false,
 };
 
-fn step(desktop: &mut Desktop, direction: Direction, emit: impl FnMut(Slot)) -> Option<WindowId> {
+fn step(
+    desktop: &mut Desktop,
+    area: Rect,
+    direction: Direction,
+    emit: impl FnMut(Slot),
+) -> Option<WindowId> {
     desktop.navigate(direction);
-    desktop.arrange(OUTPUT, AREA, OPTIONS, emit);
+    desktop.arrange(OUTPUT, area, OPTIONS, emit);
     desktop.focused()
 }
 
@@ -31,12 +36,14 @@ fn sweep(count: usize) -> impl Iterator<Item = Direction> + Clone {
     repeat_n(Direction::Left, count - 1).chain(repeat_n(Direction::Right, count - 1))
 }
 
-// Start at the right edge. Two 945 px columns and a 10 px gap fill the
+// Start at the right edge. Two equal columns and a 10 px gap fill the
 // viewport. Verify a full round trip before timing the same input stream.
 fn verify(
+    area: Rect,
     count: usize,
     mut advance: impl FnMut(Direction, &mut dyn FnMut(Slot)) -> Option<WindowId>,
 ) {
+    let width = (area.width - 30) / 2;
     let mut selected = count - 1;
     for direction in sweep(count) {
         let left = if direction == Direction::Left {
@@ -50,8 +57,11 @@ fn verify(
         let focus = advance(direction, &mut |slot| {
             assert_eq!(slot.id, WindowId(seen as u64 + 1));
             let rect = slot.local_rect().unwrap();
-            assert_eq!(rect.x, 10 + (seen as i32 - left as i32) * 955);
-            assert_eq!((rect.y, rect.width, rect.height), (10, 945, 1060));
+            assert_eq!(rect.x, 10 + (seen as i32 - left as i32) * (width + 10));
+            assert_eq!(
+                (rect.y, rect.width, rect.height),
+                (10, width, area.height - 20)
+            );
             seen += 1;
         });
         assert_eq!(seen, count);
@@ -69,7 +79,19 @@ fn main() {
         }
     };
     let engine = std::env::var_os("WADI_BENCH_ENGINE").is_some();
-    for count in [8, 64, 512, 2048] {
+    let (area, counts): (Rect, &[usize]) = if std::env::var_os("WADI_BENCH_PAIR").is_some() {
+        (
+            Rect {
+                width: 1280,
+                height: 720,
+                ..AREA
+            },
+            &[2],
+        )
+    } else {
+        (AREA, &[8, 64, 512, 2048])
+    };
+    for &count in counts {
         if engine {
             let mut wm = Engine::new(
                 Scrolling::default(),
@@ -80,8 +102,8 @@ fn main() {
             );
             wm.push(Event::Change(Change::Connect(Output {
                 id: OUTPUT,
-                area: AREA,
-                usable: Some(AREA),
+                area,
+                usable: Some(area),
             })))
             .unwrap();
             for id in 1..=count {
@@ -91,7 +113,7 @@ fn main() {
                 .unwrap();
             }
             wm.finish().unwrap();
-            verify(count, |direction, emit| {
+            verify(area, count, |direction, emit| {
                 engine_step(&mut wm, direction, emit)
             });
             measure(count, scale, |direction| {
@@ -103,10 +125,12 @@ fn main() {
             for id in 1..=count {
                 desktop.insert(WindowId(id as u64));
             }
-            desktop.arrange(OUTPUT, AREA, OPTIONS, |_| {});
-            verify(count, |direction, emit| step(&mut desktop, direction, emit));
+            desktop.arrange(OUTPUT, area, OPTIONS, |_| {});
+            verify(area, count, |direction, emit| {
+                step(&mut desktop, area, direction, emit)
+            });
             measure(count, scale, |direction| {
-                black_box(step(&mut desktop, direction, consume));
+                black_box(step(&mut desktop, area, direction, consume));
             });
         }
     }

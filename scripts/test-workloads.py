@@ -3,16 +3,34 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 import os
+from pathlib import Path
+import tempfile
 import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import workloads
+from isolation import identity
 from profile_report import windows
 
 
 class Sampler(unittest.TestCase):
+    def test_renderer_requires_context_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "parent").write_text("Creating pixman renderer\n")
+            log = root / "renderer"
+            log.write_text("renderer-probe EGL Version: (1, 5)\n")
+            with self.assertRaisesRegex(RuntimeError, "missing GL Renderer"):
+                identity(root, "ipc", "pixman")
+            with log.open("a") as out:
+                out.write('renderer-probe GL Version: "ES 3.2"\n'
+                          'renderer-probe GL Vendor: "Mesa"\n'
+                          'renderer-probe GL Renderer: "llvmpipe"\n')
+            parent, child = identity(root, "embedded", "pixman")
+            self.assertEqual((parent, child["GL Renderer"]), ("pixman", "llvmpipe"))
+
     def test_profile_only_matching_process_and_time_window(self):
         phase = dict(start=10, seconds=2, pids=[41, 42])
         samples = [dict(sample=t, pid=pid, frames=[symbol]) for t, pid, symbol in (

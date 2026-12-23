@@ -6,7 +6,7 @@ default-run = "wadi"
 
 [features]
 nested = ["dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
-nested-fixture = ["nested"]
+nested-fixture = ["nested", "dep:tracing-core"]
 
 [[bin]]
 name = "wadi-nested"
@@ -14,6 +14,7 @@ path = "src/nested/main.rs"
 required-features = ["nested"]
 
 [dependencies]
+tracing-core = { version = "0.1.37", optional = true, default-features = false, features = ["std"] }
 serde = { version = "1", optional = true, features = ["derive"] }
 postcard = { version = "1.1.3", optional = true, default-features = false }
 smithay = { version = "0.7.1", optional = true, default-features = false, features = ["backend_winit", "wayland_frontend", "desktop"] }

@@ -28,25 +28,42 @@ def memory(pids):
                 raise
             lines = (proc / "status").read_text().splitlines()
             excluded = next(int(line.split()[1]) for line in lines if line.startswith("VmRSS:"))
-    return pss / 1024, excluded / 1024
+    return (None if excluded and len(pids) == 1 else pss / 1024), excluded / 1024
 
 
 @contextmanager
-def private_stack(mode, *flags):
+def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pixman"):
     river = mode == "river"
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="wadi-compare-", dir="/tmp"))
         root = Path(tmp)
         config = root / "config"
         config.write_text("output * mode 1280x720\ndefault_border none\nxwayland disable\n")
+        if mode == "sway":
+            with config.open("a") as out:
+                out.write("gaps inner 14\ngaps horizontal -2\ngaps vertical -2\n")
         env = dict(PATH=os.environ["PATH"], HOME=tmp, SHELL="/bin/sh", LANG="C.UTF-8",
                    XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp, WLR_BACKENDS="headless",
-                   WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman", LIBGL_ALWAYS_SOFTWARE="1")
+                   WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER=parent_renderer)
+        if parent_renderer == "gles2":
+            env["WLR_RENDER_DRM_DEVICE"] = "/dev/dri/renderD128"
+        else:
+            env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         command = ("river", "-no-xwayland", "-c", "true") if river else ("sway", "-c", config)
-        parent = stack.enter_context(run(env, *command))
+        log = None
+        if probe:
+            log = stack.enter_context((root / "parent").open("wb"))
+            if not river:
+                command += ("-V",)
+        parent = stack.enter_context(run(env, *command, stderr=log))
         display = until(lambda: next((s for s in root.glob("wayland-*") if s.is_socket()), None))
         outer = dict(env, WAYLAND_DISPLAY=display.name)
-        if river:
+        diagnostics = root / "renderer"
+        if mode == "sway":
+            host = keyboard = send = None
+            inner = outer
+            pids = [parent.pid]
+        elif river:
             inner = dict(outer, WADI_TEST_SOCKET=str(display))
             host = stack.enter_context(run(inner, WADI))
             desktop = Session(inner, root)
@@ -62,7 +79,17 @@ def private_stack(mode, *flags):
             pids = [parent.pid, host.pid]
         else:
             outer.update(TEST_MODE=mode, WADI_NESTED_FIXTURE="1")
-            host, inner = stack.enter_context(session(root, outer, *flags))
+            stderr = None
+            if probe:
+                outer["WADI_RENDERER_PROBE"] = "1"
+                stderr = stack.enter_context(diagnostics.open("wb"))
+            host_env = outer.copy()
+            if software:
+                host_env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+            else:
+                host_env.pop("LIBGL_ALWAYS_SOFTWARE", None)
+            host, inner = stack.enter_context(session(root, host_env, *flags, stderr=stderr))
+            inner["LIBGL_ALWAYS_SOFTWARE"] = "1"  # identical client environment across host selections
             packet(host, 1, 1)
             keyboard = send = None
             pids = [parent.pid, host.pid, *workers(host)]

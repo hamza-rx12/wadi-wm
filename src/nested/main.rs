@@ -169,9 +169,13 @@ fn main() -> Result<()> {
     let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut display = Display::<Host>::new()?;
     let mut handle = display.handle();
+    #[cfg(feature = "nested-fixture")]
+    let probe = fixture::renderer_probe();
     let (mut backend, events) = winit::init_from_attributes::<GlesRenderer>(
         Window::default_attributes().with_title("Wadi nested"),
     )?;
+    #[cfg(feature = "nested-fixture")]
+    drop(probe);
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, "nested");
     let mut state = Host {

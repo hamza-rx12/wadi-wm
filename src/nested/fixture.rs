@@ -117,3 +117,42 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
     )?;
     Ok(())
 }
+
+// Smithay reports the current context at initialization. Subscribe only
+// during that call, avoiding unsafe GL access and any frame-time logging.
+pub(super) fn renderer_probe() -> Option<tracing_core::dispatcher::DefaultGuard> {
+    use tracing_core::{Dispatch, dispatcher};
+    (std::env::var("WADI_RENDERER_PROBE").as_deref() == Ok("1"))
+        .then(|| dispatcher::set_default(&Dispatch::new(RendererProbe)))
+}
+
+struct RendererProbe;
+
+impl tracing_core::Subscriber for RendererProbe {
+    fn enabled(&self, meta: &tracing_core::Metadata<'_>) -> bool {
+        meta.is_event()
+            && meta.target().starts_with("smithay::backend::")
+            && *meta.level() == tracing_core::Level::INFO
+    }
+    fn event(&self, event: &tracing_core::Event<'_>) {
+        event.record(
+            &mut |field: &tracing_core::Field, value: &dyn std::fmt::Debug| {
+                if field.name() == "message" {
+                    let text = format!("{value:?}");
+                    if text.starts_with("GL ") || text.starts_with("EGL Version:") {
+                        diagnostic!("renderer-probe {text}");
+                    }
+                }
+            },
+        );
+    }
+
+    // No spans are enabled.
+    fn new_span(&self, _: &tracing_core::span::Attributes<'_>) -> tracing_core::span::Id {
+        tracing_core::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing_core::span::Id, _: &tracing_core::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing_core::span::Id, _: &tracing_core::span::Id) {}
+    fn enter(&self, _: &tracing_core::span::Id) {}
+    fn exit(&self, _: &tracing_core::span::Id) {}
+}

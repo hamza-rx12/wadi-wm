@@ -21,8 +21,8 @@ def until(probe):
 
 
 @contextmanager
-def run(env, *cmd, stdout=None):
-    with subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE, stdout=stdout) as proc:
+def run(env, *cmd, stdout=None, stderr=None):
+    with subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr) as proc:
         try:
             yield proc
         finally:
@@ -51,11 +51,11 @@ def workers(host):
 
 
 @contextmanager
-def session(root, outer, *extra):
+def session(root, outer, *extra, stderr=None):
     log = root / "host"
     mode = outer.get("TEST_MODE")
     flags = [f"--wm-mode={mode}"] if mode else []
-    with log.open("wb") as out, run(outer, "target/release/wadi-nested", *flags, *extra, stdout=out) as host:
+    with log.open("wb") as out, run(outer, "target/release/wadi-nested", *flags, *extra, stdout=out, stderr=stderr) as host:
         address = until(lambda: log.read_text().strip())
         assert address.startswith("WAYLAND_DISPLAY=/tmp/wadi-")
         socket = Path(address.split("=", 1)[1])
