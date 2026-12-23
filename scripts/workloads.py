@@ -38,6 +38,9 @@ def counters(lab):
 def measure(lab, name, capture, step, check, count, period):
     """Keep the absolute schedule even when an observation overruns its slot."""
     time.sleep(.15)
+    observer = getattr(lab, "observer", None)
+    if observer:
+        observer.begin()
     before = counters(lab)
     ticks = [cpu_ticks([pid]) for pid in lab.pids]
     observations, lag = [], []
@@ -64,6 +67,7 @@ def measure(lab, name, capture, step, check, count, period):
     changes = [b-a for a, b in zip(before, counters(lab))]
     if changes:
         changes[0] -= 1
+    extra = observer.end(start) if observer else {}
     pss, rss = memory(lab.pids)
     # Verification is deliberately outside the sampled interval.
     until(lambda: check(row(lab), count - 1))
@@ -72,7 +76,7 @@ def measure(lab, name, capture, step, check, count, period):
                           ms_per_input=sum(cpu)/count, pss=pss, excluded_rss=rss,
                           counters=changes, observed_ms=observations,
                           missed=count-len(observations) if capture else None,
-                          lag_ms=max(lag))), flush=True)
+                          lag_ms=max(lag), **extra)), flush=True)
 
 
 def pair(lab, name, step, check, period=.14, repeat=1):
@@ -88,9 +92,12 @@ def pair(lab, name, step, check, period=.14, repeat=1):
 
 
 def terminal(lab, color, *command):
-    return lab.stack.enter_context(run(
+    proc = lab.stack.enter_context(run(
         lab.inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
         *(command or ("sleep", "120"))))
+    if hasattr(lab, "observer"):
+        lab.observer.clients.append(proc.pid)
+    return proc
 
 
 def desktop(lab, repeat):

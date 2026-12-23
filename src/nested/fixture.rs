@@ -5,7 +5,19 @@ use smithay::{
     backend::input::KeyState,
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
 };
-use std::io;
+use std::{io, time::Duration};
+
+#[derive(Default)]
+pub(super) struct Timing {
+    pub enabled: bool,
+    pub dispatch: Duration,
+    pub clients: Duration,
+    pub policy: Duration,
+    pub render: Duration,
+    pub damage: Duration,
+    pub draw: Duration,
+    pub submit: Duration,
+}
 
 pub(super) fn calls() -> [u64; 3] {
     let (updates, proposals) = wadi::wm::policy_calls();
@@ -14,6 +26,7 @@ pub(super) fn calls() -> [u64; 3] {
 
 #[derive(Default)]
 pub(super) struct Counts {
+    pub timing: Timing,
     pub dispatches: u64,
     pub submissions: u64,
     pub wakes: u64,
@@ -80,6 +93,20 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     println!(
                         "metrics {} {} {} {} {} {updates} {proposals} {lua}",
                         c.wakes, c.deadlines, c.redraws, c.submissions, c.dispatches
+                    );
+                }
+                8 => {
+                    let t = &mut host.counts.timing;
+                    t.enabled = true;
+                    println!(
+                        "timing {} {} {} {} {} {} {}",
+                        t.dispatch.as_nanos(),
+                        t.clients.as_nanos(),
+                        t.policy.as_nanos(),
+                        t.render.as_nanos(),
+                        t.damage.as_nanos(),
+                        t.draw.as_nanos(),
+                        t.submit.as_nanos()
                     );
                 }
                 7 if x <= 4 => host.topology(host.outputs.size, x),

@@ -262,7 +262,7 @@ impl Host {
                 self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
-        if let Some(region) = damage(&self.presented, &layers) {
+        if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
             changed = Some(region.merge(changed.unwrap_or(region)));
         }
         // Even a rounded or still offscreen sample must arm the parent's
@@ -274,7 +274,7 @@ impl Host {
             self.scratch = layers;
             return Ok(());
         };
-        self.draw(backend, &layers, full, changed)?;
+        timed!(self, draw, self.draw(backend, &layers, full, changed))?;
         self.frames.submitted(changed);
         self.scratch = std::mem::replace(&mut self.presented, layers);
         #[cfg(feature = "nested-fixture")]
@@ -311,7 +311,7 @@ impl Host {
     }
 
     fn draw(
-        &self,
+        &mut self,
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
         layers: &[Placement],
         full: Bounds,
@@ -403,7 +403,7 @@ impl Host {
         }
         let _sync = frame.finish()?;
         drop(fb);
-        backend.submit(Some(&[changed]))?;
+        timed!(self, submit, backend.submit(Some(&[changed])))?;
         Ok(())
     }
 }

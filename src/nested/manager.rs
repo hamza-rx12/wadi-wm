@@ -132,7 +132,7 @@ impl Host {
         {
             self.counts.dispatches += 1;
         }
-        let result = self.engine.dispatch(event);
+        let result = timed!(self, policy, self.engine.dispatch(event));
         self.apply_result(result);
     }
 

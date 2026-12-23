@@ -75,6 +75,7 @@ Defer physical testing pending lock presentation evidence and follow-up
 on active rendering cost and reliability.
 
 P01 [fixed-cadence workloads](workloads.md) separate capture overhead from desktop work.
+P02 [cost attribution](attribution.md) identifies software rendering threads as the leading CPU cost in the private fixture.
 
 ## River milestone review
 

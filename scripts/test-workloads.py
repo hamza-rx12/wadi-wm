@@ -9,9 +9,17 @@ import unittest
 from unittest.mock import patch
 
 import workloads
+from profile_report import windows
 
 
 class Sampler(unittest.TestCase):
+    def test_profile_only_matching_process_and_time_window(self):
+        phase = dict(start=10, seconds=2, pids=[41, 42])
+        samples = [dict(sample=t, pid=pid, frames=[symbol]) for t, pid, symbol in (
+            (9, 41, "warmup"), (10, 41, "host"), (11, 42, "worker"),
+            (11, 43, "unrelated"), (12, 41, "verification"))]
+        self.assertEqual(windows([phase, *samples]), [(phase, [["host"], ["worker"]])])
+
     def sample(self, burn, capture=False):
         lab = SimpleNamespace(pids=[os.getpid()], mode="river")
         output = StringIO()

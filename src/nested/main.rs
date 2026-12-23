@@ -7,6 +7,21 @@ macro_rules! diagnostic {
     }};
 }
 
+// Only an explicitly enabled fixture records inclusive wall time.
+// In ordinary builds the expression is evaluated without any clock access.
+macro_rules! timed {
+    ($host:ident, $field:ident, $work:expr) => {{
+        #[cfg(feature = "nested-fixture")]
+        let start = $host.counts.timing.enabled.then(std::time::Instant::now);
+        let value = $work;
+        #[cfg(feature = "nested-fixture")]
+        if let Some(start) = start {
+            $host.counts.timing.$field += start.elapsed();
+        }
+        value
+    }};
+}
+
 // Reuse the existing configuration and policy adapters in both executables.
 #[allow(dead_code)]
 #[path = "../active.rs"]
@@ -280,7 +295,7 @@ fn main() -> Result<()> {
         {
             state.counts.deadlines += u64::from(timeout.is_some());
         }
-        event_loop.dispatch(timeout, &mut state)?;
+        timed!(state, dispatch, event_loop.dispatch(timeout, &mut state))?;
         #[cfg(feature = "nested-fixture")]
         {
             state.counts.wakes += 1;
@@ -288,10 +303,10 @@ fn main() -> Result<()> {
         if state.stop {
             break;
         }
-        display.dispatch_clients(&mut state)?;
+        timed!(state, clients, display.dispatch_clients(&mut state))?;
         // Retire destroyed surfaces before accepting a simultaneously ready reply.
         if std::mem::take(&mut state.worker_ready) && state.managed() {
-            let result = state.engine.receive();
+            let result = timed!(state, policy, state.engine.receive());
             state.apply_result(result);
             state.deliver_keys();
         }
@@ -311,7 +326,7 @@ fn main() -> Result<()> {
                 state.counts.redraws += 1;
             }
             state.dirty = false;
-            state.render(&mut backend, start)?;
+            timed!(state, render, state.render(&mut backend, start))?;
             display.flush_clients()?;
         }
     }
