@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import workloads
 from sustained_report import report
+from soak_report import timeline
 from frames import reasons
 from latency import actions, stages
 from isolation import identity
@@ -19,6 +20,16 @@ from profile_report import windows
 
 
 class Sampler(unittest.TestCase):
+    def test_soak_requires_matched_stacks_and_teardown(self):
+        events = [dict(event=kind, name=str(i), index=0)
+                  for i in range(8) for kind in ("start", "settled")]
+        events += [dict(event="finished", rounds=1), dict(event="teardown", stacks=8)]
+        self.assertEqual(len(timeline(map(json.dumps, events))[1]), 8)
+        with self.assertRaisesRegex(ValueError, "teardown"):
+            timeline(map(json.dumps, events[:-1]))
+        with self.assertRaisesRegex(ValueError, "unmatched"):
+            timeline(map(json.dumps, events[:1] + events[2:4] + events[1:2] + events[4:]))
+
     def test_sustained_windows_keep_observers_and_modes_separate(self):
         tags = dict(mode="ipc", forced=False, ordinary=True, round=0)
         rows = [dict(tags, phase=phase, capture=capture, count=3, counters=[],

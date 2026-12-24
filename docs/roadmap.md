@@ -96,6 +96,8 @@ P14 [backend presentation decision](decisions/0005-backend-presentation.md) sepa
 
 P15 [output submission traces](output-submissions.md) explain the IPC gap through focus, geometry and buffer changes. Preserve repaint and input safety.
 
+P16 [stability soak](stability-soak.md) completed 46 rotations over eight persistent stacks. Software memory growth needs longer independent runs.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

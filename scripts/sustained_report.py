@@ -1,10 +1,15 @@
 """Summarize each complete sustained.py window without mixing renderer selections."""
+from collections import namedtuple
 import csv
 import json
 import math
 from pathlib import Path
 from statistics import median
 import sys
+
+
+Window = namedtuple("Window", "mode forced ordinary index phase inputs cpu swaps missed "
+                    "p50 p95 pss fds idle_ticks idle_swaps")
 
 
 def window(rows, idle):
@@ -35,12 +40,14 @@ def window(rows, idle):
         missed = sum(r["missed"] for r in observed)
         if len(samples) + missed != inputs:
             raise ValueError("unmatched observations")
-        yield (idle["mode"], idle["forced"], idle["ordinary"], idle["round"], name,
-               inputs, round(cpu / inputs, 2), swaps, missed,
-               round(median(samples), 1) if samples else "",
-               round(samples[math.ceil(.95 * len(samples))-1], 1) if samples else "",
-               round(idle["pss"], 1), "+".join(map(str, idle["fds"])),
-               idle["idle_ticks"], idle["swaps"])
+        yield Window(
+            idle["mode"], idle["forced"], idle["ordinary"], idle["round"], name,
+            inputs, round(cpu / inputs, 2), swaps, missed,
+            round(median(samples), 1) if samples else "",
+            round(samples[math.ceil(.95 * len(samples))-1], 1) if samples else "",
+            round(idle["pss"], 1), "+".join(map(str, idle["fds"])),
+            idle["idle_ticks"], idle["swaps"],
+        )
 
 
 def report(lines):

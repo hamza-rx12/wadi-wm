@@ -51,11 +51,11 @@ def workers(host):
 
 
 @contextmanager
-def session(root, outer, *extra, stderr=None):
+def session(root, outer, *extra, stderr=None, binary="target/release/wadi-nested"):
     log = root / "host"
     mode = outer.get("TEST_MODE")
     flags = [f"--wm-mode={mode}"] if mode else []
-    with log.open("wb") as out, run(outer, "target/release/wadi-nested", *flags, *extra, stdout=out, stderr=stderr) as host:
+    with log.open("wb") as out, run(outer, binary, *flags, *extra, stdout=out, stderr=stderr) as host:
         address = until(lambda: log.read_text().strip())
         assert address.startswith("WAYLAND_DISPLAY=/tmp/wadi-")
         socket = Path(address.split("=", 1)[1])

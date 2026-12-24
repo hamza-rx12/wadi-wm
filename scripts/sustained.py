@@ -1,6 +1,6 @@
 """Repeat P01 windows on one private release stack per renderer and mode."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -86,33 +86,47 @@ class Ordinary:
         return self.info
 
 
-def trial(mode, software, windows, ordinary):
+@contextmanager
+def persistent(mode, software, ordinary, **options):
     river = mode == "river"
     parent = "pixman" if river else "gles2"
     with private_stack(mode, probe=not ordinary, software=software, parent_renderer=parent,
-                       ordinary=ordinary, lock_probe=not ordinary) as lab:
+                       ordinary=ordinary, lock_probe=not ordinary, **options) as lab:
         lab.ordinary = ordinary
         if not river and not ordinary:
             shutil.copytree("examples/wadi", lab.root / "wadi" / "wadi", dirs_exist_ok=True)
+        lab.software = software
+        lab.parent_renderer = parent
+        yield lab
+
+
+def window(lab, index):
+    river = lab.mode == "river"
+    ordinary, software = lab.ordinary, lab.software
+    lab.order = (bool(index % 2), not bool(index % 2))
+    lab.y = 350
+    if ordinary:
+        lab.observer = Ordinary(software, index)
+    else:
+        lab.observer = Components(lab, lab.parent_renderer, software, index)
+        renderer = lab.observer.info["renderer"].get("GL Renderer", "")
+        if not river and ("llvmpipe" in renderer.lower()) != software:
+            raise RuntimeError(f"unexpected renderer {renderer}")
+    lab.observer.clients = []
+    with ExitStack() as lab.stack:
+        desktop(lab, 1, lab.root / f"paint-{index}")
+    if not river and not ordinary:
+        until(lambda: status(lab.root, lab.host)[1:] == (0, 0, 0, 1))
+        with ExitStack() as lab.stack:
+            transitions(lab, index == 0)
+        until(lambda: status(lab.root, lab.host)[1:] == (0, 0, 0, 1))
+    settled(lab)
+
+
+def trial(mode, software, windows, ordinary):
+    with persistent(mode, software, ordinary) as lab:
         for index in range(windows):
-            lab.order = (bool(index % 2), not bool(index % 2))
-            lab.y = 350
-            if ordinary:
-                lab.observer = Ordinary(software, index)
-            else:
-                lab.observer = Components(lab, parent, software, index)
-                renderer = lab.observer.info["renderer"].get("GL Renderer", "")
-                if not river and ("llvmpipe" in renderer.lower()) != software:
-                    raise RuntimeError(f"unexpected renderer {renderer}")
-            lab.observer.clients = []
-            with ExitStack() as lab.stack:
-                desktop(lab, 1, lab.root / f"paint-{index}")
-            if not river and not ordinary:
-                until(lambda: status(lab.root, lab.host)[1:] == (0, 0, 0, 1))
-                with ExitStack() as lab.stack:
-                    transitions(lab, index == 0)
-                until(lambda: status(lab.root, lab.host)[1:] == (0, 0, 0, 1))
-            settled(lab)
+            window(lab, index)
 
 
 if __name__ == "__main__":

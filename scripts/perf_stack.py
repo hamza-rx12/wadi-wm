@@ -33,7 +33,7 @@ def memory(pids):
 
 @contextmanager
 def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pixman",
-                  ordinary=False, lock_probe=False):
+                  ordinary=False, lock_probe=False, binary="target/release/wadi-nested"):
     river = mode == "river"
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="wadi-compare-", dir="/tmp"))
@@ -93,7 +93,7 @@ def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pix
                 host_env["LIBGL_ALWAYS_SOFTWARE"] = "1"
             else:
                 host_env.pop("LIBGL_ALWAYS_SOFTWARE", None)
-            host, inner = stack.enter_context(session(root, host_env, *flags, stderr=stderr))
+            host, inner = stack.enter_context(session(root, host_env, *flags, stderr=stderr, binary=binary))
             inner["LIBGL_ALWAYS_SOFTWARE"] = "1"  # identical client environment across host selections
             if not ordinary:
                 packet(host, 1, 1)
