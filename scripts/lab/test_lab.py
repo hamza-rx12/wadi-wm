@@ -43,6 +43,19 @@ class Lab(unittest.TestCase):
                 run.expect(serial, log, b"LAB READY")
             self.assertEqual(log.getvalue(), serial.recv.return_value)
 
+    def test_direct_requires_updated_guest(self):
+        with patch.object(run.socket, "socket") as serial:
+            serial.recv.return_value = b"LAB READY"
+            with self.assertRaisesRegex(RuntimeError, "rebuild the guest"):
+                run.direct_probe(serial, None, BytesIO(), None)
+            serial.sendall.assert_not_called()
+
+    def test_second_host_must_fail_for_busy_device(self):
+        with patch.object(run.socket, "socket") as serial:
+            serial.recv.side_effect = (b"LAB START 1", b"LAB BUSY REJECTED\nLAB BLUE 1")
+            with self.assertRaisesRegex(RuntimeError, "acquisition failure"):
+                run.direct_probe(serial, None, BytesIO(), None)
+
     def test_qmp_events_do_not_count_as_confirmation(self):
         with patch.object(run.socket, "socket") as stream:
             stream.readline.side_effect = (b'{"event":"STOP"}', b'{"error":"failed"}')

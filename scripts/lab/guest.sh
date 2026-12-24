@@ -22,6 +22,9 @@ sha256sum -c SHA256SUMS
 ./wadi --version
 echo "LAB ARTIFACT $(sha256sum wadi)"
 modetest -M virtio_gpu -c
+if [[ -f direct.sh ]]; then
+    source ./direct.sh
+fi
 export LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless
 ./pattern
 sleep 300 &

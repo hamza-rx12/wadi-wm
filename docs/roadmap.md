@@ -104,8 +104,11 @@ P17 [hardware readiness review](hardware-readiness.md) defers a live H01 run unt
 
 [H00](virtual-lab.md) verified two disposable Arch QEMU/KVM boots,
 virtual display pixels and independent recovery without guest graphics.
-H01 can now target virtual DRM/KMS. Keep H01–H05 physical acceptance
-evidence separate from guest tests.
+
+[H01](direct-output.md) displayed a native SHM client on one virtual
+DRM/KMS output, including repaint, unmap, remap and exit. The optional
+host has no physical session provider, input or locking. Review the guest
+results before H02. Physical H01–H05 acceptance remains separate.
 
 ## River milestone review
 

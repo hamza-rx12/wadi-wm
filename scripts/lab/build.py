@@ -26,7 +26,7 @@ def output(*args):
 
 def sources():
     files = {Path("/usr/bin") / name for name in
-             "bash kmod stty sleep mount modetest sha256sum sync uname".split()}
+             "bash kmod mkfifo stty sleep mount modetest sha256sum sync uname".split()}
     files.update(Path("/usr/lib") / name for name in (
         "systemd/systemd", "systemd/systemd-executor", "libEGL.so.1", "libGLESv2.so.2", "libEGL_mesa.so.0",
         "dri/swrast_dri.so", "libxkbcommon.so.0"))

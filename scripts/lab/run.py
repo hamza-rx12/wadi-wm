@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 import tomllib
@@ -12,14 +11,19 @@ import tomllib
 from build import HERE, REPO, digest, image
 
 
-def payload(tmp):
+def payload(tmp, direct=False):
     files = tmp / "artifacts"
     files.mkdir()
     shutil.copy(REPO / "target/release/wadi", files)
     subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", HERE / "pattern.c",
                     "-lEGL", "-lGLESv2", "-o", files / "pattern"], check=True)
+    if direct:
+        shutil.copy(REPO / "target/release/wadi-direct", files)
+        shutil.copy(REPO / "target/release/examples/test-xdg", files)
+        shutil.copy(HERE / "direct.sh", files)
+    names = sorted(p.name for p in files.iterdir())
     (files / "SHA256SUMS").write_text("".join(
-        f"{digest(files / name)}  {name}\n" for name in ("wadi", "pattern")))
+        f"{digest(files / name)}  {name}\n" for name in names))
     image(tmp / "artifacts.raw", files, 32 << 20)
     version = tomllib.loads((REPO / "Cargo.toml").read_text())["package"]["version"]
     return digest(files / "wadi"), version
@@ -61,14 +65,20 @@ def expect(serial, log, marker):
         data = serial.recv(8192)
         log.write(data)
         received.extend(data)
+        if marker == b"LAB START 1" and b"LAB READY" in received:
+            raise RuntimeError("rebuild the guest with H01 support in a fresh directory")
         if not data or len(received) > 1 << 20 or b"LAB FAILED" in received or time.monotonic() >= deadline:
             raise RuntimeError(f"missing {marker!r}: {received[-400:]!r}")
     return received
 
 
-def check_pixels(stream, path, blank):
-    row = bytes(2400) if blank else bytes.fromhex("ff0000") * 400 + bytes.fromhex("0000ff") * 400
-    expected = b"P6\n800 600\n255\n" + row * 600
+def client_pixels(color):
+    stripe = bytes.fromhex(color) * 320 + bytes(480 * 3)
+    return stripe * 240 + bytes(800 * 360 * 3)
+
+
+def check_pixels(stream, path, rgb):
+    expected = b"P6\n800 600\n255\n" + rgb
     for _ in range(25):
         command(stream, "screendump", filename=str(path))
         if path.read_bytes() == expected:
@@ -77,7 +87,35 @@ def check_pixels(stream, path, blank):
     raise RuntimeError(f"unexpected pixels in {path}")
 
 
-def probe(process, tmp, logs, kernel, artifact, version):
+def direct_probe(serial, stream, log, logs):
+    result = bytearray()
+    for n in (1, 2):
+        result.extend(expect(serial, log, f"LAB START {n}".encode()))
+        serial.sendall(b"start\n")
+        start = expect(serial, log, f"LAB BLUE {n}".encode())
+        if b"LAB BUSY REJECTED" not in start or b"ResourceBusy" not in start:
+            raise RuntimeError("missing acquisition failure")
+        result.extend(start)
+        check_pixels(stream, logs / f"blue-{n}.ppm", client_pixels("2266aa"))
+        for action, marker, color in (("repaint", "PURPLE", "8844dd"),
+                                      ("unmap", "UNMAPPED", None),
+                                      ("map", "REMAPPED", "8844dd"),
+                                      ("close", "CLOSED", None)):
+            serial.sendall(f"{action}\n".encode())
+            result.extend(expect(serial, log, f"LAB {marker} {n}".encode()))
+            rgb = client_pixels(color) if color else bytes(800 * 600 * 3)
+            check_pixels(stream, logs / f"{marker.lower()}-{n}.ppm", rgb)
+        serial.sendall(b"quit\n")
+        released = expect(serial, log, f"LAB RELEASED {n}".encode())
+        flips = [line for line in released.splitlines() if line.startswith(b"flip ")]
+        if flips != [f"flip callbacks={count}".encode() for count in (0, 1, 1, 0, 1, 0)]:
+            raise RuntimeError(f"unexpected completion order: {flips}")
+        result.extend(released)
+        serial.sendall(b"next\n")
+    return result
+
+
+def probe(process, tmp, logs, kernel, artifact, version, direct):
     with (logs / "serial.log").open("wb", buffering=0) as log, \
             connect(tmp / "serial", process) as serial, connect(tmp / "qmp", process) as qmp, \
             qmp.makefile("rwb") as stream:
@@ -87,17 +125,19 @@ def probe(process, tmp, logs, kernel, artifact, version):
         if not command(stream, "query-kvm")["enabled"]:
             raise RuntimeError("KVM unavailable")
         command(stream, "cont")
-        boot = expect(serial, log, b"LAB READY")
+        boot = direct_probe(serial, stream, log, logs) if direct else bytearray()
+        boot.extend(expect(serial, log, b"LAB READY"))
         for token in (f"LAB KERNEL {kernel}", f"LAB ARTIFACT {artifact}",
                       "LAB RENDERER llvmpipe", "\tconnected\tVirtual-1", "wadi: OK", "pattern: OK"):
             if token.encode() not in boot:
                 raise RuntimeError(f"missing guest evidence: {token}")
         if f"wadi {version}".encode() not in boot.splitlines():
             raise RuntimeError(f"expected Wadi {version}")
-        check_pixels(stream, logs / "pattern.ppm", False)
+        row = bytes.fromhex("ff0000") * 400 + bytes.fromhex("0000ff") * 400
+        check_pixels(stream, logs / "pattern.ppm", row * 600)
         serial.sendall(b"blank\n")
         expect(serial, log, b"LAB BLANK")
-        check_pixels(stream, logs / "blank.ppm", True)
+        check_pixels(stream, logs / "blank.ppm", bytes(800 * 600 * 3))
         serial.sendall(b"disconnect\n")
         expect(serial, log, b"LAB DISPLAY OFFLINE")
         serial.sendall(b"recover\n")
@@ -110,12 +150,12 @@ def probe(process, tmp, logs, kernel, artifact, version):
             raise RuntimeError("unexpected QEMU exit")
 
 
-def boot(base, manifest, logs):
+def boot(base, manifest, logs, direct=False):
     start = time.monotonic()
     logs.mkdir()
     with tempfile.TemporaryDirectory(prefix="wadi-vm-", dir="/tmp") as work:
         tmp = Path(work)
-        artifact, version = payload(tmp)
+        artifact, version = payload(tmp, direct)
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
                         "-b", base / "base.qcow2", tmp / "run.qcow2"], check=True)
         args = [
@@ -133,7 +173,7 @@ def boot(base, manifest, logs):
                 args, cwd=tmp, env={"PATH": "/usr/bin", "HOME": work}, stdin=subprocess.DEVNULL,
                 stdout=log, stderr=log) as process:
             try:
-                probe(process, tmp, logs, manifest["kernel"], artifact, version)
+                probe(process, tmp, logs, manifest["kernel"], artifact, version, direct)
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -143,7 +183,7 @@ def boot(base, manifest, logs):
     print(f"PASS {logs} {time.monotonic()-start:.2f}s {artifact}", flush=True)
 
 
-def run(base, logs):
+def run(base, logs, direct=False):
     if logs.is_relative_to(REPO):
         raise ValueError("keep logs outside the checkout")
     manifest = json.loads((base / "manifest.json").read_text())
@@ -151,11 +191,17 @@ def run(base, logs):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        boot(base, manifest, logs / str(index))
+        boot(base, manifest, logs / str(index), direct)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
     print("PASS pristine base after two cold boots")
 
 
 if __name__ == "__main__":
-    run(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=Path)
+    parser.add_argument("logs", type=Path)
+    parser.add_argument("--direct", action="store_true")
+    args = parser.parse_args()
+    run(args.base.resolve(), args.logs.resolve(), args.direct)

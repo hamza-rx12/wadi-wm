@@ -14,8 +14,7 @@ use smithay::{
         compositor::{CompositorClientState, CompositorHandler, CompositorState},
         output::OutputHandler,
         shell::xdg::{
-            PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
-            XdgShellState, XdgToplevelSurfaceData,
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
         },
         shm::{ShmHandler, ShmState},
     },
@@ -136,17 +135,7 @@ impl CompositorHandler for Host {
                 self.committed(top);
             }
         } else if self.unmap(root) {
-            // Unmap discards the role state, including outstanding configures.
-            smithay::wayland::compositor::with_states(root, |states| {
-                if let Some(role) = states.data_map.get::<XdgToplevelSurfaceData>()
-                    && let Ok(mut role) = role.lock()
-                {
-                    *role = Default::default();
-                }
-                let mut cache = states.cached_state.get::<SurfaceCachedState>();
-                *cache.current() = Default::default();
-                *cache.pending() = Default::default();
-            });
+            crate::xdg::reset_unmapped(root);
         } else if !top.is_initial_configure_sent() {
             top.send_configure();
         }

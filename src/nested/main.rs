@@ -59,6 +59,8 @@ mod popup;
 mod protocol;
 mod render;
 mod wm;
+#[path = "../xdg.rs"]
+mod xdg;
 
 use signal_hook::{
     consts::{SIGCHLD, SIGINT, SIGTERM},

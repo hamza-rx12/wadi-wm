@@ -3,8 +3,8 @@
 **Verified on 24 December 2026.** Two cold boots passed on this
 x86-64 KVM host. The lab tests deployment, virtual display pixels,
 independent control and rollback. Wadi ran its version command inside
-the guest. The guest graphics probe drew the pattern. Wadi does not yet
-drive a DRM display.
+the guest. The guest graphics probe drew the pattern. The later
+[H01 probe](direct-output.md) adds Wadi-driven virtual KMS.
 
 ## Repeat the test
 
@@ -100,6 +100,6 @@ including artifact preparation and cleanup, excluding base verification.
   hardware reliability claim. Offline tests cover changed images,
   failed probe cleanup, serial failure and asynchronous QMP events.
 
-The next proposed work is H01 in the guest. Virtual completion cannot
+Virtual completion cannot
 certify physical scanout, lock safety, power or device recovery. The
 [physical prerequisites](hardware-readiness.md) still apply.
