@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import run
+import seat
 
 
 class Lab(unittest.TestCase):
@@ -55,6 +56,26 @@ class Lab(unittest.TestCase):
             serial.recv.side_effect = (b"LAB START 1", b"LAB BUSY REJECTED\nLAB BLUE 1")
             with self.assertRaisesRegex(RuntimeError, "acquisition failure"):
                 run.direct_probe(serial, None, BytesIO(), None)
+
+    def test_input_requires_updated_guest(self):
+        with patch.object(run.socket, "socket") as serial:
+            serial.recv.return_value = b"LAB READY"
+            with self.assertRaisesRegex(RuntimeError, "H02"):
+                run.input_probe(serial, None, BytesIO(), None)
+            serial.sendall.assert_not_called()
+
+    def test_focus_transfer_and_seat_reactivation_differ(self):
+        self.assertTrue(seat.focused(["focus 4"]))
+        self.assertFalse(seat.focused(["focus 4"], fresh=True))
+        self.assertTrue(seat.focused(["focus 4", "blur", "focus 0"], fresh=True))
+        self.assertFalse(seat.focused(["focus 0", "blur"]))
+
+    def test_tap_rejects_leaks_and_repeats(self):
+        tap = ["key Pressed", "key Released"]
+        seat.check_tap([[], []], [tap, []], 0)
+        for after in ([tap, tap], [tap * 2, []], [tap[:1], []], [[], tap]):
+            with self.assertRaisesRegex(RuntimeError, "unexpected keyboard"):
+                seat.check_tap([[], []], after, 0)
 
     def test_qmp_events_do_not_count_as_confirmation(self):
         with patch.object(run.socket, "socket") as stream:

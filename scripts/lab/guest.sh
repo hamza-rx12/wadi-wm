@@ -22,6 +22,9 @@ sha256sum -c SHA256SUMS
 ./wadi --version
 echo "LAB ARTIFACT $(sha256sum wadi)"
 modetest -M virtio_gpu -c
+if [[ -f input.sh ]]; then
+    source ./input.sh
+fi
 if [[ -f direct.sh ]]; then
     source ./direct.sh
 fi

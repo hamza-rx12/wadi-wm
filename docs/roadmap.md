@@ -107,8 +107,13 @@ virtual display pixels and independent recovery without guest graphics.
 
 [H01](direct-output.md) displayed a native SHM client on one virtual
 DRM/KMS output, including repaint, unmap, remap and exit. The optional
-host has no physical session provider, input or locking. Review the guest
-results before H02. Physical H01–H05 acceptance remains separate.
+single-client host keeps input and locking unavailable.
+
+[H02](virtual-input.md) connected virtual libinput devices to the
+multi-client Smithay host and tested interrupted input and recovery.
+The guest uses explicit activation commands. Real session revocation
+and switching remain open. Review H02 before H03 virtual output tests.
+Physical H01–H05 acceptance remains separate.
 
 ## River milestone review
 

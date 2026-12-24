@@ -48,7 +48,7 @@ fn main() -> Result<()> {
                 break;
             }
             if host.dirty {
-                kms.submit(host.root())?;
+                shell::submit(&mut kms, host.root())?;
                 pending = Some((Instant::now(), host.take_callbacks()));
                 host.dirty = false;
             }

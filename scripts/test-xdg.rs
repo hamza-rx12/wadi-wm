@@ -260,6 +260,7 @@ impl Dispatch<XdgToplevel, Role> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let probe = state.input.probe;
         let pane = state.pane(*role);
         match event {
             xdg_toplevel::Event::Configure {
@@ -270,6 +271,10 @@ impl Dispatch<XdgToplevel, Role> for Client {
                 let full = (xdg_toplevel::State::Fullscreen as u32).to_ne_bytes();
                 if let Some(pane) = pane {
                     let (states, _) = states.as_chunks::<4>();
+                    if probe {
+                        let resizing = (xdg_toplevel::State::Resizing as u32).to_ne_bytes();
+                        println!("size {width} {height} {}", states.contains(&resizing));
+                    }
                     pane.fullscreen = states
                         .contains(&full)
                         .then_some((width as u32, height as u32));
@@ -317,7 +322,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         parent: None,
         dialog: None,
     };
-    if std::env::args().nth(1).as_deref() == Some("--menu") {
+    client.input.probe = std::env::args().nth(1).as_deref() == Some("--seat");
+    if client.input.probe
+        && globals.contents().with_list(|list| {
+            list.iter()
+                .any(|global| global.interface == "ext_session_lock_manager_v1")
+        })
+    {
+        return Err("unexpected lock protocol in the guest".into());
+    }
+    if client.input.probe || std::env::args().nth(1).as_deref() == Some("--menu") {
         let seat: wayland_client::protocol::wl_seat::WlSeat = globals.bind(&qh, 1..=5, ())?;
         seat.get_keyboard(&qh, ());
         seat.get_pointer(&qh, ());

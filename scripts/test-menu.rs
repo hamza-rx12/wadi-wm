@@ -15,6 +15,7 @@ delegate_noop!(Client:XdgPositioner);
 
 #[derive(Default)]
 pub(super) struct Input {
+    pub probe: bool,
     pub seat: Option<WlSeat>,
     focus: Option<WlSurface>,
     hover: Option<WlSurface>,
@@ -186,8 +187,28 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_keyboard::Event::Enter { surface, .. } => state.input.focus = Some(surface),
-            wl_keyboard::Event::Leave { .. } => state.input.focus = None,
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                if state.input.probe {
+                    println!("focus {}", keys.len());
+                }
+                state.input.focus = Some(surface);
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                if state.input.probe {
+                    println!("blur");
+                }
+                state.input.focus = None;
+            }
+            wl_keyboard::Event::RepeatInfo { rate, delay } if state.input.probe => {
+                println!("repeat {rate} {delay}")
+            }
+            wl_keyboard::Event::Modifiers { mods_depressed, .. } if state.input.probe => {
+                println!("held {}", mods_depressed != 0)
+            }
+            wl_keyboard::Event::Key {
+                state: WEnum::Value(key_state),
+                ..
+            } if state.input.probe => println!("key {key_state:?}"),
             wl_keyboard::Event::Key {
                 state: WEnum::Value(wl_keyboard::KeyState::Pressed),
                 serial,
@@ -225,6 +246,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                 );
             }
             wl_pointer::Event::Leave { .. } => state.input.hover = None,
+            wl_pointer::Event::Button {
+                state: WEnum::Value(button),
+                ..
+            } if state.input.probe => println!("button {button:?}"),
             wl_pointer::Event::Button {
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
                 serial,

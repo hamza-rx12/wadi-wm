@@ -4,7 +4,8 @@
 x86-64 KVM host. The lab tests deployment, virtual display pixels,
 independent control and rollback. Wadi ran its version command inside
 the guest. The guest graphics probe drew the pattern. The later
-[H01 probe](direct-output.md) adds Wadi-driven virtual KMS.
+[H01 probe](direct-output.md) adds Wadi-driven virtual KMS. The
+[H02 probe](virtual-input.md) adds guest keyboard and tablet tests.
 
 ## Repeat the test
 
@@ -100,6 +101,12 @@ including artifact preparation and cleanup, excluding base verification.
   hardware reliability claim. Offline tests cover changed images,
   failed probe cleanup, serial failure and asynchronous QMP events.
 
-Virtual completion cannot
-certify physical scanout, lock safety, power or device recovery. The
+An H02 regression run found an intermittent 8×16 black rectangle
+at the framebuffer origin in the H00 pattern. Its dimensions and
+position suggest a console cursor. The runner now passes
+[`vt.global_cursor_default=0`](https://docs.kernel.org/admin-guide/kernel-parameters.html)
+to the guest kernel only. Six subsequent H00 boots and two H01 boots
+passed the unchanged full-image comparisons.
+
+Virtual completion cannot certify physical scanout, lock safety, power or device recovery. The
 [physical prerequisites](hardware-readiness.md) still apply.

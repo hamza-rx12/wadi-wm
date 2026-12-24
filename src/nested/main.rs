@@ -49,6 +49,12 @@ mod clipboard;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod keyboard;
+#[cfg(feature = "direct-input")]
+#[path = "../direct/kms.rs"]
+mod kms;
+#[cfg(feature = "direct-input")]
+#[path = "../direct/lab.rs"]
+mod lab;
 mod layer;
 mod lock;
 mod manager;
@@ -136,6 +142,8 @@ struct Host {
     dirty: bool,
     frames: pacing::Frames,
     stop: bool,
+    #[cfg(feature = "direct-input")]
+    flip_ready: bool,
 }
 
 impl Host {
@@ -158,9 +166,15 @@ fn main() -> Result<()> {
     let mut mode = None;
     let mut path = None;
     let mut worker = false;
+    #[cfg(feature = "direct-input")]
+    let mut virtual_input = false;
+    #[cfg(not(feature = "direct-input"))]
+    let virtual_input = false;
     let mut defaults = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            #[cfg(feature = "direct-input")]
+            Some("--virtual-input") if !virtual_input => virtual_input = true,
             Some("--config") if path.is_none() => {
                 path = Some(std::path::PathBuf::from(
                     args.next().ok_or("missing configuration path")?,
@@ -181,22 +195,21 @@ fn main() -> Result<()> {
         return wm::serve(path.as_deref(), defaults);
     }
     let embedded = mode.unwrap_or(false);
-    let engine = wm::Manager::new(embedded, path.as_deref())?;
+    if virtual_input && (path.is_some() || mode.is_some()) {
+        return Err("virtual input requires the lab IPC defaults".into());
+    }
     let mut display = Display::<Host>::new()?;
     let mut handle = display.handle();
-    #[cfg(feature = "nested-fixture")]
-    let probe = fixture::renderer_probe();
-    let (mut backend, events) = winit::init_from_attributes::<GlesRenderer>(
-        Window::default_attributes().with_title("Wadi nested"),
-    )?;
-    #[cfg(feature = "nested-fixture")]
-    drop(probe);
+    let mut event_loop = EventLoop::<Host>::try_new()?;
+    let sources = event_loop.handle();
+    let mut backend = Backend::new(virtual_input, &sources)?;
+    let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
-    let mut seat = seats.new_wl_seat(&handle, "nested");
+    let mut seat = seats.new_wl_seat(&handle, if virtual_input { "virtual" } else { "nested" });
     // Winit exposes no safe presentation feedback for the submitted surface.
     // Only the private test harness can observe the entire parent framebuffer.
     #[cfg(feature = "nested-fixture")]
-    let lock_observer = fixture::lock_observer();
+    let lock_observer = !virtual_input && fixture::lock_observer();
     #[cfg(not(feature = "nested-fixture"))]
     let lock_observer = false;
     let mut state = Host {
@@ -235,19 +248,20 @@ fn main() -> Result<()> {
         dirty: true,
         frames: Default::default(),
         stop: false,
+        #[cfg(feature = "direct-input")]
+        flip_ready: false,
     };
-    state.resize(backend.window_size());
+    match &mut backend {
+        Backend::Window(window) => state.resize(window.window_size()),
+        #[cfg(feature = "direct-input")]
+        Backend::Lab(lab) => lab.start(&mut state, &sources)?,
+    }
     let runtime = tempfile::Builder::new()
         .prefix("wadi-")
         .permissions(Permissions::from_mode(0o700))
         .tempdir_in("/tmp")?;
     let path = runtime.path().join("wayland-0");
     let socket = ListeningSocket::bind_absolute(path.clone())?;
-    let mut event_loop = EventLoop::<Host>::try_new()?;
-    let sources = event_loop.handle();
-    sources
-        .insert_source(events, |event, _, host| host.event(event))
-        .map_err(|e| e.error)?;
     sources.insert_source(
         Generic::new(socket, Interest::READ, Mode::Level),
         move |_, socket, _| {
@@ -310,10 +324,15 @@ fn main() -> Result<()> {
             )?);
         }
         let mut timeout = state.engine.timeout();
-        if state.dirty
-            && !backend.window_size().is_empty()
-            && let Some(wait) = state.frames.request(backend.window())
-        {
+        let wait = match &backend {
+            Backend::Window(window) if state.dirty && !window.window_size().is_empty() => {
+                state.frames.request(window.window())
+            }
+            Backend::Window(_) => None,
+            #[cfg(feature = "direct-input")]
+            Backend::Lab(lab) => lab.timeout(state.dirty)?,
+        };
+        if let Some(wait) = wait {
             timeout = Some(timeout.map_or(wait, |other| other.min(wait)));
         }
         #[cfg(feature = "nested-fixture")]
@@ -324,6 +343,13 @@ fn main() -> Result<()> {
         #[cfg(feature = "nested-fixture")]
         {
             state.counts.wakes += 1;
+        }
+        #[cfg(feature = "direct-input")]
+        if let Backend::Lab(lab) = &mut backend {
+            lab.update(&mut state, &sources, start)?;
+            if state.stop && lab.draining() {
+                continue;
+            }
         }
         if state.stop {
             break;
@@ -346,19 +372,57 @@ fn main() -> Result<()> {
             state.recover_manager(embedded);
         }
         display.flush_clients()?;
-        if state.frames.take_ready() && !backend.window_size().is_empty() {
-            #[cfg(feature = "nested-fixture")]
+        match &mut backend {
+            Backend::Window(window)
+                if state.frames.take_ready() && !window.window_size().is_empty() =>
             {
-                state.counts.redraws += 1;
-                trace_frame!(state, "redraw");
+                #[cfg(feature = "nested-fixture")]
+                {
+                    state.counts.redraws += 1;
+                    trace_frame!(state, "redraw");
+                }
+                state.dirty = false;
+                timed!(state, render, state.render(window, start))?;
+                display.flush_clients()?;
             }
-            state.dirty = false;
-            timed!(state, render, state.render(&mut backend, start))?;
-            display.flush_clients()?;
+            Backend::Window(_) => {}
+            #[cfg(feature = "direct-input")]
+            Backend::Lab(lab) => lab.draw(&mut state)?,
         }
     }
     if let Some(mut child) = state.retired.take() {
         let _ = child.wait();
     }
     Ok(())
+}
+
+enum Backend {
+    Window(Box<winit::WinitGraphicsBackend<GlesRenderer>>),
+    #[cfg(feature = "direct-input")]
+    Lab(Box<lab::Lab>),
+}
+
+impl Backend {
+    fn new(
+        virtual_input: bool,
+        sources: &smithay::reexports::calloop::LoopHandle<'_, Host>,
+    ) -> Result<Self> {
+        if virtual_input {
+            #[cfg(feature = "direct-input")]
+            return Ok(Self::Lab(Box::new(lab::Lab::new(sources)?)));
+            #[cfg(not(feature = "direct-input"))]
+            return Err("direct input unavailable".into());
+        }
+        #[cfg(feature = "nested-fixture")]
+        let probe = fixture::renderer_probe();
+        let (backend, events) = winit::init_from_attributes::<GlesRenderer>(
+            Window::default_attributes().with_title("Wadi nested"),
+        )?;
+        #[cfg(feature = "nested-fixture")]
+        drop(probe);
+        sources
+            .insert_source(events, |event, _, host| host.event(event))
+            .map_err(|e| e.error)?;
+        Ok(Self::Window(Box::new(backend)))
+    }
 }

@@ -67,6 +67,7 @@ pub(super) struct Outputs {
     display: DisplayHandle,
     next: u64,
     pub layout: u16,
+    pub kms_refresh: Option<i32>,
     pub size: Size<i32, Physical>,
 }
 impl Outputs {
@@ -76,6 +77,7 @@ impl Outputs {
             display,
             next: 0,
             layout: 0,
+            kms_refresh: None,
             size: Default::default(),
         }
     }
@@ -207,7 +209,12 @@ impl Host {
                         size: (0, 0).into(),
                         subpixel: Subpixel::Unknown,
                         make: "Wadi".into(),
-                        model: "winit".into(),
+                        model: if self.outputs.kms_refresh.is_some() {
+                            "virtio"
+                        } else {
+                            "winit"
+                        }
+                        .into(),
                     },
                 );
                 let global = output.create_global::<Host>(&self.outputs.display);
@@ -225,7 +232,7 @@ impl Host {
             let area = projection.area;
             let mode = Mode {
                 size: transform.transform_size(projection.pixels.size),
-                refresh: 0,
+                refresh: self.outputs.kms_refresh.unwrap_or(0),
             };
             let old = head.output.current_mode();
             head.output.change_current_state(

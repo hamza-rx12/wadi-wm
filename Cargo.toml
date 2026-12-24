@@ -6,6 +6,7 @@ default-run = "wadi"
 
 [features]
 direct = ["dep:smithay", "smithay/backend_drm", "smithay/renderer_pixman", "dep:tempfile"]
+direct-input = ["direct", "nested", "smithay/backend_libinput"]
 nested = ["smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
 nested-fixture = ["nested", "dep:tracing-core"]
 

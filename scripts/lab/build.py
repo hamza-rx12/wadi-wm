@@ -26,10 +26,10 @@ def output(*args):
 
 def sources():
     files = {Path("/usr/bin") / name for name in
-             "bash kmod mkfifo stty sleep mount modetest sha256sum sync uname".split()}
+             "bash kmod mkfifo udevadm stty sleep mount modetest sha256sum sync uname".split()}
     files.update(Path("/usr/lib") / name for name in (
         "systemd/systemd", "systemd/systemd-executor", "libEGL.so.1", "libGLESv2.so.2", "libEGL_mesa.so.0",
-        "dri/swrast_dri.so", "libxkbcommon.so.0"))
+        "dri/swrast_dri.so", "libinput.so.10", "libxkbcommon.so.0"))
     files.update(Path("/usr/lib").glob("libgallium-*.so"))
     for path in list(files):
         for line in output("ldd", path).splitlines():
@@ -44,6 +44,10 @@ def sources():
     for line in output("modprobe", "-S", KERNEL, "--show-depends", "virtio_gpu").splitlines():
         if line.startswith("insmod "):
             files.add(Path(line.split()[1]).resolve())
+    files.add(Path("/usr/lib/udev/rules.d/60-input-id.rules"))
+    for folder in ("libinput", "xkeyboard-config-2"):
+        files.update(p for p in (Path("/usr/share") / folder).rglob("*") if p.is_file())
+    files.add(MODULES / "kernel/drivers/virtio/virtio_input.ko.zst")
     return files
 
 
@@ -84,6 +88,8 @@ def build(dest):
         for name in ("dev", "proc", "sys", "run", "tmp", "root", "var", "payload", "etc/systemd/system"):
             (root / name).mkdir(parents=True, exist_ok=True)
         for name, target in (("lib", "usr/lib"), ("lib64", "usr/lib"), ("bin", "usr/bin"),
+                             ("usr/lib/systemd/systemd-udevd", "../../bin/udevadm"),
+                             ("usr/share/X11/xkb", "../xkeyboard-config-2"),
                              ("usr/lib64", "lib"), ("usr/bin/sh", "bash"), ("usr/bin/insmod", "kmod")):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).symlink_to(target)

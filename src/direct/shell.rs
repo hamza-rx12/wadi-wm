@@ -173,3 +173,34 @@ impl SeatHandler for Host {
     fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
     fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
 }
+
+pub(super) fn submit(kms: &mut super::kms::Scanout, root: Option<&WlSurface>) -> super::Result<()> {
+    use smithay::{
+        backend::renderer::{
+            Color32F, Frame, Renderer,
+            element::{
+                Kind,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            },
+            pixman::PixmanRenderer,
+            utils::draw_render_elements,
+        },
+        utils::{Rectangle, Transform},
+    };
+    let size = kms.mode.size;
+    kms.submit_with(|renderer, fb| {
+        let full = Rectangle::from_size(size);
+        let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = match root {
+            Some(root) => {
+                render_elements_from_surface_tree(renderer, root, (0, 0), 1., 1., Kind::Unspecified)
+            }
+            None => Vec::new(),
+        };
+
+        let mut frame = renderer.render(fb, size, Transform::Normal)?;
+        frame.clear(Color32F::new(0., 0., 0., 1.), &[full])?;
+        draw_render_elements(&mut frame, 1., &elements, &[full])?;
+        frame.finish()?.wait()?;
+        Ok(())
+    })
+}

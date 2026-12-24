@@ -8,16 +8,21 @@ import tempfile
 import time
 import tomllib
 
+import seat
 from build import HERE, REPO, digest, image
 
 
-def payload(tmp, direct=False):
+def payload(tmp, profile=None):
     files = tmp / "artifacts"
     files.mkdir()
     shutil.copy(REPO / "target/release/wadi", files)
     subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", HERE / "pattern.c",
                     "-lEGL", "-lGLESv2", "-o", files / "pattern"], check=True)
-    if direct:
+    if profile == "input":
+        shutil.copy(REPO / "target/release/wadi-nested", files)
+        shutil.copy(REPO / "target/release/examples/test-xdg", files)
+        shutil.copy(HERE / "input.sh", files)
+    if profile == "direct":
         shutil.copy(REPO / "target/release/wadi-direct", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "direct.sh", files)
@@ -65,6 +70,8 @@ def expect(serial, log, marker):
         data = serial.recv(8192)
         log.write(data)
         received.extend(data)
+        if marker == b"LAB INPUT READY" and b"LAB READY" in received:
+            raise RuntimeError("rebuild the guest with H02 support in a fresh directory")
         if marker == b"LAB START 1" and b"LAB READY" in received:
             raise RuntimeError("rebuild the guest with H01 support in a fresh directory")
         if not data or len(received) > 1 << 20 or b"LAB FAILED" in received or time.monotonic() >= deadline:
@@ -85,6 +92,18 @@ def check_pixels(stream, path, rgb):
             return
         time.sleep(.1)
     raise RuntimeError(f"unexpected pixels in {path}")
+
+
+def input_probe(serial, stream, log, logs):
+    boot = expect(serial, log, b"LAB INPUT READY")
+
+    def control(action):
+        serial.sendall(action.encode() + b"\n")
+        return expect(serial, log, b"LAB ACK").decode().replace("\r", "")
+
+    seat.exercise(control, lambda name, **args: command(stream, name, **args), logs)
+    serial.sendall(b"quit\n")
+    return boot
 
 
 def direct_probe(serial, stream, log, logs):
@@ -115,7 +134,7 @@ def direct_probe(serial, stream, log, logs):
     return result
 
 
-def probe(process, tmp, logs, kernel, artifact, version, direct):
+def probe(process, tmp, logs, kernel, artifact, version, profile):
     with (logs / "serial.log").open("wb", buffering=0) as log, \
             connect(tmp / "serial", process) as serial, connect(tmp / "qmp", process) as qmp, \
             qmp.makefile("rwb") as stream:
@@ -125,7 +144,11 @@ def probe(process, tmp, logs, kernel, artifact, version, direct):
         if not command(stream, "query-kvm")["enabled"]:
             raise RuntimeError("KVM unavailable")
         command(stream, "cont")
-        boot = direct_probe(serial, stream, log, logs) if direct else bytearray()
+        boot = bytearray()
+        if profile == "direct":
+            boot = direct_probe(serial, stream, log, logs)
+        elif profile == "input":
+            boot = input_probe(serial, stream, log, logs)
         boot.extend(expect(serial, log, b"LAB READY"))
         for token in (f"LAB KERNEL {kernel}", f"LAB ARTIFACT {artifact}",
                       "LAB RENDERER llvmpipe", "\tconnected\tVirtual-1", "wadi: OK", "pattern: OK"):
@@ -150,12 +173,12 @@ def probe(process, tmp, logs, kernel, artifact, version, direct):
             raise RuntimeError("unexpected QEMU exit")
 
 
-def boot(base, manifest, logs, direct=False):
+def boot(base, manifest, logs, profile=None):
     start = time.monotonic()
     logs.mkdir()
     with tempfile.TemporaryDirectory(prefix="wadi-vm-", dir="/tmp") as work:
         tmp = Path(work)
-        artifact, version = payload(tmp, direct)
+        artifact, version = payload(tmp, profile)
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
                         "-b", base / "base.qcow2", tmp / "run.qcow2"], check=True)
         args = [
@@ -166,14 +189,16 @@ def boot(base, manifest, logs, direct=False):
             "-drive", "if=virtio,format=raw,readonly=on,file=artifacts.raw",
             "-serial", "unix:serial,server=on,wait=off", "-qmp", "unix:qmp,server=on,wait=off",
             "-kernel", base / "vmlinuz", "-append",
-            "root=/dev/vda rw rootwait console=ttyS0 quiet init=/usr/lib/systemd/systemd "
+            "root=/dev/vda rw rootwait console=ttyS0 vt.global_cursor_default=0 quiet init=/usr/lib/systemd/systemd "
             "systemd.log_target=console systemd.unit=lab.service wadi.lab=1",
         ]
+        if profile == "input":
+            args.extend(["-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci"])
         with (logs / "qemu.log").open("wb") as log, subprocess.Popen(
                 args, cwd=tmp, env={"PATH": "/usr/bin", "HOME": work}, stdin=subprocess.DEVNULL,
                 stdout=log, stderr=log) as process:
             try:
-                probe(process, tmp, logs, manifest["kernel"], artifact, version, direct)
+                probe(process, tmp, logs, manifest["kernel"], artifact, version, profile)
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -183,7 +208,7 @@ def boot(base, manifest, logs, direct=False):
     print(f"PASS {logs} {time.monotonic()-start:.2f}s {artifact}", flush=True)
 
 
-def run(base, logs, direct=False):
+def run(base, logs, profile=None):
     if logs.is_relative_to(REPO):
         raise ValueError("keep logs outside the checkout")
     manifest = json.loads((base / "manifest.json").read_text())
@@ -191,7 +216,7 @@ def run(base, logs, direct=False):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        boot(base, manifest, logs / str(index), direct)
+        boot(base, manifest, logs / str(index), profile)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
     print("PASS pristine base after two cold boots")
@@ -202,6 +227,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
-    parser.add_argument("--direct", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    for name in ("direct", "input"):
+        modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     args = parser.parse_args()
-    run(args.base.resolve(), args.logs.resolve(), args.direct)
+    run(args.base.resolve(), args.logs.resolve(), args.profile)

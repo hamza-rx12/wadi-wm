@@ -2,12 +2,9 @@
 //! Smithay owns client click grabs. Only compositor bindings enter the engine.
 use super::{Host, wm::Input as Event};
 use smithay::{
-    backend::{
-        input::{
-            AbsolutePositionEvent, Axis, ButtonState, Event as _, InputEvent, KeyboardKeyEvent,
-            PointerAxisEvent, PointerButtonEvent,
-        },
-        winit::WinitInput,
+    backend::input::{
+        AbsolutePositionEvent, Axis, ButtonState, Event as _, InputEvent, KeyboardKeyEvent,
+        PointerAxisEvent, PointerButtonEvent,
     },
     desktop::{WindowSurfaceType, utils::under_from_surface_tree},
     input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
@@ -66,7 +63,7 @@ impl Pointer {
 }
 
 impl Host {
-    pub(super) fn input(&mut self, input: InputEvent<WinitInput>) {
+    pub(super) fn input<B: smithay::backend::input::InputBackend>(&mut self, input: InputEvent<B>) {
         match input {
             InputEvent::Keyboard { event } => {
                 self.key(event.key_code(), event.state(), event.time_msec())

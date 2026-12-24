@@ -5,7 +5,9 @@ optional `wadi-direct` host displayed a native Wayland client on the
 [Arch lab's](virtual-lab.md) dedicated virtual GPU. River remains the
 default. This experiment has no physical launch path, input, lock
 protocol, shell process or policy worker. It only accepts one test
-toplevel at the origin. Use harmless content.
+toplevel at the origin. Use harmless content. The later
+[H02 experiment](virtual-input.md) shares its KMS code with the
+multi-client host.
 
 ## Reproduce
 

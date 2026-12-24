@@ -1,11 +1,11 @@
 # Wadi status
 
-**H01 virtual output verified. Physical acceptance remains open.**
+**H02 virtual input verified. Physical acceptance remains open.**
 River remains the default build and reference compositor. The optional
 direct host is restricted to the [disposable Arch guest](virtual-lab.md).
 
-**Next** — Review [H01](direct-output.md) before H02 virtual keyboard,
-pointer and session activation tests. Physical work still needs
+**Next** — Review [H02](virtual-input.md) before H03 checks multiple
+virtual scanouts and output changes. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
@@ -13,13 +13,18 @@ pointer and session activation tests. Physical work still needs
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
 | 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | For a direct backend, prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
-| 2. Direct hardware support remains unverified | The guest displayed a native client via atomic KMS and Pixman. Physical presentation, seat management, input, hotplug, suspend and device recovery remain untested. | Record the [preflight checks](hardware-readiness.md#before-touching-a-display) before any live run. |
+| 2. Direct hardware support remains unverified | Guest KMS and libinput work with serial-controlled activation. Real seat revocation, physical input and presentation, hotplug and suspend remain unverified. | Record the [preflight checks](hardware-readiness.md#before-touching-a-display) before any live run. |
 | 3. Software rendering costs much more CPU | P16 fixture medians were about 79 CPU ms/action on llvmpipe versus 2.9–3.2 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
 | 4. IPC output-change cost explained | A temporary focus loss while waiting for validated placement triggered additional client updates. IPC used 15–20 swaps per five changes across P15 and P16 versus 10 embedded. | Keep these draws. Recheck if output batching or activation changes. |
 | 5. Longer-term retention remains open | All eight stacks ran over two hours with stable descriptors. Software fixture PSS ended 4–5 MiB above the first sample. | Compare longer independent runs and varied applications before attributing growth. |
 
 ## Verified progress
 
+- **H02 guest** — [Three clients](virtual-input.md) passed focus,
+  interrupted resize, inactive release, reload, keyboard and tablet
+  reconnection and worker recovery on two boots. The lab owns activation
+  and keeps DRM during pauses. A guest-only cursor setting resolved an
+  intermittent [H00 pixel mismatch](virtual-lab.md) across six rerun boots.
 - **H01 guest** — [Four launches](direct-output.md) across two cold
   boots matched 20 client and background captures and 24 flip completions.
   Each competing host failed with EBUSY. Fresh logs and a serial handshake

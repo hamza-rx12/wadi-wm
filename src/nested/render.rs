@@ -213,6 +213,72 @@ impl Host {
             self.refresh_pointer();
             return Ok(());
         }
+        let (layers, mut changed) = self.scene(full);
+        let clean = changed.is_none();
+        #[cfg(feature = "nested-fixture")]
+        let clean = clean && !self.counts.boxes;
+        if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
+            changed = Some(region.merge(changed.unwrap_or(region)));
+        }
+        // Even a rounded or still offscreen sample must arm the parent's
+        // next frame callback. A bare request_redraw would spin here.
+        let changed = changed
+            .and_then(|r| r.intersection(full))
+            .or_else(|| self.dirty.then(|| Bounds::from_size((1, 1).into())));
+        let Some(changed) = changed else {
+            self.scratch = layers;
+            return Ok(());
+        };
+        timed!(
+            self,
+            draw,
+            self.draw(backend, &layers, full, changed, clean)
+        )?;
+        self.frames.submitted(changed);
+        self.scratch = std::mem::replace(&mut self.presented, layers);
+        #[cfg(feature = "nested-fixture")]
+        {
+            self.counts.submissions += 1;
+            trace_frame!(self, "swap");
+        }
+        let now = start.elapsed();
+        self.presented_roots(|root, output| {
+            send_frames_surface_tree(root, output, now, None, |_, _| Some(output.clone()))
+        });
+        self.refresh_pointer();
+        Ok(())
+    }
+
+    pub(super) fn presented_roots(
+        &mut self,
+        mut visit: impl FnMut(
+            &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+            &smithay::output::Output,
+        ),
+    ) {
+        for (index, place) in self.presented.iter().enumerate() {
+            if place.popup.is_none()
+                && let Some(view) = self.mapped.get_mut(&place.slot.id)
+            {
+                view.presented_index = Some(index);
+            }
+            let Some(root) = self.layer_surface(place) else {
+                continue;
+            };
+            let Some(head) = self.outputs.get(place.head) else {
+                continue;
+            };
+            visit(root, &head.output);
+        }
+        for p in self.panels.items.iter().filter(|p| p.visible()) {
+            let Some(head) = self.outputs.get(p.head) else {
+                continue;
+            };
+            visit(p.surface.wl_surface(), &head.output);
+        }
+    }
+
+    pub(super) fn scene(&mut self, full: Bounds) -> (Vec<Placement>, Option<Bounds>) {
         let now = Instant::now();
         let focus = self.keyboard.current_focus();
         let mut changed = self.frames.full.then_some(full);
@@ -266,60 +332,99 @@ impl Host {
                 self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
-        let clean = changed.is_none();
-        #[cfg(feature = "nested-fixture")]
-        let clean = clean && !self.counts.boxes;
-        if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
-            changed = Some(region.merge(changed.unwrap_or(region)));
-        }
-        // Even a rounded or still offscreen sample must arm the parent's
-        // next frame callback. A bare request_redraw would spin here.
-        let changed = changed
-            .and_then(|r| r.intersection(full))
-            .or_else(|| self.dirty.then(|| Bounds::from_size((1, 1).into())));
-        let Some(changed) = changed else {
-            self.scratch = layers;
-            return Ok(());
-        };
-        timed!(
-            self,
-            draw,
-            self.draw(backend, &layers, full, changed, clean)
-        )?;
-        self.frames.submitted(changed);
-        self.scratch = std::mem::replace(&mut self.presented, layers);
-        #[cfg(feature = "nested-fixture")]
-        {
-            self.counts.submissions += 1;
-            trace_frame!(self, "swap");
-        }
-        let now = start.elapsed();
-        for (index, place) in self.presented.iter().enumerate() {
-            if place.popup.is_none()
-                && let Some(view) = self.mapped.get_mut(&place.slot.id)
+        (layers, changed)
+    }
+
+    pub(super) fn paint<R>(
+        &self,
+        renderer: &mut R,
+        fb: &mut R::Framebuffer<'_>,
+        layers: &[Placement],
+        full: Bounds,
+        repaint: Bounds,
+        transform: Transform,
+    ) -> Result<smithay::backend::renderer::sync::SyncPoint>
+    where
+        R: Renderer + smithay::backend::renderer::ImportAll,
+        R::TextureId: Clone + 'static,
+        R::Error: 'static,
+    {
+        let size = full.size;
+        let mut draws = Vec::with_capacity(layers.len());
+        for above in [false, true] {
+            for p in self
+                .panels
+                .items
+                .iter()
+                .filter(|p| p.visible() && p.above() == above)
             {
-                view.presented_index = Some(index);
+                let Some(head) = self.outputs.get(p.head) else {
+                    continue;
+                };
+                let proj = head.projection;
+                let scale = f64::from(proj.scale);
+                if let Some(clip) = proj
+                    .project(p.bounds)
+                    .intersection(proj.pixels)
+                    .and_then(|r| r.intersection(repaint))
+                {
+                    let elements: Vec<WaylandSurfaceRenderElement<R>> =
+                        render_elements_from_surface_tree(
+                            renderer,
+                            p.surface.wl_surface(),
+                            proj.origin(p.bounds.loc.into()),
+                            scale,
+                            1.,
+                            Kind::Unspecified,
+                        );
+                    draws.push((clip, None, Some((clip, scale, elements))));
+                }
             }
-            let Some(root) = self.layer_surface(place) else {
-                continue;
-            };
-            let Some(head) = self.outputs.get(place.head) else {
-                continue;
-            };
-            send_frames_surface_tree(root, &head.output, now, None, |_, _| {
-                Some(head.output.clone())
-            });
+            if above {
+                break;
+            }
+            for place in layers {
+                let Some(head) = self.outputs.get(place.head) else {
+                    continue;
+                };
+                let proj = head.projection;
+                let scale = f64::from(proj.scale);
+                let Some(outer) = place.pixels.intersection(repaint) else {
+                    continue;
+                };
+                let Some(root) = self.layer_surface(place) else {
+                    continue;
+                };
+                let content = place
+                    .content
+                    .and_then(|r| proj.project(r).intersection(repaint))
+                    .map(|clip| {
+                        let elements: Vec<WaylandSurfaceRenderElement<R>> =
+                            render_elements_from_surface_tree(
+                                renderer,
+                                root,
+                                proj.origin(place.origin),
+                                scale,
+                                1.,
+                                Kind::Unspecified,
+                            );
+                        (clip, scale, elements)
+                    });
+                draws.push((outer, place.popup.is_none().then_some(place.color), content));
+            }
         }
-        for p in self.panels.items.iter().filter(|p| p.visible()) {
-            let Some(head) = self.outputs.get(p.head) else {
-                continue;
-            };
-            send_frames_surface_tree(p.surface.wl_surface(), &head.output, now, None, |_, _| {
-                Some(head.output.clone())
-            });
+        let mut frame = renderer.render(fb, size, transform)?;
+        frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[repaint])?;
+        for (outer, color, content) in draws {
+            if let Some(color) = color {
+                let [r, g, b] = color.map(|v| f32::from(v) / 255.);
+                frame.clear(Color32F::new(r, g, b, 1.), &[outer])?;
+            }
+            if let Some((clip, scale, elements)) = content {
+                draw_render_elements(&mut frame, scale, &elements, &[clip])?;
+            }
         }
-        self.refresh_pointer();
-        Ok(())
+        Ok(frame.finish()?)
     }
 
     // Only unchanged, disjoint tiles on the most recent buffer qualify.
@@ -383,7 +488,6 @@ impl Host {
         changed: Bounds,
         clean: bool,
     ) -> Result<()> {
-        let size = full.size;
         // EGL age is defined only after binding the resized surface.
         let repaint = if changed == full {
             full
@@ -396,7 +500,7 @@ impl Host {
                 && let Some(borders) = self.borders(layers)
             {
                 let (renderer, mut fb) = backend.bind()?;
-                let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
+                let mut frame = renderer.render(&mut fb, full.size, Transform::Flipped180)?;
                 let mut rects = Vec::with_capacity(8);
                 for (color, strips) in borders {
                     frame.clear(color, &strips)?;
@@ -423,81 +527,14 @@ impl Host {
             repaint.size.w * repaint.size.h,
             full.size.w * full.size.h
         );
-        let mut draws = Vec::with_capacity(layers.len());
-        for above in [false, true] {
-            for p in self
-                .panels
-                .items
-                .iter()
-                .filter(|p| p.visible() && p.above() == above)
-            {
-                let Some(head) = self.outputs.get(p.head) else {
-                    continue;
-                };
-                let proj = head.projection;
-                let scale = f64::from(proj.scale);
-                if let Some(clip) = proj
-                    .project(p.bounds)
-                    .intersection(proj.pixels)
-                    .and_then(|r| r.intersection(repaint))
-                {
-                    let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-                        render_elements_from_surface_tree(
-                            renderer,
-                            p.surface.wl_surface(),
-                            proj.origin(p.bounds.loc.into()),
-                            scale,
-                            1.,
-                            Kind::Unspecified,
-                        );
-                    draws.push((clip, None, Some((clip, scale, elements))));
-                }
-            }
-            if above {
-                break;
-            }
-            for place in layers {
-                let Some(head) = self.outputs.get(place.head) else {
-                    continue;
-                };
-                let proj = head.projection;
-                let scale = f64::from(proj.scale);
-                let Some(outer) = place.pixels.intersection(repaint) else {
-                    continue;
-                };
-                let Some(root) = self.layer_surface(place) else {
-                    continue;
-                };
-                let content = place
-                    .content
-                    .and_then(|r| proj.project(r).intersection(repaint))
-                    .map(|clip| {
-                        let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-                            render_elements_from_surface_tree(
-                                renderer,
-                                root,
-                                proj.origin(place.origin),
-                                scale,
-                                1.,
-                                Kind::Unspecified,
-                            );
-                        (clip, scale, elements)
-                    });
-                draws.push((outer, place.popup.is_none().then_some(place.color), content));
-            }
-        }
-        let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
-        frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[repaint])?;
-        for (outer, color, content) in draws {
-            if let Some(color) = color {
-                let [r, g, b] = color.map(|v| f32::from(v) / 255.);
-                frame.clear(Color32F::new(r, g, b, 1.), &[outer])?;
-            }
-            if let Some((clip, scale, elements)) = content {
-                draw_render_elements(&mut frame, scale, &elements, &[clip])?;
-            }
-        }
-        let _sync = frame.finish()?;
+        let _sync = self.paint(
+            renderer,
+            &mut fb,
+            layers,
+            full,
+            repaint,
+            Transform::Flipped180,
+        )?;
         drop(fb);
         trace_frame!(self, "submit");
         timed!(self, submit, backend.submit(Some(&[changed])))?;

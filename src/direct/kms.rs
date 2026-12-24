@@ -12,21 +12,13 @@ use smithay::{
             dumb::{DumbFramebuffer, framebuffer_from_dumb_buffer},
         },
         renderer::{
-            Bind, Color32F, Frame, Renderer,
-            element::{
-                Kind,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            },
-            pixman::PixmanRenderer,
-            utils::draw_render_elements,
+            Bind,
+            pixman::{PixmanRenderer, PixmanTarget},
         },
     },
-    reexports::{
-        drm::{
-            Device,
-            control::{Device as Control, Event, connector},
-        },
-        wayland_server::protocol::wl_surface::WlSurface,
+    reexports::drm::{
+        Device,
+        control::{Device as Control, Event, connector},
     },
     utils::{DeviceFd, Rectangle, Transform},
 };
@@ -131,27 +123,16 @@ impl Scanout {
 
     // The caller permits exactly one outstanding flip. Never write the
     // front buffer. A failed submission terminates this lab session.
-    pub fn submit(&mut self, root: Option<&WlSurface>) -> Result<()> {
+    pub fn submit_with(
+        &mut self,
+        paint: impl FnOnce(&mut PixmanRenderer, &mut PixmanTarget<'_>) -> Result<()>,
+    ) -> Result<()> {
         let size = self.mode.size;
         let full = Rectangle::from_size(size);
-        let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = match root {
-            Some(root) => render_elements_from_surface_tree(
-                &mut self.renderer,
-                root,
-                (0, 0),
-                1.,
-                1.,
-                Kind::Unspecified,
-            ),
-            None => Vec::new(),
-        };
         let buffer = &mut self.buffers[self.next];
         {
             let mut fb = self.renderer.bind(&mut buffer.target)?;
-            let mut frame = self.renderer.render(&mut fb, size, Transform::Normal)?;
-            frame.clear(Color32F::new(0., 0., 0., 1.), &[full])?;
-            draw_render_elements(&mut frame, 1., &elements, &[full])?;
-            frame.finish()?.wait()?;
+            paint(&mut self.renderer, &mut fb)?;
         }
         let plane = PlaneState {
             handle: self.surface.plane(),
