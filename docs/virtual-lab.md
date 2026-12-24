@@ -1,60 +1,105 @@
-# H00 · Virtual lab plan
+# H00 · Disposable Arch display lab
 
-**Inspection only, 24 December 2026.** No VM, guest image or host
-configuration was created. The proposed lab gives Wadi a Linux guest
-with its own virtual display controller. The host desktop continues
-running. [Physical trials](hardware-readiness.md) remain separately gated.
+**Verified on 24 December 2026.** Two cold boots passed on this
+x86-64 KVM host. The lab tests deployment, virtual display pixels,
+independent control and rollback. Wadi ran its version command inside
+the guest. The guest graphics probe drew the pattern. Wadi does not yet
+drive a DRM display.
 
-## Host findings
+## Repeat the test
 
-- Omarchy x86-64, Ryzen AI 9 HX 370, AMD-V, 24 logical CPUs.
-  Both KVM modules were loaded. The host account had read/write access
-  to `/dev/kvm` and a read-only `KVM_GET_API_VERSION` query returned 12.
-  The Codex sandbox hid the device nodes. Check on the host before
-  diagnosing a permissions problem.
-- Approximately 21 GiB available of 30 GiB RAM and 504 GiB free on the
-  workspace filesystem at inspection. Proposed starting budget is four
-  vCPUs, 4 GiB guest RAM and a 24 GiB sparse virtual disk. Keep the base
-  and overlays on disk outside the repository and monitor actual growth.
-- The Radeon render node was accessible. No guest acceleration was
-  tested. Start with the [2D virtio GPU](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)
-  and software rendering. Later evaluate VirGL with headless EGL if the
-  guest needs acceleration. Never pass through the physical GPU.
-- The installed QEMU user-mode emulator cannot boot a guest OS.
-  The system emulator, image tool and virtual display modules were
-  absent. The Omarchy repository metadata resolved the following set
-  in a print-only transaction. Recheck installed capabilities after setup.
+From the Wadi checkout, use a host shell with access to `/dev/kvm`.
+The sandbox may hide this device. The host returned KVM API version 12.
+QEMU 11.1.3, qemu-img and Arch's virtio-gpu and virtio-gpu-pci modules
+were installed. The test needs a C compiler with EGL and GLES2 headers,
+Python 3.11 or newer, e2fsprogs and a locked Rust release build. It does
+not need libvirt, a graphical QEMU window or a host network service.
 
 ```sh
-omarchy pkg add qemu-system-x86 qemu-img qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-pci
+set -eu
+cargo build --release --locked
+python3 -B scripts/lab/test_lab.py
+base="$HOME/.cache/wadi-lab/arch-7.3.6-h00"
+logs=$(mktemp -d)
+timeout -k 15s 180s python3 -B scripts/lab/run.py "$base" "$logs/results"
+grep -a 'LAB ' "$logs/results/"*/serial.log
 ```
 
-The existing `socat` and `timeout` utilities can support private control
-and deadlines. Direct QEMU invocation avoids a libvirt service or GUI
-requirement. No KVM group or device permission changes are indicated.
+Use a new results path each time. Both launches write their own
+`serial.log`, `qemu.log`, `pattern.ppm` and `blank.ppm`. On failure
+inspect those files and the runner's exit status. For a normal exit,
+QMP quits the private guest and the runner waits for QEMU. On errors
+the runner kills and reaps only its own child. Temporary sockets,
+artifact disk and overlay share a private directory in /tmp. A forced
+external kill of the entire runner can bypass cleanup.
 
-## Proposed verification sequence
+## Build a fresh base
 
-1. Check the installed QEMU version, KVM accelerator and
-   `virtio-gpu-pci` device. Pin and verify a Linux guest with virtio
-   DRM, a serial console and software rendering support. Record the
-   image identity, kernel and build requirements.
-2. Boot a disposable [qcow2 overlay](https://www.qemu.org/docs/master/system/images.html)
-   on a pristine base. Disable guest networking by default. Deliver only
-   the selected build and test files on a read-only artifact disk.
-   Verify the build identity inside the guest. No shared home or host
-   desktop sockets.
-3. Keep serial and QEMU Machine Protocol (QMP) sockets in a private
-   per-run directory. Use serial for commands and logs. Use QMP for
-   virtual display captures and independent VM control. Verify guest
-   display output with a known pattern before implementing Wadi DRM.
-4. Stop a disposable guest test process over serial with graphics
-   unavailable. Rehearse terminating the isolated VM through QMP if the
-   guest stops responding. Bound waits and preserve failure logs.
-   Check cleanup, then repeat from a fresh overlay and verify the base
-   remains unchanged.
+The [builder](../scripts/lab/build.py) creates a minimal Arch test
+appliance with systemd PID 1 and one dedicated serial service. It has
+no full login environment, package manager, personal configuration,
+River, Foot or configured logind session. Add guest components as later
+tests require them. This profile boots the stock Arch kernel directly.
+It requires built-in virtio PCI, virtio block and ext4 support.
 
-H00 passes only after two clean launches and a recovery demonstration.
-Virtual display pixels cannot verify physical scanout or safe locking.
-H01–H05 must record guest and physical results separately. Physical
-suspend requires a dedicated disposable machine.
+```sh
+python3 -B scripts/lab/build.py "$HOME/.cache/wadi-lab/arch-7.3.6-h00"
+```
+
+Use an absent destination outside Git. For a second build choose a
+different directory. No root, host mounts or downloads are required.
+The recipe pins `7.3.6-arch1-2` and uses installed Arch files from
+`/usr` with their shared libraries. It trusts local pacman metadata
+and checks each selected source against the installed package's mtree
+SHA-256. Missing or mismatched files stop the build. The manifest
+records package versions and kernel and disk digests. Retain the
+working cache when the host kernel updates. Revalidate a new kernel's
+drivers and boot requirements before changing the pin. Filesystem
+UUIDs and build times can vary across fresh builds.
+
+## Isolation and control
+
+[QEMU direct boot](https://www.qemu.org/docs/master/system/linuxboot.html)
+uses four vCPUs, 4 GiB RAM, no NIC and a single 800×600
+[2D virtio GPU](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html).
+There is no device passthrough, shared home, inherited graphical
+session or public control listener. The [runner](../scripts/lab/run.py)
+binds private serial and [QMP](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html)
+Unix sockets before resuming the guest. A new [qcow2 overlay](https://www.qemu.org/docs/master/system/images.html)
+backs each run with the same read-only 24 GiB virtual base. The base
+occupied about 297 MiB plus a 17 MiB kernel in this build.
+
+The guest receives only the Wadi release binary, a compiled
+[pattern probe](../scripts/lab/pattern.c) and checksums on a separate
+32 MiB read-only disk. It verifies both artifacts and the runner checks
+the Wadi digest and version. The probe uses Mesa GLES offscreen and
+copies pixels to guest fbdev. It assumes a tightly packed 32-bit
+framebuffer. The [service](../scripts/lab/guest.sh) accepts only fixed
+test commands. Never execute the guest script or probe on the host.
+
+## Evidence and limits
+
+Both final launches used Arch Linux 7.3.6, systemd 262.2, Mesa 26.3.1
+and llvmpipe (LLVM 23.1.5). The individual runs took 3.81 and 3.65 s
+including artifact preparation and cleanup, excluding base verification.
+
+- Guest modetest reported virtio_gpu and connected Virtual-1. QMP
+  captured 480,000 matching pixels per frame, red left and blue right,
+  then entirely black. This tests the guest display path only.
+- The guest detached its own virtual GPU. With card0 and fb0 gone,
+  serial control terminated a disposable sleep process and confirmed
+  its exit. QMP paused the VM, confirmed paused state and quit while
+  guest execution was stopped.
+- The first run wrote a persistent marker on its overlay. The next
+  boot found no marker. Both verified the same pristine base before
+  boot and the final digest matched after exit. QEMU exited cleanly
+  and each scratch directory disappeared.
+- An early build omitted systemd-executor and froze during startup.
+  Including the verified helper fixed both boots. The guest kernel
+  reported disabling RDSEED32. The lab makes no CPU feature or
+  hardware reliability claim. Offline tests cover changed images,
+  failed probe cleanup, serial failure and asynchronous QMP events.
+
+The next proposed work is H01 in the guest. Virtual completion cannot
+certify physical scanout, lock safety, power or device recovery. The
+[physical prerequisites](hardware-readiness.md) still apply.
