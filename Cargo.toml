@@ -6,7 +6,7 @@ default-run = "wadi"
 
 [features]
 direct = ["dep:smithay", "smithay/backend_drm", "smithay/renderer_pixman", "dep:tempfile"]
-direct-input = ["direct", "nested", "smithay/backend_libinput"]
+direct-input = ["direct", "nested", "smithay/backend_libinput", "dep:udev"]
 nested = ["smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
 nested-fixture = ["nested", "dep:tracing-core"]
 
@@ -21,6 +21,7 @@ path = "src/direct/main.rs"
 required-features = ["direct"]
 
 [dependencies]
+udev = { version = "0.9", optional = true }
 close_fds = { version = "0.3.2", optional = true }
 tracing-core = { version = "0.1.37", optional = true, default-features = false, features = ["std"] }
 serde = { version = "1", optional = true, features = ["derive"] }

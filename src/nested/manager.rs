@@ -209,8 +209,25 @@ impl Host {
                     .get(id)
                     .is_some_and(|view| view.slot.is_some() && view.top.alive())
         });
+        #[cfg(feature = "direct-input")]
+        if let Some((head, slot)) = self.fullscreen
+            && (focus != Some(slot.id)
+                || self.mapped.get(&slot.id).and_then(|v| v.head) != Some(head)
+                || self.panels.items.iter().any(|p| p.head == head))
+        {
+            self.fullscreen = None;
+            self.dirty = true;
+        }
         for (&id, view) in &self.mapped {
             view.top.with_pending_state(|s| {
+                #[cfg(feature = "direct-input")]
+                if let Some((_, slot)) = self.fullscreen.filter(|(_, slot)| slot.id == id) {
+                    s.states.set(State::Fullscreen);
+                    s.size = Some((slot.width, slot.height).into());
+                } else if s.states.contains(State::Fullscreen) {
+                    s.states.unset(State::Fullscreen);
+                    s.size = view.slot.map(|slot| (slot.width, slot.height).into());
+                }
                 if Some(id) == focus {
                     s.states.set(State::Activated);
                 } else {

@@ -1,5 +1,7 @@
 """Run bounded, offline cold boots of a private Wadi lab guest."""
+from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -8,6 +10,7 @@ import tempfile
 import time
 import tomllib
 
+import heads
 import seat
 from build import HERE, REPO, digest, image
 
@@ -18,10 +21,12 @@ def payload(tmp, profile=None):
     shutil.copy(REPO / "target/release/wadi", files)
     subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", HERE / "pattern.c",
                     "-lEGL", "-lGLESv2", "-o", files / "pattern"], check=True)
-    if profile == "input":
+    if profile in ("input", "ipc", "embedded"):
         shutil.copy(REPO / "target/release/wadi-nested", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "input.sh", files)
+        if profile in ("ipc", "embedded"):
+            (files / "mode").write_text(profile + "\n")
     if profile == "direct":
         shutil.copy(REPO / "target/release/wadi-direct", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
@@ -94,14 +99,20 @@ def check_pixels(stream, path, rgb):
     raise RuntimeError(f"unexpected pixels in {path}")
 
 
-def input_probe(serial, stream, log, logs):
+def input_probe(serial, stream, log, logs, address=None, mode=None):
     boot = expect(serial, log, b"LAB INPUT READY")
 
     def control(action):
         serial.sendall(action.encode() + b"\n")
         return expect(serial, log, b"LAB ACK").decode().replace("\r", "")
 
-    seat.exercise(control, lambda name, **args: command(stream, name, **args), logs)
+    def qmp(name, **args):
+        return command(stream, name, **args)
+
+    if address:
+        heads.exercise(address, mode, control, qmp, logs)
+    else:
+        seat.exercise(control, qmp, logs)
     serial.sendall(b"quit\n")
     return boot
 
@@ -134,7 +145,7 @@ def direct_probe(serial, stream, log, logs):
     return result
 
 
-def probe(process, tmp, logs, kernel, artifact, version, profile):
+def probe(process, tmp, logs, kernel, artifact, version, profile, address):
     with (logs / "serial.log").open("wb", buffering=0) as log, \
             connect(tmp / "serial", process) as serial, connect(tmp / "qmp", process) as qmp, \
             qmp.makefile("rwb") as stream:
@@ -147,8 +158,8 @@ def probe(process, tmp, logs, kernel, artifact, version, profile):
         boot = bytearray()
         if profile == "direct":
             boot = direct_probe(serial, stream, log, logs)
-        elif profile == "input":
-            boot = input_probe(serial, stream, log, logs)
+        elif profile == "input" or address:
+            boot = input_probe(serial, stream, log, logs, address, profile)
         boot.extend(expect(serial, log, b"LAB READY"))
         for token in (f"LAB KERNEL {kernel}", f"LAB ARTIFACT {artifact}",
                       "LAB RENDERER llvmpipe", "\tconnected\tVirtual-1", "wadi: OK", "pattern: OK"):
@@ -192,17 +203,25 @@ def boot(base, manifest, logs, profile=None):
             "root=/dev/vda rw rootwait console=ttyS0 vt.global_cursor_default=0 quiet init=/usr/lib/systemd/systemd "
             "systemd.log_target=console systemd.unit=lab.service wadi.lab=1",
         ]
-        if profile == "input":
+        if profile in ("input", "ipc", "embedded"):
             args.extend(["-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci"])
-        with (logs / "qemu.log").open("wb") as log, subprocess.Popen(
-                args, cwd=tmp, env={"PATH": "/usr/bin", "HOME": work}, stdin=subprocess.DEVNULL,
-                stdout=log, stderr=log) as process:
-            try:
-                probe(process, tmp, logs, manifest["kernel"], artifact, version, profile)
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=5)
+        multi = profile in ("ipc", "embedded")
+        with heads.display(tmp) if multi else nullcontext() as address:
+            env = {"PATH": "/usr/bin", "HOME": work}
+            if multi:
+                args[args.index("-display") + 1] = "dbus,gl=off,addr=" + address
+                args[args.index("-device") + 1] += ",id=lab,max_outputs=2"
+                if "QEMU_MODULE_DIR" in os.environ:
+                    env["QEMU_MODULE_DIR"] = os.environ["QEMU_MODULE_DIR"]
+            with (logs / "qemu.log").open("wb") as log, subprocess.Popen(
+                    args, cwd=tmp, env=env, stdin=subprocess.DEVNULL,
+                    stdout=log, stderr=log) as process:
+                try:
+                    probe(process, tmp, logs, manifest["kernel"], artifact, version, profile, address)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait(timeout=5)
     if tmp.exists():
         raise RuntimeError("VM scratch directory still exists")
     print(f"PASS {logs} {time.monotonic()-start:.2f}s {artifact}", flush=True)
@@ -216,7 +235,8 @@ def run(base, logs, profile=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        boot(base, manifest, logs / str(index), profile)
+        mode = ("ipc", "embedded")[index-1] if profile == "outputs" else profile
+        boot(base, manifest, logs / str(index), mode)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
     print("PASS pristine base after two cold boots")
@@ -228,7 +248,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input"):
+    for name in ("direct", "input", "outputs"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     args = parser.parse_args()
     run(args.base.resolve(), args.logs.resolve(), args.profile)

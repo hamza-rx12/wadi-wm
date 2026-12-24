@@ -1,5 +1,8 @@
-//! Dedicated H02 guest. The serial service owns activation, independently of policy.
-use super::{Host, Result, kms::Scanout, render::Bounds};
+//! Dedicated input guest. The serial service owns activation, independently of policy.
+use super::{Host, Result};
+#[path = "heads.rs"]
+mod heads;
+use heads::Heads;
 use smithay::{
     backend::{
         input::{AbsolutePositionEvent, Event, InputEvent},
@@ -8,14 +11,11 @@ use smithay::{
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
         input::{Libinput, LibinputInterface},
-        wayland_server::{Resource, protocol::wl_callback::WlCallback},
     },
-    utils::Transform,
-    wayland::compositor::{SurfaceAttributes, TraversalAction, with_surface_tree_downward},
 };
 use std::{
     fs, io,
-    os::fd::{AsFd, OwnedFd},
+    os::fd::OwnedFd,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -121,25 +121,19 @@ fn connect(sources: &LoopHandle<'_, Host>) -> Result<RegistrationToken> {
         .map_err(|e| e.error)?)
 }
 
+pub(super) enum Probe {
+    Hold,
+    Release,
+    Inspect,
+}
+
 pub(super) struct Lab {
-    kms: Scanout,
+    heads: Heads,
     input: Option<RegistrationToken>,
-    pending: Option<(Instant, Vec<WlCallback>)>,
 }
 impl Lab {
     pub fn new(sources: &LoopHandle<'_, Host>) -> Result<Self> {
-        let kms = Scanout::acquire()?;
-        sources.insert_source(
-            Generic::new(
-                kms.as_fd().try_clone_to_owned()?,
-                Interest::READ,
-                Mode::Level,
-            ),
-            |_, _, host| {
-                host.flip_ready = true;
-                Ok(PostAction::Continue)
-            },
-        )?;
+        let heads = Heads::new(sources)?;
         sources.insert_source(
             Generic::new(io::stdin(), Interest::READ, Mode::Level),
             |_, _, host| {
@@ -153,21 +147,18 @@ impl Lab {
                         b'p' => host.activate(false),
                         b'r' => host.activate(true),
                         b'q' => host.stop = true,
+                        b'd' => host.display_probe = Some(Probe::Hold),
+                        b'c' => host.display_probe = Some(Probe::Release),
+                        b's' => host.display_probe = Some(Probe::Inspect),
                         _ => return Err(io::Error::other("invalid guest control")),
                     },
                 }
                 Ok(PostAction::Continue)
             },
         )?;
-        Ok(Self {
-            kms,
-            input: None,
-            pending: None,
-        })
+        Ok(Self { heads, input: None })
     }
     pub fn start(&mut self, host: &mut Host, sources: &LoopHandle<'_, Host>) -> Result<()> {
-        host.outputs.kms_refresh = Some(self.kms.mode.refresh);
-        host.resize(self.kms.mode.size);
         host.activate(true);
         self.update(host, sources, Instant::now())
     }
@@ -190,62 +181,16 @@ impl Lab {
             self.input = Some(connect(sources)?);
             println!("seat active");
         }
-        if std::mem::take(&mut host.flip_ready) && self.kms.completed()? {
-            let (_, callbacks) = self.pending.take().ok_or("unsolicited flip")?;
-            for callback in callbacks {
-                if callback.is_alive() {
-                    callback.done(start.elapsed().as_millis() as u32);
-                }
-            }
-        }
-        Ok(())
+        self.heads.update(host, sources, start)
     }
     pub fn draining(&self) -> bool {
-        self.pending.is_some()
+        self.heads.draining()
     }
     pub fn timeout(&self, dirty: bool) -> Result<Option<Duration>> {
-        match &self.pending {
-            Some((sent, _)) => Ok(Some(
-                Duration::from_secs(3)
-                    .checked_sub(sent.elapsed())
-                    .ok_or("flip timeout")?,
-            )),
-            None => Ok(dirty.then_some(Duration::ZERO)),
-        }
+        self.heads.timeout(dirty)
     }
     pub fn draw(&mut self, host: &mut Host) -> Result<()> {
-        if self.pending.is_some() || !std::mem::take(&mut host.dirty) {
-            return Ok(());
-        }
-        let full = Bounds::from_size(self.kms.mode.size);
-        let (layers, _) = host.scene(full);
-        self.kms.submit_with(|renderer, fb| {
-            host.paint(renderer, fb, &layers, full, full, Transform::Normal)?
-                .wait()?;
-            Ok(())
-        })?;
-        host.scratch = std::mem::replace(&mut host.presented, layers);
-        let mut callbacks = Vec::new();
-        host.presented_roots(|root, _| {
-            with_surface_tree_downward(
-                root,
-                (),
-                |_, _, _| TraversalAction::DoChildren(()),
-                |_, states, _| {
-                    callbacks.append(
-                        &mut states
-                            .cached_state
-                            .get::<SurfaceAttributes>()
-                            .current()
-                            .frame_callbacks,
-                    );
-                },
-                |_, _, _| true,
-            );
-        });
-        self.pending = Some((Instant::now(), callbacks));
-        host.refresh_pointer();
-        Ok(())
+        self.heads.draw(host)
     }
 }
 

@@ -15,7 +15,7 @@ use smithay::{
         winit::WinitGraphicsBackend,
     },
     desktop::utils::{bbox_from_surface_tree, send_frames_surface_tree},
-    utils::{Physical, Rectangle, Transform},
+    utils::{Physical, Point, Rectangle, Transform},
     wayland::{compositor::with_states, shell::xdg::SurfaceCachedState},
 };
 use std::time::Instant;
@@ -293,7 +293,20 @@ impl Host {
                 self.outputs.membership(root, None);
                 continue;
             };
-            let Some(mut place) = view.slot.and_then(|mut slot| {
+            #[cfg(feature = "direct-input")]
+            let mut target = view.slot;
+            #[cfg(not(feature = "direct-input"))]
+            let target = view.slot;
+            #[cfg(feature = "direct-input")]
+            if let Some((_, slot)) = self.fullscreen.filter(|(output, _)| *output == head.id) {
+                if slot.id != *id {
+                    self.outputs.membership(root, None);
+                    continue;
+                }
+                target = Some(slot);
+                view.motion = None;
+            }
+            let Some(mut place) = target.and_then(|mut slot| {
                 if let Some(motion) = view.motion {
                     let (sample, active) = motion.sample(slot, now);
                     slot = sample;
@@ -349,7 +362,13 @@ impl Host {
         R::TextureId: Clone + 'static,
         R::Error: 'static,
     {
-        let size = full.size;
+        // Window damage is already local. KMS passes the head rectangle in
+        // the shared pixel space, so clips and element origins move together.
+        let local = |mut rect: Bounds| {
+            rect.loc -= full.loc;
+            rect
+        };
+        let size = transform.transform_size(full.size);
         let mut draws = Vec::with_capacity(layers.len());
         for above in [false, true] {
             for p in self
@@ -372,7 +391,8 @@ impl Host {
                         render_elements_from_surface_tree(
                             renderer,
                             p.surface.wl_surface(),
-                            proj.origin(p.bounds.loc.into()),
+                            Point::<i32, Physical>::from(proj.origin(p.bounds.loc.into()))
+                                - full.loc,
                             scale,
                             1.,
                             Kind::Unspecified,
@@ -403,7 +423,7 @@ impl Host {
                             render_elements_from_surface_tree(
                                 renderer,
                                 root,
-                                proj.origin(place.origin),
+                                Point::<i32, Physical>::from(proj.origin(place.origin)) - full.loc,
                                 scale,
                                 1.,
                                 Kind::Unspecified,
@@ -414,14 +434,14 @@ impl Host {
             }
         }
         let mut frame = renderer.render(fb, size, transform)?;
-        frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[repaint])?;
+        frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[local(repaint)])?;
         for (outer, color, content) in draws {
             if let Some(color) = color {
                 let [r, g, b] = color.map(|v| f32::from(v) / 255.);
-                frame.clear(Color32F::new(r, g, b, 1.), &[outer])?;
+                frame.clear(Color32F::new(r, g, b, 1.), &[local(outer)])?;
             }
             if let Some((clip, scale, elements)) = content {
-                draw_render_elements(&mut frame, scale, &elements, &[clip])?;
+                draw_render_elements(&mut frame, scale, &elements, &[local(clip)])?;
             }
         }
         Ok(frame.finish()?)

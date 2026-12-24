@@ -144,6 +144,12 @@ struct Host {
     stop: bool,
     #[cfg(feature = "direct-input")]
     flip_ready: bool,
+    #[cfg(feature = "direct-input")]
+    rescan: bool,
+    #[cfg(feature = "direct-input")]
+    display_probe: Option<lab::Probe>,
+    #[cfg(feature = "direct-input")]
+    fullscreen: Option<(wadi::desktop::OutputId, wadi::layout::Slot)>,
 }
 
 impl Host {
@@ -195,8 +201,8 @@ fn main() -> Result<()> {
         return wm::serve(path.as_deref(), defaults);
     }
     let embedded = mode.unwrap_or(false);
-    if virtual_input && (path.is_some() || mode.is_some()) {
-        return Err("virtual input requires the lab IPC defaults".into());
+    if virtual_input && path.is_some() {
+        return Err("virtual input requires the lab defaults".into());
     }
     let mut display = Display::<Host>::new()?;
     let mut handle = display.handle();
@@ -250,6 +256,12 @@ fn main() -> Result<()> {
         stop: false,
         #[cfg(feature = "direct-input")]
         flip_ready: false,
+        #[cfg(feature = "direct-input")]
+        rescan: true,
+        #[cfg(feature = "direct-input")]
+        display_probe: None,
+        #[cfg(feature = "direct-input")]
+        fullscreen: None,
     };
     match &mut backend {
         Backend::Window(window) => state.resize(window.window_size()),
@@ -300,7 +312,9 @@ fn main() -> Result<()> {
         )?;
     }
     #[cfg(feature = "nested-fixture")]
-    fixture::register(&sources)?;
+    if !virtual_input {
+        fixture::register(&sources)?;
+    }
     println!("WAYLAND_DISPLAY={}", path.display());
     let start = Instant::now();
     let mut registration = None;

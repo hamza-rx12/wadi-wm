@@ -112,7 +112,12 @@ single-client host keeps input and locking unavailable.
 [H02](virtual-input.md) connected virtual libinput devices to the
 multi-client Smithay host and tested interrupted input and recovery.
 The guest uses explicit activation commands. Real session revocation
-and switching remain open. Review H02 before H03 virtual output tests.
+and switching remain open.
+
+[H03](virtual-outputs.md) verified live guest connector changes, rotated
+and scaled output, retirement of pending frames and zero-output recovery
+in both modes. Direct locking and physical refresh remain unverified.
+Review the guest results before H04 lifecycle and resume tests.
 Physical H01–H05 acceptance remains separate.
 
 ## River milestone review

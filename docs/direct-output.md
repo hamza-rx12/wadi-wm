@@ -7,7 +7,8 @@ default. This experiment has no physical launch path, input, lock
 protocol, shell process or policy worker. It only accepts one test
 toplevel at the origin. Use harmless content. The later
 [H02 experiment](virtual-input.md) shares its KMS code with the
-multi-client host.
+multi-client host. [H03](virtual-outputs.md) added connector discovery
+for newly connected heads without a current encoder.
 
 ## Reproduce
 
@@ -76,7 +77,7 @@ and a serial handshake. The runner rejects old H00 services early.
 - [Acquisition](../src/direct/kms.rs) checks the lab kernel marker,
   QEMU vendor and virtio PCI binding before opening guest card0. It
   checks the DRM driver and requires master ownership, one connected
-  connector with an active controller and atomic KMS. These checks
+  connector with a dedicated compatible controller and atomic KMS. These checks
   prevent accidental use. Isolation comes from the VM. The single
   service owns the device for its lifetime. There is no VT switching
   or seat broker. A real session needs a provider such as libseat with

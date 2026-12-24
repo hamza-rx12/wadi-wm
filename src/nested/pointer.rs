@@ -299,7 +299,12 @@ impl Host {
                     alt: mods.alt,
                     ctrl: mods.ctrl,
                 };
-                if self.popups.grabbed().is_none()
+                #[cfg(feature = "direct-input")]
+                let can_drag = self.fullscreen.is_none_or(|(_, full)| full.id != slot.id);
+                #[cfg(not(feature = "direct-input"))]
+                let can_drag = true;
+                if can_drag
+                    && self.popups.grabbed().is_none()
                     && !mods.iso_level3_shift
                     && !mods.iso_level5_shift
                     && (self.engine.move_window == Some(key) || self.engine.resize == Some(key))

@@ -1,5 +1,5 @@
-//! Virtual heads share one oriented parent framebuffer. Output transforms
-//! describe the raw mode, while viewport coordinates are already upright.
+//! Heads share oriented desktop coordinates. Winit draws one parent
+//! framebuffer. KMS subtracts each head's pixel origin before painting.
 use super::{Host, render::Bounds, wm::Input};
 use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
@@ -60,14 +60,14 @@ pub(super) struct Head {
     pub output: Output,
     pub projection: Projection,
     global: GlobalId,
-    port: u8,
+    pub port: u8,
 }
 pub(super) struct Outputs {
     pub heads: Vec<Head>,
     display: DisplayHandle,
     next: u64,
     pub layout: u16,
-    pub kms_refresh: Option<i32>,
+    pub kms_refresh: [Option<i32>; 2],
     pub size: Size<i32, Physical>,
 }
 impl Outputs {
@@ -77,7 +77,7 @@ impl Outputs {
             display,
             next: 0,
             layout: 0,
-            kms_refresh: None,
+            kms_refresh: [None; 2],
             size: Default::default(),
         }
     }
@@ -156,6 +156,15 @@ impl Host {
         if size.is_empty() || (size == self.outputs.size && self.outputs.layout == preset) {
             return;
         }
+        self.outputs.layout = preset;
+        self.apply_layout(size, layout(size, preset));
+    }
+
+    pub(super) fn apply_layout(
+        &mut self,
+        size: Size<i32, Physical>,
+        layout: Vec<(u8, Projection, Transform)>,
+    ) {
         self.cancel_pointer();
         self.presented.clear();
         #[cfg(feature = "nested-fixture")]
@@ -163,8 +172,7 @@ impl Host {
             screen.invalidate();
         }
         self.outputs.size = size;
-        self.outputs.layout = preset;
-        let layout = layout(size, preset);
+
         for i in (0..self.outputs.heads.len()).rev() {
             if layout
                 .iter()
@@ -209,7 +217,7 @@ impl Host {
                         size: (0, 0).into(),
                         subpixel: Subpixel::Unknown,
                         make: "Wadi".into(),
-                        model: if self.outputs.kms_refresh.is_some() {
+                        model: if self.outputs.kms_refresh[port as usize].is_some() {
                             "virtio"
                         } else {
                             "winit"
@@ -232,7 +240,7 @@ impl Host {
             let area = projection.area;
             let mode = Mode {
                 size: transform.transform_size(projection.pixels.size),
-                refresh: self.outputs.kms_refresh.unwrap_or(0),
+                refresh: self.outputs.kms_refresh[port as usize].unwrap_or(0),
             };
             let old = head.output.current_mode();
             head.output.change_current_state(

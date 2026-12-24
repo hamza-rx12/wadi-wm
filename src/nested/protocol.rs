@@ -143,6 +143,47 @@ impl CompositorHandler for Host {
 }
 
 impl XdgShellHandler for Host {
+    #[cfg(feature = "direct-input")]
+    fn fullscreen_request(
+        &mut self,
+        top: ToplevelSurface,
+        _: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        // The guest may expand a focused client on its existing output.
+        // This overrides presentation only, never the policy's target.
+        // A repeated request still needs a configure even with unchanged state.
+        if self.fullscreen.is_none()
+            && self.outputs.kms_refresh.iter().any(Option::is_some)
+            && self.keyboard.current_focus().as_ref() == Some(top.wl_surface())
+            && let Some(id) = self.id(top.wl_surface())
+            && let Some(head) = self.mapped[&id].head.and_then(|h| self.outputs.get(h))
+            && !self.panels.items.iter().any(|p| p.head == head.id)
+            && let Some(slot) =
+                wadi::layout::Slot::new(id, head.projection.area, head.projection.area, 0, false)
+        {
+            self.fullscreen = Some((head.id, slot));
+            self.cancel_pointer();
+            self.sync_focus();
+            self.dirty = true;
+        } else {
+            top.send_configure();
+        }
+    }
+
+    #[cfg(feature = "direct-input")]
+    fn unfullscreen_request(&mut self, top: ToplevelSurface) {
+        if self
+            .fullscreen
+            .is_some_and(|(_, slot)| self.id(top.wl_surface()) == Some(slot.id))
+        {
+            self.fullscreen = None;
+            self.sync_focus();
+            self.dirty = true;
+        } else {
+            top.send_configure();
+        }
+    }
+
     #[cfg(feature = "nested-fixture")]
     fn ack_configure(&mut self, _: WlSurface, configure: smithay::wayland::shell::xdg::Configure) {
         use smithay::wayland::shell::xdg::Configure;

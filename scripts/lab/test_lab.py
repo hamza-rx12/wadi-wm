@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import heads
 import run
 import seat
 
@@ -76,6 +77,21 @@ class Lab(unittest.TestCase):
         for after in ([tap, tap], [tap * 2, []], [tap[:1], []], [[], tap]):
             with self.assertRaisesRegex(RuntimeError, "unexpected keyboard"):
                 seat.check_tap([[], []], after, 0)
+
+    def test_display_changes_stay_on_private_bus(self):
+        with patch.object(heads.subprocess, "run") as call:
+            heads.connector("unix:path=/tmp/lab/display", 1, False)
+            args = call.call_args.args[0]
+            self.assertIn("--address=unix:path=/tmp/lab/display", args)
+            self.assertIn("/org/qemu/Display1/Console_1", args)
+            self.assertEqual(args[-2:], ["0", "0"])
+
+    def test_fullscreen_rejects_stale_borders_and_bad_dimensions(self):
+        header = b"P6\n800 600\n255\n"
+        blue = bytes.fromhex("2266aa") * (800 * 600)
+        self.assertTrue(heads.pixels_match("full", header + blue))
+        self.assertFalse(heads.pixels_match("full", header + blue[:-3]))
+        self.assertFalse(heads.pixels_match("full", header + bytes.fromhex("70cac0") + blue[3:]))
 
     def test_qmp_events_do_not_count_as_confirmation(self):
         with patch.object(run.socket, "socket") as stream:

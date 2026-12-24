@@ -1,4 +1,4 @@
-//! One dedicated guest controller. No VT, physical device or hotplug support.
+//! One guarded guest DRM master, one surface and buffer pair per active CRTC.
 use super::Result;
 use smithay::{
     backend::{
@@ -18,7 +18,7 @@ use smithay::{
     },
     reexports::drm::{
         Device,
-        control::{Device as Control, Event, connector},
+        control::{Device as Control, Event, Mode, connector, crtc},
     },
     utils::{DeviceFd, Rectangle, Transform},
 };
@@ -53,18 +53,27 @@ pub(super) struct Scanout {
     surface: DrmSurface,
     renderer: PixmanRenderer,
     buffers: [Buffer; 2],
-    device: DrmDevice,
     next: usize,
     pub mode: smithay::output::Mode,
 }
 
-impl AsFd for Scanout {
+pub(super) struct Card(DrmDevice);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Route {
+    pub port: usize,
+    pub crtc: crtc::Handle,
+    connector: connector::Handle,
+    mode: Mode,
+}
+
+impl AsFd for Card {
     fn as_fd(&self) -> BorrowedFd<'_> {
-        self.device.as_fd()
+        self.0.as_fd()
     }
 }
 
-impl Scanout {
+impl Card {
     pub fn acquire() -> Result<Self> {
         // Fail before opening a device outside the dedicated H00 guest.
         if !fs::read_to_string("/proc/cmdline")?
@@ -84,43 +93,95 @@ impl Scanout {
             return Err("unexpected DRM driver".into());
         }
         fd.acquire_master_lock()?;
-        let resources = fd.resource_handles()?;
-        let [port] = resources.connectors() else {
-            return Err("expected exactly one connector".into());
-        };
-        let output = fd.get_connector(*port, true)?;
-        if output.state() != connector::State::Connected {
-            return Err("disconnected output".into());
-        }
-        let encoder = fd.get_encoder(output.current_encoder().ok_or("no active encoder")?)?;
-        let crtc = encoder.crtc().ok_or("no active controller")?;
-        let mode = output
-            .modes()
-            .iter()
-            .find(|m| m.size() == (800, 600))
-            .copied()
-            .ok_or("missing lab mode")?;
-        let (mut device, _) = DrmDevice::new(fd.clone(), false)?;
+        let (device, _) = DrmDevice::new(fd, false)?;
         if !device.is_atomic() {
             return Err("atomic KMS required".into());
         }
-        let surface = device.create_surface(crtc, mode, &[*port])?;
-        let buffers = [
-            Buffer::new(&fd, mode.size())?,
-            Buffer::new(&fd, mode.size())?,
-        ];
+        Ok(Self(device))
+    }
+
+    // virtio_gpu assigns a dedicated encoder and controller to each connector.
+    // A newly plugged connector need not have a current encoder yet.
+    pub fn routes(&self, limit: usize) -> Result<[Option<Route>; 2]> {
+        let fd = self.0.device_fd();
+        let resources = fd.resource_handles()?;
+        let mut routes = [None; 2];
+        if !(1..=limit).contains(&resources.connectors().len()) {
+            return Err("unexpected guest connector count".into());
+        }
+        for &connector in resources.connectors() {
+            let output = fd.get_connector(connector, true)?;
+            if output.state() != connector::State::Connected {
+                continue;
+            }
+            let port = match output.interface_id() {
+                1 => 0,
+                2 if limit == 2 => 1,
+                _ => return Err("unexpected virtual port".into()),
+            };
+            let [encoder] = output.encoders() else {
+                return Err("expected dedicated encoder".into());
+            };
+            let controllers = resources.filter_crtcs(fd.get_encoder(*encoder)?.possible_crtcs());
+            let &[crtc] = controllers.as_slice() else {
+                return Err("expected dedicated controller".into());
+            };
+            let mode = output
+                .modes()
+                .iter()
+                .find(|m| m.size() == (800, 600))
+                .copied()
+                .ok_or("missing lab mode")?;
+            if routes[port]
+                .replace(Route {
+                    port,
+                    crtc,
+                    connector,
+                    mode,
+                })
+                .is_some()
+            {
+                return Err("duplicate virtual port".into());
+            }
+        }
+        if let [Some(a), Some(b)] = routes
+            && a.crtc == b.crtc
+        {
+            return Err("shared virtual controller".into());
+        }
+        Ok(routes)
+    }
+
+    pub fn start(&mut self, route: Route) -> Result<Scanout> {
+        let Route {
+            connector,
+            crtc,
+            mode,
+            ..
+        } = route;
+        let surface = self.0.create_surface(crtc, mode, &[connector])?;
+        let fd = self.0.device_fd();
+        let buffers = [Buffer::new(fd, mode.size())?, Buffer::new(fd, mode.size())?];
         let renderer = PixmanRenderer::new()?;
-        eprintln!("direct virtio_gpu {port:?} {crtc:?} {mode:?} Pixman XRGB8888");
-        Ok(Self {
+        eprintln!("direct virtio_gpu {connector:?} {crtc:?} {mode:?} Pixman XRGB8888");
+        Ok(Scanout {
             surface,
             renderer,
             buffers,
-            device,
             next: 0,
             mode: mode.into(),
         })
     }
 
+    pub fn flips(&self) -> Result<impl Iterator<Item = crtc::Handle>> {
+        Ok(self.0.receive_events()?.filter_map(|event| match event {
+            Event::PageFlip(flip) => Some(flip.crtc),
+            _ => None,
+        }))
+    }
+}
+
+impl Scanout {
     // The caller permits exactly one outstanding flip. Never write the
     // front buffer. A failed submission terminates this lab session.
     pub fn submit_with(
@@ -153,37 +214,5 @@ impl Scanout {
         }
         self.next ^= 1;
         Ok(())
-    }
-
-    pub fn completed(&self) -> Result<bool> {
-        let flips = self
-            .device
-            .receive_events()?
-            .filter_map(|event| match event {
-                Event::PageFlip(flip) => Some(u32::from(flip.crtc)),
-                _ => None,
-            });
-        matching_flip(self.surface.crtc().into(), flips)
-    }
-}
-
-fn matching_flip(crtc: u32, mut flips: impl Iterator<Item = u32>) -> Result<bool> {
-    match flips.next() {
-        None => Ok(false),
-        Some(id) if id == crtc && flips.next().is_none() => Ok(true),
-        _ => Err("unexpected DRM page flip".into()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_one_flip_on_the_selected_controller_completes_a_submission() {
-        assert!(!matching_flip(40, [].into_iter()).unwrap());
-        assert!(matching_flip(40, [40].into_iter()).unwrap());
-        assert!(matching_flip(40, [41].into_iter()).is_err());
-        assert!(matching_flip(40, [40, 40].into_iter()).is_err());
     }
 }

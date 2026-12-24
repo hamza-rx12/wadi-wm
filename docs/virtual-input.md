@@ -3,7 +3,8 @@
 **Virtual checks passed on 24 December 2026. Physical input and session
 switching remain unverified.** This lab uses a virtual keyboard and an
 absolute pointing device. It does not open a host input device or change
-a login session. River remains the default.
+a login session. River remains the default. See [H03](virtual-outputs.md)
+for the two-head profile using this image.
 
 ## Reproduce
 

@@ -4,7 +4,10 @@ insmod /usr/lib/modules/*/kernel/drivers/virtio/virtio_input.ko.zst
 udevadm settle --timeout=5
 mkfifo /run/seat /run/app{1,2,3}
 exec 5<>/run/seat 6<>/run/app1 7<>/run/app2 8<>/run/app3
-./wadi-nested --virtual-input <&5 >/run/host 2>&1 &
+mode=ipc
+if [[ -f mode ]]; then read -r mode <mode; fi
+[[ $mode == ipc || $mode == embedded ]]
+./wadi-nested --virtual-input --wm-mode="$mode" <&5 >/run/host 2>&1 &
 host=$!
 wait_log() {
     local file=$1 marker=$2 attempt
@@ -29,10 +32,21 @@ done
 echo "LAB INPUT READY"
 while read -r action; do
     case "$action" in
+        extra)
+            mkfifo /run/app4
+            exec 9<>/run/app4
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-xdg --seat <&9 >/run/log4 &
+            apps[4]=$!
+            wait_log /run/log4 configured ;;
+        hold-flips) printf d >&5 ;;
+        release-flips) printf c >&5 ;;
+        inspect) printf s >&5 ;;
+        fullscreen) echo fullscreen >&8 ;;
+        normal) echo restore >&8 ;;
         snapshot)
             echo "HOST"
             echo "$(< /run/host)"
-            for id in 1 2 3; do
+            for id in "${!apps[@]}"; do
                 echo "APP $id"
                 echo "$(<"/run/log$id")"
             done ;;
@@ -52,16 +66,20 @@ while read -r action; do
         attach)
             echo "$device" >/sys/bus/virtio/drivers/virtio_input/bind
             udevadm settle --timeout=5 ;;
-        fail-worker)
+        fail-worker|hold-worker|release-worker)
             read -r worker extra < <(echo "$(<"/proc/$host/task/$host/children")")
             [[ -z $extra && $worker =~ ^[1-9][0-9]*$ && $(<"/proc/$worker/comm") == wadi-nested ]]
-            kill -KILL "$worker" ;;
+            case "$action" in
+                hold-worker) kill -STOP "$worker" ;;
+                release-worker) kill -CONT "$worker" ;;
+                fail-worker) kill -KILL "$worker" ;;
+            esac ;;
         quit) break ;;
         *) echo "LAB FAILED invalid seat command"; exit 1 ;;
     esac
     echo "LAB ACK"
 done
-for id in 1 2 3; do
+for id in "${!apps[@]}"; do
     echo close-parent >"/run/app$id"
     wait "${apps[$id]}"
 done

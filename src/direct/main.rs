@@ -4,7 +4,7 @@ mod shell;
 #[path = "../xdg.rs"]
 mod xdg;
 
-use kms::Scanout;
+use kms::Card;
 use rustix::event::{PollFd, PollFlags, poll};
 use shell::{ClientState, Host};
 use smithay::reexports::wayland_server::{
@@ -29,7 +29,9 @@ fn main() -> Result<()> {
     if std::env::args_os().skip(1).ne(["--virtual-lab"]) {
         return Err("usage: wadi-direct --virtual-lab".into());
     }
-    let mut kms = Scanout::acquire()?;
+    let mut card = Card::acquire()?;
+    let route = card.routes(1)?[0].ok_or("disconnected output")?;
+    let mut kms = card.start(route)?;
     let root = tempfile::Builder::new()
         .prefix("wadi-direct-")
         .tempdir_in("/tmp")?;
@@ -58,7 +60,7 @@ fn main() -> Result<()> {
             .map(TryInto::try_into)
             .transpose()?;
         let mut fds = [
-            PollFd::new(&kms, PollFlags::IN),
+            PollFd::new(&card, PollFlags::IN),
             PollFd::new(&socket, PollFlags::IN),
             PollFd::new(&display, PollFlags::IN),
             PollFd::new(&stdin, PollFlags::IN),
@@ -78,7 +80,7 @@ fn main() -> Result<()> {
                 return Err(format!("{source} poll failure: {events:?}").into());
             }
         }
-        if drm.contains(PollFlags::IN) && kms.completed()? {
+        if drm.contains(PollFlags::IN) && matching_flip(route.crtc, card.flips()?)? {
             let (_, callbacks) = pending.take().ok_or("unsolicited page flip")?;
             println!("flip callbacks={}", callbacks.len());
             for callback in callbacks {
@@ -109,9 +111,25 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn matching_flip<T: Eq>(expected: T, mut flips: impl Iterator<Item = T>) -> Result<bool> {
+    match flips.next() {
+        None => Ok(false),
+        Some(id) if id == expected && flips.next().is_none() => Ok(true),
+        _ => Err("unexpected DRM page flip".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_flip_on_the_selected_controller_completes_a_submission() {
+        assert!(!matching_flip(40, [].into_iter()).unwrap());
+        assert!(matching_flip(40, [40].into_iter()).unwrap());
+        assert!(matching_flip(40, [41].into_iter()).is_err());
+        assert!(matching_flip(40, [40, 40].into_iter()).is_err());
+    }
 
     #[test]
     fn only_an_outstanding_flip_has_a_deadline() {
