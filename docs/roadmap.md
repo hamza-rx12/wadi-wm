@@ -100,6 +100,13 @@ P16 [stability soak](stability-soak.md) completed 46 rotations over eight persis
 
 P17 [hardware readiness review](hardware-readiness.md) defers a live H01 run until explicit authorization, an isolated target and rehearsed recovery. Keep River as the working reference.
 
+## Hardware development
+
+[H00](virtual-lab.md) will establish a disposable QEMU/KVM guest with
+independent recovery. Host inspection is complete. Guest boot and
+virtual display verification remain open. Keep H01–H05 physical
+acceptance evidence separate from guest tests.
+
 ## River milestone review
 
 **Ready for owner review as a River candidate.** Keep scrolling as the

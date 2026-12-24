@@ -4,11 +4,10 @@
 compositor. Wadi's optional Smithay host runs inside another compositor.
 No physical session has been validated.
 
-**Next decision** — The [hardware review](hardware-readiness.md)
-identifies one isolated output as the next useful experiment. H01
-requires separate authorization. A live run also needs a designated
-disposable target and a rehearsed independent recovery path. Keep
-locking unavailable during initial bring-up.
+**Next** — [H00 virtual lab](virtual-lab.md). Host KVM access is
+verified. System QEMU and virtio display modules are missing. Guest
+creation, display checks and recovery remain pending. A live H01 run
+still needs [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
 
