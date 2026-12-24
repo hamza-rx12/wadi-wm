@@ -73,8 +73,8 @@ S11 [session lock](nested.md#private-session-lock) passed private lock transitio
 S12 [virtual outputs](nested.md#virtual-outputs) passed mixed-scale, drag removal and locked hotplug checks in both modes. Physical output handling remains open.
 
 S13 [nested evaluation](nested-evaluation.md) compares three private stacks.
-Defer physical testing pending lock presentation evidence and follow-up
-on active rendering cost and reliability.
+The original hardware deferral prompted P01–P17. See the
+[current hardware review](hardware-readiness.md).
 
 P01 [fixed-cadence workloads](workloads.md) separate capture overhead from desktop work.
 P02 [cost attribution](attribution.md) identifies software rendering threads as the leading CPU cost in the private fixture.
@@ -92,11 +92,13 @@ P12 [sustained rendering](sustained.md) compared repeated private windows and re
 
 P13 [parent presentation traces](presentation-feedback.md) found no per-commit feedback or safe Winit route to it. Ordinary nested locking remains unavailable.
 
-P14 [backend presentation decision](decisions/0005-backend-presentation.md) separates isolated single-output bring-up from standalone lock requirements. H01 awaits P17 review, a disposable target, a recovery plan and explicit authorization.
+P14 [backend presentation decision](decisions/0005-backend-presentation.md) separates isolated single-output bring-up from standalone lock requirements. The experiment can precede standalone lock support.
 
 P15 [output submission traces](output-submissions.md) explain the IPC gap through focus, geometry and buffer changes. Preserve repaint and input safety.
 
 P16 [stability soak](stability-soak.md) completed 46 rotations over eight persistent stacks. Software memory growth needs longer independent runs.
+
+P17 [hardware readiness review](hardware-readiness.md) defers a live H01 run until explicit authorization, an isolated target and rehearsed recovery. Keep River as the working reference.
 
 ## River milestone review
 

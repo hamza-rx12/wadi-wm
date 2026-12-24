@@ -1,25 +1,31 @@
 # Wadi status
 
-**P16 complete. H01 deferred.** River remains the default build and reference
+**P17 complete. Live H01 deferred.** River remains the default build and reference
 compositor. Wadi's optional Smithay host runs inside another compositor.
 No physical session has been validated.
 
-**Next** — Review H01 prerequisites and recovery at P17. No hardware
-experiment has been authorized.
+**Next decision** — The [hardware review](hardware-readiness.md)
+identifies one isolated output as the next useful experiment. H01
+requires separate authorization. A live run also needs a designated
+disposable target and a rehearsed independent recovery path. Keep
+locking unavailable during initial bring-up.
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
 | 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | For a direct backend, prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
-| 2. Direct hardware support remains unverified | The parent handles displays and input. The render-only GPU tests leave DRM/KMS, libinput, session switching, hotplug, suspend and device recovery untested. | Evaluate the [isolated experiment criteria](decisions/0005-backend-presentation.md#two-different-acceptance-decisions) at P17. Keep locking disabled for initial bring-up. |
-| 3. Software rendering costs much more CPU | Both nested modes used 80–85 CPU ms/action on llvmpipe versus 2.9–3.8 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
-| 4. IPC output-change cost explained | A temporary focus loss while waiting for validated placement triggered additional client updates. IPC used 16–20 swaps versus 10 embedded. | Keep these draws. Recheck if output batching or activation changes. |
+| 2. Direct hardware support remains unverified | The parent handles displays and input. The render-only GPU tests leave DRM/KMS, libinput, session switching, hotplug, suspend and device recovery untested. | Record the [preflight checks](hardware-readiness.md#before-touching-a-display) before any live run. |
+| 3. Software rendering costs much more CPU | P16 fixture medians were about 79 CPU ms/action on llvmpipe versus 2.9–3.2 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
+| 4. IPC output-change cost explained | A temporary focus loss while waiting for validated placement triggered additional client updates. IPC used 15–20 swaps per five changes across P15 and P16 versus 10 embedded. | Keep these draws. Recheck if output batching or activation changes. |
 | 5. Longer-term retention remains open | All eight stacks ran over two hours with stable descriptors. Software fixture PSS ended 4–5 MiB above the first sample. | Compare longer independent runs and varied applications before attributing growth. |
 
 ## Verified progress
 
-- **P16** — [Two-hour soak](stability-soak.md) completed 368 windows,
+- **P17** — [Hardware gates and rollback](hardware-readiness.md)
+  distinguish single-output experiments from standalone lock support.
+  The review did not access a physical seat or change session settings.
+- **P16** (`600141b`) — [Two-hour soak](stability-soak.md) completed 368 windows,
   184 fixture lock cycles and both planned IPC recoveries. No missed
   observations or unexpected replacements. All stacks passed teardown.
 - **P15** — [Output traces](output-submissions.md) accounted for all
