@@ -1,6 +1,5 @@
 //! Virtual-1 and Virtual-2 have fixed, distinct CRTCs. Never reuse a
 //! controller while a completion belonging to its previous owner is due.
-use super::Probe;
 use crate::{
     Host, Result,
     kms::{Card, Route, Scanout},
@@ -28,17 +27,68 @@ use wadi::layout::Rect;
 
 type Callbacks = Vec<(WlSurface, Vec<WlCallback>)>;
 
+struct Flip {
+    sent: Instant,
+    // None reserves the controller solely to drain an invalidated submission.
+    callbacks: Option<Callbacks>,
+}
+
+impl Flip {
+    fn new(sent: Instant) -> Self {
+        Self {
+            sent,
+            callbacks: Some(Vec::new()),
+        }
+    }
+
+    // Keep the controller reserved until the old event arrives. Return frame
+    // requests to live surfaces in front of requests committed since submit.
+    fn invalidate(&mut self) {
+        if let Some(callbacks) = self.callbacks.take() {
+            for (surface, mut saved) in callbacks {
+                if surface.is_alive() {
+                    with_states(&surface, |s| {
+                        let mut attrs = s.cached_state.get::<SurfaceAttributes>();
+                        let current = &mut attrs.current().frame_callbacks;
+                        saved.append(current);
+                        *current = saved;
+                    });
+                }
+            }
+        }
+    }
+
+    fn resume(&mut self, now: Instant) {
+        self.sent = now;
+    }
+
+    fn remaining(&self, now: Instant) -> Result<Duration> {
+        Duration::from_secs(3)
+            .checked_sub(now.duration_since(self.sent))
+            .ok_or_else(|| "page flip timeout".into())
+    }
+}
+
 struct Head {
     route: Route,
     scanout: Scanout,
-    pending: Option<(Instant, Callbacks)>,
+    pending: Option<Flip>,
     dirty: bool,
     retired: bool,
 }
+impl Head {
+    fn invalidate(&mut self) {
+        if let Some(flip) = &mut self.pending {
+            flip.invalidate();
+        }
+        self.dirty = true;
+    }
+}
+
 pub(super) struct Heads {
     ports: [Option<Head>; 2],
     card: Card,
-    flips: RegistrationToken,
+    pub(super) flips: RegistrationToken,
 }
 
 fn projection(port: usize, left: bool) -> (Projection, Transform) {
@@ -114,20 +164,7 @@ impl Heads {
                         head.route.port,
                         head.pending.is_some()
                     );
-                    if let Some((_, callbacks)) = &mut head.pending {
-                        // Preserve frame requests for migration without signaling
-                        // presentation of a now disconnected output.
-                        for (surface, mut saved) in callbacks.drain(..) {
-                            if surface.is_alive() {
-                                with_states(&surface, |s| {
-                                    let mut attrs = s.cached_state.get::<SurfaceAttributes>();
-                                    let current = &mut attrs.current().frame_callbacks;
-                                    saved.append(current);
-                                    *current = saved;
-                                });
-                            }
-                        }
-                    }
+                    head.invalidate();
                 }
                 if head.pending.is_some() {
                     continue;
@@ -164,13 +201,28 @@ impl Heads {
         Ok(())
     }
 
-    pub fn update(
-        &mut self,
-        host: &mut Host,
-        sources: &LoopHandle<'_, Host>,
-        start: Instant,
-    ) -> Result<()> {
-        if std::mem::take(&mut host.rescan) {
+    pub fn pause(&mut self, host: &mut Host) {
+        host.presented.clear();
+        for head in self.ports.iter_mut().flatten() {
+            head.invalidate();
+        }
+    }
+
+    pub fn resume(&mut self, host: &mut Host) -> Result<()> {
+        // The guest retains its DRM file. Do not rely on an intervening
+        // hotplug notification or charge inactive time to a pending flip.
+        host.rescan = false;
+        self.scan(host)?;
+        for head in self.ports.iter_mut().flatten() {
+            if let Some(flip) = &mut head.pending {
+                flip.resume(Instant::now());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn update(&mut self, host: &mut Host, start: Instant) -> Result<()> {
+        if host.active && std::mem::take(&mut host.rescan) {
             self.scan(host)?;
         }
         let mut retired = false;
@@ -182,12 +234,12 @@ impl Heads {
                     .flatten()
                     .find(|h| h.route.crtc == crtc)
                     .ok_or("unexpected controller")?;
-                let (_, callbacks) = head.pending.take().ok_or("unsolicited page flip")?;
-                if head.retired {
+                let flip = head.pending.take().ok_or("unsolicited page flip")?;
+                let Some(callbacks) = flip.callbacks else {
                     println!("drained {}", head.route.port);
-                    retired = true;
+                    retired |= head.retired;
                     continue;
-                }
+                };
                 for (_, list) in callbacks {
                     for callback in list {
                         if callback.is_alive() {
@@ -197,28 +249,15 @@ impl Heads {
                 }
             }
         }
-        if retired {
+        if retired && host.active {
             self.scan(host)?;
-        }
-        match host.display_probe.take() {
-            Some(Probe::Hold) => {
-                sources.disable(&self.flips)?;
-                host.dirty = true;
-                println!("flip dispatch held");
-            }
-            Some(Probe::Release) => {
-                sources.enable(&self.flips)?;
-                println!("flip dispatch resumed");
-            }
-            Some(Probe::Inspect) => self.inspect(host)?,
-            None => {}
         }
         Ok(())
     }
 
     // Invoked only by the private serial harness. Compare identities across
     // inventory, policy and presentation, including parked clients.
-    fn inspect(&self, host: &Host) -> Result<()> {
+    pub(super) fn inspect(&self, host: &Host) -> Result<()> {
         let busy = host.engine.busy();
         let focus = host.keyboard.current_focus().and_then(|s| host.id(&s));
         let live = host.engine.live();
@@ -265,15 +304,13 @@ impl Heads {
         self.ports.iter().flatten().any(|h| h.pending.is_some())
     }
 
-    pub fn timeout(&self, dirty: bool) -> Result<Option<Duration>> {
+    pub fn timeout(&self, dirty: bool, stopping: bool) -> Result<Option<Duration>> {
         let mut wait = None;
         for head in self.ports.iter().flatten() {
-            if let Some((sent, _)) = &head.pending {
-                let left = Duration::from_secs(3)
-                    .checked_sub(sent.elapsed())
-                    .ok_or("page flip timeout")?;
+            if let Some(flip) = &head.pending {
+                let left = flip.remaining(Instant::now())?;
                 wait = Some(wait.map_or(left, |prior: Duration| prior.min(left)));
-            } else if dirty || head.dirty {
+            } else if !stopping && (dirty || head.dirty) {
                 wait = Some(Duration::ZERO);
             }
         }
@@ -311,7 +348,7 @@ impl Heads {
                 .wait()?;
                 Ok(())
             })?;
-            head.pending = Some((Instant::now(), Vec::new()));
+            head.pending = Some(Flip::new(Instant::now()));
             head.dirty = false;
             submitted[port] = Some((output.id, output.output.clone()));
         }
@@ -327,7 +364,10 @@ impl Heads {
             else {
                 return;
             };
-            let Some((_, callbacks)) = self.ports[port].as_mut().and_then(|h| h.pending.as_mut())
+            let Some(callbacks) = self.ports[port]
+                .as_mut()
+                .and_then(|h| h.pending.as_mut())
+                .and_then(|flip| flip.callbacks.as_mut())
             else {
                 return;
             };
@@ -353,6 +393,23 @@ impl Heads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_flip_retains_only_its_drain_obligation_after_resume() {
+        let start = Instant::now();
+        let mut pending = Some(Flip::new(start));
+        let flip = pending.as_mut().unwrap();
+        flip.invalidate();
+        flip.invalidate();
+        let resume = start + Duration::from_secs(60);
+        assert!(flip.remaining(resume).is_err());
+        flip.resume(resume);
+        assert_eq!(flip.remaining(resume).unwrap(), Duration::from_secs(3));
+        assert!(flip.remaining(resume + Duration::from_secs(4)).is_err());
+        assert!(pending.take().unwrap().callbacks.is_none());
+        assert!(pending.is_none());
+        assert!(Flip::new(resume).callbacks.is_some());
+    }
 
     #[test]
     fn oriented_projections_keep_physical_modes_and_round_trip_clicks() {

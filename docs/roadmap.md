@@ -117,7 +117,11 @@ and switching remain open.
 [H03](virtual-outputs.md) verified live guest connector changes, rotated
 and scaled output, retirement of pending frames and zero-output recovery
 in both modes. Direct locking and physical refresh remain unverified.
-Review the guest results before H04 lifecycle and resume tests.
+
+[H04](virtual-resume.md) verified guest seat reactivation, delayed
+completion handling, inactive unplug and client recovery in both modes.
+Lock coverage remains confined to the private nested fixture. Review
+the guest results before the H05 trial rehearsal.
 Physical H01–H05 acceptance remains separate.
 
 ## River milestone review

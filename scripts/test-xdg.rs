@@ -11,8 +11,13 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer::WlBuffer, wl_callback, wl_compositor::WlCompositor, wl_registry, wl_shm::WlShm,
-        wl_shm_pool::WlShmPool, wl_surface::WlSurface,
+        wl_buffer::{self, WlBuffer},
+        wl_callback,
+        wl_compositor::WlCompositor,
+        wl_registry,
+        wl_shm::WlShm,
+        wl_shm_pool::WlShmPool,
+        wl_surface::WlSurface,
     },
 };
 use wayland_protocols::xdg::shell::client::{
@@ -123,8 +128,11 @@ impl Client {
                 p.painted = None;
             }
             "map" => self.parent.as_ref().unwrap().surface.commit(),
-            "repaint" => {
+            "repaint" | "repaint-frame" => {
                 let parent = self.parent.as_mut().ok_or("missing parent")?;
+                if command == "repaint-frame" {
+                    parent.surface.frame(qh, ());
+                }
                 parent.color = 0x8844dd;
                 parent.painted = None;
                 parent.paint(&self.shm, qh);
@@ -189,7 +197,6 @@ impl Client {
 }
 
 delegate_noop!(Client:ignore WlSurface);
-delegate_noop!(Client:ignore WlBuffer);
 delegate_noop!(Client:ignore WlShm);
 delegate_noop!(Client:WlShmPool);
 delegate_noop!(Client:WlCompositor);
@@ -293,6 +300,22 @@ impl Dispatch<XdgToplevel, Role> for Client {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+// Each test paint creates a new pool and never reuses the old buffer.
+impl Dispatch<WlBuffer, ()> for Client {
+    fn event(
+        _: &mut Self,
+        buffer: &WlBuffer,
+        event: wl_buffer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            buffer.destroy();
         }
     }
 }

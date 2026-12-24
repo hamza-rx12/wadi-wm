@@ -3,6 +3,8 @@ from contextlib import contextmanager
 import subprocess
 import time
 
+import seat
+
 
 @contextmanager
 def display(tmp):
@@ -50,7 +52,8 @@ def pixels_match(name, ppm):
         if name == "survivor":
             points.append((500, 300, bg))
         else:
-            points.extend([(435, 300, second), (437, 300, blue), (759, 300, bg)])
+            fill = bytes.fromhex("8844dd") if name.startswith("resume-") else blue
+            points.extend([(435, 300, second), (437, 300, fill), (759, 300, bg)])
     for x, y, color in points:
         start = len(header) + 3 * (800 * y + x)
         if ppm[start:start+3] != color:
@@ -58,20 +61,35 @@ def pixels_match(name, ppm):
     return True
 
 
-def exercise(address, mode, control, qmp, logs):
+def exercise(address, mode, control, qmp, logs, resume=False):
+    failures = 0
+    inspected = 0
+
+    def activate(active):
+        marker = "seat active" if active else "seat inactive"
+        previous = control("snapshot").count(marker)
+        control("resume" if active else "pause")
+        for _ in range(40):
+            text = control("snapshot")
+            if text.count(marker) == previous + 1:
+                return
+            time.sleep(.02)
+        raise RuntimeError(f"missing {marker}")
 
     def state(mask, count=3, *, busy=False, drag=False, pending=False):
+        nonlocal inspected
         deadline = time.monotonic() + 3
         latest = ""
         while time.monotonic() < deadline:
             control("inspect")
             time.sleep(.04)
             text = control("snapshot")
-            if "management failed" in text:
+            if text.count("management failed") != failures:
                 raise RuntimeError("unexpected worker failure")
             states = [s for s in text.splitlines() if s.startswith("state ")]
-            if not states:
+            if len(states) <= inspected:
                 continue
+            inspected = len(states)
             latest = states[-1]
             _, ports, clients, placed, focus, waiting, grabbed, flipping = latest.split()
             if (int(ports) == mask and int(clients) == count and
@@ -144,10 +162,19 @@ def exercise(address, mode, control, qmp, logs):
     enters = [line.split() for line in snapshot.splitlines() if line.startswith("enter parent ")]
     if not enters or abs(float(enters[-1][2]) - 61) > 1 or abs(float(enters[-1][3]) - 115) > 1:
         raise RuntimeError("incorrect pointer mapping on rotated head")
+    if resume:
+        activate(False)
+        paused = state(2)
+        if paused.split("state ")[-1].split()[3] != "0":
+            raise RuntimeError("drag retained keyboard focus")
     connector(address, 1, False)
-    state(0)
+    if not resume:
+        state(0)
     qmp("input-send-event", events=[dict(type="btn", data=dict(button="right", down=False))])
     key("meta_l", False)
+    if resume:
+        activate(True)
+        state(0)
     control("extra")
     state(0, 4)
     connector(address, 0, True)
@@ -159,7 +186,11 @@ def exercise(address, mode, control, qmp, logs):
         control("hold-worker")
         shortcut("o")
         state(3, 4, busy=True, pending=None)
+    if resume:
+        activate(False)
     connector(address, 1, False)
+    if resume:
+        activate(True)
     if mode == "ipc":
         state(1, 4, busy=True, pending=None)
         control("release-worker")
@@ -168,3 +199,93 @@ def exercise(address, mode, control, qmp, logs):
     if states[-1] != "state 1 4 2 4 false false false":
         raise RuntimeError("unexpected workspace placement or focus after reconnect")
     capture("final", 0)
+    if not resume:
+        return
+
+    def clients():
+        return [part.splitlines()[1:] for part in control("snapshot").split("APP ")[1:]]
+
+    def verify_input():
+        before = clients()
+        if len(before) != 4 or not seat.focused(before[3], fresh=True):
+            raise RuntimeError("missing fresh client 4 focus")
+        key("a", True)
+        key("a", False)
+        for _ in range(40):
+            time.sleep(.02)
+            after = clients()
+            if after[3].count("key Released") > before[3].count("key Released"):
+                seat.check_tap(before, after, 3)
+                return
+        raise RuntimeError("no key after resume")
+
+    if mode == "ipc":
+        activate(False)
+        control("fail-worker")
+        for _ in range(40):
+            if "management failed" in control("snapshot"):
+                break
+            time.sleep(.03)
+        failures += 1
+        state(1, 4)
+        activate(True)
+        state(1, 4)
+        verify_input()
+
+    baseline = resources(control)
+    if len(baseline) != (2 if mode == "ipc" else 1):
+        raise RuntimeError("unexpected process count")
+    for cycle in range(3):
+        if cycle == 0:
+            control("hold-flips")
+            state(1, 4, pending=True)
+        activate(False)
+        quiet = clients()
+        key("a", True)
+        key("a", False)
+        if cycle == 0:
+            # Longer than the active flip timeout. No guest power change.
+            control("repaint")
+            time.sleep(3.2)
+            capture("paused", 0)
+            if "frame" in clients()[3]:
+                raise RuntimeError("frame delivered while paused")
+        qmp("stop")
+        if qmp("query-status")["status"] != "paused":
+            raise RuntimeError("VM still running")
+        qmp("cont")
+        if qmp("query-status")["status"] != "running":
+            raise RuntimeError("VM did not continue")
+        if seat.events(clients()) != seat.events(quiet):
+            raise RuntimeError("inactive input reached a client")
+        activate(True)
+        if cycle == 0:
+            state(1, 4, pending=True)
+            control("release-flips")
+        state(1, 4)
+        verify_input()
+        capture(f"resume-{cycle}", 0)
+        if clients()[3].count("frame") != 1:
+            raise RuntimeError("missing or repeated frame after resume")
+        if cycle == 0 and "drained 0" not in control("snapshot"):
+            raise RuntimeError("missing late pre-pause flip")
+    state(1, 4)
+    time.sleep(.2)
+    first = resources(control)
+    time.sleep(.6)
+    last = resources(control)
+    check_idle(baseline, first, last)
+
+
+def resources(control):
+    rows = [line.split()[1:] for line in control("resources").splitlines()
+            if line.startswith("SAMPLE ")]
+    return {int(pid): (int(fds), int(ticks), int(rss)) for pid, fds, ticks, rss in rows}
+
+
+def check_idle(baseline, first, last):
+    if not baseline or baseline.keys() != first.keys() or first.keys() != last.keys():
+        raise RuntimeError("unexpected process replacement")
+    for pid, (fds, ticks, _) in last.items():
+        if fds != baseline[pid][0] or (fds, ticks) != first[pid][:2]:
+            raise RuntimeError(f"descriptor drift or busy process {pid}: {baseline}, {first}, {last}")

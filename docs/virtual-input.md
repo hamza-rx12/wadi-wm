@@ -76,7 +76,8 @@ pausing clears focus, deferred input, keys and grabs. The host drops
 the input source and its descriptors. An explicit resume rediscovers
 both devices and creates a fresh context. Duplicate presses and releases
 without a matching press are ignored. The guest retains its dedicated
-DRM device through an input pause. A real session provider must also
+DRM device through an input pause. [H04](virtual-resume.md) also stops
+submissions and rescans outputs before reactivation. A real session provider must
 handle device revocation, VT changes and reacquisition.
 
 The [shared scene](../src/nested/render.rs) preserves placement,

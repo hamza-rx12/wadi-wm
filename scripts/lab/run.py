@@ -99,7 +99,7 @@ def check_pixels(stream, path, rgb):
     raise RuntimeError(f"unexpected pixels in {path}")
 
 
-def input_probe(serial, stream, log, logs, address=None, mode=None):
+def input_probe(serial, stream, log, logs, address=None, mode=None, resume=False):
     boot = expect(serial, log, b"LAB INPUT READY")
 
     def control(action):
@@ -110,7 +110,7 @@ def input_probe(serial, stream, log, logs, address=None, mode=None):
         return command(stream, name, **args)
 
     if address:
-        heads.exercise(address, mode, control, qmp, logs)
+        heads.exercise(address, mode, control, qmp, logs, resume)
     else:
         seat.exercise(control, qmp, logs)
     serial.sendall(b"quit\n")
@@ -145,7 +145,7 @@ def direct_probe(serial, stream, log, logs):
     return result
 
 
-def probe(process, tmp, logs, kernel, artifact, version, profile, address):
+def probe(process, tmp, logs, kernel, artifact, version, profile, address, resume):
     with (logs / "serial.log").open("wb", buffering=0) as log, \
             connect(tmp / "serial", process) as serial, connect(tmp / "qmp", process) as qmp, \
             qmp.makefile("rwb") as stream:
@@ -159,7 +159,7 @@ def probe(process, tmp, logs, kernel, artifact, version, profile, address):
         if profile == "direct":
             boot = direct_probe(serial, stream, log, logs)
         elif profile == "input" or address:
-            boot = input_probe(serial, stream, log, logs, address, profile)
+            boot = input_probe(serial, stream, log, logs, address, profile, resume)
         boot.extend(expect(serial, log, b"LAB READY"))
         for token in (f"LAB KERNEL {kernel}", f"LAB ARTIFACT {artifact}",
                       "LAB RENDERER llvmpipe", "\tconnected\tVirtual-1", "wadi: OK", "pattern: OK"):
@@ -184,7 +184,7 @@ def probe(process, tmp, logs, kernel, artifact, version, profile, address):
             raise RuntimeError("unexpected QEMU exit")
 
 
-def boot(base, manifest, logs, profile=None):
+def boot(base, manifest, logs, profile=None, resume=False):
     start = time.monotonic()
     logs.mkdir()
     with tempfile.TemporaryDirectory(prefix="wadi-vm-", dir="/tmp") as work:
@@ -217,7 +217,7 @@ def boot(base, manifest, logs, profile=None):
                     args, cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=log) as process:
                 try:
-                    probe(process, tmp, logs, manifest["kernel"], artifact, version, profile, address)
+                    probe(process, tmp, logs, manifest["kernel"], artifact, version, profile, address, resume)
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -235,8 +235,8 @@ def run(base, logs, profile=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile == "outputs" else profile
-        boot(base, manifest, logs / str(index), mode)
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume") else profile
+        boot(base, manifest, logs / str(index), mode, profile == "resume")
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
     print("PASS pristine base after two cold boots")
@@ -248,7 +248,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs"):
+    for name in ("direct", "input", "outputs", "resume"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     args = parser.parse_args()
     run(args.base.resolve(), args.logs.resolve(), args.profile)

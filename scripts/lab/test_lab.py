@@ -93,6 +93,30 @@ class Lab(unittest.TestCase):
         self.assertFalse(heads.pixels_match("full", header + blue[:-3]))
         self.assertFalse(heads.pixels_match("full", header + bytes.fromhex("70cac0") + blue[3:]))
 
+    def test_resume_requires_new_pixels_and_keeps_focus_border(self):
+        ppm = bytearray(b"P6\n800 600\n255\n")
+        row = ["0c0f14"] * 800
+        for x, border in ((40, "404650"), (435, "70cac0")):
+            row[x:x+324] = [border] * 2 + ["2266aa"] * 320 + [border] * 2
+        ppm.extend(bytes.fromhex("".join(row)) * 600)
+        self.assertTrue(heads.pixels_match("paused", ppm))
+        self.assertFalse(heads.pixels_match("resume-0", ppm))
+        start = len(ppm) - (300 * 800 - 437) * 3
+        ppm[start:start+960] = bytes.fromhex("8844dd") * 320
+        self.assertTrue(heads.pixels_match("resume-0", ppm))
+        self.assertFalse(heads.pixels_match("paused", ppm))
+        ppm[start-6:start] = bytes.fromhex("404650") * 2
+        self.assertFalse(heads.pixels_match("resume-0", ppm))
+
+    def test_idle_requires_same_workers_descriptors_and_ticks(self):
+        baseline = {1: (40, 10, 200), 2: (4, 1, 80)}
+        settled = {1: (40, 12, 201), 2: (4, 1, 80)}
+        heads.check_idle(baseline, settled, settled)
+        for last in ({}, {1: settled[1]}, {**settled, 1: (41, 12, 201)},
+                     {**settled, 2: (4, 2, 80)}):
+            with self.assertRaises(RuntimeError):
+                heads.check_idle(baseline, settled, last)
+
     def test_qmp_events_do_not_count_as_confirmation(self):
         with patch.object(run.socket, "socket") as stream:
             stream.readline.side_effect = (b'{"event":"STOP"}', b'{"error":"failed"}')

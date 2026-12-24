@@ -122,6 +122,7 @@ fn connect(sources: &LoopHandle<'_, Host>) -> Result<RegistrationToken> {
 }
 
 pub(super) enum Probe {
+    Resume,
     Hold,
     Release,
     Inspect,
@@ -145,7 +146,7 @@ impl Lab {
                     }
                     _ => match byte[0] {
                         b'p' => host.activate(false),
-                        b'r' => host.activate(true),
+                        b'r' => host.display_probe = Some(Probe::Resume),
                         b'q' => host.stop = true,
                         b'd' => host.display_probe = Some(Probe::Hold),
                         b'c' => host.display_probe = Some(Probe::Release),
@@ -158,9 +159,12 @@ impl Lab {
         )?;
         Ok(Self { heads, input: None })
     }
-    pub fn start(&mut self, host: &mut Host, sources: &LoopHandle<'_, Host>) -> Result<()> {
+    pub fn resume(&mut self, host: &mut Host, sources: &LoopHandle<'_, Host>) -> Result<()> {
+        self.heads.resume(host)?;
+        self.input = Some(connect(sources)?);
         host.activate(true);
-        self.update(host, sources, Instant::now())
+        println!("seat active");
+        Ok(())
     }
     pub fn update(
         &mut self,
@@ -175,21 +179,41 @@ impl Lab {
             && let Some(token) = self.input.take()
         {
             sources.remove(token);
+            self.heads.pause(host);
             println!("seat inactive");
         }
-        if host.active && self.input.is_none() {
-            self.input = Some(connect(sources)?);
-            println!("seat active");
+        self.heads.update(host, start)?;
+        match host.display_probe.take() {
+            Some(Probe::Hold) => {
+                sources.disable(&self.heads.flips)?;
+                host.dirty = true;
+                println!("flip dispatch held");
+            }
+            Some(Probe::Release) => {
+                sources.enable(&self.heads.flips)?;
+                println!("flip dispatch resumed");
+            }
+            Some(Probe::Resume) if !host.stop && self.input.is_none() => {
+                self.resume(host, sources)?
+            }
+            Some(Probe::Inspect) => self.heads.inspect(host)?,
+            None | Some(Probe::Resume) => {}
         }
-        self.heads.update(host, sources, start)
+        Ok(())
     }
     pub fn draining(&self) -> bool {
         self.heads.draining()
     }
-    pub fn timeout(&self, dirty: bool) -> Result<Option<Duration>> {
-        self.heads.timeout(dirty)
+    pub fn timeout(&self, dirty: bool, stopping: bool) -> Result<Option<Duration>> {
+        if self.input.is_none() && !stopping {
+            return Ok(None);
+        }
+        self.heads.timeout(dirty, stopping)
     }
     pub fn draw(&mut self, host: &mut Host) -> Result<()> {
+        if !host.active {
+            return Ok(());
+        }
         self.heads.draw(host)
     }
 }

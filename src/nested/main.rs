@@ -266,7 +266,7 @@ fn main() -> Result<()> {
     match &mut backend {
         Backend::Window(window) => state.resize(window.window_size()),
         #[cfg(feature = "direct-input")]
-        Backend::Lab(lab) => lab.start(&mut state, &sources)?,
+        Backend::Lab(lab) => lab.resume(&mut state, &sources)?,
     }
     let runtime = tempfile::Builder::new()
         .prefix("wadi-")
@@ -344,7 +344,7 @@ fn main() -> Result<()> {
             }
             Backend::Window(_) => None,
             #[cfg(feature = "direct-input")]
-            Backend::Lab(lab) => lab.timeout(state.dirty)?,
+            Backend::Lab(lab) => lab.timeout(state.dirty, state.stop)?,
         };
         if let Some(wait) = wait {
             timeout = Some(timeout.map_or(wait, |other| other.min(wait)));

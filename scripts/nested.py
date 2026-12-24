@@ -1063,6 +1063,12 @@ def locking(root, outer):
             chord(host, 125, 42, 19)
             request("show")
             until(lambda: screenshot(outer) == cover)
+            packet(host, 1, 0)
+            chord(host, 46)
+            status(root, host)  # Process the inactive input before pumping the locker.
+            assert "key 46" not in request("pump")
+            assert screenshot(outer) == cover
+            packet(host, 1, 1)
             before = query(root, host, 6, "metrics")
             children = workers(host)
             for keys in [(125, 42, 19), (125, 42, 1), (125, 29, 42, 1), (125, 16), (46,)]:
@@ -1104,7 +1110,7 @@ def locking(root, outer):
             chord(host, 46)
             time.sleep(0.2)
             assert screenshot(outer) == black and "key 46" not in trace.read_text()
-        print("PASS blank before locker, lock-only input, recovery isolation, unlock and fail-closed exit")
+        print("PASS blank before locker, lock across reactivation, lock-only input, recovery isolation, unlock and fail-closed exit")
 
 
 def covers(root, outer):

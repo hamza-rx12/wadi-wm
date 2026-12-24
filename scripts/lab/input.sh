@@ -43,6 +43,13 @@ while read -r action; do
         inspect) printf s >&5 ;;
         fullscreen) echo fullscreen >&8 ;;
         normal) echo restore >&8 ;;
+        repaint) echo repaint-frame >&9 ;;
+        resources)
+            for pid in "$host" $(<"/proc/$host/task/$host/children"); do
+                fds=(/proc/"$pid"/fd/*)
+                read -ra stat <"/proc/$pid/stat"
+                echo "SAMPLE $pid ${#fds[@]} $((stat[13]+stat[14])) ${stat[23]}"
+            done ;;
         snapshot)
             echo "HOST"
             echo "$(< /run/host)"
