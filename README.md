@@ -53,6 +53,9 @@ See the [River review](docs/roadmap.md#river-milestone-review) and
 
 ## Try it
 
+[Running Wadi](docs/running.md) covers River in a window or from a TTY,
+both nested Smithay modes, policy selection and the direct VM tests.
+
 With River, Python 3, Foot, wtype and grim, run
 `python3 -B scripts/headless.py`. It creates its own temporary desktop,
 launches clients and verifies key actions against the pixels River outputs.

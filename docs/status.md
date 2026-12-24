@@ -3,6 +3,9 @@
 **H04 guest pause and resume verified. Physical sleep remains untested.**
 River remains the default build and reference compositor. The optional
 direct host is restricted to the [disposable Arch guest](virtual-lab.md).
+The [running guide](running.md) covers interactive sessions and guest
+tests. The River startup command was checked headlessly. A physical
+TTY launch remains unverified.
 
 **Next** — Review [H04](virtual-resume.md) before the H05 guest rehearsal.
 Physical work still needs
