@@ -8,7 +8,7 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — Confirm the C01 jobs on GitHub, then C02 in the
+**Next** — C02, a normal mouse with a visible cursor, in the
 [roadmap](roadmap.md#own-compositor). Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
@@ -36,7 +36,9 @@ explained this. Keep those draws and recheck if output batching changes.
   Fedora 45 containers, twice per mode. The new jobs' commands caught a
   planted compile error, a failing test and a reversed window drag. The
   default lint missed the compile error, and every unit test passed with
-  the reversed drag. **Not yet run on GitHub.**
+  the reversed drag. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51712656680)
+  at `87f4914` in under four minutes.
 - **H05** — [Daily-driver assessment](daily-driver-trials.md) defers standalone
   use. Six guest boots, matched private workloads and application trials
   passed except one Foot stress run, which hit the known intermittent
