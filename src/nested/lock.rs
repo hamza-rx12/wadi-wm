@@ -275,6 +275,7 @@ impl SessionLockHandler for Host {
         let active = self.active;
         self.activate(false);
         self.screen = None;
+        self.unlocked();
         self.clipboard.lock(false);
         self.frames.full = true;
         self.activate(active);

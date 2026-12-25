@@ -22,6 +22,9 @@ pub(super) struct Helper {
     failures: Vec<Instant>,
     /// Sleep waits for an answer.
     sleeping: bool,
+    /// An unlock before the computer wakes up is followed by another lock, but
+    /// only once. A lost message must never lock someone out for good.
+    relock: bool,
     stay_awake: bool,
 }
 
@@ -41,6 +44,7 @@ impl Helper {
             wanted: false,
             failures: Vec::new(),
             sleeping: false,
+            relock: false,
             stay_awake: false,
         }
     }
@@ -94,6 +98,7 @@ impl Helper {
     /// What it said ends with it. Its hold on sleep is already gone.
     fn forget(&mut self) {
         self.sleeping = false;
+        self.relock = false;
         self.stay_awake = false;
     }
 }
@@ -161,10 +166,12 @@ impl Host {
                 self.helper.sleeping = true;
                 if self.away.before_sleep() {
                     self.lock_screen();
+                    self.helper.relock = self.screen.is_some() || self.locker_running();
                 }
             }
             b'W' => {
                 self.helper.sleeping = false;
+                self.helper.relock = false;
                 // Whoever woke the computer is here.
                 self.idle.touched = true;
                 self.power.wake(&self.outputs.heads);
@@ -177,13 +184,24 @@ impl Host {
 
     /// Runs after drawing, because that can be what confirms the lock.
     pub(super) fn answer_sleep(&mut self) {
+        if self.helper.relock && self.screen.is_none() && !self.locker_running() {
+            // Unlocked too early, or the program died before it could lock.
+            self.helper.relock = false;
+            self.lock_screen();
+        }
         if !self.helper.sleeping {
             return;
         }
         let ready = match &self.screen {
             // Nothing of Wadi is visible without a display or from another
             // console, and what comes next is black.
-            Some(screen) => !screen.unconfirmed() || !self.active || self.outputs.heads.is_empty(),
+            Some(screen) => {
+                !screen.unconfirmed()
+                    || !self.active
+                    || self.outputs.heads.is_empty()
+                    // Nobody is left to confirm it to. The screen stays black.
+                    || !(screen.owned() || self.locker_running())
+            }
             None => !self.locker_running(),
         };
         if !ready {

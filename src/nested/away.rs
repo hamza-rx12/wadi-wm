@@ -185,6 +185,12 @@ impl Host {
             .is_some_and(|id| self.children.running(id))
     }
 
+    /// Its work is done, even if a wrapper around it runs on. The next lock
+    /// must not wait for that.
+    pub(super) fn unlocked(&mut self) {
+        self.away.program = None;
+    }
+
     /// Never hides the screen by itself. Without a program that can ask for
     /// the password, nothing could unlock it again.
     pub(super) fn lock_screen(&mut self) {
