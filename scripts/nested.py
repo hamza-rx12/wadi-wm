@@ -3076,6 +3076,7 @@ def main():
                 return
             if args.idle:
                 idle(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                return
             if args.gestures:
                 gestures(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
