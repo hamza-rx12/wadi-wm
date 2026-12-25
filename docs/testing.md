@@ -241,7 +241,7 @@ presentation or protocol request counts.
 
 After the Rust checks, the [workflow](../.github/workflows/ci.yml) runs
 `scripts/headless.py --outputs --keyboard --pointer --shell --xdg` with the same
-release binaries. The [container](../.github/river.Containerfile) supplies
+release binaries. The [container](../.github/headless.Containerfile) supplies
 River, Foot, a font, XKB data and test tools from Fedora 45. This adds a
 package download to CI. The Fedora base is pinned by digest. Fedora and
 updates packages can change, so check the versions in the build log when
@@ -258,6 +258,37 @@ the scripts, examples and release directory. Its display sockets and
 configurations live under a temporary `/tmp`. No host display is mounted.
 The deliberate timeout, GTK, Xwayland, browser and stress tests below
 remain separate local checks.
+
+## Compositor in CI
+
+The default build has no Smithay code, so two more jobs cover it.
+**compositor** lints every feature combination people build and runs the
+unit tests with `direct-input,nested-fixture`. **nested** runs
+[nested-suite.sh](../scripts/nested-suite.sh) against Wadi's own compositor,
+once with the engine embedded and once over IPC. A headless Sway is the
+private parent and Mesa renders in software. The container has no network,
+no capabilities and no host display.
+
+CI does not run the VM tests, real hardware, a GPU or the ordinary nested
+build that withholds locking. Software timings say nothing about speed.
+
+To repeat a nested job with Docker or rootless Podman, run this from the
+repository root. Each mode takes about 80 seconds.
+
+```sh
+cargo build --release --locked --features nested-fixture --bin wadi-nested
+cargo build --release --locked --examples
+podman build --target nested --tag wadi-nested:check - < .github/headless.Containerfile
+podman run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+    --read-only --tmpfs /tmp:rw,nosuid,nodev \
+    -v "$PWD/scripts:/wadi/scripts:ro" -v "$PWD/examples:/wadi/examples:ro" \
+    -v "$PWD/target/release:/wadi/target/release:ro" \
+    wadi-nested:check sh scripts/nested-suite.sh ipc
+```
+
+On Ubuntu 26.04 the direct features need `libpixman-1-dev`, `libudev-dev` and
+`libinput-dev` besides `libxkbcommon-dev`. One unit test also needs
+`libwayland-client0` at run time.
 
 ## Decision presentation
 

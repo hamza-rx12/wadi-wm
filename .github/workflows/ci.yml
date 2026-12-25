@@ -31,7 +31,14 @@ jobs:
       - run: python3 -m compileall -q scripts
       - name: Build headless River image
         timeout-minutes: 8
-        run: docker build --progress=plain --tag wadi-headless:check - < .github/river.Containerfile
+        # Fedora mirrors sometimes serve metadata that does not match.
+        run: |
+          for attempt in 1 2 3; do
+            docker build --progress=plain --target river --tag wadi-river:check - \
+              < .github/headless.Containerfile && exit 0
+            sleep 15
+          done
+          exit 1
       - name: Exercise Wadi on headless River
         timeout-minutes: 8
         run: |
@@ -40,4 +47,62 @@ jobs:
             -v "$PWD/scripts:/wadi/scripts:ro" \
             -v "$PWD/examples:/wadi/examples:ro" \
             -v "$PWD/target/release:/wadi/target/release:ro" \
-            wadi-headless:check
+            wadi-river:check
+
+  # The default build has no Smithay code, so check it separately.
+  compositor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup default stable
+      # libwayland-client is loaded at run time by one unit test.
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+          libpixman-1-dev libudev-dev libinput-dev libwayland-client0
+      # Lint each combination people build. A missing cfg can hide in one.
+      - run: cargo clippy --workspace --all-targets --locked --features nested -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked --features nested-fixture -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked --features direct -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked --features direct-input -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked --features direct-input,nested-fixture -- -D warnings
+      - run: cargo test --workspace --locked --features direct-input,nested-fixture
+
+  nested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ipc, embedded]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+      - run: cargo build --release --locked --features nested-fixture --bin wadi-nested
+      - run: cargo build --release --locked --examples
+      - name: Build nested test image
+        timeout-minutes: 8
+        # Fedora mirrors sometimes serve metadata that does not match.
+        run: |
+          for attempt in 1 2 3; do
+            docker build --progress=plain --target nested --tag wadi-nested:check - \
+              < .github/headless.Containerfile && exit 0
+            sleep 15
+          done
+          exit 1
+      - name: Exercise Wadi's own compositor
+        timeout-minutes: 8
+        run: |
+          docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev \
+            -v "$PWD/scripts:/wadi/scripts:ro" \
+            -v "$PWD/examples:/wadi/examples:ro" \
+            -v "$PWD/target/release:/wadi/target/release:ro" \
+            wadi-nested:check sh scripts/nested-suite.sh ${{ matrix.mode }}

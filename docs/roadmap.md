@@ -9,12 +9,12 @@ for daily use, with [window managers as plugins](decisions/0007-wm-factory.md).
 ## Own compositor
 
 Every row is tested and compared in [both engine modes](decisions/0008-wm-execution-modes.md),
-embedded and IPC. Work one row at a time. The order can change with evidence. Nothing here
-has started unless [status](status.md) says so.
+embedded and IPC. Work one row at a time. The order can change with evidence. See [status](status.md)
+for what has started.
 
 | Milestone | Done when |
 |---|---|
-| C01 · CI for Smithay code | CI builds, lints and tests the nested and direct features on every push |
+| C01 · CI for Smithay code | CI builds, lints and tests the nested and direct features on every push. Verified in local containers, hosted run pending. |
 | C02 · Mouse and cursor | A relative mouse moves a visible cursor on every output. Client cursors show, and a paused seat leaves nothing stuck. |
 | C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. |
 | E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. |

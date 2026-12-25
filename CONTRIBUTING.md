@@ -34,8 +34,9 @@ cargo build --release --examples --locked
 python3 -m compileall -q scripts
 ```
 
-The default build contains no Smithay code and CI does not cover it yet.
-For compositor changes also run the following.
+The default build contains no Smithay code. CI covers it in
+[separate jobs](docs/testing.md#compositor-in-ci). For compositor changes
+also run the following.
 
 ```sh
 cargo clippy --workspace --all-targets --locked --features direct-input,nested-fixture -- -D warnings

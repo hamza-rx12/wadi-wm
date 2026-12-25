@@ -8,30 +8,35 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — C01 in the [roadmap](roadmap.md#own-compositor), so CI covers the
-Smithay code. No C, E, G or V milestone has started. Physical work still needs
+**Next** — Confirm the C01 jobs on GitHub, then C02 in the
+[roadmap](roadmap.md#own-compositor). Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. CI skips all compositor code | The nested and direct features are off by default, so CI never compiles them. A local run on 25 December 2026 at `0c21777` passed 149 tests with 2 ignored. | C01. |
-| 2. A normal mouse does not work in the own host | [Pointer input](../src/nested/pointer.rs) and the [guest input path](../src/direct/lab.rs) handle absolute motion only. No cursor is drawn. | C02. |
-| 3. `spawn` and keyboard settings are missing in the own host | The nested adapter drops `spawn` bindings. The keymap and repeat rate are fixed in [main.rs](../src/nested/main.rs). | C03. |
-| 4. Direct output draws on the CPU | Pixman repaints the full head into dumb buffers. Clients can share only CPU memory (SHM). This blocks effects and costs power. | C04. |
-| 5. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
-| 6. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
-| 7. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
-| 8. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
-| 9. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
-| 10. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
+| 1. A normal mouse does not work in the own host | [Pointer input](../src/nested/pointer.rs) and the [guest input path](../src/direct/lab.rs) handle absolute motion only. No cursor is drawn. | C02. |
+| 2. `spawn` and keyboard settings are missing in the own host | The nested adapter drops `spawn` bindings. The keymap and repeat rate are fixed in [main.rs](../src/nested/main.rs). | C03. |
+| 3. Direct output draws on the CPU | Pixman repaints the full head into dumb buffers. Clients can share only CPU memory (SHM). This blocks effects and costs power. | C04. |
+| 4. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
+| 5. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
+| 6. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
+| 7. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
+| 8. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+| 9. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C01** — [CI jobs](testing.md#compositor-in-ci) lint, test and run Wadi's own
+  compositor in both engine modes. Reproduced in Ubuntu 26.04 and sandboxed
+  Fedora 45 containers, twice per mode. The new jobs' commands caught a
+  planted compile error, a failing test and a reversed window drag. The
+  default lint missed the compile error, and every unit test passed with
+  the reversed drag. **Not yet run on GitHub.**
 - **H05** — [Daily-driver assessment](daily-driver-trials.md) defers standalone
   use. Six guest boots, matched private workloads and application trials
   passed except one Foot stress run, which hit the known intermittent

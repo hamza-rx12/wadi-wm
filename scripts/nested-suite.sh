@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run every private nested.py profile in one engine mode, even after a failure.
+# Needs a release wadi-nested built with nested-fixture, and the examples.
+mode=${1:?usage: nested-suite.sh ipc|embedded}
+failed=
+for profile in input pacing damage xdg clipboard panels covers locking outputs; do
+    echo "== $mode $profile"
+    timeout -k 5 90 python3 -B scripts/nested.py --mode "$mode" "--$profile" ||
+        failed="$failed $profile"
+done
+[ -z "$failed" ] || { echo "FAILED in $mode:$failed"; exit 1; }
+echo "all $mode profiles passed"
