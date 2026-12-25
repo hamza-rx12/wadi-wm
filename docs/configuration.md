@@ -62,12 +62,14 @@ wadi.bind("Super+F2", wadi.switch_setup("gaming"))
   the main file win over it, and `local/init.lua` runs last and wins over both.
   Only the main file can choose a setup, and only once. A name has letters,
   digits, `-` and `_`.
+- Two calls do not follow that order. `wadi.use` and `wadi.on` for one event
+  each work once in the whole configuration, and a second one is an error.
 - `wadi.switch_setup("NAME")` returns an action for `wadi.bind`. Create it while
   the configuration loads. A setup that does not exist is an error then. Put
   these shortcuts in the main file, so that every setup has them.
 - A switch keeps every window. It lasts until logout, also through a reload or a
   crash of the window manager. It ends earlier if the main file names another
-  setup and you reload, or if repeated crashes lead to the built-in defaults.
+  setup or the switched one is gone when you reload, or if repeated crashes lead to the built-in defaults.
 - A mistake in any part rejects the whole load and keeps what runs. A part that
   failed halfway counts even if the main file caught the error with `pcall`.
 - `require` and `wadi.lua` in a setup or in `local/` look in its own folder
@@ -75,7 +77,7 @@ wadi.bind("Super+F2", wadi.switch_setup("gaming"))
   Load modules at the top of a file. In a shortcut's function, `require` only
   looks next to the main file.
 - `wadi.autostart` programs start at login only. A switch starts none.
-- `wadi --check-config` also loads every setup that `switch_setup` names.
+- `wadi --check-config` also loads every setup that a switch can lead to.
 
 ## During load
 

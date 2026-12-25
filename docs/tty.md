@@ -7,8 +7,9 @@ QEMU guest so far, never on a physical display.
 ## Before you start
 
 - Save your work. A hanging graphics driver can need a restart.
-- Leave the lid open and do not suspend during the trial. The trial
-  configuration turns off locking, displays off and lid handling.
+- Leave the lid open and do not suspend during the trial. `examples/tty.lua`
+  turns off locking, displays off and lid handling. Your own configuration only
+  does so if you wrote it there, and a lock then needs your password.
 - Stay at the computer. The trial does not lock the screen, and the console
   stays logged in after it ends.
 - Disconnect external monitors. If one refuses its picture, the whole trial ends.
