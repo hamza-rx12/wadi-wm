@@ -19,7 +19,7 @@ owner ran one short [physical trial](tty.md#evidence).
 | 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
 | 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. [H06](tty.md) adds logind and real display selection, also only in the guest. Short [trials](tty.md) on the owner's laptop drew on the GPU and felt smooth. | Longer runs, then latency, power, suspend and an external display. |
 | 3. A lock ends with Wadi | [C06](locking.md) locks every display in the guest. If Wadi itself dies, the console that started it is open. Extra planes on real displays are unchecked. Locking before sleep was never tried with a real suspend. | Define a launch that logs out on exit, then check planes on hardware. |
-| 4. Everyday protocols are missing | No primary selection, activation, pointer constraints or Xwayland. Apps such as foot draw their own title bars, since xdg-decoration is missing. | C08. |
+| 4. Everyday protocols are missing | No primary selection, activation, pointer constraints or Xwayland. | C08. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
 
@@ -28,6 +28,10 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C08g** — Apps leave out their [title bars](nested.md#fullscreen-and-title-bars)
+  unless they or `title_bars = true` want them. Private sessions checked it in
+  both engine modes with a test client and foot. GTK apps and browsers were not
+  tried. Hosted CI has not run.
 - **H06** — `wadi-nested --tty` runs in a [real console](tty.md)
   with a time limit. The guest checked it with seatd and in a login session of
   the real logind, in both engine modes and with both renderers. An independent

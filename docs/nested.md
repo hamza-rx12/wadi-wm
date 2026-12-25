@@ -112,6 +112,18 @@ rules:
 - A request before the first frame is honored in the first configure. The
   output that an app prefers is ignored, because the WM owns placement.
 
+Apps show no title bar by default. Wadi offers xdg-decoration and the older KDE
+protocol that GTK reads, and answers that the compositor decorates. It draws
+only its border, never a title bar. Some keep their own anyway:
+
+- An app that asks for its own, such as a browser with tabs in it.
+- An app that supports neither protocol or builds its buttons into its header,
+  such as most GNOME apps.
+
+`title_bars = true` asks every app to draw one. A reload changes open windows,
+except those of GTK apps, which read the setting once at their start.
+`scripts/nested.py --titles` checks this in both engine modes, also with foot.
+
 An app can also start a move or resize, for example when its title bar is
 dragged. The host accepts this only while the app holds a single press on
 that window, and never for a fullscreen window. From there it is the same as

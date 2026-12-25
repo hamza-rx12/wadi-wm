@@ -32,7 +32,8 @@ for what has started.
 | C08j · Sleep helper | A small process of our own locks before sleep and passes on stay-awake requests from D-Bus. **Done** in the guest, see [sleep](locking.md#sleep-and-d-bus). |
 | C08k · Laptop lid | Closing the lid does the right thing, also with a dock or external display. **Done** in the guest with a virtual switch, see [the lid](locking.md#the-lid-and-sleep). |
 | H06 · First real console | The owner runs a short trial on their own display and returns to their desktop. Passes in the guest, also with logind. **Done** on the owner's laptop in short runs with the GPU, see [the console trial](tty.md). |
-| C08 · Everyday desktop | X11 apps through xwayland-satellite and title bar negotiation, each on its own branch. |
+| C08g · Title bars | Apps show none by default, with a setting for them. **Done** in private sessions, see [nested host](nested.md#fullscreen-and-title-bars). |
+| C08 · Everyday desktop | X11 apps through xwayland-satellite. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
 | E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
