@@ -1,21 +1,11 @@
 //! One guarded guest DRM master, one surface and buffer pair per active CRTC.
 use super::Result;
+#[path = "painter.rs"]
+mod painter;
+use painter::Buffer;
+pub(super) use painter::{Choice, Paint, Painter};
 use smithay::{
-    backend::{
-        allocator::{
-            Allocator, Fourcc, Modifier,
-            dmabuf::{AsDmabuf, Dmabuf},
-            dumb::{DumbAllocator, DumbBuffer},
-        },
-        drm::{
-            DrmDevice, DrmDeviceFd, DrmSurface, PlaneConfig, PlaneState,
-            dumb::{DumbFramebuffer, framebuffer_from_dumb_buffer},
-        },
-        renderer::{
-            Bind,
-            pixman::{PixmanRenderer, PixmanTarget},
-        },
-    },
+    backend::drm::{DrmDevice, DrmDeviceFd, DrmSurface, PlaneConfig, PlaneState},
     reexports::drm::{
         Device,
         control::{Device as Control, Event, Mode, connector, crtc},
@@ -27,37 +17,18 @@ use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
 };
 
-struct Buffer {
-    fb: DumbFramebuffer,
-    target: Dmabuf,
-    _storage: DumbBuffer,
-}
-
-impl Buffer {
-    fn new(fd: &DrmDeviceFd, (w, h): (u16, u16)) -> Result<Self> {
-        let storage = DumbAllocator::new(fd.clone()).create_buffer(
-            w.into(),
-            h.into(),
-            Fourcc::Xrgb8888,
-            &[Modifier::Linear],
-        )?;
-        Ok(Self {
-            fb: framebuffer_from_dumb_buffer(fd, &storage, false)?,
-            target: storage.export()?,
-            _storage: storage,
-        })
-    }
-}
-
 pub(super) struct Scanout {
     surface: DrmSurface,
-    renderer: PixmanRenderer,
     buffers: [Buffer; 2],
     next: usize,
     pub mode: smithay::output::Mode,
 }
 
-pub(super) struct Card(DrmDevice);
+// Every head shares one renderer, and with it the client textures.
+pub(super) struct Card {
+    pub painter: Painter,
+    device: DrmDevice,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Route {
@@ -69,12 +40,12 @@ pub(super) struct Route {
 
 impl AsFd for Card {
     fn as_fd(&self) -> BorrowedFd<'_> {
-        self.0.as_fd()
+        self.device.as_fd()
     }
 }
 
 impl Card {
-    pub fn acquire() -> Result<Self> {
+    pub fn acquire(choice: Choice) -> Result<Self> {
         // Fail before opening a device outside the dedicated H00 guest.
         if !fs::read_to_string("/proc/cmdline")?
             .split_whitespace()
@@ -97,13 +68,14 @@ impl Card {
         if !device.is_atomic() {
             return Err("atomic KMS required".into());
         }
-        Ok(Self(device))
+        let painter = Painter::new(device.device_fd(), choice)?;
+        Ok(Self { painter, device })
     }
 
     // virtio_gpu assigns a dedicated encoder and controller to each connector.
     // A newly plugged connector need not have a current encoder yet.
     pub fn routes(&self, limit: usize) -> Result<[Option<Route>; 2]> {
-        let fd = self.0.device_fd();
+        let fd = self.device.device_fd();
         let resources = fd.resource_handles()?;
         let mut routes = [None; 2];
         if !(1..=limit).contains(&resources.connectors().len()) {
@@ -159,14 +131,18 @@ impl Card {
             mode,
             ..
         } = route;
-        let surface = self.0.create_surface(crtc, mode, &[connector])?;
-        let fd = self.0.device_fd();
-        let buffers = [Buffer::new(fd, mode.size())?, Buffer::new(fd, mode.size())?];
-        let renderer = PixmanRenderer::new()?;
-        eprintln!("direct virtio_gpu {connector:?} {crtc:?} {mode:?} Pixman XRGB8888");
+        let surface = self.device.create_surface(crtc, mode, &[connector])?;
+        let fd = self.device.device_fd().clone();
+        let formats: Vec<_> = surface.plane_info().formats.iter().copied().collect();
+        let mut buffer = || self.painter.buffer(&fd, mode.size(), &formats);
+        let buffers = [buffer()?, buffer()?];
+        eprintln!(
+            "direct virtio_gpu {connector:?} {crtc:?} {mode:?} {} {:?}",
+            self.painter.name(),
+            buffers[0].format()
+        );
         Ok(Scanout {
             surface,
-            renderer,
             buffers,
             next: 0,
             mode: mode.into(),
@@ -174,38 +150,39 @@ impl Card {
     }
 
     pub fn flips(&self) -> Result<impl Iterator<Item = crtc::Handle>> {
-        Ok(self.0.receive_events()?.filter_map(|event| match event {
-            Event::PageFlip(flip) => Some(flip.crtc),
-            _ => None,
-        }))
+        Ok(self
+            .device
+            .receive_events()?
+            .filter_map(|event| match event {
+                Event::PageFlip(flip) => Some(flip.crtc),
+                _ => None,
+            }))
     }
 }
 
 impl Scanout {
-    // The index tells the caller which older frame the buffer still holds.
     // The caller permits exactly one outstanding flip. Never write the
     // front buffer. A failed submission terminates this lab session.
-    pub fn submit_with(
-        &mut self,
-        paint: impl FnOnce(&mut PixmanRenderer, &mut PixmanTarget<'_>, usize) -> Result<()>,
-    ) -> Result<()> {
+    pub fn submit(&mut self, painter: &mut Painter, paint: impl Paint) -> Result<()> {
         let size = self.mode.size;
-        let full = Rectangle::from_size(size);
         let buffer = &mut self.buffers[self.next];
-        {
-            let mut fb = self.renderer.bind(&mut buffer.target)?;
-            paint(&mut self.renderer, &mut fb, self.next)?;
+        let sync = painter.paint(buffer, self.next, paint)?;
+        // Let the kernel hold the flip until the GPU is done. Waiting here
+        // would stop input and every client for that long.
+        let fence = sync.export();
+        if fence.is_none() {
+            sync.wait()?;
         }
         let plane = PlaneState {
             handle: self.surface.plane(),
             config: Some(PlaneConfig {
                 src: Rectangle::from_size((f64::from(size.w), f64::from(size.h)).into()),
-                dst: full,
+                dst: Rectangle::from_size(size),
                 transform: Transform::Normal,
                 alpha: 1.,
                 damage_clips: None,
-                fb: *buffer.fb.as_ref(),
-                fence: None,
+                fb: buffer.framebuffer(),
+                fence: fence.as_ref().map(|fd| fd.as_fd()),
             }),
         };
         if self.surface.commit_pending() {

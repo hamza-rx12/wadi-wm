@@ -1,5 +1,6 @@
 //! Minimal lab xdg-shell. Advertise just the services needed for one SHM surface.
 //! Protocol plumbing adapted from Smithay’s minimal example (see LICENSE.smithay).
+use super::kms::{Paint, Painter, Scanout};
 use smithay::{
     backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state},
     delegate_compositor, delegate_output, delegate_shm, delegate_xdg_shell,
@@ -25,6 +26,18 @@ use smithay::{
         },
         shm::{ShmHandler, ShmState},
     },
+};
+use smithay::{
+    backend::renderer::{
+        Color32F, Frame, ImportAll, ImportMem, Renderer,
+        element::{
+            Kind,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+        },
+        sync::SyncPoint,
+        utils::draw_render_elements,
+    },
+    utils::{Physical, Rectangle, Size, Transform},
 };
 
 #[derive(Default)]
@@ -174,33 +187,41 @@ impl SeatHandler for Host {
     fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
 }
 
-pub(super) fn submit(kms: &mut super::kms::Scanout, root: Option<&WlSurface>) -> super::Result<()> {
-    use smithay::{
-        backend::renderer::{
-            Color32F, Frame, Renderer,
-            element::{
-                Kind,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            },
-            pixman::PixmanRenderer,
-            utils::draw_render_elements,
-        },
-        utils::{Rectangle, Transform},
-    };
-    let size = kms.mode.size;
-    kms.submit_with(|renderer, fb, _| {
-        let full = Rectangle::from_size(size);
-        let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = match root {
+struct Fullscreen<'a> {
+    root: Option<&'a WlSurface>,
+    size: Size<i32, Physical>,
+}
+impl Paint for Fullscreen<'_> {
+    fn paint<R>(
+        self,
+        renderer: &mut R,
+        fb: &mut R::Framebuffer<'_>,
+        _: usize,
+    ) -> super::Result<SyncPoint>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+        R::Error: 'static,
+    {
+        let full = Rectangle::from_size(self.size);
+        let elements: Vec<WaylandSurfaceRenderElement<R>> = match self.root {
             Some(root) => {
                 render_elements_from_surface_tree(renderer, root, (0, 0), 1., 1., Kind::Unspecified)
             }
             None => Vec::new(),
         };
-
-        let mut frame = renderer.render(fb, size, Transform::Normal)?;
+        let mut frame = renderer.render(fb, self.size, Transform::Normal)?;
         frame.clear(Color32F::new(0., 0., 0., 1.), &[full])?;
         draw_render_elements(&mut frame, 1., &elements, &[full])?;
-        frame.finish()?.wait()?;
-        Ok(())
-    })
+        Ok(frame.finish()?)
+    }
+}
+
+pub(super) fn submit(
+    painter: &mut Painter,
+    kms: &mut Scanout,
+    root: Option<&WlSurface>,
+) -> super::Result<()> {
+    let size = kms.mode.size;
+    kms.submit(painter, Fullscreen { root, size })
 }

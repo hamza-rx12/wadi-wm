@@ -29,7 +29,8 @@ def sources():
              "bash kmod mkfifo udevadm stty sleep mount modetest sha256sum sync uname".split()}
     files.update(Path("/usr/lib") / name for name in (
         "systemd/systemd", "systemd/systemd-executor", "libEGL.so.1", "libGLESv2.so.2", "libEGL_mesa.so.0",
-        "dri/swrast_dri.so", "libinput.so.10", "libxkbcommon.so.0"))
+        "dri/swrast_dri.so", "libinput.so.10", "libxkbcommon.so.0",
+        "libgbm.so.1", "gbm/dri_gbm.so", "dri/virtio_gpu_dri.so"))
     files.update(Path("/usr/lib").glob("libgallium-*.so"))
     for path in list(files):
         for line in output("ldd", path).splitlines():

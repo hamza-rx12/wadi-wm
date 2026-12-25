@@ -286,8 +286,8 @@ podman run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     wadi-nested:check sh scripts/nested-suite.sh ipc
 ```
 
-On Ubuntu 26.04 the direct features need `libpixman-1-dev`, `libudev-dev` and
-`libinput-dev` besides `libxkbcommon-dev`. One unit test also needs
+On Ubuntu 26.04 the direct features need `libpixman-1-dev`, `libgbm-dev`,
+`libudev-dev` and `libinput-dev` besides `libxkbcommon-dev`. One unit test also needs
 `libwayland-client0` at run time.
 
 ## Decision presentation

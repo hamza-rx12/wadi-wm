@@ -2,6 +2,7 @@
 use super::{Host, Result};
 #[path = "heads.rs"]
 mod heads;
+use crate::kms::Choice;
 use heads::Heads;
 use smithay::{
     backend::{
@@ -135,8 +136,8 @@ pub(super) struct Lab {
     input: Option<RegistrationToken>,
 }
 impl Lab {
-    pub fn new(sources: &LoopHandle<'_, Host>) -> Result<Self> {
-        let heads = Heads::new(sources)?;
+    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice) -> Result<Self> {
+        let heads = Heads::new(sources, choice)?;
         sources.insert_source(
             Generic::new(io::stdin(), Interest::READ, Mode::Level),
             |_, _, host| {
@@ -202,6 +203,9 @@ impl Lab {
             None | Some(Probe::Resume) => {}
         }
         Ok(())
+    }
+    pub fn gles(&mut self) -> Option<&mut smithay::backend::renderer::gles::GlesRenderer> {
+        self.heads.gles()
     }
     pub fn draining(&self) -> bool {
         self.heads.draining()

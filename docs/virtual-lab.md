@@ -6,6 +6,7 @@ independent control and rollback. Wadi ran its version command inside
 the guest. The guest graphics probe drew the pattern. The later
 [H01 probe](direct-output.md) adds Wadi-driven virtual KMS. The
 [H02 probe](virtual-input.md) adds guest keyboard and tablet tests.
+[C04](gpu-output.md) adds an optional 3D GPU and needs a newly built base.
 
 ## Repeat the test
 

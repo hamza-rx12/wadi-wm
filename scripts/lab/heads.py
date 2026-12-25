@@ -4,6 +4,7 @@ import subprocess
 import time
 
 import seat
+import vnc
 
 
 @contextmanager
@@ -23,6 +24,9 @@ def display(tmp):
 
 def connector(address, port, connected):
     width, height = (800, 600) if connected else (0, 0)
+    if not isinstance(address, str):
+        vnc.resize(address[port], width, height)
+        return
     subprocess.run(["busctl", "--address=" + address, "call", "org.qemu",
                     f"/org/qemu/Display1/Console_{port}", "org.qemu.Display1.Console",
                     "SetUIInfo", "qqiiuu", "200", "150", str(800 * port), "0",
@@ -37,7 +41,8 @@ def pixels_match(name, ppm):
     bg, blue, active, idle = (bytes.fromhex(c) for c in ("0c0f14", "2266aa", "70cac0", "404650"))
     if name == "full":
         # Pixman filters the outermost texel at 2x.
-        return ppm.count(blue) >= 798 * 598 and bg not in ppm and active not in ppm
+        return ppm.count(blue) >= 798 * 598 and all(
+            bytes([bg[0] + up]) + bg[1:] not in ppm for up in (0, 1)) and active not in ppm
     if name in ("right", "rotated"):
         points = [(155, 150, bg), (156, 150, active), (159, 150, active),
                   (161, 150, blue), (638, 150, blue), (640, 150, active),
@@ -56,7 +61,8 @@ def pixels_match(name, ppm):
             points.extend([(435, 300, second), (437, 300, fill), (759, 300, bg)])
     for x, y, color in points:
         start = len(header) + 3 * (800 * y + x)
-        if ppm[start:start+3] != color:
+        # GLES rounds a color to the nearest level and Pixman rounds down.
+        if any(abs(a - b) > 1 for a, b in zip(ppm[start:start+3], color)):
             return False
     return True
 

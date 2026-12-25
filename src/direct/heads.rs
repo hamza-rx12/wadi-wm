@@ -3,11 +3,12 @@
 use crate::{
     Host, Result,
     cursor::Shot,
-    kms::{Card, Route, Scanout},
+    kms::{Card, Choice, Paint, Route, Scanout},
     outputs::Projection,
-    render::{Bounds, Regions, damage},
+    render::{Bounds, Placement, Regions, damage},
 };
 use smithay::{
+    backend::renderer::{ImportAll, ImportMem, Renderer, gles::GlesRenderer, sync::SyncPoint},
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
         wayland_server::{
@@ -124,9 +125,45 @@ fn projection(port: usize, left: bool) -> (Projection, Transform) {
     )
 }
 
+/// The shared scene as seen by one head.
+struct View<'a> {
+    host: &'a Host,
+    layers: &'a [Placement],
+    shots: &'a [Shot],
+    stale: &'a mut [Option<Regions>; 2],
+    full: Bounds,
+    transform: Transform,
+}
+impl Paint for View<'_> {
+    fn paint<R>(
+        self,
+        renderer: &mut R,
+        fb: &mut R::Framebuffer<'_>,
+        buffer: usize,
+    ) -> Result<SyncPoint>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+        R::Error: 'static,
+    {
+        let missed = self.stale[buffer].replace(Regions::default());
+        let repaint = missed.unwrap_or_else(|| self.full.into());
+        if repaint.clip(self.full).is_empty() {
+            return Ok(SyncPoint::signaled());
+        }
+        let scene = (self.layers, self.shots);
+        self.host
+            .paint(renderer, fb, scene, self.full, &repaint, self.transform)
+    }
+}
+
 impl Heads {
-    pub fn new(sources: &LoopHandle<'_, Host>) -> Result<Self> {
-        let card = Card::acquire()?;
+    pub fn gles(&mut self) -> Option<&mut GlesRenderer> {
+        self.card.painter.gles()
+    }
+
+    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice) -> Result<Self> {
+        let card = Card::acquire(choice)?;
         let monitor = udev::MonitorBuilder::new_kernel()?
             .match_subsystem("drm")?
             .listen()?;
@@ -395,24 +432,15 @@ impl Heads {
                     head.damage(shot.rect);
                 }
             }
-            let stale = &mut head.stale;
-            head.scanout.submit_with(|renderer, fb, buffer| {
-                let missed = stale[buffer].replace(Regions::default());
-                let repaint = missed.unwrap_or_else(|| full.into());
-                if repaint.clip(full).is_empty() {
-                    return Ok(());
-                }
-                host.paint(
-                    renderer,
-                    fb,
-                    (&layers, &shots),
-                    full,
-                    &repaint,
-                    output.output.current_transform(),
-                )?
-                .wait()?;
-                Ok(())
-            })?;
+            let view = View {
+                host,
+                layers: &layers,
+                shots: &shots,
+                stale: &mut head.stale,
+                full,
+                transform: output.output.current_transform(),
+            };
+            head.scanout.submit(&mut self.card.painter, view)?;
             head.pending = Some(Flip::new(Instant::now()));
             head.dirty = false;
             submitted[port] = Some((output.id, output.output.clone()));

@@ -109,9 +109,26 @@ struct Client {
     shm: WlShm,
     parent: Option<Pane>,
     dialog: Option<Pane>,
+    frames: u32,
 }
 
+/// Enough frames to measure a host whose CPU clock counts 10 ms ticks.
+const FRAMES: u32 = 600;
+
 impl Client {
+    /// Repaint the whole window once per frame callback.
+    fn animate(&mut self, qh: &QueueHandle<Self>) {
+        self.frames -= 1;
+        if self.frames == 0 {
+            println!("animated");
+        } else if let Some(parent) = &mut self.parent {
+            parent.surface.frame(qh, ());
+            parent.color ^= 0x10;
+            parent.painted = None;
+            parent.paint(&self.shm, qh);
+        }
+    }
+
     fn pane(&mut self, role: Role) -> &mut Option<Pane> {
         match role {
             Role::Parent => &mut self.parent,
@@ -130,6 +147,10 @@ impl Client {
                 p.surface.attach(None, 0, 0);
                 p.surface.commit();
                 p.painted = None;
+            }
+            "animate" => {
+                self.frames = FRAMES;
+                self.animate(qh);
             }
             "map" => self.parent.as_ref().unwrap().surface.commit(),
             "repaint" | "repaint-frame" => {
@@ -326,14 +347,18 @@ impl Dispatch<WlBuffer, ()> for Client {
 
 impl Dispatch<wl_callback::WlCallback, ()> for Client {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         _: &wl_callback::WlCallback,
         _: wl_callback::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
-        println!("frame");
+        if state.frames == 0 {
+            println!("frame");
+        } else {
+            state.animate(qh);
+        }
     }
 }
 
@@ -348,6 +373,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         shm: globals.bind(&qh, 1..=1, ())?,
         parent: None,
         dialog: None,
+        frames: 0,
     };
     client.input.probe = std::env::args().nth(1).as_deref() == Some("--seat");
     if client.input.probe

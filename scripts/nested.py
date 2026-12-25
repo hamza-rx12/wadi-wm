@@ -1670,6 +1670,62 @@ def keyboard(root, outer):
         print("PASS layouts, Compose, typing repeat, held keys across reload, rejected settings and recovery")
 
 
+def handles(host):
+    return len(list(Path(f"/proc/{host.pid}/fd").iterdir()))
+
+
+def dmabuf(root, outer, node):
+    """GPU buffers from a synthetic client, a broken one and real programs."""
+    green, orange = bytes.fromhex("33aa55"), bytes.fromhex("cc5533")
+    trace, other = root / "gpu", root / "fake"
+
+    def tell(client, line):
+        client.stdin.write(line.encode() + b"\n")
+        client.stdin.flush()
+
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        fresh = handles(host)
+        app = stack.enter_context(run(inner, "target/release/examples/test-dmabuf", node,
+                                      stdout=stack.enter_context(trace.open("wb"))))
+        until(lambda: green in screenshot(outer))
+        chord(host, 125, 13)  # Super+Equal
+        until(lambda: "painted 685x696" in trace.read_text())
+        until(lambda: screenshot(outer).count(green) == 685 * 696)
+        tell(app, "repaint")
+        until(lambda: screenshot(outer).count(orange) == 685 * 696)
+        # Refused politely, then refused fatally. Only that client may notice.
+        bad = stack.enter_context(run(inner, "target/release/examples/test-dmabuf", node,
+                                      stdout=stack.enter_context(other.open("wb")),
+                                      stderr=subprocess.DEVNULL))
+        until(lambda: status(root, host)[3] == 2)
+        tell(bad, "fake")
+        until(lambda: "refused" in other.read_text())
+        tell(bad, "fake-now")
+        assert bad.wait(timeout=3) != 0
+        until(lambda: status(root, host)[3] == 1)
+        until(lambda: screenshot(outer).count(orange) == 685 * 696)
+        steady = None
+        for i in range(120):
+            tell(app, "repaint")
+            chord(host, 125, 12 if i % 2 else 13)
+            if i % 40 == 39:
+                time.sleep(.3)
+                status(root, host)
+                now = handles(host)
+                assert steady in (None, now), f"descriptors {steady} then {now}"
+                steady = now
+        tell(app, "close")
+        assert app.wait(timeout=3) == 0
+        until(lambda: status(root, host)[3] == 0)
+        chord(host, 125, 13)
+        time.sleep(.3)
+        assert handles(host) <= fresh + 2, f"{fresh} descriptors grew to {handles(host)}"
+        modifiers = {" ".join(line.split()[2:]) for line in trace.read_text().splitlines()
+                     if line.startswith("painted")}
+        print("PASS GPU buffers, resize, refusal and descriptors with", *modifiers)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -1689,6 +1745,7 @@ def main():
     parser.add_argument("--cursor", action="store_true")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--keyboard", action="store_true")
+    parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -1698,7 +1755,7 @@ def main():
                    XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=tmp,
                    WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
                    WLR_RENDERER="pixman", LIBGL_ALWAYS_SOFTWARE="1")
-        if args.presentation_trace == "gles2":
+        if args.presentation_trace == "gles2" or args.dmabuf:
             env.pop("LIBGL_ALWAYS_SOFTWARE")
             env.update(WLR_RENDERER="gles2", WLR_RENDER_DRM_DEVICE="/dev/dri/renderD128")
         with run(env, "sway", "-c", config):
@@ -1735,6 +1792,9 @@ def main():
                 return
             if args.launch:
                 launch(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                return
+            if args.dmabuf:
+                dmabuf(root, dict(outer, WADI_NESTED_FIXTURE="1"), args.dmabuf)
                 return
             if args.keyboard:
                 keyboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))

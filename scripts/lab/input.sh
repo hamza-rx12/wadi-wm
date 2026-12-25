@@ -7,7 +7,9 @@ exec 5<>/run/seat 6<>/run/app1 7<>/run/app2 8<>/run/app3
 mode=ipc
 if [[ -f mode ]]; then read -r mode <mode; fi
 [[ $mode == ipc || $mode == embedded ]]
-./wadi-nested --virtual-input --wm-mode="$mode" <&5 >/run/host 2>&1 &
+renderer=auto
+if [[ -f renderer ]]; then read -r renderer <renderer; fi
+./wadi-nested --virtual-input --renderer="$renderer" --wm-mode="$mode" <&5 >/run/host 2>&1 &
 host=$!
 wait_log() {
     local file=$1 marker=$2 attempt
@@ -57,6 +59,31 @@ while read -r action; do
         # Only the hovered client holds a serial that may set the cursor.
         cursor-red|cursor-hide|cursor-text|cursor-dense)
             for fd in 6 7 8; do echo "$action" >&"$fd"; done ;;
+        animate) echo animate >&8 ;;
+        gpu)
+            mkfifo /run/app4
+            exec 9<>/run/app4
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" \
+                ./test-dmabuf /dev/dri/renderD128 <&9 >/run/log4 &
+            apps[4]=$!
+            wait_log /run/log4 painted ;;
+        gpu-absent)
+            if WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" \
+                ./test-dmabuf /dev/dri/renderD128 </dev/null >/run/log5 2>&1 ||
+                [[ $(</run/log5) != *NotPresent* ]]; then
+                echo "$(</run/log5)"
+                echo "LAB FAILED GPU buffers offered without a GPU"
+                exit 1
+            fi ;;
+        gpu-broken)
+            if { sleep .3; echo fake; sleep .3; echo fake-now; sleep 1; } |
+                WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" \
+                ./test-dmabuf /dev/dri/renderD128 >/run/log5 2>/dev/null ||
+                [[ $(</run/log5) != *refused* ]]; then
+                echo "LAB FAILED invalid GPU buffer accepted"
+                exit 1
+            fi ;;
+        gpu-*) echo "${action#gpu-}" >&9 ;;
         close3) echo close-parent >&8 ;;
         repaint) echo repaint-frame >&9 ;;
         resources)

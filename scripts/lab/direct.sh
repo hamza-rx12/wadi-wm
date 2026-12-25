@@ -1,5 +1,7 @@
 # Sourced by the guest's serial service after verifying the read-only payload.
 mkfifo /run/control /run/client
+renderer=auto
+if [[ -f renderer ]]; then read -r renderer <renderer; fi
 exec 3<>/run/control 4<>/run/client
 
 wait_for() {
@@ -18,13 +20,13 @@ for launch in 1 2; do
     echo "LAB START $launch"
     read -r action
     [[ $action == start ]]
-    ./wadi-direct --virtual-lab <&3 >/run/host-$launch.log &
+    ./wadi-direct --virtual-lab --renderer="$renderer" <&3 >/run/host-$launch.log &
     host=$!
     wait_for /run/host-$launch.log 'flip callbacks=0' "$host"
     read -r address </run/host-$launch.log
     socket=${address#WAYLAND_DISPLAY=}
     [[ -S $socket ]]
-    if ./wadi-direct --virtual-lab </dev/null; then
+    if ./wadi-direct --virtual-lab --renderer="$renderer" </dev/null; then
         echo "LAB FAILED second master"
         exit 1
     fi

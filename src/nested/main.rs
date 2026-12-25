@@ -47,6 +47,7 @@ mod input;
 
 mod clipboard;
 mod cursor;
+mod dmabuf;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod keyboard;
@@ -144,6 +145,8 @@ struct Host {
     worker_ready: bool,
     next_id: u64,
     clipboard: clipboard::Clipboard,
+    buffers: dmabuf::Buffers,
+    handle: smithay::reexports::wayland_server::DisplayHandle,
     outputs: outputs::Outputs,
     mapped: std::collections::BTreeMap<wadi::layout::WindowId, manager::View>,
     dirty: bool,
@@ -181,6 +184,8 @@ fn main() -> Result<()> {
     let mut worker = false;
     #[cfg(feature = "direct-input")]
     let mut virtual_input = false;
+    #[cfg(feature = "direct-input")]
+    let mut renderer = None;
     #[cfg(not(feature = "direct-input"))]
     let virtual_input = false;
     let mut defaults = false;
@@ -188,6 +193,10 @@ fn main() -> Result<()> {
         match arg.to_str() {
             #[cfg(feature = "direct-input")]
             Some("--virtual-input") if !virtual_input => virtual_input = true,
+            #[cfg(feature = "direct-input")]
+            Some(arg) if renderer.is_none() && arg.starts_with("--renderer=") => {
+                renderer = Some(kms::Choice::parse(arg).ok_or("renderer is auto, gles or pixman")?)
+            }
             Some("--config") if path.is_none() => {
                 path = Some(std::path::PathBuf::from(
                     args.next().ok_or("missing configuration path")?,
@@ -215,7 +224,16 @@ fn main() -> Result<()> {
     let mut handle = display.handle();
     let mut event_loop = EventLoop::<Host>::try_new()?;
     let sources = event_loop.handle();
-    let mut backend = Backend::new(virtual_input, &sources)?;
+    #[cfg(feature = "direct-input")]
+    if renderer.is_some() && !virtual_input {
+        return Err("--renderer applies only to a direct display".into());
+    }
+    let mut backend = Backend::new(
+        virtual_input,
+        &sources,
+        #[cfg(feature = "direct-input")]
+        renderer.unwrap_or_default(),
+    )?;
     let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, if virtual_input { "virtual" } else { "nested" });
@@ -265,6 +283,8 @@ fn main() -> Result<()> {
         children: Default::default(),
         seats,
         clipboard: clipboard::Clipboard::new(&handle),
+        buffers: dmabuf::Buffers::new(),
+        handle: handle.clone(),
         outputs: outputs::Outputs::new(handle.clone()),
         mapped: Default::default(),
         dirty: true,
@@ -331,6 +351,9 @@ fn main() -> Result<()> {
     if !virtual_input {
         fixture::register(&sources)?;
     }
+    if let Some(renderer) = backend.gles() {
+        state.offer_dmabuf(renderer)?;
+    }
     println!("WAYLAND_DISPLAY={}", path.display());
     let start = Instant::now();
     let mut registration = None;
@@ -387,6 +410,11 @@ fn main() -> Result<()> {
             break;
         }
         timed!(state, clients, display.dispatch_clients(&mut state))?;
+        if state.dmabufs_waiting()
+            && let Some(renderer) = backend.gles()
+        {
+            state.import_dmabufs(renderer);
+        }
         // Retire destroyed surfaces before accepting a simultaneously ready reply.
         if std::mem::take(&mut state.worker_ready) && state.managed() {
             let result = timed!(state, policy, state.engine.receive());
@@ -441,13 +469,22 @@ enum Backend {
 }
 
 impl Backend {
+    fn gles(&mut self) -> Option<&mut GlesRenderer> {
+        match self {
+            Self::Window(window) => Some(window.renderer()),
+            #[cfg(feature = "direct-input")]
+            Self::Lab(lab) => lab.gles(),
+        }
+    }
+
     fn new(
         virtual_input: bool,
         sources: &smithay::reexports::calloop::LoopHandle<'_, Host>,
+        #[cfg(feature = "direct-input")] renderer: kms::Choice,
     ) -> Result<Self> {
         if virtual_input {
             #[cfg(feature = "direct-input")]
-            return Ok(Self::Lab(Box::new(lab::Lab::new(sources)?)));
+            return Ok(Self::Lab(Box::new(lab::Lab::new(sources, renderer)?)));
             #[cfg(not(feature = "direct-input"))]
             return Err("direct input unavailable".into());
         }

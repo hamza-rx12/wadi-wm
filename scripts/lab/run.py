@@ -10,15 +10,19 @@ import tempfile
 import time
 import tomllib
 
+import gpu as gpu_probe
 import heads
 import mouse
 import seat
+import vnc
 from build import HERE, REPO, digest, image
 
 
-def payload(tmp, profile=None):
+def payload(tmp, profile=None, renderer=None, exercise=None):
     files = tmp / "artifacts"
     files.mkdir()
+    if renderer:
+        (files / "renderer").write_text(renderer + "\n")
     shutil.copy(REPO / "target/release/wadi", files)
     subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", HERE / "pattern.c",
                     "-lEGL", "-lGLESv2", "-o", files / "pattern"], check=True)
@@ -26,6 +30,8 @@ def payload(tmp, profile=None):
         shutil.copy(REPO / "target/release/wadi-nested", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "input.sh", files)
+        if exercise == "buffers":
+            shutil.copy(REPO / "target/release/examples/test-dmabuf", files)
         if profile in ("ipc", "embedded"):
             (files / "mode").write_text(profile + "\n")
     if profile == "direct":
@@ -54,7 +60,14 @@ def connect(path, process):
     raise RuntimeError(f"cannot connect to {path.name}")
 
 
+# VNC sockets of a 3D guest, one per head. Empty with the 2D GPU.
+consoles = []
+
+
 def command(stream, name, **args):
+    if name == "screendump" and consoles:
+        vnc.capture(consoles[args.get("head", 0)], Path(args["filename"]))
+        return {}
     stream.write(json.dumps(dict(execute=name, arguments=args)).encode() + b"\n")
     stream.flush()
     deadline = time.monotonic() + 10
@@ -110,7 +123,10 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
     def qmp(name, **args):
         return command(stream, name, **args)
 
-    if profile == "mouse":
+    if profile == "buffers":
+        report = control("snapshot")
+        gpu_probe.exercise(mode, control, qmp, logs, report)
+    elif profile == "mouse":
         mouse.exercise(address, mode, control, qmp, logs)
     elif address:
         heads.exercise(address, mode, control, qmp, logs, profile == "resume")
@@ -182,17 +198,22 @@ def probe(process, tmp, logs, kernel, artifact, version, profile, address, exerc
         command(stream, "stop")
         if command(stream, "query-status")["status"] != "paused":
             raise RuntimeError("guest did not pause")
+        if consoles:
+            # QEMU's own 3D cleanup can crash on quit. The guest is stopped.
+            process.kill()
+            process.wait(timeout=10)
+            return
         command(stream, "quit")
         if process.wait(timeout=10) != 0:
-            raise RuntimeError("unexpected QEMU exit")
+            raise RuntimeError(f"unexpected QEMU exit {process.returncode}")
 
 
-def boot(base, manifest, logs, profile=None, exercise=None):
+def boot(base, manifest, logs, profile=None, exercise=None, renderer=None, gpu=None):
     start = time.monotonic()
     logs.mkdir()
     with tempfile.TemporaryDirectory(prefix="wadi-vm-", dir="/tmp") as work:
         tmp = Path(work)
-        artifact, version = payload(tmp, profile)
+        artifact, version = payload(tmp, profile, renderer, exercise)
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
                         "-b", base / "base.qcow2", tmp / "run.qcow2"], check=True)
         args = [
@@ -215,8 +236,20 @@ def boot(base, manifest, logs, profile=None, exercise=None):
             if multi:
                 args[args.index("-display") + 1] = "dbus,gl=off,addr=" + address
                 args[args.index("-device") + 1] += ",id=lab,max_outputs=2"
-                if "QEMU_MODULE_DIR" in os.environ:
-                    env["QEMU_MODULE_DIR"] = os.environ["QEMU_MODULE_DIR"]
+            if gpu:
+                # The guest's 3D commands run on this render node, offscreen.
+                display, device = args.index("-display") + 1, args.index("-device") + 1
+                args[device] = args[device].replace("virtio-gpu-pci", "virtio-gpu-gl-pci")
+                args[display] = f"egl-headless,rendernode={gpu}"
+                consoles[:] = [tmp / f"vnc{head}" for head in range(2 if multi else 1)]
+                for head, path in enumerate(consoles):
+                    where = f",display=lab,head={head}" if multi else ""
+                    args.extend(["-vnc", f"unix:{path}{where}"])
+                if multi:
+                    address = consoles
+            for name in ("QEMU_MODULE_DIR", "LD_LIBRARY_PATH"):
+                if name in os.environ:
+                    env[name] = os.environ[name]
             with (logs / "qemu.log").open("wb") as log, subprocess.Popen(
                     args, cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=log) as process:
@@ -231,7 +264,7 @@ def boot(base, manifest, logs, profile=None, exercise=None):
     print(f"PASS {logs} {time.monotonic()-start:.2f}s {artifact}", flush=True)
 
 
-def run(base, logs, profile=None):
+def run(base, logs, profile=None, renderer=None, gpu=None):
     if logs.is_relative_to(REPO):
         raise ValueError("keep logs outside the checkout")
     manifest = json.loads((base / "manifest.json").read_text())
@@ -239,8 +272,8 @@ def run(base, logs, profile=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse") else profile
-        boot(base, manifest, logs / str(index), mode, profile)
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers") else profile
+        boot(base, manifest, logs / str(index), mode, profile, renderer, gpu)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
     print("PASS pristine base after two cold boots")
@@ -252,7 +285,10 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs", "resume", "mouse"):
+    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
+    parser.add_argument("--renderer", choices=("auto", "gles", "pixman"))
+    parser.add_argument("--gpu", metavar="RENDER_NODE",
+                        help="give the guest a 3D GPU backed by this host render node")
     args = parser.parse_args()
-    run(args.base.resolve(), args.logs.resolve(), args.profile)
+    run(args.base.resolve(), args.logs.resolve(), args.profile, args.renderer, args.gpu)

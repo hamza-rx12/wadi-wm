@@ -54,6 +54,20 @@ impl Regions {
         self.0.iter().filter_map(|r| r.intersection(by)).collect()
     }
 
+    /// Parts of a rectangle to draw on one head, relative to that head. The
+    /// others can add damage outside it. GLES moves such a rectangle inside
+    /// its target instead of dropping it, so never pass one on.
+    fn within(&self, rect: Bounds, head: Bounds) -> Vec<Bounds> {
+        let mut rects = rect
+            .intersection(head)
+            .map(|rect| self.clip(rect))
+            .unwrap_or_default();
+        for rect in &mut rects {
+            rect.loc -= head.loc;
+        }
+        rects
+    }
+
     #[cfg(feature = "nested-fixture")]
     fn area(&self) -> i32 {
         self.0.iter().map(|r| r.size.w * r.size.h).sum()
@@ -465,17 +479,9 @@ impl Host {
         R::TextureId: Send + Clone + 'static,
         R::Error: 'static,
     {
-        // Window damage is already local. KMS passes the head rectangle in
-        // the shared pixel space, so clips and element origins move together.
-        let local = |mut rects: Vec<Bounds>| {
-            for rect in &mut rects {
-                rect.loc -= full.loc;
-            }
-            rects
-        };
         let clipped = |rect: Bounds| {
-            let rects = repaint.clip(rect);
-            (!rects.is_empty()).then(|| local(rects))
+            let rects = repaint.within(rect, full);
+            (!rects.is_empty()).then_some(rects)
         };
         let size = transform.transform_size(full.size);
         let mut draws = Vec::with_capacity(layers.len());
@@ -551,7 +557,7 @@ impl Host {
         let mut frame = renderer.render(fb, size, transform)?;
         frame.clear(
             Color32F::new(0.05, 0.06, 0.08, 1.),
-            &local(repaint.clip(full)),
+            &repaint.within(full, full),
         )?;
         for (outer, color, content) in draws {
             if let Some(color) = color {
@@ -709,6 +715,23 @@ mod tests {
             slot,
             geometry,
         )
+    }
+
+    #[test]
+    fn damage_on_another_head_never_reaches_this_one() {
+        let rect = |x, y, w, h| Bounds::new((x, y).into(), (w, h).into());
+        let (left, right) = (rect(0, 0, 800, 600), rect(800, 0, 600, 800));
+        let mut damage = Regions::default();
+        damage.add(rect(435, 179, 324, 242));
+        assert!(damage.within(rect(435, 179, 324, 242), right).is_empty());
+        assert!(damage.within(right, right).is_empty());
+        // Damage across the boundary keeps only the near part, made local.
+        damage.add(rect(700, 500, 200, 200));
+        assert_eq!(damage.within(right, right), [rect(0, 500, 100, 200)]);
+        assert_eq!(
+            damage.within(rect(700, 500, 200, 200), left),
+            [rect(700, 500, 100, 100)]
+        );
     }
 
     #[test]

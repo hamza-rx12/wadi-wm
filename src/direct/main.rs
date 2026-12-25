@@ -4,7 +4,7 @@ mod shell;
 #[path = "../xdg.rs"]
 mod xdg;
 
-use kms::Card;
+use kms::{Card, Choice};
 use rustix::event::{PollFd, PollFlags, poll};
 use shell::{ClientState, Host};
 use smithay::reexports::wayland_server::{
@@ -26,10 +26,14 @@ fn flip_timeout(elapsed: Option<Duration>) -> Result<Option<Duration>> {
 }
 
 fn main() -> Result<()> {
-    if std::env::args_os().skip(1).ne(["--virtual-lab"]) {
-        return Err("usage: wadi-direct --virtual-lab".into());
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let choice = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--virtual-lab"] => Some(Choice::default()),
+        ["--virtual-lab", renderer] => Choice::parse(renderer),
+        _ => None,
     }
-    let mut card = Card::acquire()?;
+    .ok_or("usage: wadi-direct --virtual-lab [--renderer=auto|gles|pixman]")?;
+    let mut card = Card::acquire(choice)?;
     let route = card.routes(1)?[0].ok_or("disconnected output")?;
     let mut kms = card.start(route)?;
     let root = tempfile::Builder::new()
@@ -50,7 +54,7 @@ fn main() -> Result<()> {
                 break;
             }
             if host.dirty {
-                shell::submit(&mut kms, host.root())?;
+                shell::submit(&mut card.painter, &mut kms, host.root())?;
                 pending = Some((Instant::now(), host.take_callbacks()));
                 host.dirty = false;
             }

@@ -18,7 +18,7 @@ for what has started.
 | C02 · Mouse and cursor | A relative mouse moves a visible cursor on every output. Client cursors show, and a paused seat leaves nothing stuck. **Done** in the guest, see [cursor](cursor.md). |
 | C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. **Done**, see [configuration](configuration.md#keyboard-layout-and-typing). |
 | E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. |
-| C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. Compare cost with Pixman and River. |
+| C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. **Done** in the guest and compared with Pixman, see [GPU output](gpu-output.md). The River comparison waits for hardware. |
 | C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. Requires the [hardware gates](hardware-readiness.md). |
 | C06 · Screen locking | The [lock contract](decisions/0005-backend-presentation.md) passes on every head. **Required before daily use.** |
 | C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug |

@@ -8,15 +8,15 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — C04, GPU output on the direct host, in the
-[roadmap](roadmap.md#own-compositor). Physical work still needs
+**Next** — C05, real seats, in the [roadmap](roadmap.md#own-compositor).
+Its code can be written and tested in the guest first. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. Direct output draws on the CPU | Pixman paints changed areas and the [cursor](cursor.md) into dumb buffers. Clients can share only CPU memory (SHM). This blocks effects and costs power. | C04. |
+| 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU in C05. |
 | 2. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
 | 3. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
 | 4. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
@@ -31,6 +31,12 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C04** — [GPU output](gpu-output.md) passed all guest profiles with GLES on
+  a 3D virtual GPU and with Pixman, plus private sessions on a Radeon, in
+  both engine modes. Client GPU buffers showed exact pixels. An invalid
+  buffer affected only its own client. A full-screen GPU buffer frame cost
+  0.6–0.9 ms of host CPU in the guest, against 1.5–1.8 for shared memory with
+  Pixman. The new Ubuntu dependency has not run on GitHub yet.
 - **C03** — [Launching](nested.md#launching-programs) and
   [keyboard settings](configuration.md#keyboard-layout-and-typing) passed in
   both engine modes, also pinned to one CPU and in the CI container. Real
