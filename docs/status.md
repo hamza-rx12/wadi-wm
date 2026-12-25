@@ -33,7 +33,9 @@ explained this. Keep those draws and recheck if output batching changes.
   in private sessions. Killing the worker gave the same picture for scrolling
   and both floating examples, on two outputs. The guest input test now requires
   the same focus and column widths after a crash. A second quick failure uses
-  default scrolling and a third stops. Hosted CI has not run on it yet.
+  default scrolling and a third stops. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51745501675)
+  at `4c52e40`, without the guest tests.
 - **C07** — [Fractional scale](scale.md) passed in both engine modes, in
   private sessions and in the guest with both renderers. At six scales every
   pixel of a test client reached the screen unchanged, with even borders and
