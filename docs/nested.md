@@ -92,7 +92,35 @@ in the same mode. This loses private placement history. The parent can
 intercept shortcuts. Nested configuration currently covers policy selection,
 policy settings, layout, semantic key bindings, move/resize buttons,
 [keyboard layout and typing repeat](configuration.md#keyboard-layout-and-typing)
-and `spawn`. Fullscreen works only with `direct-input`.
+and `spawn`.
+
+## Fullscreen and title bars
+
+Super+F, `wadi.toggle_fullscreen()` or the app itself makes a window
+fullscreen. It is a property the host gives to a window. The WM is not told
+and keeps its own target, so every WM supports it and leaving restores the
+old place. The [implementation](../src/nested/fullscreen.rs) follows these
+rules:
+
+- The window covers its whole output, without a border. An app that draws a
+  smaller image is centered on black.
+- Dialogs of the window show above it. Bars hide. Overlay panels stay, and so
+  does a panel that is receiving the keyboard, such as a launcher.
+- It ends when another window on the same output gets the focus, which
+  includes a new window that the WM focuses. Focus on another output, a
+  workspace switch, a lock, unplugging and a WM crash do not end it.
+- A request before the first frame is honored in the first configure. The
+  output that an app prefers is ignored, because the WM owns placement.
+
+An app can also start a move or resize, for example when its title bar is
+dragged. The host accepts this only while the app holds a single press on
+that window, and never for a fullscreen window. From there it is the same as
+Super+drag, so the WM decides. Scrolling floats a dragged tile. The app loses
+the pointer until the button is released.
+
+Wadi announces fullscreen as its only window capability. Apps should hide
+buttons for maximize, minimize and the window menu.
+`scripts/nested.py --fullscreen` checks all of this in both engine modes.
 
 ## Launching programs
 
@@ -246,7 +274,7 @@ seconds without a reply. In embedded mode it is an error from the WM.
 
 Windows and outputs that changed during the outage are replayed in order, so
 rules apply once to a new window. Commands and key presses sent to the failed
-WM are lost, and programs are never started twice. A window leaves fullscreen.
+WM are lost, and programs are never started twice.
 Lua variables in `init.lua` start over. Keyboard and scale settings stay.
 
 State that does not fit, for example after choosing another WM in the file,
@@ -376,10 +404,10 @@ content, show 316 × 180 after shrinking, grow to 460 × 470 and restore
 and types into the survivor. It also holds two successive toplevel sizes
 and acknowledges the newest one.
 
-River handles its own popup grabs and client fullscreen requests. These
+River handles its own popup grabs. These
 menu checks use the nested host only. This host defaults to one seat and one
-scale-one output. It lacks touch grabs, modal dialog enforcement, client
-fullscreen and shell-owned popup parents. It clips away drawing outside
+scale-one output. It lacks touch grabs, modal dialog enforcement
+and shell-owned popup parents. It clips away drawing outside
 popup window geometry, including shadows. The fixture covers explicit
 repositioning. Reactive repositioning during interactive parent resizing
 and application toolkit behavior still need broader testing.

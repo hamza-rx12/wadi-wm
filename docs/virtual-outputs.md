@@ -75,10 +75,8 @@ Both boots passed the following checks.
   clipping. The rotated, scaled output has a 600×800 oriented viewport.
 - The focused client requested fullscreen on its current output.
   The test checked blue coverage across the scanout, allowing Pixman's
-  filtered outside texels. Initial trials exposed that ordinary nested
-  mode does not support this request. The guest path keeps the policy
-  slot separate, suppresses other windows on that head and leaves
-  fullscreen on focus or output loss. It rejects expansion with panels.
+  filtered outside texels. [Fullscreen](nested.md#fullscreen-and-title-bars)
+  has since moved to every host, with different rules for panels and focus.
   Repeating the same request still produced a fresh 300×400 configure.
 - The harness held DRM event dispatch before removal of the fullscreen
   head. The host recorded an outstanding submission at removal and

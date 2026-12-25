@@ -22,7 +22,8 @@ for what has started.
 | C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. **Done** in the guest with seatd, see [seats](seats.md). logind and real hardware still need the [hardware gates](hardware-readiness.md). |
 | C06 · Screen locking | [Verified in the guest](locking.md). The [lock contract](decisions/0005-backend-presentation.md) passes on both virtual heads. Real displays remain. |
 | C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug. **Done** in private sessions and the guest, see [scale](scale.md). |
-| C08 · Everyday desktop | Client move and resize requests, fullscreen in all hosts, touchpad gestures, media keys, screenshots, idle and Xwayland. Split into separate branches. |
+| C08a · Fullscreen and title bars | Fullscreen works in every host by shortcut and by app request. Apps can start a move or resize. **Done** in private sessions and the guest, see [nested host](nested.md#fullscreen-and-title-bars). |
+| C08 · Everyday desktop | Screenshots, media keys and held shortcuts, touchpad gestures, idle and Xwayland, each on its own branch. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
 | E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
