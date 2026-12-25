@@ -556,8 +556,12 @@ def restore(root, outer):
 
         for name in keys:
             with desk(f"examples/{name}.lua") as (host, clients, add, idle):
+                still()
+                until(idle)
                 shot = still()
-                y, x = divmod(shot.index(bytes.fromhex(COLORS[2])) // 3, 1280)
+                # foot may draw a title bar, so aim below it.
+                x, y, _, _ = bounds(shot, bytes.fromhex(COLORS[2]))
+                y += 30
                 packet(host, 2, x + 30, y + 30)
                 packet(host, 0, 125, 1)
                 packet(host, 3, 0x110, 1)
@@ -809,6 +813,25 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
         packet(host, 7, 0)
         until(lambda: count(BLUE) == 1280 * 720)
     print("PASS fullscreen before the first frame, from Lua, per monitor, across a crash, workspaces, lock and unplug")
+
+    config.write_text("local w = require('wadi') w.output('nested-0', {scale=1.6}) "
+                      "w.output('nested-1', {scale=1.25})\n")
+    with window(root, outer, "--config", config) as (host, inner, client, log, tell, size):
+        idle = lambda: status(root, host)[1:3] == (0, 0)
+        until(lambda: (b := bounds(picture(), BLUE)) and b[2] > 320 * 1.6)
+        until(idle)
+        before = picture()
+        chord(host, 125, 33)
+        until(lambda: count(BLUE) == 1280 * 720 and size() == "size 800 450 false")
+        chord(host, 125, 33)
+        until(lambda: picture() == before)
+        packet(host, 7, 1)
+        until(idle)
+        chord(host, 125, 33)
+        until(lambda: bounds(picture(), BLUE) == (0, 0, 640, 720) and size() == "size 400 450 false")
+        chord(host, 125, 42, 24)
+        until(lambda: bounds(picture(), BLUE) == (640, 0, 640, 720) and size() == "size 512 576 false")
+    print("PASS fullscreen covers every pixel at 1.6 and follows its window to a 1.25 monitor")
 
 
 def client_drags(root, outer):
@@ -1403,9 +1426,13 @@ def observe_blank(root, outer, host, trace, exercise):
         time.sleep(.25)
         assert query(root, host, 6, "metrics")[1:4] == before[1:4]
         assert "ready" not in trace.read_text()
-    until(lambda: screenshot(outer) == black)
-    assert ticket(root, host) == current
-    reply(14, current)
+    # A hidden window that repaints late asks for one more black frame.
+    def confirm():
+        now = ticket(root, host)
+        if now and screenshot(outer) == black and ticket(root, host) == now:
+            reply(14, now)
+        return "ready" in trace.read_text()
+    until(confirm)
 
 
 def unavailable(root, outer, trace=False):
