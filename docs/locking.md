@@ -32,6 +32,36 @@ its way when the seat left, a timeout, or having no display at all.
 [heads.rs](../src/direct/heads.rs) holds this rule in `Flip::proof` and
 `proven`. The one function that paints direct frames checks the lock first.
 
+## Sleep and D-Bus
+
+`wadi-helper` is a small process that talks to D-Bus, so the compositor never
+does. Build it beside the compositor. It needs libdbus:
+
+```sh
+cargo build --release --locked --features helper --bin wadi-helper
+```
+
+Wadi starts it when a setting needs it and ends it when none does. They share
+one socket and one-byte messages.
+
+- **Sleep.** The helper holds a delay inhibitor from logind. When sleep is
+  announced, Wadi locks. The helper lets go once the lock is confirmed and
+  takes a new inhibitor after waking. Without a lock program Wadi lets the
+  computer sleep and prints a warning. On another console or without a display
+  nothing of Wadi is visible, so the lock request is enough.
+- **Staying awake.** It offers `org.freedesktop.ScreenSaver` on the session
+  bus. A request ends with the program that made it. If another program has the
+  name already, that one keeps it.
+- **Failures.** Wadi starts a crashed helper again, up to three times a minute.
+  Without the helper everything else works, but sleep does not wait. A missing
+  bus costs only what needed it.
+
+The helper uses the [dbus](https://crates.io/crates/dbus) crate, which binds the
+reference library libdbus. It was chosen on 25 December 2026 over zbus, which
+brings an async runtime, and rustbus, without a release since 2023. The helper
+has one thread for each bus, about 0.7 MB of its own memory, and does not wake
+when other programs use the buses.
+
 ## If something fails
 
 | Event | Result |
@@ -99,6 +129,15 @@ Both engine modes passed with Pixman and with GLES on a 3D virtual GPU.
   before the confirmation never got the keyboard, so nobody could type a
   password. The `--lock` profile now covers this order.
 
+- **Sleep.** `tests/helper.rs` runs the real helper on a private bus with a
+  stand-in for logind. The guest profile `--sleep` runs the compositor with a
+  stand-in for the helper, in both engine modes and with both renderers. The
+  answer waited while a frame was held back. In a throwaway copy of the lab,
+  the real helper, systemd-logind and swaylock 1.8.6 worked together. In eight
+  of eight sleeps, logind started its sleep step 30 to 60 ms after the request
+  and after the confirmed lock. That step was only a log line, and Wadi ran as
+  root because the guest has no polkit.
+
 Planted bugs checked the tests. The guest caught windows drawn after a lost
 lock program and shortcuts that ran under the lock. The unit test caught a
 stale frame and a single display counting as proof. Clicks are
@@ -113,8 +152,8 @@ checks the worker, the workspace and an unlocked click.
   unit test covers it.
 - Wadi draws only on the main plane of each display. A real driver could leave
   another plane lit. Check this on hardware.
-- Wadi locks when idle but not yet before sleep. A program such as swayidle
-  must do that, see the [setup](configuration.md#locking-when-idle).
+- `loginctl lock-session` and the laptop lid do nothing in Wadi yet.
+- No computer has really slept or woken up under Wadi.
 - Without an installed lock program, Wadi never locks. It says so at the start.
 - logind waits for a lock only for a limited time, 5 seconds by default. A
   lock program that takes longer lets the computer sleep unlocked.

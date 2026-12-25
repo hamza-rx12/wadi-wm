@@ -29,7 +29,7 @@ for what has started.
 | C08e · Idle | Programs learn when the user is away and can lock then or before sleep. Lua starts them once per session. **Done** in private sessions and the guest, see [idle](configuration.md#locking-when-idle). |
 | C08h · Displays off | Programs switch displays off and input brings them back. **Done** in the guest, see [displays](seats.md#switching-displays-off). |
 | C08i · Built-in idle and lock | Wadi locks and switches displays off by itself, by time or shortcut. The password screen stays a separate program. **Done** in the guest, see [idle](configuration.md#locking-when-idle). |
-| C08j · Sleep helper | A small process of our own locks before sleep and passes on stay-awake requests from D-Bus. |
+| C08j · Sleep helper | A small process of our own locks before sleep and passes on stay-awake requests from D-Bus. **Done** in the guest, see [sleep](locking.md#sleep-and-d-bus). |
 | C08k · Laptop lid | Closing the lid does the right thing, also with a dock or external display. |
 | C08 · Everyday desktop | X11 apps through xwayland-satellite and title bar negotiation, each on its own branch. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |

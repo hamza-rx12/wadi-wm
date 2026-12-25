@@ -247,18 +247,20 @@ A visible video player can hold every time back. It cannot while its window is
 hidden, on another workspace or behind the lock. Time on another console
 counts as time away.
 
-Wadi does not lock before the computer sleeps yet. Until it does, let
-[swayidle](https://github.com/swaywm/swayidle) do only that:
+**Before sleep.** Wadi also locks when the computer is about to sleep, and
+sleep waits until the screen is really locked. This is on by default.
+`wadi.lock_screen { before_sleep = false }` turns it off. The lock program must
+either stay open or, like `swaylock -f`, exit only once it has locked.
 
-```lua
-wadi.autostart { "swayidle", "-w", "before-sleep", "swaylock -f" }
-```
+**Staying awake.** Browsers and games often ask for the screen to stay on over
+D-Bus. Wadi honours that until the program lets go or exits, but not on the
+lock screen or from another console.
 
-Both options matter. With `-w`, swayidle holds sleep back until its command
-ends. With `-f`, swaylock ends its command once Wadi has confirmed the lock.
+Both need the `wadi-helper` program next to `wadi-nested`, see
+[sleep and D-Bus](locking.md#sleep-and-d-bus).
 
 If you prefer swayidle or a similar program for everything, turn the three
-times off. Such programs still learn how long you have been away, and
+times and `before_sleep` off. Such programs still learn how long you have been away, and
 [wlopm](https://git.sr.ht/~leon_plickat/wlopm) can switch displays.
 
 All of this needs a Wadi that owns the displays. Inside another desktop, that
