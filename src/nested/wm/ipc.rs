@@ -2,9 +2,9 @@
 //! for bytes. Only the worker blocks on its private end.
 use super::{
     Input, Profile, Runner, Snapshot,
+    restore::Restore,
     wire::{Message, Reply, Request, Stamp},
 };
-use crate::config::Config;
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -78,17 +78,8 @@ impl Channel {
 pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
     let socket = UnixDatagram::from(io::stdin().as_fd().try_clone_to_owned()?);
     let mut channel = Channel::new(socket);
-    let config = if defaults {
-        Config::default()
-    } else {
-        Config::load(path)?
-    };
-    let (mut runner, profile) = Runner::new(config, path);
-    let mut profile = Some(Profile {
-        keyboard: profile.keyboard.filter(|_| !defaults),
-        outputs: profile.outputs.filter(|_| !defaults),
-        ..profile
-    });
+    let (mut runner, profile) = Runner::open(path, defaults)?;
+    let mut profile: Option<Profile> = Some(profile);
     let mut expected = Stamp {
         session: u64::from(std::process::id()),
         sequence: 1,
@@ -102,9 +93,12 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             return Err("unexpected WM transaction".into());
         }
         let result = (|| {
+            if let Some(restore) = request.restore {
+                runner.resume(restore, defaults)?;
+            }
             let batch = request
                 .batch
-                .into_iter()
+                .iter()
                 .map(Message::decode)
                 .collect::<Result<Vec<_>, _>>()?;
             runner.apply(&batch)?;
@@ -115,6 +109,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             calls: crate::fixture::calls(),
             stop: runner.stop,
             launches: std::mem::take(&mut runner.launches),
+            state: std::mem::take(&mut runner.state),
             stamp: expected,
             result,
             profile: runner.profile.take().or_else(|| profile.take()),
@@ -205,6 +200,12 @@ impl Worker {
             .map(|at| at.saturating_duration_since(Instant::now()))
     }
     pub fn send(&mut self, batch: &[Input]) -> Result<(), String> {
+        self.request(None, batch)
+    }
+    pub fn restore(&mut self, restore: Restore, batch: &[Input]) -> Result<(), String> {
+        self.request(Some(restore), batch)
+    }
+    fn request(&mut self, restore: Option<Restore>, batch: &[Input]) -> Result<(), String> {
         if self.busy() {
             return Err("WM transaction already pending".into());
         }
@@ -217,6 +218,7 @@ impl Worker {
         self.channel
             .send(&Request {
                 stamp: self.stamp,
+                restore,
                 batch,
             })
             .map_err(|e| e.to_string())?;

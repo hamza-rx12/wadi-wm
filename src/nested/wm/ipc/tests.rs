@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    config::{Config, WindowInfo},
     input::Key,
     wm::{Profile, Shortcut},
 };
@@ -312,6 +313,7 @@ fn queue_preserves_lifecycle_and_bounds_cumulative_motion() {
             _ => assert!(matches!(event, Input::Change(Change::Close(W(1))))),
         }
         peer.send(&Reply {
+            state: Default::default(),
             #[cfg(feature = "nested-fixture")]
             calls: [0; 3],
             stop: false,
@@ -343,6 +345,7 @@ fn rejects_stale_session_sequence_and_excess_data() {
         let (mut w, mut peer) = test_socket();
         w.submit(open(1)).unwrap();
         peer.send(&Reply {
+            state: Default::default(),
             #[cfg(feature = "nested-fixture")]
             calls: [0; 3],
             stop: false,
@@ -435,6 +438,10 @@ fn settle(manager: &mut crate::wm::Manager, input: Input) {
     if manager.dispatch(input).unwrap() {
         return;
     }
+    wait(manager);
+}
+
+fn wait(manager: &mut crate::wm::Manager) {
     while manager.busy() {
         let mut fds = [PollFd::new(manager.socket().unwrap(), PollFlags::IN)];
         let limit = Timespec {
@@ -492,7 +499,7 @@ fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
         assert_eq!(m.keyboard.take().unwrap().layout, "de");
         // Recovery uses default bindings but must not change the layout.
         drop(m.stop());
-        m.recover(embedded).unwrap();
+        m.recover(embedded, crate::wm::Restart::Defaults).unwrap();
         while m.busy() {
             let mut fds = [PollFd::new(m.socket().unwrap(), PollFlags::IN)];
             poll(&mut fds, None).unwrap();
@@ -501,6 +508,135 @@ fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
         assert!(m.keyboard.is_none());
         press(&mut m, "Super+Return");
         assert_eq!(m.launches, [["foot"]]);
+    }
+}
+
+/// Kill the engine and let the host replace it, as its main loop does.
+fn crash(m: &mut crate::wm::Manager, embedded: bool, meanwhile: &[Input]) {
+    use crate::wm::Restart;
+    if let Some(mut child) = m.stop() {
+        child.wait().unwrap();
+    }
+    for event in meanwhile {
+        m.dispatch(event.clone()).unwrap();
+    }
+    m.recover(embedded, Restart::Same).unwrap();
+    wait(m);
+}
+
+fn named(id: u64, app: &str) -> Input {
+    let info = WindowInfo {
+        app_id: Some(app.into()),
+        ..WindowInfo::default()
+    };
+    Input::Open(Window::new(W(id)), Box::new(info))
+}
+
+#[test]
+fn each_wm_continues_after_its_process_dies() {
+    use crate::wm::Manager;
+    for (path, keys) in [
+        (
+            "examples/init.lua",
+            &[
+                "Super+H",
+                "Super+Minus",
+                "Super+Shift+2",
+                "Super+1",
+                "Super+Space",
+            ][..],
+        ),
+        (
+            "examples/floating-rust.lua",
+            &["Super+Shift+L", "Super+Space"],
+        ),
+        ("examples/floating.lua", &["Super+Shift+L", "Super+Space"]),
+    ] {
+        for embedded in [true, false] {
+            let mut m = Manager::new(embedded, Some(Path::new(path))).unwrap();
+            let press = |m: &mut Manager, key: &str| match m.keys.get(&Key::parse(key).unwrap()) {
+                Some(Shortcut::Policy(id)) => settle(m, Input::Binding(*id)),
+                _ => panic!("{path} has no {key}"),
+            };
+            for event in [connect(1, 0), connect(2, 800)] {
+                settle(&mut m, event);
+            }
+            for id in 1..=5 {
+                settle(&mut m, named(id, "app"));
+            }
+            for key in keys {
+                press(&mut m, key);
+            }
+            let before = m.decisions().clone();
+            let bindings = m.keys.len();
+            crash(&mut m, embedded, &[]);
+            assert_eq!(m.decisions(), &before, "{path}, embedded {embedded}");
+            assert_eq!(m.keys.len(), bindings);
+            // Continue exactly as an engine that never failed.
+            let mut twin = Manager::new(true, Some(Path::new(path))).unwrap();
+            for event in [connect(1, 0), connect(2, 800)] {
+                settle(&mut twin, event);
+            }
+            for id in 1..=5 {
+                settle(&mut twin, named(id, "app"));
+            }
+            for key in keys {
+                press(&mut twin, key);
+            }
+            let changes = [
+                Input::Change(Change::Close(W(2))),
+                named(6, "wadi-scratch"),
+                Input::Change(Change::Disconnect(OutputId(2))),
+            ];
+            for event in &changes {
+                settle(&mut twin, event.clone());
+            }
+            crash(&mut m, embedded, &changes);
+            assert_eq!(m.decisions(), twin.decisions(), "{path}, {embedded}");
+            for key in keys {
+                press(&mut m, key);
+                press(&mut twin, key);
+                assert_eq!(m.decisions(), twin.decisions(), "{path}, {embedded}, {key}");
+            }
+        }
+    }
+}
+
+#[test]
+fn unusable_state_costs_only_the_arrangement() {
+    use crate::wm::Manager;
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("init.lua");
+    let native = "require('wadi').layout { border = 7 }";
+    let floating = fs::read_to_string("examples/floating-rust.lua").unwrap();
+    let border = |m: &Manager| match m.decisions().target(W(2)) {
+        Some(Target::Placed(_, s)) => (s.floating, s.border),
+        _ => panic!("window 2 is hidden"),
+    };
+    for embedded in [true, false] {
+        fs::write(&path, &floating).unwrap();
+        let mut m = Manager::new(embedded, Some(&path)).unwrap();
+        settle(&mut m, connect(1, 0));
+        // More text than one packet can carry.
+        for id in 1..=20 {
+            settle(&mut m, named(id, &"x".repeat(4000)));
+        }
+        settle(&mut m, Input::Focus(W(2)));
+        assert!(border(&m).0);
+        // The file now selects another WM, so the old state means nothing.
+        fs::write(&path, native).unwrap();
+        crash(&mut m, embedded, &[]);
+        assert_eq!(border(&m), (false, 7));
+        assert_eq!(m.decisions().focus(), Some(W(2)));
+        let accepted = m.decisions().clone();
+        crash(&mut m, embedded, &[]);
+        assert_eq!(m.decisions(), &accepted);
+        // A long outage drops the state and still finds every window.
+        let many: Vec<_> = (21..=320).map(open).collect();
+        crash(&mut m, embedded, &many);
+        assert_eq!(m.decisions().targets().len(), 320);
+        assert_eq!(border(&m).1, 7);
     }
 }
 

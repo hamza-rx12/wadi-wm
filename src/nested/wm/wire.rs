@@ -1,6 +1,9 @@
 //! Private value types for this executable only. No protocol objects, raw
 //! key events, script values or process-control requests cross this boundary.
-use super::{Input, Profile};
+use super::{
+    Input, Profile,
+    restore::{Restore, State},
+};
 use serde::{Deserialize, Serialize};
 use wadi::{
     desktop::{DragKind, Edges, OutputId},
@@ -17,6 +20,8 @@ pub struct Stamp {
 #[derive(Serialize, Deserialize)]
 pub struct Request {
     pub stamp: Stamp,
+    /// Only the first request to a replacement worker has one.
+    pub restore: Option<Restore>,
     pub batch: Vec<Message>,
 }
 
@@ -26,6 +31,7 @@ pub struct Reply {
     pub calls: [u64; 3],
     pub stop: bool,
     pub launches: Vec<Vec<String>>,
+    pub state: State,
     pub stamp: Stamp,
     pub result: Result<Snapshot, String>,
     pub profile: Option<Profile>,
@@ -80,7 +86,7 @@ impl Geometry {
 #[derive(Serialize, Deserialize)]
 pub struct Message(Body);
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 enum Body {
     Window {
         metadata: Option<(Option<String>, Option<String>)>,
@@ -155,8 +161,8 @@ impl Message {
             Input::EndDrag(id) => Body::End(id.0),
         }))
     }
-    pub fn decode(self) -> Result<Input, String> {
-        Ok(match self.0 {
+    pub fn decode(&self) -> Result<Input, String> {
+        Ok(match self.0.clone() {
             Body::Window {
                 metadata,
                 open,
@@ -249,6 +255,9 @@ pub struct Snapshot {
     pub drag: Option<u64>,
 }
 impl Snapshot {
+    pub fn focus(&self) -> Option<WindowId> {
+        self.focus.map(WindowId)
+    }
     pub fn encode(d: &Decisions, drag: Option<WindowId>) -> Result<Self, String> {
         let mut targets = Vec::with_capacity(d.targets().len());
         for &t in d.targets() {

@@ -1,4 +1,7 @@
-use super::{Host, Management, wm::Input as Event};
+use super::{
+    Host, Management,
+    wm::{Input as Event, Restart},
+};
 use smithay::{
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
@@ -269,19 +272,30 @@ impl Host {
         }
     }
     pub(super) fn managed(&self) -> bool {
-        matches!(self.management, Management::Running | Management::Fallback)
+        self.management == Management::Running
     }
     pub(super) fn failed(&mut self, reason: &str) {
         diagnostic!("wadi-nested: management failed: {reason}");
-        if self.management == Management::Running {
-            self.replace_manager();
-        } else {
-            self.stop_manager();
+        match self.engine.after_failure() {
+            Some(restart) => {
+                diagnostic!(
+                    "wadi-nested: {}",
+                    match restart {
+                        Restart::Same => "restoring the window manager",
+                        Restart::Defaults => "failed again, using default scrolling",
+                    }
+                );
+                self.replace_manager(restart);
+            }
+            None => {
+                diagnostic!("wadi-nested: stopped, press Super+Ctrl+Shift+Escape to retry");
+                self.stop_manager();
+            }
         }
     }
-    pub(super) fn replace_manager(&mut self) {
+    pub(super) fn replace_manager(&mut self, restart: Restart) {
         self.stop_manager();
-        self.management = Management::Replacing;
+        self.management = Management::Replacing(restart);
     }
     pub(super) fn stop_manager(&mut self) {
         self.management = Management::Stopped;
@@ -323,13 +337,16 @@ impl Host {
             self.retired = None;
         }
     }
-    pub(super) fn recover_manager(&mut self, embedded: bool) {
+    pub(super) fn recover_manager(&mut self, embedded: bool, restart: Restart) {
         self.reap();
         if self.retired.is_some() {
             return;
         }
-        self.management = Management::Fallback;
-        let result = self.engine.recover(embedded).map_err(|e| e.to_string());
+        self.management = Management::Running;
+        let result = self
+            .engine
+            .recover(embedded, restart)
+            .map_err(|e| e.to_string());
         self.apply_result(result);
     }
 }

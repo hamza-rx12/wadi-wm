@@ -1,6 +1,7 @@
 //! Shared policy execution. The host owns bindings and live protocol facts.
 //! The selected engine sees only semantic actions and ordered changes.
 mod ipc;
+mod restore;
 mod wire;
 
 use crate::{
@@ -8,6 +9,8 @@ use crate::{
     config::{Config, Event as Notification, Keyboard, WindowInfo},
     input::{Action, Key},
 };
+pub use restore::Restart;
+use restore::{Checkpoint, Restarts, State};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use wadi::layout::motion::{Animation, Easing};
@@ -91,8 +94,26 @@ struct Runner {
     drag: Option<WindowId>,
     // The host starts these. No engine process ever launches a program.
     launches: Vec<Vec<String>>,
+    state: State,
+    // The last reported state and a buffer for the next one.
+    reported: Option<Vec<u8>>,
+    scratch: Vec<u8>,
 }
 impl Runner {
+    fn open(path: Option<&Path>, defaults: bool) -> Result<(Self, Profile), String> {
+        let config = if defaults {
+            Config::default()
+        } else {
+            Config::load(path)?
+        };
+        let (runner, mut profile) = Self::new(config, path);
+        if defaults {
+            profile.keyboard = None;
+            profile.outputs = None;
+        }
+        Ok((runner, profile))
+    }
+
     fn new(mut config: Config, path: Option<&Path>) -> (Self, Profile) {
         let active = Active::new(&mut config);
         let mut runner = Self {
@@ -108,6 +129,9 @@ impl Runner {
             stop: false,
             drag: None,
             launches: Vec::new(),
+            state: State::Same,
+            reported: None,
+            scratch: Vec::new(),
         };
         let profile = runner.bindings();
         (runner, profile)
@@ -281,6 +305,7 @@ impl Runner {
         }
         self.config.dispatch_observers(true);
         self.drag = self.drag.filter(|&id| self.active.dragging(id));
+        self.report_state();
         Ok(self.active.decisions())
     }
 }
@@ -306,6 +331,8 @@ pub struct Manager {
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
     inventory: Inventory,
+    checkpoint: Checkpoint,
+    restarts: Restarts,
     pub keys: BTreeMap<Key, Shortcut>,
     pub keyboard: Option<Keyboard>,
     pub outputs: Option<BTreeMap<String, u32>>,
@@ -328,6 +355,8 @@ impl Manager {
             completed: None,
             stop_requested: false,
             inventory: Inventory::default(),
+            checkpoint: Checkpoint::default(),
+            restarts: Restarts::default(),
             keys: BTreeMap::new(),
             keyboard: None,
             outputs: None,
@@ -353,6 +382,9 @@ impl Manager {
             })
             .unwrap_or_default();
         self.colors = profile.colors;
+        // Only the defaults leave the host's settings alone. A reload
+        // returns from them to the user's configuration.
+        self.restarts.defaults = profile.outputs.is_none();
         if profile.keyboard.is_some() {
             self.keyboard = profile.keyboard;
         }
@@ -369,16 +401,7 @@ impl Manager {
     }
     fn start(&mut self, embedded: bool, path: Option<&Path>, defaults: bool) -> crate::Result<()> {
         if embedded {
-            let config = if defaults {
-                Config::default()
-            } else {
-                Config::load(path)?
-            };
-            let (runner, mut profile) = Runner::new(config, path);
-            if defaults {
-                profile.keyboard = None;
-                profile.outputs = None;
-            }
+            let (runner, profile) = Runner::open(path, defaults)?;
             self.install(profile);
             self.backend = Backend::Embedded(Box::new(runner));
         } else {
@@ -431,6 +454,7 @@ impl Manager {
         self.resize = None;
         self.completed = None;
         self.pending_profile = None;
+        self.checkpoint.abandon();
         self.stop_requested = false;
         if let Backend::Ipc(mut w) = std::mem::replace(&mut self.backend, Backend::Stopped) {
             w.terminate()
@@ -445,6 +469,7 @@ impl Manager {
             _ => None,
         };
         if let Some(change) = change {
+            self.checkpoint.record(&self.inventory, &event);
             self.inventory.apply(change).map_err(|e| format!("{e:?}"))?;
         }
         match &mut self.backend {
@@ -456,10 +481,12 @@ impl Manager {
                 let result = runner.apply(&[event]).map(|_| ());
                 self.launches.append(&mut runner.launches);
                 result?;
+                self.checkpoint.report(std::mem::take(&mut runner.state));
                 let d = runner.active.decisions();
                 self.inventory
                     .publish(d.targets(), Some(d.stack()), d.active(), d.focus())
                     .map_err(|e| format!("{e:?}"))?;
+                self.checkpoint.accept();
                 self.drag = runner.drag;
                 self.stop_requested = runner.stop;
                 #[cfg(feature = "nested-fixture")]
@@ -492,40 +519,54 @@ impl Manager {
         // Independent of the layout, so an obsolete reply still launches.
         self.launches.extend(reply.launches);
         let snapshot = reply.result?;
+        self.checkpoint.report(reply.state);
         self.completed = Some((reply.stamp.sequence, obsolete));
         if obsolete {
             return Ok(false);
         }
         let drag = snapshot.drag.map(WindowId);
         snapshot.publish(&mut self.inventory)?;
+        self.checkpoint.accept();
         self.drag = drag;
         if let Some(profile) = self.pending_profile.take() {
             self.install(profile);
         }
         Ok(true)
     }
-    pub fn recover(&mut self, embedded: bool) -> crate::Result<bool> {
+    /// What to try after a failure. None once restarting has not helped.
+    pub fn after_failure(&mut self) -> Option<Restart> {
+        self.restarts.next(std::time::Instant::now())
+    }
+    pub fn recovery_requested(&mut self) {
+        self.restarts.requested(std::time::Instant::now());
+    }
+    pub fn recover(&mut self, embedded: bool, restart: Restart) -> crate::Result<bool> {
         let path = self.path.clone();
-        self.start(embedded, path.as_deref(), true)?;
-        let batch: Vec<_> = self
-            .live()
-            .outputs()
-            .iter()
-            .copied()
-            .map(Change::Connect)
-            .chain(self.live().windows().iter().copied().map(Change::Open))
-            .map(Input::Change)
-            .collect();
+        let defaults = restart == Restart::Defaults || self.restarts.defaults;
+        if restart == Restart::Defaults {
+            self.checkpoint.forget();
+        }
+        // Remember the choice even if this attempt never replies.
+        self.restarts.defaults = defaults;
+        self.start(embedded, path.as_deref(), defaults)?;
+        let (restore, batch) = self.checkpoint.restore(&self.inventory)?;
         match &mut self.backend {
             Backend::Ipc(w) => {
-                w.send(&batch)?;
+                w.restore(restore, &batch)?;
                 Ok(false)
             }
             Backend::Embedded(runner) => {
-                let d = runner.apply(&batch)?;
+                runner.resume(restore, defaults)?;
+                runner.apply(&batch)?;
+                self.checkpoint.report(std::mem::take(&mut runner.state));
+                let d = runner.active.decisions();
                 self.inventory
                     .publish(d.targets(), Some(d.stack()), d.active(), d.focus())
                     .map_err(|e| format!("{e:?}"))?;
+                self.checkpoint.accept();
+                if let Some(profile) = runner.profile.take() {
+                    self.install(profile);
+                }
                 Ok(true)
             }
             Backend::Stopped => Err("manager unavailable".into()),
@@ -542,7 +583,7 @@ mod tests {
             Manager::new(true, Some(Path::new("examples/floating-rust.lua"))).unwrap();
         assert!(manager.socket().is_none());
         assert!(manager.stop().is_none());
-        assert!(manager.recover(true).unwrap());
+        assert!(manager.recover(true, Restart::Defaults).unwrap());
         assert!(manager.socket().is_none());
         assert!(matches!(manager.backend, Backend::Embedded(_)));
     }

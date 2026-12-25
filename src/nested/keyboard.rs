@@ -154,7 +154,8 @@ impl Host {
             }
             Some(Action::Shortcut(Shortcut::Stop)) => self.stop_manager(),
             Some(Action::Recover) => {
-                self.replace_manager();
+                self.engine.recovery_requested();
+                self.replace_manager(super::wm::Restart::Defaults);
             }
             None => {}
         }

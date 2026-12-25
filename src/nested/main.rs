@@ -109,8 +109,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Management {
     Running,
-    Replacing,
-    Fallback,
+    Replacing(wm::Restart),
     Stopped,
 }
 
@@ -445,11 +444,11 @@ fn main() -> Result<()> {
         if state.engine.timeout().is_some_and(|time| time.is_zero()) {
             state.failed("worker reply timed out");
         }
-        if state.management == Management::Replacing {
+        if let Management::Replacing(restart) = state.management {
             if let Some(token) = registration.take() {
                 sources.remove(token);
             }
-            state.recover_manager(embedded);
+            state.recover_manager(embedded, restart);
         }
         if matches!(backend, Backend::Window(_)) {
             state.rescale();
