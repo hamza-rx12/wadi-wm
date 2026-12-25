@@ -105,7 +105,18 @@ def exercise(address, mode, control, qmp, logs, installed=False):
         report = control("session-end")
         if "setup" in report or "error" in report.lower():
             raise RuntimeError(f"the installed session complained: {report}")
-        report = control("session-broken")
+        if "OPEN SHELL" not in control("session-said"):
+            raise RuntimeError("a normal end did not return to the shell")
+        control("session-broken")
+        until("a reason", lambda: "Press Enter to log out." in control("session-said"))
+        # Neither of these may open the shell below.
+        press("ctrl", "c")
+        press("ctrl", "z")
+        press("ret")
+        control("session-over")
+        report = control("session-said")
         if "Wadi ended with status 127" not in report or "missing/wadi-nested" not in report:
             raise RuntimeError(f"a failed start was not explained: {report}")
+        if "OPEN SHELL" in report:
+            raise RuntimeError("a failed session left an open shell")
     print("tty: displays, scale, consoles, exit and both time limits", flush=True)

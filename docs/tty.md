@@ -29,6 +29,9 @@ removes everything except your own `~/.config/wadi`.
 3. Leave with Super+Shift+Escape. This closes its windows. Then type `exit`,
    because the console stays logged in.
 
+If Wadi fails, the command shows the reason, waits for Enter and logs you out.
+The screen may have been locked, so it never returns to an open shell then.
+
 The log is `~/.local/state/wadi/session.log`, with one older copy. Options such
 as `--wm-mode=embedded` go to the compositor. The login screen does not offer
 Wadi yet.

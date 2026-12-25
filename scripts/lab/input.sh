@@ -336,12 +336,11 @@ while read -r action; do
         session) session /payload; echo started ;;
         session-log) session_log ;;
         session-end) login_over && session_log ;;
-        session-broken)
-            session /missing
-            login_over
+        session-broken) session /missing; echo started ;;
+        session-said)
             log=$(</run/host)
-            echo "${log##*LOGIN }"
-            ;;
+            echo "${log##*LOGIN }" ;;
+        session-over) login_over ;;
         tty-killed)
             # Dies while it owns the display and the keyboard. The profile
             # loss does the same with seatd.

@@ -15,10 +15,17 @@ log=$state/session.log
 if [ -e "$log" ]; then mv -f "$log" "$log.old"; fi
 
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=wadi
+# Ctrl+C or Ctrl+Z must not end this script before it can log out.
+trap : INT QUIT TSTP
 "${WADI_LIB:-/usr/lib/wadi}/wadi-nested" --tty "$@" </dev/null >"$log" 2>&1
 status=$?
 if [ "$status" != 0 ]; then
     echo "Wadi ended with status $status. The last lines of $log:" >&2
     tail -n 15 "$log" >&2
+    # The screen may have been locked, so never return to an open shell.
+    trap '' INT QUIT TSTP
+    echo "Press Enter to log out." >&2
+    read -r _ </dev/tty
+    kill -HUP "$PPID" 2>/dev/null
 fi
 exit "$status"
