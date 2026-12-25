@@ -34,7 +34,9 @@ explained this. Keep those draws and recheck if output batching changes.
   tests and guest boots in both engine modes. Captured pixels matched the
   reported cursor on two heads, one rotated at scale 2. Unplug, pause, mouse
   loss and client exit left no stale cursor, button or drag. The guest now
-  repaints only damaged areas. Physical mice remain untested.
+  repaints only damaged areas. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51719048260)
+  at `61c66d9`. Physical mice remain untested.
 - **C01** — [CI jobs](testing.md#compositor-in-ci) lint, test and run Wadi's own
   compositor in both engine modes. Reproduced in Ubuntu 26.04 and sandboxed
   Fedora 45 containers, twice per mode. The new jobs' commands caught a
