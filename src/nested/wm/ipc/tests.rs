@@ -641,6 +641,47 @@ fn unusable_state_costs_only_the_arrangement() {
 }
 
 #[test]
+fn a_plugin_without_state_clears_the_state_of_another() {
+    use crate::wm::Manager;
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("init.lua");
+    let policy = dir.path().join("wadi/wm/floating/policy.lua");
+    fs::create_dir_all(policy.parent().unwrap()).unwrap();
+    let wrapper = dir.path().join("wadi/wm/floating.lua");
+    fs::copy("examples/wadi/wm/floating.lua", wrapper).unwrap();
+    let source = fs::read_to_string("examples/wadi/wm/floating/policy.lua").unwrap();
+    let forgetful = source.replace(
+        "descriptor = descriptor, state = state,",
+        "descriptor = descriptor,",
+    );
+    assert_ne!(source, forgetful);
+    fs::write(&policy, forgetful).unwrap();
+    let x = |m: &Manager| match m.decisions().target(W(3)) {
+        Some(Target::Placed(_, s)) => s.local_rect().unwrap().x,
+        _ => panic!("window 3 is hidden"),
+    };
+    for embedded in [true, false] {
+        fs::copy("examples/floating-rust.lua", &path).unwrap();
+        let mut m = Manager::new(embedded, Some(&path)).unwrap();
+        for event in [connect(1, 0), open(1), open(2), open(3)] {
+            settle(&mut m, event);
+        }
+        let Shortcut::Policy(id) = m.keys[&Key::parse("Super+Shift+L").unwrap()] else {
+            panic!()
+        };
+        settle(&mut m, Input::Binding(id));
+        assert_eq!(x(&m), 152);
+        fs::copy("examples/floating.lua", &path).unwrap();
+        crash(&mut m, embedded, &[]);
+        assert_eq!(x(&m), 120);
+        fs::copy("examples/floating-rust.lua", &path).unwrap();
+        crash(&mut m, embedded, &[]);
+        assert_eq!(x(&m), 120, "restored a state from two engines ago");
+    }
+}
+
+#[test]
 fn worker_spawn_marks_inheritable_host_handles_without_closing_them() {
     use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
     let handle = tempfile::tempfile().unwrap();
