@@ -303,7 +303,8 @@ impl Host {
     /// Someone asked for the end. In a console of its own that is the end of the
     /// session, because nothing else could close it. A window can be closed.
     pub(super) fn stop_asked(&mut self) {
-        self.stop |= self.owns_console;
+        // A late reply must not open a locked console.
+        self.stop |= self.owns_console && self.screen.is_none();
         self.stop_manager();
     }
 

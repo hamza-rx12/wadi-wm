@@ -327,7 +327,9 @@ while read -r action; do
                 echo "CONNECTOR ${port##*/} $(<"$port/status")"
             done ;;
         console) echo "CONSOLE $(</sys/class/tty/tty0/active) " ;;
-        tty-scale) echo "require('wadi').output('Virtual-1', { scale = 2 })" >/run/tty.lua ;;
+        tty-scale) echo "local w = require('wadi')
+            w.output('Virtual-1', { scale = 2 })
+            w.bind('Super+F9', function() w.stop() end)" >/run/tty.lua ;;
         tty-gone) lost=0; if [[ -d login ]]; then login_over; else wait "$host"; fi ;;
         tty-time) trial 2 /payload/wadi-nested ;;
         tty-hung) trial 2 /payload/hung ;;

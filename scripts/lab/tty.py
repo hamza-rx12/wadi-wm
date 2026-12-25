@@ -8,7 +8,7 @@ import lock
 WINDOW = lock.WINDOW
 
 
-def exercise(address, control, qmp, logs):
+def exercise(address, mode, control, qmp, logs):
     def host():
         return control("snapshot").split("APP ")[0]
 
@@ -67,6 +67,19 @@ def exercise(address, control, qmp, logs):
     idle = heads.resources(control)
     time.sleep(1)
     heads.check_idle(idle, idle, heads.resources(control))
+    if mode == "ipc":
+        # A slow answer arrives after the lock. It must not open the console.
+        control("hold-worker")
+        press("meta_l", "f9")
+        control("lock")
+        until("a lock", lambda: "lock confirmed" in host())
+        control("release-worker")
+        time.sleep(.5)
+        if "SAMPLE" not in control("resources"):
+            raise RuntimeError("a late answer ended a locked session")
+        control("lock-end")
+        until("windows after the lock", lambda: windows(0))
+        # No window manager is left now, so the host itself knows the way out.
     # The shortcut is the normal way out.
     press("meta_l", "shift", "esc")
     control("tty-gone")

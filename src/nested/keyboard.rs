@@ -20,9 +20,16 @@ enum Delivery {
     Key(Keycode, KeyState, u32, ModifiersState),
     Close,
 }
+#[cfg(feature = "direct-input")]
+const LEAVE: Key = Key {
+    ctrl: false,
+    ..Key::RECOVERY
+};
+
 enum Action {
     Binding(Binding),
     Recover,
+    Leave,
 }
 /// The one shortcut that repeats while its key stays down.
 pub(super) struct Held {
@@ -153,6 +160,8 @@ impl Host {
                 } else if let Some(key) = chord(mods, &handle) {
                     let action = if key == Key::RECOVERY {
                         Some(Action::Recover)
+                    } else if host.leaves(&key) {
+                        Some(Action::Leave)
                     } else {
                         host.engine.keys.get(&key).cloned().map(Action::Binding)
                     };
@@ -185,8 +194,19 @@ impl Host {
                 self.engine.recovery_requested();
                 self.replace_manager(super::wm::Restart::Defaults);
             }
+            Some(Action::Leave) => self.stop_asked(),
             None => {}
         }
+    }
+
+    /// The default way out, while no window manager is left to define keys.
+    #[cfg(feature = "direct-input")]
+    fn leaves(&self, key: &Key) -> bool {
+        self.owns_console && self.management == super::Management::Stopped && *key == LEAVE
+    }
+    #[cfg(not(feature = "direct-input"))]
+    fn leaves(&self, _: &Key) -> bool {
+        false
     }
 
     fn press(&mut self, code: Keycode, binding: Binding) {

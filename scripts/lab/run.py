@@ -203,7 +203,7 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
     elif profile == "lid":
         lid.exercise(address, mode, control, qmp, logs)
     elif profile in ("tty", "login"):
-        tty.exercise(address, control, qmp, logs)
+        tty.exercise(address, mode, control, qmp, logs)
     elif profile == "loss":
         console.lose(mode, control, qmp)
     elif profile == "buffers":
