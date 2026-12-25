@@ -2433,6 +2433,11 @@ local w = require('wadi')
 w.autostart {{ 'sh', '-c', 'printf "a %s\\n" "$WAYLAND_DISPLAY" >> {started}' }}
 w.autostart {{ '/nonexistent/wadi' }}
 w.autostart {{ 'sleep', '61' }}
+w.idle {{ lock = 1, displays_off = 1 }}
+w.lock_screen {{ program = {{ 'touch', '{root / "locker"}' }} }}
+w.on_idle(1, {{ 'touch', '{root / "locker"}' }})
+w.bind('Super+F1', w.lock)
+w.bind('Super+F2', function() w.displays_off() end)
 """
     config.write_text(base)
 
@@ -2531,6 +2536,14 @@ w.autostart {{ 'sleep', '61' }}
                 locker.stdin.close()
                 assert locker.wait(timeout=3) == 0
             blocked()
+
+            # Idle rules and both actions need a host that owns the displays.
+            chord(host, 125, 59)
+            until(lambda: "displays can lock the screen" in errors.read_text())
+            chord(host, 125, 60)
+            until(lambda: "displays can switch them off" in errors.read_text())
+            time.sleep(1.2)
+            assert not (root / "locker").exists() and "is not installed" not in errors.read_text()
 
             # Neither a reload nor a new engine starts the programs again.
             config.write_text(base + "w.autostart { 'touch', '%s' }" % (root / "late"))
