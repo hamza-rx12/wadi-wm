@@ -81,17 +81,18 @@ beside a window. Damage is now cut to each head, with a unit test.
 
 ### CPU cost
 
-Host and worker CPU for 600 frames of a full-screen 800×600 animation, in
-one passing run per row. The CPU clock counts 10 ms ticks.
+Host and worker CPU for 600 frames of a full-screen 800×600 animation.
+Ranges cover every run made, some beside another VM. Single values are one
+run. Runs vary too much to compare the two engine modes.
 
 | ms CPU per frame | IPC | Embedded |
 |---|---|---|
-| Pixman, shared memory | 1.80 | 1.45 |
-| GLES on the 3D guest, shared memory | 2.75 | 2.55 |
-| GLES on the 3D guest, GPU buffer | 0.88 | 0.63 |
-| Software GLES, shared memory | 10.32 | 10.48 |
+| Pixman, shared memory | 1.07–1.80 | 1.40–1.45 |
+| GLES on the 3D guest, shared memory | 2.75–3.77 | 2.55–2.95 |
+| GLES on the 3D guest, GPU buffer | 0.88–1.10 | 0.63 |
+| Software GLES, shared memory | 9.98–10.32 | 10.48 |
 
-Moving the mouse at 250 Hz cost 92–93 ms of CPU per second with GLES and
+Moving the mouse at 250 Hz cost 90–102 ms of CPU per second with GLES and
 32–37 with Pixman. Small repaints are cheap to draw, so the fixed cost of
 each GPU frame dominates. Host resident memory was about 55 MiB with GLES
 and 15 MiB with Pixman, mostly the graphics driver.

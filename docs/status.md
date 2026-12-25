@@ -35,7 +35,7 @@ explained this. Keep those draws and recheck if output batching changes.
   a 3D virtual GPU and with Pixman, plus private sessions on a Radeon, in
   both engine modes. Client GPU buffers showed exact pixels. An invalid
   buffer affected only its own client. A full-screen GPU buffer frame cost
-  0.6–0.9 ms of host CPU in the guest, against 1.5–1.8 for shared memory with
+  0.6–1.1 ms of host CPU in the guest, against 1.1–1.8 for shared memory with
   Pixman. The new Ubuntu dependency has not run on GitHub yet.
 - **C03** — [Launching](nested.md#launching-programs) and
   [keyboard settings](configuration.md#keyboard-layout-and-typing) passed in
