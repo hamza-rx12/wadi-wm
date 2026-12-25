@@ -12,7 +12,7 @@ use std::{
     collections::VecDeque,
     io,
     os::{fd::AsFd, unix::net::UnixDatagram},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -129,6 +129,26 @@ pub(super) struct Worker {
     pending: VecDeque<Input>,
 }
 
+/// This program, also after an update replaced its file. The old version keeps
+/// running then, and the worker must match it.
+fn program() -> io::Result<PathBuf> {
+    let path = std::env::current_exe()?;
+    Ok(if replaced(&path) {
+        RUNNING.into()
+    } else {
+        path
+    })
+}
+
+const RUNNING: &str = "/proc/self/exe";
+
+/// Whether the running program is no longer the file at this path.
+fn replaced(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |path: &Path| std::fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
+    id(path) != id(Path::new(RUNNING))
+}
+
 impl Worker {
     pub fn start(path: Option<&Path>, defaults: bool, setup: Option<&Setup>) -> io::Result<Self> {
         let (parent, child) = socketpair(
@@ -139,7 +159,7 @@ impl Worker {
         )?;
         let socket = UnixDatagram::from(parent);
         socket.set_nonblocking(true)?;
-        let mut cmd = Command::new(std::env::current_exe()?);
+        let mut cmd = Command::new(program()?);
         #[cfg(not(test))]
         {
             cmd.arg("--internal-worker");

@@ -506,8 +506,8 @@ def restore(root, outer):
         shutil.copy("examples/floating.lua", root / name / "init.lua")
 
     @contextmanager
-    def desk(config, count=3):
-        with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), \
+    def desk(config, count=3, **options):
+        with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err, **options) as (host, inner), \
              ExitStack() as stack:
             packet(host, 1, 1)
             packet(host, 7, 1)  # Two monitors.
@@ -567,6 +567,22 @@ def restore(root, outer):
                 assert "restoring the window manager" in errors.read_text()
                 assert "fresh arrangement" not in errors.read_text()
         print("PASS each window manager returns after SIGKILL with the same picture")
+
+        # A package update replaces the file of a running session.
+        binary = root / "wadi-nested"
+        for how in ("replaced", "removed"):
+            shutil.copy("target/release/wadi-nested", binary)
+            with desk("examples/floating.lua", 1, binary=binary) as (host, clients, add, idle):
+                before = still()
+                binary.unlink()
+                if how == "replaced":
+                    binary.write_text("another version")
+                pid, = workers(host)
+                kill(pid)
+                replaced(host, idle, pid)
+                assert still() == before, how
+            binary.unlink(missing_ok=True)
+        print("PASS the window manager returns after an update of the program")
 
         for name in keys:
             with desk(f"examples/{name}.lua") as (host, clients, add, idle):
