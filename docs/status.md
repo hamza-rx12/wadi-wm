@@ -36,7 +36,9 @@ explained this. Keep those draws and recheck if output batching changes.
   through console switches, also during a drag, an animation, a pending flip
   and a stuck worker. While away it used no CPU. A killed host left usable
   consoles. A dead seat manager made libseat spin one core. Wadi now
-  notices and stops. The new Ubuntu dependency has not run on GitHub yet.
+  notices and stops. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51732002077)
+  at `74d58b6`.
 - **C04** — [GPU output](gpu-output.md) passed all guest profiles with GLES on
   a 3D virtual GPU and with Pixman, plus private sessions on a Radeon, in
   both engine modes. Client GPU buffers showed exact pixels. An invalid
