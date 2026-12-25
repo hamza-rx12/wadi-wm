@@ -158,7 +158,7 @@ while read -r action; do
                 w.idle { lock=false, displays_off=false, displays_off_locked=false }" >/run/init.lua
             case "$action" in
                 sleep-on) echo "w.lock_screen { program={'sh', '/run/away-lock'} }" >>/run/init.lua ;;
-                sleep-idle) echo "w.lock_screen { program={'sh', '/run/away-lock'} } w.idle { lock=1 }" >>/run/init.lua ;;
+                sleep-idle) echo "w.lock_screen { program={'sh', '/run/away-lock'} } w.idle { lock=1, displays_off_locked=1 }" >>/run/init.lua ;;
                 sleep-absent) echo "w.lock_screen { program={'/run/absent'} }" >>/run/init.lua ;;
                 sleep-off) echo "w.lock_screen { before_sleep=false } w.idle { lock=500 }" >>/run/init.lua ;;
                 sleep-none) echo "w.lock_screen { before_sleep=false }" >>/run/init.lua ;;

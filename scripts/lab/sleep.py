@@ -137,6 +137,8 @@ def exercise(address, mode, control, qmp, logs):
     for count in (2, 3, 4, 5):
         reload("none")
         until("the end of the helper", lambda: helper("end") == count - 1)
+        if count % 2:
+            time.sleep(1)
         reload("on")
         until("a helper on demand", lambda: helper("start") == count)
 
@@ -152,8 +154,10 @@ def exercise(address, mode, control, qmp, logs):
     confirmed(4)
     if time.monotonic() - released < .8:
         raise RuntimeError("time under a request counted as idle")
-    press("a")
+    # A request does not keep the lock screen lit.
     control("helper-I")
+    until("dark under a request", lambda: not lit())
+    press("a")
     unlock()
 
     # What a dead helper said ends with it. A new one starts, up to a limit.

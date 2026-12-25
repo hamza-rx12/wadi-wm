@@ -257,7 +257,10 @@ fn programs_keep_the_screen_on_until_the_last_lets_go() {
     }
     helper.hears(b'R');
 
-    // Others come and go on both buses without waking this program.
+    // Others come and go on both buses without waking this program, even
+    // while it watches the one that asked.
+    stay(&second, "/ScreenSaver");
+    helper.hears(b'I');
     std::thread::sleep(QUIET);
     let before = (ticks(&helper.0), switches(&helper.0));
     for _ in 0..20 {
