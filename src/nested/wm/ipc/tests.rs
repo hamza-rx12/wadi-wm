@@ -315,6 +315,7 @@ fn queue_preserves_lifecycle_and_bounds_cumulative_motion() {
             #[cfg(feature = "nested-fixture")]
             calls: [0; 3],
             stop: false,
+            launches: Vec::new(),
             stamp: request.stamp,
             result: Err("test".into()),
             profile: None,
@@ -345,6 +346,7 @@ fn rejects_stale_session_sequence_and_excess_data() {
             #[cfg(feature = "nested-fixture")]
             calls: [0; 3],
             stop: false,
+            launches: Vec::new(),
             stamp,
             result: Err("test".into()),
             profile: None,
@@ -427,6 +429,79 @@ fn reload_keeps_history_and_rejects_bad_trials_in_both_modes() {
     fs::write(&path, "require('wadi')").unwrap();
     let end = p.step(&[p.binding("Super+Shift+R")]).unwrap();
     assert!(matches!(end.target(W(3)),Some(Target::Placed(_,s)) if !s.floating));
+}
+
+fn settle(manager: &mut crate::wm::Manager, input: Input) {
+    if manager.dispatch(input).unwrap() {
+        return;
+    }
+    while manager.busy() {
+        let mut fds = [PollFd::new(manager.socket().unwrap(), PollFlags::IN)];
+        let limit = Timespec {
+            tv_sec: 5,
+            tv_nsec: 0,
+        };
+        assert_eq!(poll(&mut fds, Some(&limit)).unwrap(), 1);
+        manager.receive().unwrap();
+    }
+}
+
+#[test]
+fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
+    use crate::wm::Manager;
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("init.lua");
+    let script = |keyboard: &str| {
+        format!(
+            "local w=require('wadi')
+             w.keyboard {{{keyboard}}}
+             w.bind('Super+A', function() w.spawn('one','two words') w.spawn('three') end)
+             w.bind('Super+B', w.reload)
+             w.bind('Super+C', function() w.spawn('big', string.rep('x',4096), string.rep('x',4096),
+                 string.rep('x',4096), string.rep('x',4096)) w.spawn('small') end)"
+        )
+    };
+    for embedded in [true, false] {
+        fs::write(&path, script("layout='us,fr',typing_rate=30")).unwrap();
+        let mut m = Manager::new(embedded, Some(&path)).unwrap();
+        settle(&mut m, connect(1, 0));
+        let first = m.keyboard.take().unwrap();
+        assert_eq!((first.layout.as_str(), first.typing_rate), ("us,fr", 30));
+        let press = |m: &mut Manager, key: &str| {
+            let Shortcut::Policy(id) = m.keys[&Key::parse(key).unwrap()] else {
+                panic!()
+            };
+            settle(m, Input::Binding(id));
+        };
+        press(&mut m, "Super+A");
+        assert_eq!(
+            std::mem::take(&mut m.launches),
+            [vec!["one", "two words"], vec!["three"]]
+        );
+        // One oversized command must not break the packet or the next one.
+        press(&mut m, "Super+C");
+        assert_eq!(std::mem::take(&mut m.launches), [["small"]]);
+        for bad in ["layout='zz'", "options='foo:bar'", "typing_rate=101"] {
+            fs::write(&path, script(bad)).unwrap();
+            press(&mut m, "Super+B");
+            assert!(m.keyboard.is_none(), "{bad}");
+        }
+        fs::write(&path, script("layout='de'")).unwrap();
+        press(&mut m, "Super+B");
+        assert_eq!(m.keyboard.take().unwrap().layout, "de");
+        // Recovery uses default bindings but must not change the layout.
+        drop(m.stop());
+        m.recover(embedded).unwrap();
+        while m.busy() {
+            let mut fds = [PollFd::new(m.socket().unwrap(), PollFlags::IN)];
+            poll(&mut fds, None).unwrap();
+            m.receive().unwrap();
+        }
+        assert!(m.keyboard.is_none());
+        press(&mut m, "Super+Return");
+        assert_eq!(m.launches, [["foot"]]);
+    }
 }
 
 #[test]

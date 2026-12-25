@@ -59,6 +59,38 @@ catches a setting error with `pcall`, the previous values stay in place.
   Wadi uses the active keyboard layout. The limit is 512 active bindings
   including defaults. Replacing a binding frees its previous callback.
 
+### Keyboard layout and typing
+
+These settings apply to [Wadi's own compositor](nested.md). On River, Wadi
+checks them, prints one line saying they have no effect and leaves the
+keyboard to River.
+
+```lua
+wadi.keyboard {
+    layout = "us,fr",
+    options = "compose:ralt,grp:alt_shift_toggle",
+    typing_rate = 25, typing_delay = 400,
+}
+```
+
+- `layout`, `variant`, `model` and `options` take comma-separated
+  [XKB names](https://xkbcommon.org/doc/current/structxkb__rule__names.html).
+  Use at most four layouts and no more variants than layouts. A setting you
+  leave out uses `XKB_DEFAULT_*` or the system default. `options = ""`
+  selects no options.
+- `typing_rate` sets repeats per second in apps, 0 to 100. Zero disables
+  repeat. `typing_delay` is the wait in milliseconds, 100 to 5000.
+
+Wadi compiles the keymap while loading. An unknown layout, model or option
+rejects the whole configuration and keeps the current one. `wadi
+--check-config` reports the same errors.
+
+On reload, a new keymap applies at once. Held keys stay held and their
+releases still arrive. Caps Lock, Num Lock and the selected layout reset.
+An unchanged keymap keeps all of them. In a layout without Latin letters,
+shortcuts use the Latin letter that another configured layout has on that key.
+[Recovery](nested.md#failure-handling) keeps the current keyboard settings.
+
 ### Repeating held keys
 
 Shortcuts run once per press by default. To enable repeat for direct
@@ -72,6 +104,7 @@ Hold Super+H to move left immediately, again after 400 ms and then up to
 25 times per second. The delay is an integer from 100 to 5000 ms, default
 400. The rate accepts integers from 0 to 60 Hz. Zero disables repeat.
 These settings affect Wadi shortcuts only. They leave typing in apps alone.
+Only the River build repeats shortcuts so far.
 
 The eligible actions are `focus_left`, `focus_right`, `focus_up`,
 `focus_down`, the four corresponding `move_*` actions, `narrow`, `widen`,
@@ -117,7 +150,8 @@ move_down, stack_left, split_right, toggle_fullscreen, close_window, reload and 
 `wadi.spawn("foot", "-T", "two words")` passes separate arguments directly
 to the program. It never splits a shell command. Supply a nonempty program
 name and up to 127 arguments as UTF-8 strings of at most 4096 bytes each,
-without NUL bytes. Use `tostring` to pass a number.
+without NUL bytes. Use `tostring` to pass a number. Wadi's own compositor
+skips programs once one shortcut asks for more than 16 KiB in total.
 
 Actions are buffered until the callback succeeds. An error discards that
 batch. Changes to Lua variables are not rolled back. Relative sizes and

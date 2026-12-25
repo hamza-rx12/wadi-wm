@@ -56,6 +56,8 @@ mod kms;
 #[cfg(feature = "direct-input")]
 #[path = "../direct/lab.rs"]
 mod lab;
+#[path = "../launch.rs"]
+mod launch;
 mod layer;
 mod lock;
 mod manager;
@@ -121,6 +123,9 @@ struct Host {
     seats: SeatState<Self>,
     keyboard: KeyboardHandle<Self>,
     intercepted: Vec<Keycode>,
+    settings: config::Keyboard,
+    display: std::path::PathBuf,
+    children: launch::Launcher,
     seat: smithay::input::Seat<Self>,
     deferred: std::collections::VecDeque<keyboard::Deferred>,
     pointer: pointer::Pointer,
@@ -220,6 +225,7 @@ fn main() -> Result<()> {
     let lock_observer = !virtual_input && fixture::lock_observer();
     #[cfg(not(feature = "nested-fixture"))]
     let lock_observer = false;
+    let settings = config::Keyboard::default();
     let mut state = Host {
         compositor: CompositorState::new::<Host>(&handle),
         layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
@@ -231,7 +237,11 @@ fn main() -> Result<()> {
         panels: Default::default(),
         shell: XdgShellState::new::<Host>(&handle),
         shm: ShmState::new::<Host>(&handle, vec![]),
-        keyboard: seat.add_keyboard(Default::default(), 400, 25)?,
+        keyboard: seat.add_keyboard(
+            Default::default(),
+            settings.typing_delay,
+            settings.typing_rate,
+        )?,
         pointer: pointer::Pointer::new(seat.add_pointer()),
         cursor: cursor::Cursor::new(virtual_input),
         popups: Default::default(),
@@ -250,6 +260,9 @@ fn main() -> Result<()> {
         retired: None,
         next_id: 0,
         intercepted: Vec::new(),
+        settings,
+        display: Default::default(),
+        children: Default::default(),
         seats,
         clipboard: clipboard::Clipboard::new(&handle),
         outputs: outputs::Outputs::new(handle.clone()),
@@ -278,6 +291,7 @@ fn main() -> Result<()> {
         .tempdir_in("/tmp")?;
     let path = runtime.path().join("wayland-0");
     let socket = ListeningSocket::bind_absolute(path.clone())?;
+    state.display = path.clone();
     sources.insert_source(
         Generic::new(socket, Interest::READ, Mode::Level),
         move |_, socket, _| {
@@ -302,19 +316,17 @@ fn main() -> Result<()> {
             Ok(PostAction::Remove)
         },
     )?;
-    if !embedded {
-        let (rx, tx) = UnixStream::pair()?;
-        pipe::register(SIGCHLD, tx)?;
-        sources.insert_source(
-            Generic::new(rx, Interest::READ, Mode::Level),
-            |_, pipe, host| {
-                use std::io::Read;
-                let _ = (&**pipe).read(&mut [0; 64])?;
-                host.reap();
-                Ok(PostAction::Continue)
-            },
-        )?;
-    }
+    let (rx, tx) = UnixStream::pair()?;
+    pipe::register(SIGCHLD, tx)?;
+    sources.insert_source(
+        Generic::new(rx, Interest::READ, Mode::Level),
+        |_, pipe, host| {
+            use std::io::Read;
+            let _ = (&**pipe).read(&mut [0; 64])?;
+            host.reap();
+            Ok(PostAction::Continue)
+        },
+    )?;
     #[cfg(feature = "nested-fixture")]
     if !virtual_input {
         fixture::register(&sources)?;

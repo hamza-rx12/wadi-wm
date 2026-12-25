@@ -5,7 +5,7 @@ mod wire;
 
 use crate::{
     active::{self, Active},
-    config::{Config, Event as Notification, WindowInfo},
+    config::{Config, Event as Notification, Keyboard, WindowInfo},
     input::{Action, Key},
 };
 use serde::{Deserialize, Serialize};
@@ -69,7 +69,12 @@ struct Profile {
     keys: Vec<(Chord, Shortcut)>,
     move_window: Option<Chord>,
     resize: Option<Chord>,
+    // None keeps what the host uses, so recovery cannot change the layout.
+    keyboard: Option<Keyboard>,
 }
+
+/// Bytes of program names and arguments that one transaction may request.
+const LAUNCH_LIMIT: usize = 16 * 1024;
 
 struct Runner {
     active: Active,
@@ -83,6 +88,8 @@ struct Runner {
     reload: bool,
     stop: bool,
     drag: Option<WindowId>,
+    // The host starts these. No engine process ever launches a program.
+    launches: Vec<Vec<String>>,
 }
 impl Runner {
     fn new(mut config: Config, path: Option<&Path>) -> (Self, Profile) {
@@ -99,6 +106,7 @@ impl Runner {
             reload: false,
             stop: false,
             drag: None,
+            launches: Vec::new(),
         };
         let profile = runner.bindings();
         (runner, profile)
@@ -112,7 +120,7 @@ impl Runner {
             let shortcut = match action {
                 Action::Close => Shortcut::Close,
                 Action::Stop => Shortcut::Stop,
-                Action::Spawn(_) | Action::Fullscreen => continue,
+                Action::Fullscreen => continue,
                 _ => {
                     // Keep compatible typed commands across a swap. VM-local
                     // indices never identify an action in a different script.
@@ -146,6 +154,7 @@ impl Runner {
             colors: [self.config.inactive_border, self.config.focused_border],
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
+            keyboard: Some(self.config.keyboard.clone()),
         }
     }
 
@@ -186,6 +195,16 @@ impl Runner {
             }
             Action::Stop => {
                 self.stop = true;
+                return Ok(());
+            }
+            Action::Spawn(argv) => {
+                let size = |argv: &[String]| argv.iter().map(|a| a.len() + 8).sum::<usize>();
+                let queued: usize = self.launches.iter().map(|argv| size(argv)).sum();
+                if queued + size(&argv) > LAUNCH_LIMIT {
+                    diagnostic!("wadi-nested: skipped {:?}, command too long", argv.first());
+                } else {
+                    self.launches.push(argv);
+                }
                 return Ok(());
             }
             _ => return Ok(()),
@@ -286,6 +305,8 @@ pub struct Manager {
     pub completed: Option<(u64, bool)>,
     inventory: Inventory,
     pub keys: BTreeMap<Key, Shortcut>,
+    pub keyboard: Option<Keyboard>,
+    pub launches: Vec<Vec<String>>,
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
     drag: Option<WindowId>,
@@ -305,6 +326,8 @@ impl Manager {
             stop_requested: false,
             inventory: Inventory::default(),
             keys: BTreeMap::new(),
+            keyboard: None,
+            launches: Vec::new(),
             move_window: None,
             resize: None,
             drag: None,
@@ -326,6 +349,9 @@ impl Manager {
             })
             .unwrap_or_default();
         self.colors = profile.colors;
+        if profile.keyboard.is_some() {
+            self.keyboard = profile.keyboard;
+        }
         self.keys = profile
             .keys
             .into_iter()
@@ -341,7 +367,10 @@ impl Manager {
             } else {
                 Config::load(path)?
             };
-            let (runner, profile) = Runner::new(config, path);
+            let (runner, mut profile) = Runner::new(config, path);
+            if defaults {
+                profile.keyboard = None;
+            }
             self.install(profile);
             self.backend = Backend::Embedded(Box::new(runner));
         } else {
@@ -416,7 +445,10 @@ impl Manager {
                 Ok(false)
             }
             Backend::Embedded(runner) => {
-                let d = runner.apply(&[event])?;
+                let result = runner.apply(&[event]).map(|_| ());
+                self.launches.append(&mut runner.launches);
+                result?;
+                let d = runner.active.decisions();
                 self.inventory
                     .publish(d.targets(), Some(d.stack()), d.active(), d.focus())
                     .map_err(|e| format!("{e:?}"))?;
@@ -449,6 +481,8 @@ impl Manager {
             self.pending_profile = Some(profile);
         }
         self.stop_requested = reply.stop;
+        // Independent of the layout, so an obsolete reply still launches.
+        self.launches.extend(reply.launches);
         let snapshot = reply.result?;
         self.completed = Some((reply.stamp.sequence, obsolete));
         if obsolete {

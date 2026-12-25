@@ -5,7 +5,7 @@ use crate::{
 };
 use smithay::{
     backend::input::KeyState,
-    input::keyboard::{FilterResult, KeyboardTarget, Keycode, ModifiersState},
+    input::keyboard::{FilterResult, KeyboardTarget, Keycode, ModifiersState, XkbConfig},
     utils::SERIAL_COUNTER,
 };
 
@@ -135,6 +135,42 @@ impl Host {
         self.keyboard
             .clone()
             .input_forward(self, code, state, serial, time, changed);
+    }
+
+    /// Settings were validated before the configuration was accepted. Smithay
+    /// replays held keys into the new keymap, so their releases still match.
+    /// Lock keys and the selected layout start fresh.
+    pub(super) fn apply_keyboard(&mut self) {
+        let Some(new) = self.engine.keyboard.take() else {
+            return;
+        };
+        let keyboard = self.keyboard.clone();
+        if !new.same_keymap(&self.settings) {
+            let names = XkbConfig {
+                rules: "",
+                model: &new.model,
+                layout: &new.layout,
+                variant: &new.variant,
+                options: new.options.clone(),
+            };
+            if keyboard.set_xkb_config(self, names).is_err() {
+                diagnostic!("wadi-nested: keeping the previous keymap, the new one failed");
+                return;
+            }
+            // Keys typed during the reload are delivered with this keymap.
+            let layout = keyboard.modifier_state().serialized.layout_effective;
+            for key in &mut self.deferred {
+                if let Delivery::Key(.., mods) = &mut key.delivery {
+                    mods.serialized.layout_effective = layout;
+                }
+            }
+        }
+        if (new.typing_rate, new.typing_delay)
+            != (self.settings.typing_rate, self.settings.typing_delay)
+        {
+            keyboard.change_repeat_info(new.typing_rate, new.typing_delay);
+        }
+        self.settings = new;
     }
 
     fn close_focused(&self) {

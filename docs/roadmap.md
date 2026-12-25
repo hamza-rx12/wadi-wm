@@ -16,7 +16,7 @@ for what has started.
 |---|---|
 | C01 · CI for Smithay code | CI builds, lints and tests the nested and direct features on every push. **Done**, see [testing](testing.md#compositor-in-ci). |
 | C02 · Mouse and cursor | A relative mouse moves a visible cursor on every output. Client cursors show, and a paused seat leaves nothing stuck. **Done** in the guest, see [cursor](cursor.md). |
-| C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. |
+| C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. **Done**, see [configuration](configuration.md#keyboard-layout-and-typing). |
 | E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. |
 | C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. Compare cost with Pixman and River. |
 | C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. Requires the [hardware gates](hardware-readiness.md). |

@@ -90,9 +90,24 @@ keeps the last placements and connections alive. **Super+Ctrl+Shift+Escape**
 is reserved by the host. It rebuilds native scrolling with built-in defaults
 in the same mode. This loses private placement history. The parent can
 intercept shortcuts. Nested configuration currently covers policy selection,
-policy settings, layout, semantic key bindings and move/resize buttons.
-Spawn, fullscreen
-and arbitrary host commands are outside this experiment.
+policy settings, layout, semantic key bindings, move/resize buttons,
+[keyboard layout and typing repeat](configuration.md#keyboard-layout-and-typing)
+and `spawn`. Fullscreen works only with `direct-input`.
+
+## Launching programs
+
+The host starts programs, never the WM worker. They keep running when the
+worker crashes or restarts. A worker only returns the arguments with its
+reply, and the host collects each exit on SIGCHLD.
+
+Programs get this host's `WAYLAND_DISPLAY`. The host removes `DISPLAY` and
+`WAYLAND_SOCKET` so nothing opens on the outer desktop. They inherit
+standard output, standard error and no other host descriptor. Nothing starts
+while the screen is locked, including a launch requested just before the lock.
+
+`scripts/nested.py --launch` and `--keyboard` check this with real programs
+in either engine mode. The keyboard check reads the text Foot receives before
+and after a reload.
 
 To exercise input, install Foot and use the fixture build only in the
 private harness. The extra feature consumes stdin records only when

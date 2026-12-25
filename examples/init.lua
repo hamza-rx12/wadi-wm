@@ -23,6 +23,8 @@ wadi.rule {
 
 wadi.bind("Super+H", wadi.focus_left)
 wadi.bind("Super+L", wadi.focus_right)
+-- Keyboard layout and options for Wadi's own compositor. River ignores them.
+-- wadi.keyboard { layout = "us", options = "compose:ralt" }
 -- Uncomment to repeat direct focus, move and resize shortcuts while held.
 -- wadi.keyboard { repeat_delay = 400, repeat_rate = 25 }
 

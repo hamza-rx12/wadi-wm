@@ -13,7 +13,6 @@ use std::{
     io::ErrorKind,
     os::unix::net::UnixStream,
     path::Path,
-    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 use wayland_client::{EventQueue, backend::WaylandError};
@@ -51,7 +50,7 @@ pub(super) fn drive(
     let (rx, tx) = UnixStream::pair()?;
     let mut signals =
         SignalDelivery::with_pipe(rx, tx, SignalOnly, [SIGCHLD, SIGHUP, SIGINT, SIGTERM])?;
-    let mut children = Vec::new();
+    let mut children = crate::launch::Launcher::default();
     let mut sent_stop = false;
     loop {
         queue.dispatch_pending(state)?;
@@ -76,6 +75,7 @@ pub(super) fn drive(
                 if std::mem::take(&mut state.reload) && !state.stopping {
                     match super::Config::load(file) {
                         Ok(config) => {
+                            super::explain_keyboard(&config);
                             state.replacement = Some(config);
                             state.request_manage(manager);
                             continue;
@@ -86,7 +86,7 @@ pub(super) fn drive(
                     }
                 }
                 for argv in state.launches.drain(..) {
-                    launch(&argv, &mut children);
+                    children.start(&argv, |_| {});
                 }
             }
             Err(WaylandError::Io(e)) if e.kind() == ErrorKind::WouldBlock => {
@@ -131,43 +131,13 @@ pub(super) fn drive(
             for signal in signals.pending() {
                 match signal {
                     SIGHUP => state.reload = true,
-                    SIGCHLD => reap(&mut children, state.trace),
+                    SIGCHLD => children.reap(state.trace),
                     SIGINT | SIGTERM => state.stopping = true,
                     _ => {}
                 }
             }
         }
     }
-}
-
-fn launch(argv: &[String], children: &mut Vec<Child>) {
-    let Some((program, args)) = argv.split_first() else {
-        return;
-    };
-    match Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => children.push(child),
-        Err(e) => diagnostic!("wadi: starting {program:?}: {e}"),
-    }
-}
-
-fn reap(children: &mut Vec<Child>, trace: bool) {
-    children.retain_mut(|child| match child.try_wait() {
-        Ok(None) => true,
-        Ok(Some(status)) => {
-            if trace || !status.success() {
-                diagnostic!("wadi: child {} exited with {status}", child.id());
-            }
-            false
-        }
-        Err(e) => {
-            diagnostic!("wadi: waiting for child {}: {e}", child.id());
-            false
-        }
-    });
 }
 
 #[cfg(test)]

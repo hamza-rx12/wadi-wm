@@ -201,6 +201,7 @@ impl Script {
         let mut builder = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
         result?;
         builder.select()?;
+        builder.config.keyboard.validate().map_err(Error::runtime)?;
         Ok(builder.finish(lua))
     }
 
@@ -663,8 +664,12 @@ fn keyboard(lua: &Lua, table: Table) -> Result<()> {
     use std::time::Duration;
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut repeat = builder.config.repeat;
+    let mut settings = builder.config.keyboard.clone();
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
+        if settings.set(&field, &value).map_err(Error::runtime)? {
+            continue;
+        }
         match (field.as_str(), value) {
             ("repeat_delay", Value::Integer(ms @ 100..=5000)) => {
                 repeat.delay = Duration::from_millis(ms as u64);
@@ -675,12 +680,13 @@ fn keyboard(lua: &Lua, table: Table) -> Result<()> {
             }
             _ => {
                 return Err(Error::runtime(format!(
-                    "invalid keyboard.{field} (expected integer repeat_rate 0..60 Hz or repeat_delay 100..5000 ms)"
+                    "invalid keyboard.{field} (expected layout, variant, model, options, typing_rate, typing_delay, repeat_rate 0..60 Hz or repeat_delay 100..5000 ms)"
                 )));
             }
         }
     }
     builder.config.repeat = repeat;
+    builder.config.keyboard = settings;
     Ok(())
 }
 

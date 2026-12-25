@@ -1,10 +1,12 @@
 //! Build a complete replacement before touching any live bindings.
 mod events;
+mod keyboard;
 pub(crate) mod luals;
 pub(crate) mod policy;
 mod rules;
 mod script;
 pub use events::Event;
+pub use keyboard::Keyboard;
 pub use rules::WindowInfo;
 
 use crate::input::{self, Action, Key};
@@ -31,6 +33,7 @@ pub struct Config {
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
     pub repeat: KeyRepeat,
+    pub keyboard: Keyboard,
     pub mouse: Mouse,
     rules: Vec<rules::Rule>,
     script: Option<Script>,
@@ -87,6 +90,7 @@ impl Default for Config {
             animation: Default::default(),
             keys: input::defaults(),
             repeat: KeyRepeat::default(),
+            keyboard: Keyboard::default(),
             mouse: Mouse::default(),
             rules: Vec::new(),
             script: None,
@@ -474,6 +478,42 @@ mod tests {
         let defaults = Config::default();
         assert_eq!(cfg.focused_border, defaults.focused_border);
         assert_eq!(cfg.inactive_border, defaults.inactive_border);
+    }
+
+    #[test]
+    fn keyboard_layouts_are_compiled_before_they_are_accepted() {
+        let cfg = parse(
+            "w.keyboard {layout='us,fr', variant=',oss', model='pc105',
+                options='compose:ralt,grp:alt_shift_toggle', typing_rate=0, typing_delay=250}
+             assert(not pcall(w.keyboard,{layout='de',typing_rate=-1}))",
+        )
+        .unwrap();
+        assert_eq!(cfg.keyboard.layout, "us,fr");
+        assert_eq!(
+            (cfg.keyboard.typing_rate, cfg.keyboard.typing_delay),
+            (0, 250)
+        );
+        assert_eq!(cfg.repeat, KeyRepeat::default());
+        for bad in [
+            "layout='zz'",
+            "layout='us,'",
+            "layout='us,fr,de,es,it'",
+            "layout='../../etc/passwd'",
+            "layout='us\\0'",
+            "layout=1",
+            "layout='us',variant='nope'",
+            "layout='us',variant=',oss'",
+            "variant='oss'",
+            "model='nope'",
+            "options='compose:ralt,foo:bar'",
+            "options={}",
+            "typing_rate=101",
+            "typing_delay=99",
+        ] {
+            let error = parse(&format!("w.keyboard {{{bad}}}")).err();
+            let error = error.unwrap_or_else(|| panic!("{bad} accepted"));
+            assert!(error.to_string().contains("keyboard"), "{bad}: {error}");
+        }
     }
 
     #[test]

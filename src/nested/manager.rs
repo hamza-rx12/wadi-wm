@@ -138,6 +138,7 @@ impl Host {
     }
 
     pub(super) fn apply_result(&mut self, result: Result<bool, String>) {
+        self.launch();
         if self.engine.stop_requested {
             self.stop_manager();
             return;
@@ -150,6 +151,7 @@ impl Host {
             }
             Ok(true) => {}
         }
+        self.apply_keyboard();
         trace_frame!(self, "decision");
         let decisions = self.engine.decisions();
         self.stack.clear();
@@ -276,7 +278,28 @@ impl Host {
         self.dirty = true;
     }
 
+    fn launch(&mut self) {
+        for argv in std::mem::take(&mut self.engine.launches) {
+            // A slow reply can arrive after the screen locked.
+            if self.screen.is_some() {
+                diagnostic!("wadi-nested: not starting {:?} while locked", argv.first());
+                continue;
+            }
+            // Drivers can leave inheritable descriptors open. See ipc.rs.
+            close_fds::set_fds_cloexec_threadsafe(3, &[]);
+            let display = &self.display;
+            self.children.start(&argv, |command| {
+                // DISPLAY would open X11 programs on the outer desktop.
+                command
+                    .env("WAYLAND_DISPLAY", display)
+                    .env_remove("WAYLAND_SOCKET")
+                    .env_remove("DISPLAY");
+            });
+        }
+    }
+
     pub(super) fn reap(&mut self) {
+        self.children.reap(false);
         if let Some(child) = &mut self.retired
             && matches!(child.try_wait(), Ok(Some(_)))
         {

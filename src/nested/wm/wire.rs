@@ -25,6 +25,7 @@ pub struct Reply {
     #[cfg(feature = "nested-fixture")]
     pub calls: [u64; 3],
     pub stop: bool,
+    pub launches: Vec<Vec<String>>,
     pub stamp: Stamp,
     pub result: Result<Snapshot, String>,
     pub profile: Option<Profile>,

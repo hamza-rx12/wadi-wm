@@ -1,7 +1,7 @@
 //! One anonymous, ordered packet socket per child. The host end never waits
 //! for bytes. Only the worker blocks on its private end.
 use super::{
-    Input, Runner, Snapshot,
+    Input, Profile, Runner, Snapshot,
     wire::{Message, Reply, Request, Stamp},
 };
 use crate::config::Config;
@@ -84,7 +84,10 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
         Config::load(path)?
     };
     let (mut runner, profile) = Runner::new(config, path);
-    let mut profile = Some(profile);
+    let mut profile = Some(Profile {
+        keyboard: profile.keyboard.filter(|_| !defaults),
+        ..profile
+    });
     let mut expected = Stamp {
         session: u64::from(std::process::id()),
         sequence: 1,
@@ -110,6 +113,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             #[cfg(feature = "nested-fixture")]
             calls: crate::fixture::calls(),
             stop: runner.stop,
+            launches: std::mem::take(&mut runner.launches),
             stamp: expected,
             result,
             profile: runner.profile.take().or_else(|| profile.take()),

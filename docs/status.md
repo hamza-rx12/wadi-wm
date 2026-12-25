@@ -8,7 +8,7 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — C03, launching programs and keyboard settings, in the
+**Next** — C04, GPU output on the direct host, in the
 [roadmap](roadmap.md#own-compositor). Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
@@ -16,20 +16,31 @@ TTY launch remains unverified.
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. `spawn` and keyboard settings are missing in the own host | The nested adapter drops `spawn` bindings. The keymap and repeat rate are fixed in [main.rs](../src/nested/main.rs). | C03. |
-| 2. Direct output draws on the CPU | Pixman paints changed areas and the [cursor](cursor.md) into dumb buffers. Clients can share only CPU memory (SHM). This blocks effects and costs power. | C04. |
-| 3. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
-| 4. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
-| 5. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
-| 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
-| 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
-| 8. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
+| 1. Direct output draws on the CPU | Pixman paints changed areas and the [cursor](cursor.md) into dumb buffers. Clients can share only CPU memory (SHM). This blocks effects and costs power. | C04. |
+| 2. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
+| 3. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
+| 4. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
+| 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
+| 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+| 7. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
+
+Held shortcuts do not repeat in the own host yet. `repeat_rate` works on River.
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C03** — [Launching](nested.md#launching-programs) and
+  [keyboard settings](configuration.md#keyboard-layout-and-typing) passed in
+  both engine modes, also pinned to one CPU and in the CI container. Real
+  programs got whole arguments, the right display and no host descriptors.
+  120 quick launches left no zombies. Running apps survived a killed worker,
+  and nothing started while locked. Foot received Compose and French text
+  after a reload. Bad settings changed nothing. A configuration with two
+  layouts loads in about 7 ms instead of 2 on this machine. The five guest
+  profiles still pass, but keyboard settings were not tried in the guest
+  or on a physical keyboard.
 - **C02** — A [relative mouse and visible cursor](cursor.md) passed private
   tests and guest boots in both engine modes. Captured pixels matched the
   reported cursor on two heads, one rotated at scale 2. Unplug, pause, mouse

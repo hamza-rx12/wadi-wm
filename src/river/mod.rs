@@ -505,6 +505,15 @@ pub fn probe() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// River owns the keymap and typing repeat of its seats.
+fn explain_keyboard(config: &Config) {
+    if config.keyboard != crate::config::Keyboard::default() {
+        diagnostic!(
+            "wadi: keyboard layout, variant, model, options and typing repeat apply only to Wadi's own compositor. Configure them in River"
+        );
+    }
+}
+
 pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let mut config = match Config::load(file) {
         Ok(config) => config,
@@ -514,6 +523,7 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
             Config::default()
         }
     };
+    explain_keyboard(&config);
     let (globals, mut queue) = discover(false)?;
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 3..=6, ())?;

@@ -1490,6 +1490,186 @@ def cursor(root, outer):
         print("PASS built-in arrow without a cursor theme")
 
 
+def children(host):
+    """Map every direct child to its command line. Zombies have an empty one."""
+    found = {}
+    for f in Path(f"/proc/{host.pid}/task").glob("*/children"):
+        for pid in f.read_text().split():
+            try:
+                found[int(pid)] = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            except FileNotFoundError:
+                pass
+    return found
+
+
+def programs(host):
+    return {p: c for p, c in children(host).items() if b"--internal-worker" not in c}
+
+
+def launch(root, outer):
+    # Foot runs the login shell, which a container user may not have.
+    outer = dict(outer, DISPLAY=":77", SHELL="/bin/sh")
+    config, report, marks = root / "launch.lua", root / "report", root / "marks"
+    script = ('printf "%s\\n" "$1" "$WAYLAND_DISPLAY" "${DISPLAY-none}" "${WAYLAND_SOCKET-none}" > "$2.tmp";'
+              ' ls -l /proc/self/fd >> "$2.tmp"; mv "$2.tmp" "$2"')
+    config.write_text(f"""
+local w = require('wadi')
+w.bind('Super+A', function() w.spawn('sh', '-c', [==[{script}]==], 'sh', 'two  words; $HOME', '{report}') end)
+w.bind('Super+B', function() w.spawn('/nonexistent/wadi') end)
+w.bind('Super+C', function() for _ = 1, 40 do w.spawn('sh', '-c', 'echo x >> {marks}') end end)
+w.bind('Super+D', function() w.spawn('foot', '-d', 'error', '-o', 'colors-dark.background={COLORS[0]}', 'sleep', '45') end)
+""")
+    errors = root / "errors"
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
+        packet(host, 1, 1)
+        chord(host, 125, 30)
+        until(report.exists)
+        lines = report.read_text().splitlines()
+        assert lines[:4] == ["two  words; $HOME", inner["WAYLAND_DISPLAY"], "none", "none"], lines
+        handles = dict(l.split()[-3::2] for l in lines[4:] if " -> " in l)
+        # The fourth is the directory that ls itself is reading.
+        assert sorted(handles) == ["0", "1", "2", "3"] and handles["3"].startswith("/proc/"), lines
+        chord(host, 125, 48)
+        until(lambda: 'starting "/nonexistent/wadi"' in errors.read_text())
+        for _ in range(3):
+            chord(host, 125, 46)
+        until(lambda: marks.exists() and len(marks.read_text().split()) == 120)
+        until(lambda: not programs(host))
+        chord(host, 125, 32)
+        until(lambda: widths(outer)[0] > 560)
+        app, = programs(host)
+        if outer.get("TEST_MODE") != "embedded":
+            # A decision can return after the screen locks. It must not launch.
+            pid, = (p for p in children(host) if p not in programs(host))
+            report.unlink()
+            fd = os.pidfd_open(pid)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                chord(host, 125, 30)
+                trace = root / "late-lock"
+                with trace.open("wb") as events, run(
+                    inner, "target/release/examples/test-shell", "lock", "probe", stdout=events
+                ) as locker:
+                    until(lambda: ticket(root, host))
+                    signal.pidfd_send_signal(fd, signal.SIGCONT)
+                    until(lambda: "while locked" in errors.read_text())
+                    assert not report.exists()
+                    observe_blank(root, outer, host, trace, False)
+                    until(lambda: "ready" in trace.read_text())
+                    # Killing a locker keeps the screen locked. Unlock instead.
+                    locker.stdin.close()
+                    assert locker.wait(timeout=3) == 0
+            finally:
+                os.close(fd)
+        else:
+            report.unlink()
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            chord(host, 125, 30)
+            chord(host, 125, 32)
+            request("pump")
+            time.sleep(0.3)
+            assert not report.exists() and list(programs(host)) == [app]
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: widths(outer)[0] > 560)
+        chord(host, 125, 30)
+        until(report.exists)
+        if outer.get("TEST_MODE") != "embedded":
+            os.kill(pid, signal.SIGKILL)
+            until(lambda: pid not in children(host) and status(root, host)[1:] == (0, 0, 1, 1))
+        else:
+            chord(host, 125, 29, 42, 1)
+        until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        assert list(programs(host)) == [app]
+        chord(host, 125, 28)  # The default Super+Return opens Foot.
+        until(lambda: status(root, host)[1:] == (0, 0, 2, 1))
+        assert len(programs(host)) == 2
+        for p in programs(host):
+            os.kill(p, signal.SIGTERM)
+        until(lambda: not programs(host) and status(root, host)[3] == 0)
+        print("PASS launch arguments, display, descriptors, missing program, 120 fast exits, lock and engine loss")
+
+
+def keyboard(root, outer):
+    config, log, errors = root / "keys.lua", root / "typed", root / "errors"
+    compose = root / "compose"
+    compose.write_text('<Multi_key> <apostrophe> <e> : "\u00e9"\n')
+    base = "local w = require('wadi')\n"
+    config.write_text(base)
+    q, enter = 16, 28
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), run(
+        dict(inner, XCOMPOSEFILE=str(compose)), "foot", "-d", "error", "-o",
+        f"colors-dark.background={COLORS[0]}", "sh", "-c",
+        'stty raw -echo && exec cat >> "$1"', "record", log
+    ) as client:
+        packet(host, 1, 1)
+        until(lambda: log.exists() and widths(outer)[0] > 560)
+
+        def typed(expected):
+            chord(host, enter)
+            try:
+                until(lambda: log.read_bytes().endswith(b"\r"))
+            finally:
+                text = log.read_bytes().split(b"\r")
+            assert text[-2].decode() == expected, (text, expected)
+            with log.open("r+b") as f:
+                f.truncate(0)
+
+        def accent():
+            for key in (100, 40, 18):  # Right Alt, apostrophe, e
+                chord(host, key)
+
+        def reload(text, message):
+            config.write_text(base + text)
+            before = errors.read_text().count(message)
+            chord(host, 125, 42, 19)
+            until(lambda: errors.read_text().count(message) > before)
+
+        def hold():
+            packet(host, 0, q, 1)
+            time.sleep(0.8)
+            packet(host, 0, q)
+
+        chord(host, q)
+        accent()
+        typed("q'e")
+        hold()
+        chord(host, enter)
+        until(lambda: log.read_bytes().endswith(b"\r"))
+        assert log.read_bytes().count(b"q") > 3
+        with log.open("r+b") as f:
+            f.truncate(0)
+        # Keep a letter down across the change. Its release must still arrive.
+        packet(host, 0, 30, 1)
+        good = ("w.keyboard { layout='us,fr', options='compose:ralt,grp:alt_shift_toggle', typing_rate=0 }\n"
+                "w.bind('Super+W', w.close_window)\n")
+        reload(good, "configuration reloaded")
+        packet(host, 0, 30)
+        chord(host, q)
+        accent()
+        hold()
+        typed("aq\u00e9q")
+        chord(host, 56, 42)  # Left Alt+Shift selects French, where Q types a.
+        chord(host, q)
+        typed("a")
+        for bad, why in [("layout='zz'", "zz"), ("layout='us', options='foo:bar'", "foo:bar"),
+                         ("layout='us', typing_rate=1000", "typing_rate")]:
+            reload(f"w.keyboard {{ {bad} }}\nw.unbind('Super+W')\n", "keeping previous configuration")
+            assert why in errors.read_text().split("keeping previous configuration")[-1]
+            chord(host, q)
+            typed("a")
+        chord(host, 125, 29, 42, 1)
+        until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        chord(host, q)
+        typed("a")
+        chord(host, 56, 42)
+        chord(host, q)
+        accent()
+        typed("q\u00e9")
+        assert client.poll() is None
+        print("PASS layouts, Compose, typing repeat, held keys across reload, rejected settings and recovery")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -1507,6 +1687,8 @@ def main():
     parser.add_argument("--locking", action="store_true")
     parser.add_argument("--outputs", action="store_true")
     parser.add_argument("--cursor", action="store_true")
+    parser.add_argument("--launch", action="store_true")
+    parser.add_argument("--keyboard", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -1550,6 +1732,12 @@ def main():
                 return
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.launch:
+                launch(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                return
+            if args.keyboard:
+                keyboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"
