@@ -75,6 +75,9 @@ Both engine modes passed with Pixman and with GLES on a 3D virtual GPU.
   returned display and unlocked after Enter. It ran from a throwaway copy of
   the lab with a dummy password module, so no real password check was tested.
   That test is not in the repository.
+- A lock requested while both displays were off was confirmed without switching
+  them on. A disabled display cannot show a window, and the first picture after
+  waking was the lock.
 - **Idle and sleep.** swayidle 1.9.1, swaylock 1.8.6 and systemd-logind ran in
   a throwaway copy of the lab. Nothing locked while the pointer moved. The lock
   followed after one second at rest. When asked to sleep, logind started its

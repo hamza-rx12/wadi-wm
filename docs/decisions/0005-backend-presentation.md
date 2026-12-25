@@ -93,6 +93,9 @@ sensitive normal content before sending `locked`.
   locked work with no intervening unsafe successor. Recheck the entire
   current set before granting exactly once. A timeout can end an attempt,
   never certify it. Decline unsupported requests before acquisition.
+  A controller that Wadi itself disabled counts as covered from the moment
+  the kernel accepted that change until its next frame, which is drawn under
+  the lock. It sends no completion to wait for.
 - **Maintain.** While locked, keep normal clients isolated even on worker
   failure or locker death. Replace lost covers with opaque fallback.
   Invalidate evidence on topology, mode or device changes. Keep new or

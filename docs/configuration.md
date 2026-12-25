@@ -206,6 +206,7 @@ says so.
 ```lua
 wadi.autostart { "swayidle", "-w",
     "timeout", "300", "swaylock -f",
+    "timeout", "330", "wlopm --off '*'",
     "before-sleep", "swaylock -f" }
 ```
 
@@ -216,10 +217,20 @@ program that exits.
 
 Wadi has no idle settings of its own. It tells programs such as
 [swayidle](https://github.com/swaywm/swayidle) how long you have been away,
-and they decide what to do. The example locks after five minutes and before
-the computer sleeps. Both options matter for sleep. With `-w`, swayidle holds
+and they decide what to do. The example locks after five minutes, switches the
+displays off half a minute later and locks before the computer sleeps. Both options matter for sleep. With `-w`, swayidle holds
 sleep back until its command ends. With `-f`, swaylock ends its command once
 Wadi has confirmed the lock.
+
+Any key press, click, scroll or movement switches the displays back on. Wadi
+does this itself, so it works even if swayidle is gone. The press also reaches
+the lock screen or the focused window. With at least one display still on,
+Wadi leaves the others as they are. To switch them off from a shortcut, bind
+[wlopm](https://git.sr.ht/~leon_plickat/wlopm):
+
+```lua
+wadi.bind("Super+F12", { "wlopm", "--off", "*" }, { locked = true })
+```
 
 A visible video player can hold idling back. It cannot while its window is
 hidden, on another workspace or behind the lock. Time on another console

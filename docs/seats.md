@@ -39,6 +39,34 @@ A killed `seatd` also leaves that console without a keyboard. Wadi has no
 right to repair it. In the guest, restarting `seatd` and then starting and
 quitting Wadi restored it.
 
+## Switching displays off
+
+Programs switch displays off through `wlr-output-power-management-unstable-v1`,
+see the [setup](configuration.md#starting-programs-and-locking-when-idle).
+Wadi offers it only here, never inside another desktop.
+
+1. Wadi waits for the frame in flight, then disables the controller, its plane
+   and its connector. This is not a black picture.
+2. A dark display gets no frames. Apps that only show there receive no frame
+   callbacks, so an animation stops by itself.
+3. Any input except a release switches the displays on if all of them are off.
+   The host does this itself. The next frame repaints everything.
+
+A [lock](locking.md) taken in the dark is confirmed at once. A display that is
+unplugged while dark returns switched on. After a console switch the displays
+stay dark until the first input.
+
+The guest profile `--power` checks this with two displays against the kernel's
+own report. It covers held frames, an animated app, both kinds of lock, a
+console switch, a replug, a killed client and a killed worker. A dark session
+with an animated app used no CPU for a second.
+
+In a throwaway copy of the lab, swayidle 1.9.1, swaylock 1.8.6 and wlopm 1.0.0
+locked the guest, switched its display off and saw it return with movement.
+It also returned after swayidle was gone.
+
+No real display has been switched off yet. The power saved is unmeasured.
+
 ## Repeat the tests
 
 Use the [3D guest setup](gpu-output.md#repeat-the-tests). The base must be

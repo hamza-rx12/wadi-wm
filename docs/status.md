@@ -27,6 +27,12 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C08h** — Programs such as wlopm [switch displays off](seats.md#switching-displays-off)
+  and any input brings them back, even without the program. The guest checked
+  two displays in both engine modes and with both renderers, including locks
+  taken in the dark, frames in flight, hotplug and console switches. Real
+  displays and the power saved are untested. Hosted CI has no display
+  controller and only builds this. It has not run yet.
 - **C08e** — [Idle time](nested.md#idle-time) reaches programs through the
   standard protocols, visible inhibitors hold it back and Lua starts programs
   once per session. Private sessions in both engine modes covered timers,
@@ -34,7 +40,6 @@ explained this. Keep those draws and recheck if output batching changes.
   The guest repeated activity with real input and console switches. A
   throwaway guest with swayidle, swaylock and logind showed that sleep
   [waits for the confirmed lock](locking.md#results). No machine really slept.
-  Displays stay on when idle.
   [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51788873785)
   passed all four jobs at `bfc44f4`, after a race in the test was fixed.
 - **C08d** — [Touchpad settings and swipes](configuration.md#touchpad-and-swipes)
