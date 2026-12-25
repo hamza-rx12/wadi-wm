@@ -111,7 +111,7 @@ fn setting(name: &str, kind: &Kind, value: Value) -> Result<Setting> {
     })
 }
 
-pub(super) fn options(id: &str, fields: &[Field], t: Table) -> Result<Options> {
+pub(in crate::config) fn options(id: &str, fields: &[Field], t: Table) -> Result<Options> {
     let mut entries = Vec::new();
     for pair in t.pairs::<Value, Value>() {
         let (key, value) = pair?;

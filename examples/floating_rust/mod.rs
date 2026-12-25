@@ -1,8 +1,8 @@
 //! A local Rust policy using only Wadi's public API. See docs/floating.md.
 use std::collections::BTreeMap;
 use wadi::{
-    desktop::DragKind,
-    layout::{Direction, Rect, Slot, WindowId},
+    desktop::{DragKind, Edges, resize_rect},
+    layout::{Direction, Rect, Size, Slot, WindowId},
     wm::{
         Change, Event, Live, Policy, Proposal, Target, View, Window,
         descriptor::{Definition, Field, Kind, Value},
@@ -20,7 +20,10 @@ pub fn definition() -> Result<Definition<Command>, String> {
     Definition::new(
         "floating_rust",
         1,
-        vec![Field {
+        vec![
+        size("default_width", "Width of a new window: a share of the screen, or pixels.", 600),
+        size("default_height", "Height of a new window: a share of the screen, or pixels.", 700),
+        Field {
             name: "snap_distance".into(),
             description:
                 "Distance in logical pixels for snapping to a usable edge. Zero disables snapping."
@@ -36,8 +39,18 @@ pub fn definition() -> Result<Definition<Command>, String> {
     )
 }
 
+fn size(name: &str, description: &str, share: u16) -> Field {
+    Field {
+        name: name.into(),
+        description: description.into(),
+        kind: Kind::Size,
+        default: Value::Size(Size::Ratio(share)),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
+    size: (Size, Size),
     snap: i32,
     border: i32,
 }
@@ -45,13 +58,19 @@ pub struct Settings {
 impl Settings {
     pub fn new(input: &[(String, Value)], border: i32) -> Result<Self, String> {
         let fields = definition()?.schema().validate(input)?;
-        let [(_, Value::Integer(distance))] = fields.as_slice() else {
-            return Err("floating_rust.snap_distance missing".into());
+        let [
+            (_, Value::Size(width)),
+            (_, Value::Size(height)),
+            (_, Value::Integer(distance)),
+        ] = fields.as_slice()
+        else {
+            return Err("floating_rust settings missing".into());
         };
         if !(0..=256).contains(&border) {
             return Err("invalid host border".into());
         }
         Ok(Self {
+            size: (*width, *height),
             snap: *distance as i32,
             border,
         })
@@ -60,9 +79,49 @@ impl Settings {
 
 #[derive(Clone, Default)]
 pub struct Floating {
-    positions: BTreeMap<WindowId, (i32, i32)>,
+    places: BTreeMap<WindowId, Place>,
     order: Vec<WindowId>,
-    drag: Option<(WindowId, i32, i32)>,
+    drag: Option<Drag>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Place {
+    x: i32,
+    y: i32,
+    /// Outer size, once the user has resized the window.
+    size: Option<(i32, i32)>,
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    id: WindowId,
+    start: Rect,
+    /// None moves the window.
+    edges: Option<Edges>,
+}
+
+fn share(size: Size, available: i32) -> i32 {
+    match size {
+        Size::Pixels(n) => n,
+        Size::Ratio(n) => (i64::from(available) * i64::from(n) / 1000) as i32,
+    }
+}
+
+/// Stop a dragged edge at the border of the screen once it comes close.
+fn stop(delta: i32, start: i32, length: i32, limit: i32, leading: bool, distance: i32) -> i32 {
+    let gap = if leading {
+        start
+    } else {
+        limit - start - length
+    };
+    let left = i64::from(gap) + i64::from(delta) * if leading { 1 } else { -1 };
+    if left > i64::from(distance) {
+        delta
+    } else if leading {
+        -gap
+    } else {
+        gap
+    }
 }
 
 fn snap(value: i32, limit: i32, distance: i32) -> i32 {
@@ -79,12 +138,19 @@ fn snap(value: i32, limit: i32, distance: i32) -> i32 {
 impl Floating {
     fn open(&mut self, id: WindowId) {
         let offset = (1 + (self.order.len() % 8) as i32) * 40;
-        self.positions.insert(id, (offset, offset));
+        self.places.insert(
+            id,
+            Place {
+                x: offset,
+                y: offset,
+                size: None,
+            },
+        );
         self.order.push(id);
     }
 
     pub fn dragging(&self, id: WindowId) -> bool {
-        self.drag.is_some_and(|d| d.0 == id)
+        self.drag.is_some_and(|d| d.id == id)
     }
     pub fn focus(&self, live: &Live) -> Option<WindowId> {
         self.order
@@ -106,8 +172,12 @@ impl Floating {
     }
 
     fn rect(&self, w: &Window, area: Rect, settings: &Settings) -> Rect {
-        let (width, height) = w.hints.fit(320, 200, area, settings.border);
-        let (x, y) = self.positions[&w.id];
+        let Place { x, y, size } = self.places[&w.id];
+        let (width, height) = size.unwrap_or_else(|| {
+            let (width, height) = settings.size;
+            (share(width, area.width), share(height, area.height))
+        });
+        let (width, height) = w.hints.fit(width, height, area, settings.border);
         Rect {
             x: snap(x, area.width - width, settings.snap),
             y: snap(y, area.height - height, settings.snap),
@@ -145,11 +215,41 @@ impl Floating {
     }
 
     fn move_to(&mut self, id: WindowId, x: i32, y: i32, delta: (i32, i32)) -> bool {
-        let Some(pos) = self.positions.get_mut(&id) else {
+        let Some(place) = self.places.get_mut(&id) else {
             return false;
         };
-        let next = (x.saturating_add(delta.0), y.saturating_add(delta.1));
-        std::mem::replace(pos, next) != next
+        let next = Place {
+            x: x.saturating_add(delta.0),
+            y: y.saturating_add(delta.1),
+            ..*place
+        };
+        std::mem::replace(place, next) != next
+    }
+
+    fn drag_to(&mut self, view: &View<'_, Settings>, area: Rect, delta: (i32, i32)) -> bool {
+        let Some(Drag { id, start, edges }) = self.drag else {
+            return false;
+        };
+        let Some(edges) = edges else {
+            return self.move_to(id, start.x, start.y, delta);
+        };
+        let Some(w) = view.live.window(id) else {
+            return false;
+        };
+        let Settings { snap, border, .. } = *view.settings;
+        let dx = stop(delta.0, start.x, start.width, area.width, edges.left, snap);
+        let dy = stop(delta.1, start.y, start.height, area.height, edges.top, snap);
+        let next = resize_rect(start, edges, dx, dy, Some((area, w.hints, border)));
+        // A press without a real change must not fix a size.
+        if next == self.rect(w, area, view.settings) {
+            return false;
+        }
+        let place = Place {
+            x: next.x,
+            y: next.y,
+            size: Some((next.width, next.height)),
+        };
+        self.places.insert(id, place) != Some(place)
     }
 }
 
@@ -178,7 +278,7 @@ impl Policy for Floating {
                 true
             }
             Event::Change(Change::Close(id)) => {
-                self.positions.remove(&id);
+                self.places.remove(&id);
                 self.order.retain(|&w| w != id);
                 if self.dragging(id) {
                     self.drag = None;
@@ -205,32 +305,34 @@ impl Policy for Floating {
                 let rect = self.rect(w, area, view.settings);
                 self.move_to(w.id, rect.x, rect.y, (dx, dy))
             }
-            Event::BeginDrag {
-                sample,
-                kind: DragKind::Move,
-                ..
-            } => {
+            Event::BeginDrag { sample, kind, .. } => {
                 if !live.window(sample.id).is_some_and(|w| w.focusable)
                     || Some(sample.work_area()) != area
                 {
                     return Ok(false);
                 }
-                let Some(rect) = sample.local_rect() else {
+                let Some(start) = sample.local_rect() else {
                     return Ok(false);
                 };
-                self.drag = Some((sample.id, rect.x, rect.y));
+                self.drag = Some(Drag {
+                    id: sample.id,
+                    start,
+                    edges: match kind {
+                        DragKind::Move => None,
+                        DragKind::Resize(edges) => Some(edges),
+                    },
+                });
                 self.raise(live, sample.id)
             }
-            Event::Drag { id, delta } => self
-                .drag
-                .is_some_and(|(w, x, y)| w == id && self.move_to(id, x, y, delta)),
+            Event::Drag { id, delta } => {
+                self.dragging(id) && area.is_some_and(|area| self.drag_to(&view, area, delta))
+            }
             Event::EndDrag(id) => {
                 if self.dragging(id) {
                     self.drag = None;
                 }
                 false
             }
-            Event::BeginDrag { .. } => false,
         })
     }
 
@@ -265,10 +367,12 @@ impl Policy for Floating {
 
     fn save(&self, out: &mut Vec<u8>) -> bool {
         for id in &self.order {
-            let (x, y) = self.positions[id];
+            let Place { x, y, size } = self.places[id];
+            let (width, height) = size.unwrap_or_default();
             state::put(out, id.0);
-            state::put_signed(out, x.into());
-            state::put_signed(out, y.into());
+            for n in [x, y, width, height] {
+                state::put_signed(out, n.into());
+            }
         }
         true
     }
@@ -277,12 +381,18 @@ impl Policy for Floating {
         let mut from = state::Reader::new(saved);
         let mut read = || {
             let id = WindowId(from.number()?);
-            let (x, y) = (from.signed()?, from.signed()?);
-            Some((id, (x.try_into().ok()?, y.try_into().ok()?)))
+            let mut next = || i32::try_from(from.signed()?).ok();
+            let (x, y, width, height) = (next()?, next()?, next()?, next()?);
+            let size = match (width, height) {
+                (0, 0) => None,
+                (1.., 1..) => Some((width, height)),
+                _ => return None,
+            };
+            Some((id, Place { x, y, size }))
         };
         for _ in live.windows() {
-            let (id, position) = read().ok_or("invalid saved position")?;
-            if live.window(id).is_none() || self.positions.insert(id, position).is_some() {
+            let (id, place) = read().ok_or("invalid saved position")?;
+            if live.window(id).is_none() || self.places.insert(id, place).is_some() {
                 return Err("saved position without a window");
             }
             self.order.push(id);

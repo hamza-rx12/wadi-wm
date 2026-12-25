@@ -147,23 +147,8 @@ impl Builder {
             self.config.lua = Some(Box::new((policy, settings)));
             return Ok(());
         }
-        let mut entries = Vec::new();
         let definition = crate::floating_rust::definition().map_err(Error::runtime)?;
-        for pair in table.pairs::<String, Value>() {
-            let (name, v) = pair?;
-            if !definition
-                .schema()
-                .fields()
-                .iter()
-                .any(|field| field.name == name)
-            {
-                return Err(Error::runtime(format!("{id}.{name} unknown setting")));
-            }
-            let Value::Integer(n) = v else {
-                return Err(Error::runtime(format!("{id}.{name} expected integer")));
-            };
-            entries.push((name, Setting::Integer(n)));
-        }
+        let entries = super::policy::schema::options(&id, definition.schema().fields(), table)?;
         self.config.floating = Some(
             crate::floating_rust::Settings::new(&entries, self.config.layout.border)
                 .map_err(Error::runtime)?,

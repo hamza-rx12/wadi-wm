@@ -10,7 +10,7 @@ mod descriptor;
 mod drag;
 pub use actions::{Axis, Command};
 pub use descriptor::scrolling_definition;
-pub use drag::{Drag, DragKind, Edges};
+pub use drag::{Drag, DragKind, Edges, resize_rect};
 mod output;
 mod scrolling;
 mod space;

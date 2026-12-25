@@ -5,7 +5,7 @@ thread_local! {
 }
 mod decision;
 mod encode;
-mod schema;
+pub(super) mod schema;
 #[cfg(test)]
 mod tests;
 

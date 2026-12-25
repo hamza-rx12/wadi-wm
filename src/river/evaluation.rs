@@ -92,8 +92,8 @@ fn verify(name: &str, state: &mut State) {
                 Rect {
                     x: pos,
                     y: pos,
-                    width: 320,
-                    height: 200,
+                    width: AREA.width * 6 / 10,
+                    height: AREA.height * 7 / 10,
                 }
             } else {
                 let left = [1, 0, 0, 1][i];

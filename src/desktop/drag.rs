@@ -106,7 +106,10 @@ impl Desktop {
     }
 }
 
-fn resize_rect(
+/// Move the dragged edges of an outer rectangle by a cumulative delta. The
+/// opposite edges stay in place. With bounds, the result also fits the work
+/// area and the size hints.
+pub fn resize_rect(
     original: Rect,
     edges: Edges,
     dx: i32,

@@ -3,13 +3,20 @@ local descriptor = {
     id = "floating", version = 1,
     actions = {"bring_to_front", "move_right", "move_left"},
     fields = {{
+        name = "default_width", kind = "size", default = 0.6,
+        description = "Width of a new window: a share of the screen, or pixels.",
+    }, {
+        name = "default_height", kind = "size", default = 0.7,
+        description = "Height of a new window: a share of the screen, or pixels.",
+    }, {
         name = "snap_distance", kind = "integer", min = 0, max = 4096, default = 12,
         description = "Distance in logical pixels for snapping to a usable edge. Zero disables snapping.",
     }},
 }
 
--- Numeric keys store stacking order. String IDs index requested positions,
--- including offsets currently hidden by snapping or a smaller output.
+-- Numeric keys store stacking order. String IDs index requested positions and
+-- sizes, including values currently hidden by snapping or a smaller output.
+-- A size of zero follows the settings until the user resizes the window.
 local state, windows = {}, {}
 local drag
 
@@ -17,7 +24,7 @@ local function open(w)
     windows[w.id] = w
     if not state[w.id] then
         local offset = (1 + #state % 8) * 40
-        state[w.id] = string.pack("i4i4", offset, offset)
+        state[w.id] = string.pack("i4i4i4i4", offset, offset, 0, 0)
         state[#state + 1] = w.id
     end
 end
@@ -61,19 +68,35 @@ local function border(width, height, requested)
     return min(requested, (min(width, height) - 1) // 2)
 end
 
-local function rect(w, area, settings)
+-- Fit an outer size into the area and the limits of the app.
+local function fit_size(w, width, height, area, wanted)
     local h = w.hints
-    local edges = 2 * border(area.width, area.height, settings.border)
+    local edges = 2 * border(area.width, area.height, wanted)
     local function fit(preferred, lower, limit)
         if lower > 0 then preferred = max(preferred, lower + edges) end
         return min(limit, preferred)
     end
-    local width = fit(320, h.min_width, area.width)
-    local height = fit(200, h.min_height, area.height)
-    local b = border(width, height, settings.border)
+    width = fit(width, h.min_width, area.width)
+    height = fit(height, h.min_height, area.height)
+    local b = border(width, height, wanted)
     if h.max_width > 0 then width = min(width, max(h.min_width, h.max_width) + 2*b) end
     if h.max_height > 0 then height = min(height, max(h.min_height, h.max_height) + 2*b) end
-    local x, y = string.unpack("i4i4", state[w.id])
+    return width, height, b
+end
+
+local function share(size, available)
+    if type(size) == "table" then return size.pixels end
+    return available * math.floor(size * 1000 + 0.5) // 1000
+end
+
+local function rect(w, area, settings)
+    local x, y, width, height = string.unpack("i4i4i4i4", state[w.id])
+    if width == 0 then
+        width = share(settings.default_width, area.width)
+        height = share(settings.default_height, area.height)
+    end
+    local b
+    width, height, b = fit_size(w, width, height, area, settings.border)
     return snap(x, area.width - width, settings.snap_distance),
            snap(y, area.height - height, settings.snap_distance), width, height, b
 end
@@ -116,9 +139,41 @@ end
 
 local function move(id, x, y)
     local function clamp(n) return min(2147483647, max(-2147483648, n)) end
-    local next_pos = string.pack("i4i4", clamp(x), clamp(y))
-    if state[id] == next_pos then return false end
-    state[id] = next_pos
+    local _, _, width, height = string.unpack("i4i4i4i4", state[id])
+    local next_place = string.pack("i4i4i4i4", clamp(x), clamp(y), width, height)
+    if state[id] == next_place then return false end
+    state[id] = next_place
+    return true
+end
+
+-- Resize one axis. The opposite edge stays, and an edge close to the border of
+-- the screen stops there. Returns the wanted length and the room for it.
+local function stretch(start, length, delta, leading, trailing, limit, distance)
+    if leading then
+        if start + delta <= distance then delta = -start end
+        return max(32, length - delta), min(start + length, limit)
+    end
+    if trailing then
+        local gap = limit - start - length
+        if gap - delta <= distance then delta = gap end
+        length = max(32, length + delta)
+    end
+    return length, limit - start
+end
+
+local function resize(view, area, dx, dy)
+    local d, e, w, s = drag, drag.edges, windows[drag.id], view.settings
+    local width, wide = stretch(d.x, d.width, dx, e.left, e.right, area.width, s.snap_distance)
+    local height, high = stretch(d.y, d.height, dy, e.top, e.bottom, area.height, s.snap_distance)
+    width, height = fit_size(w, width, height, {width=wide, height=high}, s.border)
+    local x = e.left and d.x + d.width - width or d.x
+    local y = e.top and d.y + d.height - height or d.y
+    -- A press without a real change must not fix a size.
+    local a, b, c, h = rect(w, area, s)
+    if a == x and b == y and c == width and h == height then return false end
+    local place = string.pack("i4i4i4i4", x, y, width, height)
+    if state[d.id] == place then return false end
+    state[d.id] = place
     return true
 end
 
@@ -145,15 +200,16 @@ local function update(view, e)
         return move(id, x + (e.name == "move_right" and 32 or -32), y), id
     elseif kind == "begin_drag" then
         local s = e.sample
-        if e.edges or not area or not windows[s.id] or not windows[s.id].focusable
+        if not area or not windows[s.id] or not windows[s.id].focusable
             or s.area.x ~= area.x or s.area.y ~= area.y
             or s.area.width ~= area.width or s.area.height ~= area.height then return false end
         local x, y = s.x - area.x, s.y - area.y
         if min(x, y) < -2147483648 or max(x, y) > 2147483647 then return false end
-        drag = {id=s.id, x=x, y=y}
+        drag = {id=s.id, x=x, y=y, width=s.width, height=s.height, edges=e.edges}
         return raise(s.id), s.id, true
     elseif kind == "drag" then
         if not drag or drag.id ~= id then return false end
+        if drag.edges then return area ~= nil and resize(view, area, e.dx, e.dy), focus() end
         return move(id, drag.x + e.dx, drag.y + e.dy), focus()
     elseif kind == "end_drag" then
         if drag and drag.id == id then drag = nil end

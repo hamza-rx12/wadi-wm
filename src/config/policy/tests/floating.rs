@@ -2,8 +2,8 @@ use super::LuaPolicy;
 use crate::{config::Config, floating_rust};
 use floating_rust::{Command::*, Floating, Settings, definition};
 use wadi::{
-    desktop::{DragKind, OutputId as O, scrolling_definition},
-    layout::{Direction::*, Rect, WindowId as W},
+    desktop::{DragKind, Edges, OutputId as O, scrolling_definition},
+    layout::{Direction::*, Rect, Size, WindowId as W},
     wm::{
         Change::*,
         Decisions, Engine, Event,
@@ -26,9 +26,15 @@ impl Pair {
         assert_eq!(policy.definition.schema().id(), "floating");
         assert_eq!(
             settings.options,
-            [("snap_distance".into(), Value::Integer(12))]
+            definition().unwrap().schema().validate(&[]).unwrap()
         );
         let options = policy.lua.create_table().unwrap();
+        // Small windows in whole pixels keep the expected rectangles readable.
+        for (name, pixels) in [("default_width", 320), ("default_height", 200)] {
+            let size = policy.lua.create_table().unwrap();
+            size.set("pixels", pixels).unwrap();
+            options.set(name, size).unwrap();
+        }
         options.set("snap_distance", distance).unwrap();
         let settings = policy.settings(options, settings.border).unwrap();
         let rust = Settings::new(&settings.options, settings.border).unwrap();
@@ -224,7 +230,11 @@ fn replay_overlap_and_survivors() {
     let schema = lookup(&[native.schema(), def.schema()], "floating_rust").unwrap();
     assert_eq!(
         schema.validate(&[]).unwrap(),
-        [("snap_distance".into(), Value::Integer(12))]
+        [
+            ("default_width".into(), Value::Size(Size::Ratio(600))),
+            ("default_height".into(), Value::Size(Size::Ratio(700))),
+            ("snap_distance".into(), Value::Integer(12)),
+        ]
     );
     let Some(Binding::Command(raise)) = def.resolve("bring_to_front", Source::Explicit).unwrap()
     else {
@@ -366,10 +376,10 @@ fn generated_moves_and_focus_changes() {
         pair.dispatch([Change(Open(Window::new(W(id))))]);
     }
     let mut seed = 14_u32;
-    for _ in 0..256 {
+    for _ in 0..1024 {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let id = W(1 + u64::from(seed >> 16) % 10);
-        let event = match seed % 10 {
+        let event = match seed % 13 {
             0 => Focus(id),
             1 => Command(BringToFront),
             2 => Command(MoveBy(-32, 0)),
@@ -383,6 +393,28 @@ fn generated_moves_and_focus_changes() {
                 w.focusable = seed & 256 == 0;
                 w.hints.max_width = (seed >> 18) as i32 % 330;
                 Change(Update(w))
+            }
+            10 | 11 => {
+                let bit = |n: u32| seed >> n & 1 == 1;
+                let Some(Target::Placed(_, sample)) = pair.decisions().target(id) else {
+                    panic!()
+                };
+                pair.dispatch([BeginDrag {
+                    sample,
+                    moving: false,
+                    kind: DragKind::Resize(Edges {
+                        left: bit(20),
+                        right: !bit(20) && bit(21),
+                        top: bit(22),
+                        bottom: !bit(22) && bit(23),
+                    }),
+                }]);
+                let delta = (
+                    (seed >> 8) as i32 % 700 - 350,
+                    (seed >> 14) as i32 % 500 - 250,
+                );
+                pair.dispatch([Drag { id, delta }]);
+                EndDrag(id)
             }
             _ => {
                 let mut screen = output(1, -800);
@@ -432,4 +464,122 @@ fn navigation_compares_large_distances_without_signed_overflow() {
         Navigate(Right),
     ]);
     assert_eq!(pair.decisions().focus(), Some(W(2)));
+}
+
+fn placed(wm: &Pair, id: u64) -> (i32, i32, i32, i32) {
+    let Some(Target::Placed(_, slot)) = wm.decisions().target(W(id)) else {
+        panic!()
+    };
+    let r = slot.local_rect().unwrap();
+    (r.x, r.y, r.width, r.height)
+}
+
+#[track_caller]
+fn resize(wm: &mut Pair, id: u64, edges: Edges, deltas: &[(i32, i32)]) {
+    let Some(Target::Placed(_, sample)) = wm.decisions().target(W(id)) else {
+        panic!()
+    };
+    wm.dispatch([BeginDrag {
+        sample,
+        moving: false,
+        kind: DragKind::Resize(edges),
+    }]);
+    for &delta in deltas {
+        wm.dispatch([Drag { id: W(id), delta }]);
+    }
+    wm.dispatch([EndDrag(W(id))]);
+}
+
+#[test]
+fn every_edge_resizes_and_the_window_keeps_its_size() {
+    let edges = |left, right, top, bottom| Edges {
+        left,
+        right,
+        top,
+        bottom,
+    };
+    let corner = edges(false, true, false, true);
+    let mut wm = Pair::new(12);
+    wm.dispatch([
+        Change(Connect(output(1, -800))),
+        Change(Open(Window::new(W(1)))),
+        Change(Open(Window::new(W(2)))),
+    ]);
+    // Resizing raises. Deltas count from the press, not from each other.
+    resize(&mut wm, 1, corner, &[(500, 9), (100, 50)]);
+    assert_eq!(placed(&wm, 1), (40, 40, 420, 250));
+    assert_eq!(wm.decisions().focus(), Some(W(1)));
+    // The opposite edge stays, even past the smallest size.
+    resize(&mut wm, 1, edges(true, false, true, false), &[(20, 10)]);
+    assert_eq!(placed(&wm, 1), (60, 50, 400, 240));
+    resize(
+        &mut wm,
+        1,
+        edges(true, false, false, false),
+        &[(i32::MAX, 0)],
+    );
+    assert_eq!(placed(&wm, 1), (428, 50, 32, 240));
+    resize(&mut wm, 1, edges(true, false, false, false), &[(-300, 0)]);
+    assert_eq!(placed(&wm, 1), (128, 50, 332, 240));
+    // An edge stops at the border of the screen, or close to it.
+    resize(&mut wm, 1, edges(true, false, false, false), &[(-117, 0)]);
+    assert_eq!(placed(&wm, 1), (0, 50, 460, 240));
+    resize(&mut wm, 1, edges(false, true, false, false), &[(330, 0)]);
+    assert_eq!(placed(&wm, 1), (0, 50, 800, 240));
+    resize(
+        &mut wm,
+        1,
+        edges(false, false, false, true),
+        &[(0, i32::MAX)],
+    );
+    assert_eq!(placed(&wm, 1), (0, 50, 800, 550));
+    resize(&mut wm, 1, corner, &[(-300, -300)]);
+    assert_eq!(placed(&wm, 1), (0, 50, 500, 250));
+    // It outlives a smaller screen, and a move changes only the place.
+    let mut small = output(1, -800);
+    small.usable.as_mut().unwrap().width = 200;
+    wm.dispatch([Change(wadi::wm::Change::Output(small))]);
+    assert_eq!(placed(&wm, 1).2, 200);
+    wm.dispatch([Change(wadi::wm::Change::Output(output(1, -800)))]);
+    wm.dispatch([Command(MoveBy(32, 0))]);
+    assert_eq!(placed(&wm, 1), (32, 50, 500, 250));
+    // Limits of the app hold during a resize.
+    let mut w = Window::new(W(2));
+    w.hints.max_width = 400;
+    w.hints.min_height = 150;
+    wm.dispatch([Change(Update(w))]);
+    resize(&mut wm, 2, corner, &[(300, -300)]);
+    assert_eq!(placed(&wm, 2), (80, 80, 404, 154));
+    assert_eq!(placed(&wm, 1), (32, 50, 500, 250));
+}
+
+#[test]
+fn a_new_window_takes_a_share_of_the_screen_until_it_is_resized() {
+    let mut wm = Pair::new(12);
+    for lua in [false, true] {
+        let defaults = definition().unwrap().schema().validate(&[]).unwrap();
+        if lua {
+            let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
+            let (policy, settings) = *config.lua.take().unwrap();
+            wm.lua = Engine::new(policy, settings);
+        } else {
+            wm.rust = Engine::new(Floating::default(), Settings::new(&defaults, 2).unwrap());
+        }
+    }
+    wm.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Open(Window::new(W(1)))),
+    ]);
+    assert_eq!(placed(&wm, 1), (40, 40, 480, 420));
+    // A click on the edge is no resize.
+    let right = Edges {
+        right: true,
+        ..Edges::default()
+    };
+    resize(&mut wm, 1, right, &[(0, 0)]);
+    let mut wide = output(1, 0);
+    wide.area.width = 1000;
+    wide.usable = Some(wide.area);
+    wm.dispatch([Change(wadi::wm::Change::Output(wide))]);
+    assert_eq!(placed(&wm, 1), (40, 40, 600, 420));
 }
