@@ -69,7 +69,7 @@ impl Job {
     /// A first capture needs any picture, a later one a different picture.
     fn ready(&self, head: &Head) -> bool {
         let now = head.picture(self.cursors);
-        now.0 > 0 && self.after != Some(now)
+        now.is_some() && self.after != now
     }
 }
 
@@ -189,7 +189,7 @@ impl Host {
                 .iter_mut()
                 .find(|s| s.session == job.session)
             {
-                stream.seen = Some(picture);
+                stream.seen = picture;
             }
         }
     }
@@ -481,6 +481,11 @@ impl Dispatch<Frame, Mutex<Request>> for Host {
                     resource.failed(FailureReason::Stopped);
                     return;
                 };
+                // Do not let a hopeless capture wait for the next change.
+                if !fits(&buffer, stream.size.w, stream.size.h) {
+                    resource.failed(FailureReason::BufferConstraints);
+                    return;
+                }
                 let job = Job {
                     frame: resource.clone(),
                     buffer,

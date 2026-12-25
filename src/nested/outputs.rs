@@ -178,19 +178,23 @@ pub(super) struct Head {
     pub projection: Projection,
     global: GlobalId,
     pub port: u8,
-    /// Pictures shown since the last layout, and those that moved the cursor.
-    /// Both stay still while nothing visible changes.
+    /// Counts new pictures, and those that moved the cursor. They stay still
+    /// while nothing visible changes and never restart, so none repeats.
     shown: (u64, u64),
     changed: bool,
+    /// Something was submitted since the last layout.
+    drawn: bool,
 }
 impl Head {
-    /// Identifies what this output shows. Zero means nothing yet.
-    pub fn picture(&self, cursor: bool) -> (u64, u64) {
-        (self.shown.0, if cursor { self.shown.1 } else { 0 })
+    /// Identifies what this output shows, if it shows anything yet.
+    pub fn picture(&self, cursor: bool) -> Option<(u64, u64)> {
+        self.drawn
+            .then_some((self.shown.0, if cursor { self.shown.1 } else { 0 }))
     }
     pub fn submitted(&mut self, cursor: bool) {
         self.shown.0 += u64::from(std::mem::take(&mut self.changed));
         self.shown.1 += u64::from(cursor);
+        self.drawn = true;
     }
     /// Pixels as the display receives them, before its own rotation.
     pub fn buffer_size(&self) -> Size<i32, Physical> {
@@ -416,12 +420,13 @@ impl Host {
                     port,
                     shown: (0, 0),
                     changed: true,
+                    drawn: false,
                 });
                 &mut self.outputs.heads[index]
             };
             head.projection = projection;
-            head.shown = (0, 0);
             head.changed = true;
+            head.drawn = false;
             let area = projection.area;
             let mode = Mode {
                 size: transform.transform_size(projection.pixels.size),
