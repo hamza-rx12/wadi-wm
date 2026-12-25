@@ -171,6 +171,7 @@ impl Host {
             Ok(true) => {}
         }
         self.apply_keyboard();
+        self.apply_touchpad();
         self.apply_outputs();
         trace_frame!(self, "decision");
         let decisions = self.engine.decisions();

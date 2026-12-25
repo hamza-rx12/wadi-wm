@@ -111,6 +111,11 @@ fn connect(
     let mut keys = Vec::new();
     Ok(sources
         .insert_source(backend, move |event, _, host| {
+            match &event {
+                InputEvent::DeviceAdded { device } => host.touchpad.added(device.clone()),
+                InputEvent::DeviceRemoved { device } => host.touchpad.removed(device),
+                _ => {}
+            }
             if !host.active {
                 return;
             }
@@ -219,6 +224,7 @@ impl Lab {
             && let Some(token) = self.input.take()
         {
             sources.remove(token);
+            host.touchpad.disconnect();
             self.heads.pause(host);
             if self.session.is_some() {
                 self.heads.yield_display();

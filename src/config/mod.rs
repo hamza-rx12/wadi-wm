@@ -5,9 +5,11 @@ pub(crate) mod luals;
 pub(crate) mod policy;
 mod rules;
 mod script;
+mod touchpad;
 pub use events::Event;
 pub use keyboard::Keyboard;
 pub use rules::WindowInfo;
+pub use touchpad::Touchpad;
 
 use crate::input::{self, Action, Key};
 #[cfg(test)]
@@ -36,6 +38,7 @@ pub struct Config {
     pub presses: BTreeMap<Key, input::Press>,
     pub repeat: KeyRepeat,
     pub keyboard: Keyboard,
+    pub touchpad: Touchpad,
     /// Scales in 120ths by output name, for Wadi's own compositor.
     pub outputs: BTreeMap<String, u32>,
     pub mouse: Mouse,
@@ -108,6 +111,7 @@ impl Default for Config {
             presses: BTreeMap::new(),
             repeat: KeyRepeat::default(),
             keyboard: Keyboard::default(),
+            touchpad: Touchpad::default(),
             outputs: BTreeMap::new(),
             mouse: Mouse::default(),
             rules: Vec::new(),
@@ -611,6 +615,55 @@ mod tests {
         let long = |n| format!("for i=1,{n} do w.bind('F'..i, {{'a', string.rep('b', 4000)}}) end");
         assert!(parse(&long(4)).is_ok());
         assert!(parse(&long(5)).is_err());
+    }
+
+    #[test]
+    fn swipes_and_touchpad_settings_are_strict() {
+        use wadi::layout::Direction;
+        let cfg = parse(
+            "w.touchpad {natural_scroll=true, speed=-0.5}
+             w.touchpad {scroll_speed=2}
+             assert(not pcall(w.touchpad, {tap=true, speed=2}))
+             w.swipe(3, 'left', w.focus_right, {repeating=true})
+             w.swipe(3, 'up', {'a'})
+             w.swipe(4, 'up', {'a'})
+             w.swipe(4, 'up', false)",
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.touchpad,
+            Touchpad {
+                natural_scroll: Some(true),
+                speed: Some(-500),
+                scroll_speed: Some(2000),
+                ..Default::default()
+            }
+        );
+        let left = Key::swipe(3, Direction::Left);
+        assert!(cfg.presses[&left].repeating);
+        assert_eq!(
+            cfg.keys[&Key::swipe(3, Direction::Up)],
+            Action::Spawn(vec!["a".into()])
+        );
+        assert_eq!(cfg.keys.keys().filter(|key| key.is_swipe()).count(), 2);
+        assert!(!input::defaults().iter().any(|(key, _)| key.is_swipe()));
+        for bad in [
+            "w.touchpad {speed=1.1}",
+            "w.touchpad {speed=0/0}",
+            "w.touchpad {scroll_speed=0}",
+            "w.touchpad {tap=1}",
+            "w.touchpad {taps=true}",
+            "w.touchpad()",
+            "w.swipe(2, 'up', w.focus_left)",
+            "w.swipe(6, 'up', w.focus_left)",
+            "w.swipe(3.5, 'up', w.focus_left)",
+            "w.swipe(3, 'Up', w.focus_left)",
+            "w.swipe(3, 'up')",
+            "w.swipe(3, 'up', {'a'}, {locked=true})",
+            "w.swipe(3, 'up', w.close_window, {repeating=true})",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -162,7 +162,8 @@ impl Seat {
                 }
                 keep
             });
-            for key in config.keys.keys().copied().chain([Key::RECOVERY]) {
+            let keys = config.keys.keys().copied().filter(|key| !key.is_swipe());
+            for key in keys.chain([Key::RECOVERY]) {
                 self.keys.entry(key).or_insert_with(|| {
                     let binding =
                         xkb.get_xkb_binding(&self.proxy, key.symbol, modifiers(key), qh, key);

@@ -153,6 +153,12 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     (f64::from(x.cast_signed()), f64::from(y.cast_signed())).into(),
                     0,
                 ),
+                19 if y == 0 => host.swipe_begin(x.into(), 0),
+                19 => host.swipe_end(y == 2, 0),
+                20 => host.swipe_update(
+                    (f64::from(x.cast_signed()), f64::from(y.cast_signed())).into(),
+                    0,
+                ),
                 // Draw every shape here, as a host without an outer cursor.
                 17 => {
                     host.cursor.own = x != 0;

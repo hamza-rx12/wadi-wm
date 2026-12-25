@@ -6,7 +6,7 @@ mod wire;
 
 use crate::{
     active::{self, Active},
-    config::{Config, Event as Notification, Keyboard, WindowInfo},
+    config::{Config, Event as Notification, Keyboard, Touchpad, WindowInfo},
     input::{Action, Key},
 };
 pub use restore::Restart;
@@ -89,6 +89,7 @@ struct Profile {
     resize: Option<Chord>,
     // None keeps what the host uses, so recovery cannot change the layout.
     keyboard: Option<Keyboard>,
+    touchpad: Option<Touchpad>,
     outputs: Option<BTreeMap<String, u32>>,
 }
 
@@ -126,6 +127,7 @@ impl Runner {
         let (runner, mut profile) = Self::new(config, path);
         if defaults {
             profile.keyboard = None;
+            profile.touchpad = None;
             profile.outputs = None;
         }
         Ok((runner, profile))
@@ -212,6 +214,7 @@ impl Runner {
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
             keyboard: Some(self.config.keyboard.clone()),
+            touchpad: Some(self.config.touchpad),
             outputs: Some(self.config.outputs.clone()),
         }
     }
@@ -372,6 +375,7 @@ pub struct Manager {
     pub keys: BTreeMap<Key, Binding>,
     pub repeat: (std::time::Duration, std::time::Duration),
     pub keyboard: Option<Keyboard>,
+    pub touchpad: Option<Touchpad>,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
     pub fullscreen: Vec<WindowId>,
@@ -398,6 +402,7 @@ impl Manager {
             keys: BTreeMap::new(),
             repeat: Default::default(),
             keyboard: None,
+            touchpad: None,
             outputs: None,
             launches: Vec::new(),
             fullscreen: Vec::new(),
@@ -427,6 +432,9 @@ impl Manager {
         self.restarts.defaults = profile.outputs.is_none();
         if profile.keyboard.is_some() {
             self.keyboard = profile.keyboard;
+        }
+        if profile.touchpad.is_some() {
+            self.touchpad = profile.touchpad;
         }
         if profile.outputs.is_some() {
             self.outputs = profile.outputs;

@@ -75,6 +75,27 @@ impl Key {
         alt: false,
     };
 
+    /// Above every XKB keysym, so a swipe shares the bindings of keys without
+    /// ever matching one.
+    const SWIPE: u32 = 0x2000_0000;
+
+    pub fn swipe(fingers: u32, direction: Direction) -> Self {
+        let direction = match direction {
+            Direction::Left => 0,
+            Direction::Right => 1,
+            Direction::Up => 2,
+            Direction::Down => 3,
+        };
+        Self {
+            symbol: Self::SWIPE | fingers.min(255) << 8 | direction,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_swipe(self) -> bool {
+        self.symbol & Self::SWIPE != 0
+    }
+
     pub fn parse(spec: &str) -> Result<Self, String> {
         let mut key = Self::default();
         let mut parts = spec.rsplit('+').map(str::trim);

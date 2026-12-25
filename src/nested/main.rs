@@ -52,6 +52,7 @@ mod dmabuf;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod fullscreen;
+mod gesture;
 mod keyboard;
 #[cfg(feature = "direct-input")]
 #[path = "../direct/kms.rs"]
@@ -149,6 +150,8 @@ struct Host {
     clipboard: clipboard::Clipboard,
     captures: capture::Captures,
     held: Option<keyboard::Held>,
+    swipe: Option<gesture::Swipe>,
+    touchpad: gesture::Touchpads,
     buffers: dmabuf::Buffers,
     handle: smithay::reexports::wayland_server::DisplayHandle,
     outputs: outputs::Outputs,
@@ -302,6 +305,8 @@ fn main() -> Result<()> {
         clipboard: clipboard::Clipboard::new(&handle),
         captures: capture::Captures::new(&handle),
         held: None,
+        swipe: None,
+        touchpad: Default::default(),
         buffers: dmabuf::Buffers::new(),
         handle: handle.clone(),
         outputs: outputs::Outputs::new(handle.clone()),
@@ -330,6 +335,7 @@ fn main() -> Result<()> {
     }
     smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
     smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Host>(&display.handle());
+    smithay::wayland::pointer_gestures::PointerGesturesState::new::<Host>(&display.handle());
     smithay::wayland::viewporter::ViewporterState::new::<Host>(&display.handle());
     smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Host>(&display.handle());
     let runtime = tempfile::Builder::new()

@@ -52,6 +52,7 @@ impl Host {
         if !active {
             self.deferred.clear();
             self.held = None;
+            self.swipe = None;
             self.cancel_pointer();
             let keyboard = self.keyboard.clone();
             for code in keyboard.pressed_keys() {
@@ -189,18 +190,17 @@ impl Host {
                 child: None,
             });
         }
-        self.run_shortcut(&binding.shortcut);
+        let child = self.run_shortcut(&binding.shortcut);
+        if let Some(held) = &mut self.held {
+            held.child = child;
+        }
     }
 
-    fn run_shortcut(&mut self, shortcut: &Shortcut) {
+    /// Returns the program it started, if any.
+    pub(super) fn run_shortcut(&mut self, shortcut: &Shortcut) -> Option<u32> {
         match shortcut {
             Shortcut::Policy(index) => self.dispatch(Input::Binding(*index)),
-            Shortcut::Program(argv) => {
-                let child = self.start(argv);
-                if let Some(held) = &mut self.held {
-                    held.child = child;
-                }
-            }
+            Shortcut::Program(argv) => return self.start(argv),
             Shortcut::Close => {
                 if self.engine.busy() {
                     self.defer(Delivery::Close)
@@ -210,6 +210,7 @@ impl Host {
             }
             Shortcut::Stop => self.stop_manager(),
         }
+        None
     }
 
     /// Any other press or a change of modifiers ends a hold. Releasing an
@@ -246,7 +247,10 @@ impl Host {
         };
         if !waiting {
             let shortcut = held.shortcut.clone();
-            self.run_shortcut(&shortcut);
+            let child = self.run_shortcut(&shortcut);
+            if let Some(held) = &mut self.held {
+                held.child = child;
+            }
         }
     }
 

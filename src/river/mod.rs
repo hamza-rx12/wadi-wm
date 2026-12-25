@@ -512,6 +512,11 @@ fn explain_host_settings(config: &Config) {
             "wadi: keyboard layout, variant, model, options and typing repeat apply only to Wadi's own compositor. Configure them in River"
         );
     }
+    if config.touchpad != Default::default() || config.keys.keys().any(|key| key.is_swipe()) {
+        diagnostic!(
+            "wadi: touchpad settings and swipes apply only to Wadi's own compositor. Configure touchpads in River"
+        );
+    }
     if !config.presses.is_empty() {
         diagnostic!(
             "wadi: the binding options repeating and locked apply only to Wadi's own compositor"

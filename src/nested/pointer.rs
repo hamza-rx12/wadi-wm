@@ -3,8 +3,8 @@
 use super::{Host, wm::Input as Event};
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, ButtonState, Event as _, InputEvent, KeyboardKeyEvent,
-        PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _, InputEvent,
+        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     desktop::{WindowSurfaceType, utils::under_from_surface_tree},
     input::pointer::{
@@ -37,7 +37,7 @@ struct Drag {
 }
 
 pub(super) struct Pointer {
-    handle: PointerHandle<Host>,
+    pub(super) handle: PointerHandle<Host>,
     position: Option<Position>,
     // Where an owned cursor returns after a pause, lock or output change.
     rest: Option<Position>,
@@ -49,6 +49,9 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
+    pub(super) fn idle(&self) -> bool {
+        self.drag.is_none()
+    }
     pub(super) fn dragging(&self, id: WindowId) -> bool {
         self.drag.is_some_and(|d| d.id == id)
     }
@@ -124,15 +127,28 @@ impl Host {
                         frame = frame
                             .v120(axis, steps.round() as i32)
                             .value(axis, steps / 120. * 15.);
-                    } else if let Some(value) = event.amount(axis).filter(|v| *v != 0.) {
-                        frame = frame.value(axis, value);
+                    } else if let Some(value) = event.amount(axis) {
+                        let finger = event.source() == AxisSource::Finger;
+                        if value != 0. {
+                            let speed = if finger {
+                                self.touchpad.scroll_speed()
+                            } else {
+                                1.
+                            };
+                            frame = frame
+                                .value(axis, value * speed)
+                                .relative_direction(axis, event.relative_direction(axis));
+                        } else if finger {
+                            // Apps start their momentum when the fingers lift.
+                            frame = frame.stop(axis);
+                        }
                     }
                 }
                 let pointer = self.pointer.handle.clone();
                 pointer.axis(self, frame);
                 pointer.frame(self);
             }
-            _ => {}
+            other => self.gesture(other),
         }
     }
 

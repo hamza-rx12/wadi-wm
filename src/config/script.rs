@@ -572,6 +572,8 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set("appearance", lua.create_function(appearance)?)?;
     api.set("keyboard", lua.create_function(keyboard)?)?;
     api.set("mouse", lua.create_function(mouse)?)?;
+    api.set("touchpad", lua.create_function(touchpad)?)?;
+    api.set("swipe", lua.create_function(swipe)?)?;
     api.set("output", lua.create_function(output)?)?;
     api.set(
         "bind",
@@ -759,6 +761,53 @@ fn keyboard(lua: &Lua, table: Table) -> Result<()> {
     builder.config.repeat = repeat;
     builder.config.keyboard = settings;
     Ok(())
+}
+
+fn touchpad(lua: &Lua, table: Table) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let mut settings = builder.config.touchpad;
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        settings.set(&field, &value).map_err(Error::runtime)?;
+    }
+    builder.config.touchpad = settings;
+    Ok(())
+}
+
+/// A swipe is one more trigger for the actions that a key accepts.
+fn swipe(
+    lua: &Lua,
+    (fingers, direction, action, options): (Value, String, Value, Option<Table>),
+) -> Result<()> {
+    use wadi::layout::Direction;
+    let Value::Integer(fingers @ 3..=5) = fingers else {
+        return Err(Error::runtime("swipe expects 3 to 5 fingers"));
+    };
+    let direction = match direction.as_str() {
+        "left" => Direction::Left,
+        "right" => Direction::Right,
+        "up" => Direction::Up,
+        "down" => Direction::Down,
+        _ => {
+            return Err(Error::runtime(
+                "swipe expects the direction left, right, up or down",
+            ));
+        }
+    };
+    let key = Key::swipe(fingers as u32, direction);
+    let press = press(options)?;
+    if press.locked {
+        return Err(Error::runtime("a swipe cannot be locked = true"));
+    }
+    let action = match action {
+        Value::Boolean(false) => None,
+        action => Some(target(action)?),
+    };
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    match action {
+        Some(action) => builder.bind(key, action, press),
+        None => builder.unbind(key),
+    }
 }
 
 fn output(lua: &Lua, (name, table): (String, Table)) -> Result<()> {
