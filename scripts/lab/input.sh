@@ -335,7 +335,7 @@ while read -r action; do
         tty-hung) trial 2 /payload/hung ;;
         session) session /payload; echo started ;;
         session-log) session_log ;;
-        session-end) login_over && session_log ;;
+        session-end) login_over; session_log ;;
         session-broken) session /missing; echo started ;;
         session-said)
             log=$(</run/host)

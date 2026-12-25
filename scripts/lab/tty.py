@@ -100,7 +100,9 @@ def exercise(address, mode, control, qmp, logs, installed=False):
     if installed:
         # The packaged command, with a setup that ships with Wadi.
         control("session")
-        until("the installed session", lambda: "outputs 800x600" in control("session-log"))
+        # The last line of the start. Earlier keys would go nowhere.
+        until("the installed session", lambda: "WAYLAND_DISPLAY=" in control("session-log"))
+        until("its seat", lambda: "seat active" in control("session-log"))
         press("meta_l", "shift", "esc")
         report = control("session-end")
         if "setup" in report or "error" in report.lower():
