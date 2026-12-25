@@ -31,8 +31,10 @@ explained this. Keep those draws and recheck if output batching changes.
   the WM worker or Lua, repeat while held and can work under a lock. Direct
   shortcuts repeat in the own host too. Private sessions in both engine modes
   and the guest with both renderers covered rates, slow programs, a stopped
-  worker, locks, reloads and console switches. Hosted CI has not run yet. No
-  physical media key was pressed.
+  worker, locks, reloads and console switches. No physical media key was
+  pressed. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51766711896)
+  at `854ec44`, without the guest tests.
 - **C08b** — [Screenshots](nested.md#screenshots) work through `grim`, `slurp`
   and `hyprpicker`, and `wl-copy` needs no window. They equal the screen in
   both engine modes, and the panel bytes in the guest with both renderers, at
