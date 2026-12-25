@@ -19,6 +19,9 @@ pub enum Action {
     Stop,
     Spawn(Vec<String>),
     Reload,
+    /// Wadi's own compositor does these two without its window manager.
+    Lock,
+    DisplaysOff,
     Callback(usize),
 }
 
@@ -34,8 +37,8 @@ impl Press {
     /// the binding itself need neither.
     pub fn check(self, action: Option<&Action>) -> Result<(), &'static str> {
         let program = matches!(action, Some(Action::Spawn(_)));
-        if self.locked && !program {
-            return Err("only a program given as a list can be locked = true");
+        if self.locked && !program && action != Some(&Action::DisplaysOff) {
+            return Err("only a program given as a list or displays_off can be locked = true");
         }
         if self.repeating && !program && !action.is_some_and(Action::repeatable) {
             return Err(

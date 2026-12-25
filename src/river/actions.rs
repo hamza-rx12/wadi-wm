@@ -75,6 +75,9 @@ impl State {
                 Action::Spawn(argv) => {
                     self.launches.push(argv);
                 }
+                Action::Lock | Action::DisplaysOff => {
+                    diagnostic!("wadi: lock and displays_off need Wadi's own compositor");
+                }
                 Action::Stop => {
                     self.stopping = true;
                 }

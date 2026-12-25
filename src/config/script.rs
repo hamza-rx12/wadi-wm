@@ -308,6 +308,8 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         ("close_window", Action::Close),
         ("stop", Action::Stop),
         ("reload", Action::Reload),
+        ("lock", Action::Lock),
+        ("displays_off", Action::DisplaysOff),
     ] {
         register(name, action)?;
     }
@@ -574,6 +576,9 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set("mouse", lua.create_function(mouse)?)?;
     api.set("touchpad", lua.create_function(touchpad)?)?;
     api.set("autostart", lua.create_function(autostart)?)?;
+    api.set("idle", lua.create_function(idle)?)?;
+    api.set("lock_screen", lua.create_function(lock_screen)?)?;
+    api.set("on_idle", lua.create_function(on_idle)?)?;
     api.set("swipe", lua.create_function(swipe)?)?;
     api.set("output", lua.create_function(output)?)?;
     api.set(
@@ -789,6 +794,69 @@ fn autostart(lua: &Lua, args: Variadic<Value>) -> Result<()> {
         builder.config.autostart.pop();
         return Err(Error::runtime(
             "programs in bindings and autostart exceed 16 KiB in total. Put long commands in a script",
+        ));
+    }
+    Ok(())
+}
+
+fn idle(lua: &Lua, table: Table) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let mut settings = builder.config.idle.clone();
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        settings.set(&field, &value).map_err(Error::runtime)?;
+    }
+    builder.config.idle = settings;
+    Ok(())
+}
+
+fn lock_screen(lua: &Lua, table: Table) -> Result<()> {
+    let mut program = None;
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        match (field.as_str(), value) {
+            ("program", Value::Table(list)) => program = Some(list),
+            ("program", _) => {
+                return Err(Error::runtime("lock_screen.program expects a list"));
+            }
+            _ => {
+                return Err(Error::runtime(format!(
+                    "unknown lock_screen.{field} (expected program)"
+                )));
+            }
+        }
+    }
+    let program = program.ok_or_else(|| Error::runtime("lock_screen needs a program"))?;
+    if let Target::Program(argv) = target(Value::Table(program))? {
+        update_programs(lua, |config| config.idle.lock_program = argv)?;
+    }
+    Ok(())
+}
+
+fn on_idle(lua: &Lua, args: Variadic<Value>) -> Result<()> {
+    let Ok([time, Value::Table(list)]) = <[Value; 2]>::try_from(Vec::from(args)) else {
+        return Err(Error::runtime(
+            "on_idle expects seconds and one program as a list",
+        ));
+    };
+    let time = super::idle::seconds(&time)
+        .ok_or_else(|| Error::runtime("on_idle expects 1..=86400 seconds"))?;
+    if let Target::Program(argv) = target(Value::Table(list))? {
+        update_programs(lua, |config| config.idle.programs.push((time, argv)))?;
+    }
+    Ok(())
+}
+
+/// Undo a change that makes the configuration too large to hand over.
+fn update_programs(lua: &Lua, change: impl FnOnce(&mut Config)) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let before = builder.config.idle.clone();
+    change(&mut builder.config);
+    if builder.config.program_bytes() > MAX_PROGRAM_BYTES || builder.config.idle.programs.len() > 32
+    {
+        builder.config.idle = before;
+        return Err(Error::runtime(
+            "too many idle programs, or all programs exceed 16 KiB in total. Put long commands in a script",
         ));
     }
     Ok(())

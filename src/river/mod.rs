@@ -522,6 +522,11 @@ fn explain_host_settings(config: &Config) {
             "wadi: autostart applies only to Wadi's own compositor. Start programs from River's init file"
         );
     }
+    if config.idle != Default::default() {
+        diagnostic!(
+            "wadi: idle settings and the lock screen apply only to Wadi's own compositor. On River, use a program such as swayidle"
+        );
+    }
     if !config.presses.is_empty() {
         diagnostic!(
             "wadi: the binding options repeating and locked apply only to Wadi's own compositor"

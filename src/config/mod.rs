@@ -1,5 +1,6 @@
 //! Build a complete replacement before touching any live bindings.
 mod events;
+mod idle;
 mod keyboard;
 pub(crate) mod luals;
 pub(crate) mod policy;
@@ -7,6 +8,7 @@ mod rules;
 mod script;
 mod touchpad;
 pub use events::Event;
+pub use idle::Idle;
 pub use keyboard::Keyboard;
 pub use rules::WindowInfo;
 pub use touchpad::Touchpad;
@@ -41,6 +43,7 @@ pub struct Config {
     pub touchpad: Touchpad,
     /// Programs that Wadi's own compositor starts once per session.
     pub autostart: Vec<Vec<String>>,
+    pub idle: Idle,
     /// Scales in 120ths by output name, for Wadi's own compositor.
     pub outputs: BTreeMap<String, u32>,
     pub mouse: Mouse,
@@ -95,6 +98,8 @@ impl Config {
         });
         bound
             .chain(&self.autostart)
+            .chain([&self.idle.lock_program])
+            .chain(self.idle.programs.iter().map(|(_, argv)| argv))
             .flatten()
             .map(|arg| arg.len() + 8)
             .sum()
@@ -117,6 +122,7 @@ impl Default for Config {
             keyboard: Keyboard::default(),
             touchpad: Touchpad::default(),
             autostart: Vec::new(),
+            idle: Idle::default(),
             outputs: BTreeMap::new(),
             mouse: Mouse::default(),
             rules: Vec::new(),
@@ -666,6 +672,69 @@ mod tests {
             "w.swipe(3, 'up')",
             "w.swipe(3, 'up', {'a'}, {locked=true})",
             "w.swipe(3, 'up', w.close_window, {repeating=true})",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn idle_settings_are_strict_and_keep_their_defaults() {
+        let cfg = parse(
+            "w.idle {lock=2*60, displays_off=false}
+             w.idle {displays_off_locked=0.5*60}
+             assert(not pcall(w.idle, {lock=1, displays_off=0}))
+             w.lock_screen {program={'my-lock', '--now'}}
+             w.on_idle(600, {'saver'}) w.on_idle(20, {'dim', 'it'})
+             w.bind('F1', w.lock)
+             w.bind('F2', w.displays_off, {locked=true})
+             w.bind('F3', function() w.lock() w.displays_off() end)",
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.idle,
+            Idle {
+                lock: Some(120),
+                displays_off: None,
+                displays_off_locked: Some(30),
+                lock_program: vec!["my-lock".into(), "--now".into()],
+                programs: vec![
+                    (600, vec!["saver".into()]),
+                    (20, vec!["dim".into(), "it".into()])
+                ],
+            }
+        );
+        assert_eq!(cfg.keys[&Key::parse("F1").unwrap()], Action::Lock);
+        assert_eq!(cfg.keys[&Key::parse("F2").unwrap()], Action::DisplaysOff);
+        let Action::Callback(index) = cfg.keys[&Key::parse("F3").unwrap()] else {
+            panic!()
+        };
+        assert_eq!(
+            cfg.callback(index).unwrap(),
+            [Action::Lock, Action::DisplaysOff]
+        );
+        for bad in [
+            "w.idle()",
+            "w.idle(300, w.lock)",
+            "w.idle {lock=true}",
+            "w.idle {lock=0}",
+            "w.idle {lock=1.5}",
+            "w.idle {lock=-5}",
+            "w.idle {lock=86401}",
+            "w.idle {lock='300'}",
+            "w.idle {screen_saver=5}",
+            "w.lock_screen {}",
+            "w.lock_screen {program='swaylock'}",
+            "w.lock_screen {program={}}",
+            "w.lock_screen {program={'a'}, color=1}",
+            "w.on_idle({'a'})",
+            "w.on_idle(0, {'a'})",
+            "w.on_idle(5, w.lock)",
+            "w.on_idle(5, {'a'}, 1)",
+            "for i=1,33 do w.on_idle(i, {'a'}) end",
+            "for i=1,5 do w.on_idle(i, {'a', string.rep('b', 4000)}) end",
+            "w.bind('F1', w.lock, {locked=true})",
+            "w.bind('F1', w.displays_off, {repeating=true})",
+            "w.lock()",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
