@@ -528,7 +528,7 @@ def restore(root, outer):
 
     keys = {
         # Resize, stack, float, and move one window to another workspace.
-        "init": [(125, 35), (125, 12), (125, 26), (125, 57), (125, 38)],
+        "init": [(125, 35), (125, 12), (125, 26), (125, 42, 57), (125, 38)],
         "floating-rust": [(125, 42, 38), (125, 42, 38)],
         "floating": [(125, 42, 38), (125, 42, 38)],
     }
