@@ -30,8 +30,12 @@ explained this. Keep those draws and recheck if output batching changes.
 
 - **G01a** — [Setups](configuration.md#setups), settings for one computer and a
   shortcut to switch. Unit tests and private sessions in both engine modes
-  cover order, modules, broken setups, reloads and crashes. Not tried on the
-  owner's desktop yet. Hosted CI has not run.
+  cover order, modules, broken setups, reloads and crashes. The owner switched
+  setups on the real display on 25 December 2026. Hosted CI has not run.
+- **Floating** — The [floating WM](floating.md#shared-behavior) opens windows at
+  a share of the screen and resizes them with the mouse. The owner found both
+  missing on the first switch to a floating setup. Rust and Lua agree in
+  generated tests, and private sessions drag a corner in both engine modes.
 - **C08g** — Apps leave out their [title bars](nested.md#fullscreen-and-title-bars)
   unless they or `title_bars = true` want them. Private sessions checked it in
   both engine modes with a test client and foot. GTK apps and browsers were not

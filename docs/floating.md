@@ -48,8 +48,8 @@ The [factory](../examples/wadi/wm/floating.lua) runs in the configuration
 VM and calls `wadi.lua` with a path relative to the init file. The
 [implementation](../examples/wadi/wm/floating/policy.lua) runs in a separate
 VM using the [public callbacks](configuration.md#lua-authored-policies).
-It keeps stacking and requested positions in a flat state table. Numeric
-indices order the IDs. Each string ID maps to two packed signed coordinates.
+It keeps stacking, requested positions and sizes in a flat state table. Numeric
+indices order the IDs. Each string ID maps to four packed signed numbers.
 Initialization rebuilds window facts and fills in missing positions.
 The [Rust implementation](../examples/floating_rust/mod.rs) uses the public
 Rust policy interface. Run `cargo run --locked --example policies` to
@@ -60,8 +60,17 @@ validate the Rust catalog without constructing the policies.
 All windows use the first connected output with a usable area. Positions
 are local to its usable origin. An open starts at 40 × (1 + live count
 before open modulo 8) on both axes, at the top of the stack. The preferred
-outer size is 320×200. Fit content hints with the shared border and clamp
-to the usable rectangle, shrinking the border to leave one content pixel.
+outer size is a share of the usable area, `default_width` 0.6 and
+`default_height` 0.7. Each also accepts `{ pixels = 800 }`. Fit content hints
+with the shared border and clamp to the usable rectangle, shrinking the border
+to leave one content pixel.
+
+Super and the right mouse button drag the bottom right corner. An app can start
+a resize from any of its edges. The opposite edges stay in place, down to 32
+pixels or the limits of the app. A dragged edge stops at the border of the
+usable area once it is within `snap_distance`. The window then keeps that size,
+also through a smaller output, until it closes or another setup or window
+manager takes over.
 
 Each move uses the displayed outer origin. Drag deltas accumulate from
 the original sample. Remember the requested coordinates across output loss.
@@ -89,7 +98,7 @@ accepted decisions at every batch boundary, including clean redraws.
 
 Outputs 1 and 2 have usable origins (−800,20) and (0,20), each 800×600.
 Output 3 returns at (50,20). All placed windows are visible with 316×196
-content and a 2 px border. The offsets column lists live IDs in ID order
+content and a 2 px border, from a default size of 320×200 pixels. The offsets column lists live IDs in ID order
 as ID(x,y). The stack is bottom first.
 
 | Batch | Live offsets | Stack | Focus | Output |
