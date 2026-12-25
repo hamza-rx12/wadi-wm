@@ -37,10 +37,12 @@ explained this. Keep those draws and recheck if output batching changes.
   100,000 random events. Private sessions in both engine modes ran it with the
   owner's whole configuration: actions, mouse, reload, a WM crash and switches.
   An independent review found nine points, all fixed.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51858450189)
+  passed at `7766789`, together with the setups and floating work.
 - **G01a** — [Setups](configuration.md#setups), settings for one computer and a
   shortcut to switch. Unit tests and private sessions in both engine modes
   cover order, modules, broken setups, reloads and crashes. The owner switched
-  setups on the real display on 25 December 2026. Hosted CI has not run.
+  setups on the real display on 25 December 2026.
 - **Floating** — The [floating WM](floating.md#shared-behavior) opens windows at
   a share of the screen and resizes them with the mouse. The owner found both
   missing on the first switch to a floating setup. Rust and Lua agree in
