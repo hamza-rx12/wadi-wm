@@ -188,7 +188,7 @@ pub(super) fn submit(kms: &mut super::kms::Scanout, root: Option<&WlSurface>) ->
         utils::{Rectangle, Transform},
     };
     let size = kms.mode.size;
-    kms.submit_with(|renderer, fb| {
+    kms.submit_with(|renderer, fb, _| {
         let full = Rectangle::from_size(size);
         let elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = match root {
             Some(root) => {

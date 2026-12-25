@@ -1299,6 +1299,194 @@ def outputs(root, outer):
             print("PASS", policy, "mixed scale, rotation, drag unplug, zero outputs, reconnect and locked hotplug")
 
 
+def xcursor(path, color, size=24, hotspot=(4, 6)):
+    """Write one solid image in the Xcursor file format."""
+    pixels = (bytes.fromhex(color)[::-1] + b"\xff") * size * size
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"Xcur" + struct.pack("<6I", 16, 0x10000, 1, 0xfffd0002, size, 28)
+                     + struct.pack("<9I", 36, 0xfffd0002, size, 1, size, size, *hotspot, 0)
+                     + pixels)
+
+
+def cursor(root, outer):
+    red, green, blue, gold = map(bytes.fromhex, ("f01414", "14f014", "2266aa", "f0c814"))
+    xcursor(root / "icons/fixture/cursors/default", "f0c814")
+    env = dict(outer, XCURSOR_PATH=str(root / "icons"), XCURSOR_THEME="fixture", XCURSOR_SIZE="24")
+    trace, frames = root / "cursor-client", root / "cursor-frames"
+    with frames.open("wb") as err, session(root, env, stderr=err) as (host, inner), \
+            ExitStack() as stack:
+        packet(host, 1, 1)
+        client = stack.enter_context(run(inner, "target/release/examples/test-xdg", "--menu",
+                                        stdout=stack.enter_context(trace.open("wb"))))
+        until(lambda: screenshot(outer).count(blue) == 320 * 240)
+
+        def ask(command):
+            seen = trace.read_text().count(command)
+            client.stdin.write(command.encode() + b"\n")
+            client.stdin.flush()
+            until(lambda: trace.read_text().count(command) > seen)
+
+        def rel(x, y=0):
+            packet(host, 16, x & 0xffff, y & 0xffff)
+
+        def shots():
+            """Pointer position and the rectangles last submitted."""
+            path = root / "host"
+            before = len(path.read_text().splitlines())
+            packet(host, 18, 0)
+            until(lambda: len(path.read_text().splitlines()) > before)
+            _, x, y, *rest = path.read_text().splitlines()[-1].split()
+            rest = list(map(int, rest))
+            return (float(x), float(y)), [tuple(rest[i:i+4]) for i in range(0, len(rest), 4)]
+
+        def box(color):
+            """Exact bounds of one color, which must be a filled rectangle."""
+            data = screenshot(outer)
+            # Neighbouring pixels can spell another color across their boundary.
+            hits = [divmod(i, 1280) for i in range(1280 * 720) if data[3*i:3*i+3] == color]
+            count = len(hits)
+            if not count:
+                return None
+            ys, xs = [y for y, _ in hits], [x for _, x in hits]
+            rect = min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+            return rect if rect[2] * rect[3] == count else ("broken", rect, count)
+
+        def swaps():
+            return query(root, host, 6, "metrics")[3]
+
+        # An outer window draws named shapes. Hover must then cost no frame.
+        x, y, _, _ = box(blue)
+        packet(host, 2, x + 50, y + 60)
+        until(lambda: "enter parent 50 60" in trace.read_text())
+        time.sleep(.2)
+        quiet = swaps()
+        for _ in range(40):
+            rel(1)
+        ask("cursor-text")
+        time.sleep(.2)
+        assert swaps() == quiet and shots() == ((x + 90, y + 60), [])
+
+        # Client images follow the hotspot, offsets, motion and new content.
+        ask("cursor-red")
+        until(lambda: box(red) == (x + 85, y + 53, 20, 20))
+        rel(30, -10)
+        until(lambda: box(red) == (x + 115, y + 43, 20, 20))
+        check_repaint(root, outer, host)
+        ask("cursor-shift")
+        until(lambda: box(red) == (x + 105, y + 43, 20, 20))
+        ask("cursor-green")
+        # Both client images asked for a frame callback.
+        until(lambda: trace.read_text().count("frame") >= 2)
+        until(lambda: box(green) == (x + 115, y + 43, 20, 20))
+        assert box(red) is None
+        for hidden in ("cursor-hide", "cursor-empty"):
+            ask("cursor-green")
+            until(lambda: box(green))
+            ask(hidden)
+            until(lambda: box(green) is None)
+            time.sleep(.1)
+            still = query(root, host, 6, "metrics")[2:4]
+            rel(5)
+            time.sleep(.2)
+            assert query(root, host, 6, "metrics")[2:4] == still, f"{hidden} still redraws"
+        ask("cursor-red")
+        until(lambda: box(red))
+        # Leaving the client restores the outer window's shape.
+        rel(0, 300)
+        until(lambda: box(red) is None)
+
+        # From here this host owns the cursor, as on a real display.
+        packet(host, 17, 1)
+        rel(1)
+        (px, py), _ = shots()
+        until(lambda: box(gold) == (px - 4, py - 6, 24, 24))
+        packet(host, 9, 1)
+        start = len(frames.read_text())
+        for step in ((-500, -300), (700, 90), (-900, 200), (333, -77)):
+            rel(*step)
+            (px, py), _ = shots()
+            assert 0 <= px < 1280 and 0 <= py < 720
+            until(lambda: shots()[1] and shots()[1][0][:2] == (max(px - 4, 0), max(py - 6, 0)))
+            check_repaint(root, outer, host)
+        areas = [line.split()[-3:] for line in frames.read_text()[start:].splitlines()
+                 if " area " in f" {line}"]
+        partial = [int(a[0]) for a in areas if a[0] != a[2]]
+        assert len(partial) >= 4 and max(partial) <= 4 * 24 * 24, areas
+        packet(host, 9, 0)
+
+        # Every edge stops the pointer inside. A pause hides it in place.
+        for step, at in (((-9999, 0), (0, None)), ((9999, 0), (1279, None)),
+                         ((0, -9999), (None, 0)), ((0, 9999), (None, 719))):
+            rel(*step)
+            (px, py), _ = shots()
+            assert at[0] in (None, px) and at[1] in (None, py), (step, px, py)
+        until(lambda: box(gold) == (1275, 713, 5, 7))
+        packet(host, 1, 0)
+        until(lambda: box(gold) is None)
+        rel(-200, -200)
+        packet(host, 1, 1)
+        until(lambda: box(gold))
+
+        # Mixed scale and a missing corner beside the smaller right head.
+        packet(host, 7, 1)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        assert shots()[0] == (319.5, 359.5), shots()
+        rel(-300, 0)
+        until(lambda: shots()[0] == (19.5, 359.5))
+        # On both sides of the seam, each at its own scale.
+        rel(-20, -100)
+        until(lambda: len(shots()[1]) == 2)
+        assert shots()[1] == [(635, 253, 5, 24), (640, 507, 39, 48)], shots()
+        check_repaint(root, outer, host)
+        rel(-100, 350)
+        until(lambda: shots()[0] == (-100.5, 609.5))
+        rel(150, 0)
+        until(lambda: shots()[0] == (-1, 609.5))
+        packet(host, 7, 3)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: box(gold) is None)
+        rel(40, 40)
+        packet(host, 7, 2)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: shots()[1])
+        assert shots()[0] == (0, 359.5), shots()
+        packet(host, 7, 0)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+
+        # A dying client takes its cursor along. The host keeps its own.
+        x, y, _, _ = until(lambda: box(blue))
+        rel(-9999, -9999)
+        rel(x + 20, y + 20)
+        until(lambda: "enter parent 20 20" in trace.read_text())
+        ask("cursor-red")
+        until(lambda: box(red))
+        check_repaint(root, outer, host)
+        still = swaps()
+        time.sleep(.5)
+        assert swaps() == still, "a still cursor drew a frame"
+        client.kill()
+        client.wait(timeout=3)
+        until(lambda: box(blue) is None and box(red) is None)
+        until(lambda: box(gold))
+        check_repaint(root, outer, host)
+        print("PASS outer shapes, client images, hotspot offsets, hiding, damage, edges,"
+              " pause, mixed-scale seam, notch, zero outputs, idle and client exit")
+
+    with session(root, dict(env, XCURSOR_THEME="missing", XCURSOR_PATH="/nonexistent")) as (host, _):
+        packet(host, 1, 1)
+        packet(host, 17, 1)
+        rel_x, rel_y = 100, -50
+        packet(host, 16, rel_x, rel_y & 0xffff)
+
+        def tip():
+            data = screenshot(outer)
+            i = 3 * (1280 * 310 + 740)
+            return data[i:i+3] == bytes(3) and data[i+3*1280*3+3:i+3*1280*3+6] == b"\xff" * 3
+        until(tip)
+        check_repaint(root, outer, host)
+        print("PASS built-in arrow without a cursor theme")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", action="store_true")
@@ -1315,6 +1503,7 @@ def main():
     parser.add_argument("--covers", action="store_true")
     parser.add_argument("--locking", action="store_true")
     parser.add_argument("--outputs", action="store_true")
+    parser.add_argument("--cursor", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
         root = Path(tmp)
@@ -1355,6 +1544,9 @@ def main():
                 return
             if args.outputs:
                 outputs(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                return
+            if args.cursor:
+                cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.xdg:
                 outer["WADI_NESTED_FIXTURE"] = "1"

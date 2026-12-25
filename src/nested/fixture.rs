@@ -149,6 +149,25 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                         t.submit.as_nanos()
                     );
                 }
+                16 => host.relative_motion(
+                    (f64::from(x.cast_signed()), f64::from(y.cast_signed())).into(),
+                    0,
+                ),
+                // Draw every shape here, as a host without an outer cursor.
+                17 => {
+                    host.cursor.own = x != 0;
+                    host.cursor.changed = true;
+                    host.restore_pointer();
+                }
+                18 => {
+                    let at = host.pointer.at().unwrap_or_default();
+                    print!("cursor {} {}", at.x, at.y);
+                    for shot in &host.cursor.presented {
+                        let r = shot.rect;
+                        print!(" {} {} {} {}", r.loc.x, r.loc.y, r.size.w, r.size.h);
+                    }
+                    println!();
+                }
                 7 if x <= 4 => host.topology(host.outputs.size, x),
                 _ => return Err(io::Error::other("invalid input record")),
             }

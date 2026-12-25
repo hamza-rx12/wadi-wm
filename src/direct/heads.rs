@@ -2,9 +2,10 @@
 //! controller while a completion belonging to its previous owner is due.
 use crate::{
     Host, Result,
+    cursor::Shot,
     kms::{Card, Route, Scanout},
     outputs::Projection,
-    render::Bounds,
+    render::{Bounds, Regions, damage},
 };
 use smithay::{
     reexports::{
@@ -75,12 +76,22 @@ struct Head {
     pending: Option<Flip>,
     dirty: bool,
     retired: bool,
+    // Damage each buffer has missed since it was painted. None is everything.
+    stale: [Option<Regions>; 2],
 }
 impl Head {
+    fn damage(&mut self, rect: Bounds) {
+        for stale in self.stale.iter_mut().flatten() {
+            stale.add(rect);
+        }
+    }
+
     fn invalidate(&mut self) {
         if let Some(flip) = &mut self.pending {
             flip.invalidate();
         }
+        // The presented scene is forgotten too, so nothing can be compared.
+        self.stale = [None, None];
         self.dirty = true;
     }
 }
@@ -178,6 +189,7 @@ impl Heads {
                     pending: None,
                     dirty: true,
                     retired: false,
+                    stale: [None, None],
                 });
                 changed = true;
             }
@@ -203,6 +215,7 @@ impl Heads {
 
     pub fn pause(&mut self, host: &mut Host) {
         host.presented.clear();
+        host.cursor.presented.clear();
         for head in self.ports.iter_mut().flatten() {
             head.invalidate();
         }
@@ -297,6 +310,18 @@ impl Heads {
             focus.map_or(0, |id| id.0),
             self.draining()
         );
+        // Report what is on screen, so captured pixels can be compared.
+        for shot in &host.cursor.presented {
+            let r = shot.rect;
+            println!(
+                "cursor {} {} {} {} {}",
+                shot.head.0, r.loc.x, r.loc.y, r.size.w, r.size.h
+            );
+        }
+        if let Some(at) = host.pointer.at() {
+            println!("pointer {} {}", at.x, at.y);
+        }
+        println!("inspected");
         Ok(())
     }
 
@@ -320,14 +345,42 @@ impl Heads {
     pub fn draw(&mut self, host: &mut Host) -> Result<()> {
         let dirty = std::mem::take(&mut host.dirty);
         let mut ready = [false; 2];
+        // Pointer motion alone submits only the heads that show the cursor.
+        let moved = std::mem::take(&mut host.cursor.changed);
+        let mut shots = if moved {
+            host.cursor_shots()
+        } else {
+            Vec::new()
+        };
+        let on = |shots: &[Shot], id| shots.iter().find(|s| s.head == id).copied();
         for head in self.ports.iter_mut().flatten().filter(|h| !h.retired) {
             head.dirty |= dirty;
+            if moved
+                && let Some(output) = host
+                    .outputs
+                    .heads
+                    .iter()
+                    .find(|o| usize::from(o.port) == head.route.port)
+            {
+                head.dirty |= on(&shots, output.id) != on(&host.cursor.presented, output.id);
+            }
             ready[head.route.port] = head.dirty && head.pending.is_none();
         }
         if !ready.contains(&true) {
             return Ok(());
         }
-        let (mut layers, _) = host.scene(Bounds::from_size(host.outputs.size));
+        if !moved {
+            shots = host.cursor_shots();
+        }
+        let (mut layers, changed) = host.scene(Bounds::from_size(host.outputs.size));
+        host.frames.full = false;
+        // Even a busy head must remember this, because the scene reports
+        // committed content only once.
+        for rect in changed.into_iter().chain(damage(&host.presented, &layers)) {
+            for head in self.ports.iter_mut().flatten() {
+                head.damage(rect);
+            }
+        }
         let mut submitted = [None, None];
         for output in &host.outputs.heads {
             let port = usize::from(output.port);
@@ -336,13 +389,25 @@ impl Heads {
             }
             let head = self.ports[port].as_mut().ok_or("missing scanout")?;
             let full = output.projection.pixels;
-            head.scanout.submit_with(|renderer, fb| {
+            let (old, new) = (on(&host.cursor.presented, output.id), on(&shots, output.id));
+            if old != new {
+                for shot in old.into_iter().chain(new) {
+                    head.damage(shot.rect);
+                }
+            }
+            let stale = &mut head.stale;
+            head.scanout.submit_with(|renderer, fb, buffer| {
+                let missed = stale[buffer].replace(Regions::default());
+                let repaint = missed.unwrap_or_else(|| full.into());
+                if repaint.clip(full).is_empty() {
+                    return Ok(());
+                }
                 host.paint(
                     renderer,
                     fb,
-                    &layers,
+                    (&layers, &shots),
                     full,
-                    full,
+                    &repaint,
                     output.output.current_transform(),
                 )?
                 .wait()?;
@@ -357,6 +422,9 @@ impl Heads {
         layers.retain(|p| updated(p.head));
         layers.extend(host.presented.iter().filter(|p| !updated(p.head)).copied());
         host.scratch = std::mem::replace(&mut host.presented, layers);
+        shots.retain(|s| updated(s.head));
+        shots.extend(host.cursor.presented.iter().filter(|s| !updated(s.head)));
+        host.cursor.presented = shots;
         host.presented_roots(|root, output| {
             let Some(port) = submitted
                 .iter()

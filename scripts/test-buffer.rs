@@ -20,6 +20,20 @@ pub fn paint<S>(
 ) where
     S: Dispatch<WlShmPool, ()> + Dispatch<WlBuffer, ()> + 'static,
 {
+    paint_at(shm, surface, (width, height), (0, 0), rgb, qh);
+}
+
+/// Attach offsets need wl_surface version 4 or older.
+pub fn paint_at<S>(
+    shm: &WlShm,
+    surface: &WlSurface,
+    (width, height): (u32, u32),
+    offset: (i32, i32),
+    rgb: u32,
+    qh: &QueueHandle<S>,
+) where
+    S: Dispatch<WlShmPool, ()> + Dispatch<WlBuffer, ()> + 'static,
+{
     assert!((1..=4096).contains(&width) && (1..=4096).contains(&height));
     let length = width * height * 4;
     let fd = rustix::fs::memfd_create("wadi-test", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
@@ -41,7 +55,7 @@ pub fn paint<S>(
         (),
     );
     pool.destroy();
-    surface.attach(Some(&buffer), 0, 0);
+    surface.attach(Some(&buffer), offset.0, offset.1);
     surface.damage(0, 0, width as i32, height as i32);
     surface.commit();
 }

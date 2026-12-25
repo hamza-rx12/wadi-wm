@@ -46,6 +46,7 @@ mod floating_rust;
 mod input;
 
 mod clipboard;
+mod cursor;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod keyboard;
@@ -123,6 +124,7 @@ struct Host {
     seat: smithay::input::Seat<Self>,
     deferred: std::collections::VecDeque<keyboard::Deferred>,
     pointer: pointer::Pointer,
+    cursor: cursor::Cursor,
     popups: popup::Popups,
     stack: Vec<wadi::layout::WindowId>,
     presented: Vec<render::Placement>,
@@ -231,6 +233,7 @@ fn main() -> Result<()> {
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(Default::default(), 400, 25)?,
         pointer: pointer::Pointer::new(seat.add_pointer()),
+        cursor: cursor::Cursor::new(virtual_input),
         popups: Default::default(),
         seat,
         deferred: Default::default(),
@@ -268,6 +271,7 @@ fn main() -> Result<()> {
         #[cfg(feature = "direct-input")]
         Backend::Lab(lab) => lab.resume(&mut state, &sources)?,
     }
+    smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
     let runtime = tempfile::Builder::new()
         .prefix("wadi-")
         .permissions(Permissions::from_mode(0o700))
@@ -339,12 +343,14 @@ fn main() -> Result<()> {
         }
         let mut timeout = state.engine.timeout();
         let wait = match &backend {
-            Backend::Window(window) if state.dirty && !window.window_size().is_empty() => {
+            Backend::Window(window)
+                if (state.dirty || state.cursor.changed) && !window.window_size().is_empty() =>
+            {
                 state.frames.request(window.window())
             }
             Backend::Window(_) => None,
             #[cfg(feature = "direct-input")]
-            Backend::Lab(lab) => lab.timeout(state.dirty, state.stop)?,
+            Backend::Lab(lab) => lab.timeout(state.dirty || state.cursor.changed, state.stop)?,
         };
         if let Some(wait) = wait {
             timeout = Some(timeout.map_or(wait, |other| other.min(wait)));
@@ -386,6 +392,11 @@ fn main() -> Result<()> {
             state.recover_manager(embedded);
         }
         display.flush_clients()?;
+        match &backend {
+            Backend::Window(window) => state.cursor.sync_window(window.window()),
+            #[cfg(feature = "direct-input")]
+            Backend::Lab(_) => {}
+        }
         match &mut backend {
             Backend::Window(window)
                 if state.frames.take_ready() && !window.window_size().is_empty() =>
@@ -396,6 +407,7 @@ fn main() -> Result<()> {
                     trace_frame!(state, "redraw");
                 }
                 state.dirty = false;
+                state.cursor.changed = false;
                 timed!(state, render, state.render(window, start))?;
                 display.flush_clients()?;
             }

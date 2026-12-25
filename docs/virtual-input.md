@@ -81,9 +81,9 @@ submissions and rescans outputs before reactivation. A real session provider mus
 handle device revocation, VT changes and reacquisition.
 
 The [shared scene](../src/nested/render.rs) preserves placement,
-clipping and panel order. Winit keeps its damage history. The guest
-repaints in full and retires submitted surface-tree callbacks on the
-matching flip. This is a correctness test with no latency or power claim.
+clipping and panel order. Winit keeps its damage history. Since
+[C02](cursor.md#drawing-cost) the guest repaints only what each buffer
+missed. It retires submitted surface-tree callbacks on the matching flip. This is a correctness test with no latency or power claim.
 Lock confirmation remains [unavailable](decisions/0005-backend-presentation.md).
 
 Smithay 0.7.1's optional backend_libinput adds MIT-licensed input 0.9.1

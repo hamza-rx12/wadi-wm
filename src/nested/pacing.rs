@@ -1,5 +1,5 @@
 //! One outstanding redraw per output. Retain a bounded EGL damage history.
-use super::render::Bounds;
+use super::render::{Bounds, Regions};
 use smithay::reexports::winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::Window,
@@ -12,7 +12,8 @@ pub(super) struct Frames {
     last_swap: Option<Instant>,
     pending: bool,
     ready: bool,
-    history: [Option<Bounds>; 3],
+    // None is a complete repaint.
+    history: [Option<Regions>; 3],
 }
 
 impl Frames {
@@ -58,16 +59,23 @@ impl Frames {
         std::mem::take(&mut self.ready)
     }
 
-    pub fn repaint(&self, full: Bounds, changed: Bounds, age: usize) -> Bounds {
+    pub fn repaint(&self, full: Bounds, changed: &Regions, age: usize) -> Regions {
         let Some(history) = age.checked_sub(1).and_then(|n| self.history.get(..n)) else {
-            return full;
+            return full.into();
         };
-        history
-            .iter()
-            .fold(changed, |rect, old| rect.merge(old.unwrap_or(full)))
+        let mut regions = changed.clone();
+        for old in history {
+            let Some(old) = old else {
+                return full.into();
+            };
+            for rect in old.rects() {
+                regions.add(*rect);
+            }
+        }
+        regions
     }
 
-    pub fn submitted(&mut self, changed: Bounds) {
+    pub fn submitted(&mut self, changed: Regions) {
         self.last_swap = Some(Instant::now());
         if self.full {
             self.history.fill(None);
@@ -88,16 +96,17 @@ mod tests {
         let full = Bounds::from_size((100, 100).into());
         let a = Bounds::new((0, 0).into(), (10, 10).into());
         let b = Bounds::new((20, 20).into(), (10, 10).into());
-        assert_eq!(frames.repaint(full, b, 0), full);
-        assert_eq!(frames.repaint(full, b, 2), full);
-        frames.submitted(a);
-        assert_eq!(frames.repaint(full, b, 1), b);
-        assert_eq!(frames.repaint(full, b, 2), a.merge(b));
-        assert_eq!(frames.repaint(full, b, usize::MAX), full);
+        let repaint = |frames: &Frames, age| frames.repaint(full, &b.into(), age);
+        assert_eq!(repaint(&frames, 0), full.into());
+        assert_eq!(repaint(&frames, 2), full.into());
+        frames.submitted(a.into());
+        assert_eq!(repaint(&frames, 1), b.into());
+        assert_eq!(repaint(&frames, 2).rects(), [b, a]);
+        assert_eq!(repaint(&frames, usize::MAX), full.into());
         frames.full = true;
-        frames.submitted(full);
-        assert_eq!(frames.repaint(full, b, 2), full);
-        assert_eq!(frames.repaint(full, b, 3), full);
+        frames.submitted(full.into());
+        assert_eq!(repaint(&frames, 2), full.into());
+        assert_eq!(repaint(&frames, 3), full.into());
     }
 
     #[test]

@@ -182,18 +182,19 @@ impl Card {
 }
 
 impl Scanout {
+    // The index tells the caller which older frame the buffer still holds.
     // The caller permits exactly one outstanding flip. Never write the
     // front buffer. A failed submission terminates this lab session.
     pub fn submit_with(
         &mut self,
-        paint: impl FnOnce(&mut PixmanRenderer, &mut PixmanTarget<'_>) -> Result<()>,
+        paint: impl FnOnce(&mut PixmanRenderer, &mut PixmanTarget<'_>, usize) -> Result<()>,
     ) -> Result<()> {
         let size = self.mode.size;
         let full = Rectangle::from_size(size);
         let buffer = &mut self.buffers[self.next];
         {
             let mut fb = self.renderer.bind(&mut buffer.target)?;
-            paint(&mut self.renderer, &mut fb)?;
+            paint(&mut self.renderer, &mut fb, self.next)?;
         }
         let plane = PlaneState {
             handle: self.surface.plane(),

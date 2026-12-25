@@ -20,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Devices([PathBuf; 2]);
+struct Devices(Vec<PathBuf>);
 impl LibinputInterface for Devices {
     fn open_restricted(&mut self, path: &Path, flags: i32) -> std::result::Result<OwnedFd, i32> {
         use rustix::fs::{Mode, OFlags, open};
@@ -39,8 +39,9 @@ impl LibinputInterface for Devices {
     }
 }
 
-fn devices() -> Result<[PathBuf; 2]> {
-    let mut pair = [None, None];
+// One keyboard, and at least one of an absolute and a relative pointer.
+fn devices() -> Result<Vec<PathBuf>> {
+    let mut found = [None, None, None];
     for entry in fs::read_dir("/sys/class/input")? {
         let path = entry?.path();
         let Some(name) = path
@@ -60,19 +61,20 @@ fn devices() -> Result<[PathBuf; 2]> {
         let index = match fs::read_to_string(path.join("device/name"))?.trim() {
             "QEMU Virtio Keyboard" => 0,
             "QEMU Virtio Tablet" => 1,
+            "QEMU Virtio Mouse" => 2,
             _ => return Err("unexpected virtual input device".into()),
         };
-        if pair[index]
+        if found[index]
             .replace(Path::new("/dev/input").join(name))
             .is_some()
         {
             return Err("ambiguous virtual input".into());
         }
     }
-    let [Some(keyboard), Some(pointer)] = pair else {
-        return Err("missing virtual keyboard or tablet".into());
-    };
-    Ok([keyboard, pointer])
+    if found[0].is_none() || (found[1].is_none() && found[2].is_none()) {
+        return Err("missing virtual keyboard or pointer".into());
+    }
+    Ok(found.into_iter().flatten().collect())
 }
 
 // A fresh path context per activation closes both event descriptors on
@@ -250,7 +252,7 @@ mod tests {
 
     #[test]
     fn unauthorized_paths_are_refused_before_open() {
-        let mut devices = Devices(["keyboard".into(), "tablet".into()]);
+        let mut devices = Devices(vec!["keyboard".into(), "tablet".into()]);
         assert_eq!(
             devices.open_restricted(Path::new("other"), 0).unwrap_err(),
             rustix::io::Errno::ACCESS.raw_os_error()

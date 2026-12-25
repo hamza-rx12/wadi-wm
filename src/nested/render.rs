@@ -1,4 +1,4 @@
-use super::{Host, Result, outputs::Projection};
+use super::{Host, Result, cursor::Shot, outputs::Projection};
 use wadi::desktop::OutputId;
 type Region = Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
@@ -22,6 +22,51 @@ use std::time::Instant;
 
 use wadi::layout::Slot;
 pub(super) type Bounds = Rectangle<i32, Physical>;
+
+/// A few disjoint rectangles. A cursor far from other damage must not
+/// repaint everything between them, and blending twice would be visible.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub(super) struct Regions(Vec<Bounds>);
+
+impl Regions {
+    const LIMIT: usize = 6;
+
+    pub fn add(&mut self, mut rect: Bounds) {
+        if rect.is_empty() {
+            return;
+        }
+        while let Some(i) = self.0.iter().position(|r| r.overlaps(rect)) {
+            rect = rect.merge(self.0.swap_remove(i));
+        }
+        self.0.push(rect);
+        if self.0.len() > Self::LIMIT {
+            let all = self.0.iter().copied().reduce(|a, b| a.merge(b));
+            self.0.clear();
+            self.0.extend(all);
+        }
+    }
+
+    pub fn rects(&self) -> &[Bounds] {
+        &self.0
+    }
+
+    pub fn clip(&self, by: Bounds) -> Vec<Bounds> {
+        self.0.iter().filter_map(|r| r.intersection(by)).collect()
+    }
+
+    #[cfg(feature = "nested-fixture")]
+    fn area(&self) -> i32 {
+        self.0.iter().map(|r| r.size.w * r.size.h).sum()
+    }
+}
+
+impl From<Bounds> for Regions {
+    fn from(rect: Bounds) -> Self {
+        let mut regions = Self::default();
+        regions.add(rect);
+        regions
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Placement {
@@ -82,9 +127,29 @@ fn placement(
     })
 }
 
+/// Draw client images. A size or scale the renderer cannot represent leaves
+/// that image out. It must never end the session of every other client.
+pub(super) fn draw_client<R>(
+    frame: &mut R::Frame<'_, '_>,
+    scale: f64,
+    elements: &[WaylandSurfaceRenderElement<R>],
+    clips: &[Bounds],
+) where
+    R: Renderer + smithay::backend::renderer::ImportAll,
+    R::TextureId: Clone + 'static,
+    R::Error: 'static,
+{
+    static REPORTED: std::sync::Once = std::sync::Once::new();
+    if let Err(error) = draw_render_elements(frame, scale, elements, clips) {
+        REPORTED.call_once(|| {
+            diagnostic!("wadi-nested: skipped a client image that cannot be drawn: {error}");
+        });
+    }
+}
+
 // Compare stack positions as well as rectangles so restacking also repaints
 // overlapping content. Use one conservative bounding box per submission.
-fn damage(old: &[Placement], new: &[Placement]) -> Option<Bounds> {
+pub(super) fn damage(old: &[Placement], new: &[Placement]) -> Option<Bounds> {
     (0..old.len().max(new.len()))
         .filter(|&i| old.get(i) != new.get(i))
         .flat_map(|i| [old.get(i), new.get(i)])
@@ -167,6 +232,7 @@ impl Host {
     ) -> Result<()> {
         let size = backend.window_size();
         let full = Bounds::from_size(size);
+        let shots = self.cursor_shots();
         if let Some(screen) = &mut self.screen {
             let (renderer, mut fb) = backend.bind()?;
             let mut covers = Vec::new();
@@ -186,15 +252,24 @@ impl Host {
                     covers.push((p.pixels, scale, elements));
                 }
             }
+            let mut cursors = Vec::with_capacity(shots.len());
+            for shot in &shots {
+                let elements = self.cursor.elements(renderer, shot, Default::default())?;
+                cursors.push((shot.rect, elements));
+            }
             let mut frame = renderer.render(&mut fb, size, Transform::Flipped180)?;
             frame.clear(Color32F::new(0., 0., 0., 1.), &[full])?;
             for (clip, scale, elements) in covers {
-                draw_render_elements(&mut frame, scale, &elements, &[clip])?;
+                draw_client(&mut frame, scale, &elements, &[clip]);
+            }
+            for (clip, elements) in cursors {
+                elements.draw(&mut frame, &[clip])?;
             }
             let _sync = frame.finish()?;
             drop(fb);
             backend.submit(Some(&[full]))?;
-            self.frames.submitted(full);
+            self.frames.submitted(full.into());
+            self.cursor.presented = shots;
             for head in &self.outputs.heads {
                 if let Some(root) = screen.root(head.id) {
                     send_frames_surface_tree(root, &head.output, start.elapsed(), None, |_, _| {
@@ -210,11 +285,16 @@ impl Host {
                 }
                 trace_frame!(self, "swap");
             }
+            self.cursor_root(|root, output| {
+                send_frames_surface_tree(root, output, start.elapsed(), None, |_, _| {
+                    Some(output.clone())
+                })
+            });
             self.refresh_pointer();
             return Ok(());
         }
         let (layers, mut changed) = self.scene(full);
-        let clean = changed.is_none();
+        let clean = changed.is_none() && self.cursor.presented == shots;
         #[cfg(feature = "nested-fixture")]
         let clean = clean && !self.counts.boxes;
         if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
@@ -222,19 +302,25 @@ impl Host {
         }
         // Even a rounded or still offscreen sample must arm the parent's
         // next frame callback. A bare request_redraw would spin here.
-        let changed = changed
-            .and_then(|r| r.intersection(full))
-            .or_else(|| self.dirty.then(|| Bounds::from_size((1, 1).into())));
-        let Some(changed) = changed else {
+        let mut regions = Regions::default();
+        if let Some(changed) = changed.and_then(|r| r.intersection(full)) {
+            regions.add(changed);
+        }
+        self.cursor.damage(&shots, &mut regions);
+        if regions.rects().is_empty() && self.dirty {
+            regions.add(Bounds::from_size((1, 1).into()));
+        }
+        if regions.rects().is_empty() {
             self.scratch = layers;
             return Ok(());
-        };
+        }
         timed!(
             self,
             draw,
-            self.draw(backend, &layers, full, changed, clean)
+            self.draw(backend, &layers, &shots, full, &regions, clean)
         )?;
-        self.frames.submitted(changed);
+        self.frames.submitted(regions);
+        self.cursor.presented = shots;
         self.scratch = std::mem::replace(&mut self.presented, layers);
         #[cfg(feature = "nested-fixture")]
         {
@@ -275,6 +361,23 @@ impl Host {
                 continue;
             };
             visit(p.surface.wl_surface(), &head.output);
+        }
+        self.cursor_root(visit);
+    }
+
+    // A cursor is paced by the first head that shows it.
+    fn cursor_root(
+        &self,
+        mut visit: impl FnMut(
+            &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+            &smithay::output::Output,
+        ),
+    ) {
+        if let Some(surface) = self.cursor.surface()
+            && let Some(shot) = self.cursor.presented.first()
+            && let Some(head) = self.outputs.get(shot.head)
+        {
+            visit(surface, &head.output);
         }
     }
 
@@ -352,21 +455,27 @@ impl Host {
         &self,
         renderer: &mut R,
         fb: &mut R::Framebuffer<'_>,
-        layers: &[Placement],
+        (layers, shots): (&[Placement], &[Shot]),
         full: Bounds,
-        repaint: Bounds,
+        repaint: &Regions,
         transform: Transform,
     ) -> Result<smithay::backend::renderer::sync::SyncPoint>
     where
-        R: Renderer + smithay::backend::renderer::ImportAll,
-        R::TextureId: Clone + 'static,
+        R: Renderer + smithay::backend::renderer::ImportAll + smithay::backend::renderer::ImportMem,
+        R::TextureId: Send + Clone + 'static,
         R::Error: 'static,
     {
         // Window damage is already local. KMS passes the head rectangle in
         // the shared pixel space, so clips and element origins move together.
-        let local = |mut rect: Bounds| {
-            rect.loc -= full.loc;
-            rect
+        let local = |mut rects: Vec<Bounds>| {
+            for rect in &mut rects {
+                rect.loc -= full.loc;
+            }
+            rects
+        };
+        let clipped = |rect: Bounds| {
+            let rects = repaint.clip(rect);
+            (!rects.is_empty()).then(|| local(rects))
         };
         let size = transform.transform_size(full.size);
         let mut draws = Vec::with_capacity(layers.len());
@@ -385,7 +494,7 @@ impl Host {
                 if let Some(clip) = proj
                     .project(p.bounds)
                     .intersection(proj.pixels)
-                    .and_then(|r| r.intersection(repaint))
+                    .and_then(clipped)
                 {
                     let elements: Vec<WaylandSurfaceRenderElement<R>> =
                         render_elements_from_surface_tree(
@@ -397,7 +506,7 @@ impl Host {
                             1.,
                             Kind::Unspecified,
                         );
-                    draws.push((clip, None, Some((clip, scale, elements))));
+                    draws.push((Vec::new(), None, Some((clip, scale, elements))));
                 }
             }
             if above {
@@ -409,7 +518,7 @@ impl Host {
                 };
                 let proj = head.projection;
                 let scale = f64::from(proj.scale);
-                let Some(outer) = place.pixels.intersection(repaint) else {
+                let Some(outer) = clipped(place.pixels) else {
                     continue;
                 };
                 let Some(root) = self.layer_surface(place) else {
@@ -417,7 +526,7 @@ impl Host {
                 };
                 let content = place
                     .content
-                    .and_then(|r| proj.project(r).intersection(repaint))
+                    .and_then(|r| clipped(proj.project(r)))
                     .map(|clip| {
                         let elements: Vec<WaylandSurfaceRenderElement<R>> =
                             render_elements_from_surface_tree(
@@ -433,16 +542,28 @@ impl Host {
                 draws.push((outer, place.popup.is_none().then_some(place.color), content));
             }
         }
+        let mut cursors = Vec::new();
+        for shot in shots {
+            if let Some(clip) = clipped(shot.rect) {
+                cursors.push((clip, self.cursor.elements(renderer, shot, full.loc)?));
+            }
+        }
         let mut frame = renderer.render(fb, size, transform)?;
-        frame.clear(Color32F::new(0.05, 0.06, 0.08, 1.), &[local(repaint)])?;
+        frame.clear(
+            Color32F::new(0.05, 0.06, 0.08, 1.),
+            &local(repaint.clip(full)),
+        )?;
         for (outer, color, content) in draws {
             if let Some(color) = color {
                 let [r, g, b] = color.map(|v| f32::from(v) / 255.);
-                frame.clear(Color32F::new(r, g, b, 1.), &[local(outer)])?;
+                frame.clear(Color32F::new(r, g, b, 1.), &outer)?;
             }
             if let Some((clip, scale, elements)) = content {
-                draw_render_elements(&mut frame, scale, &elements, &[local(clip)])?;
+                draw_client(&mut frame, scale, &elements, &clip);
             }
+        }
+        for (clip, elements) in cursors {
+            elements.draw(&mut frame, &clip)?;
         }
         Ok(frame.finish()?)
     }
@@ -491,7 +612,12 @@ impl Host {
             }
             let inner = self.outputs.get(place.head)?.projection.project(content);
             let strips = place.pixels.subtract_rect(inner);
-            if strips.is_empty() {
+            // Painting a border here would erase the cursor above it.
+            if strips.is_empty()
+                || strips
+                    .iter()
+                    .any(|s| self.cursor.presented.iter().any(|c| c.rect.overlaps(*s)))
+            {
                 return None;
             }
             let [r, g, b] = place.color.map(|v| f32::from(v) / 255.);
@@ -504,13 +630,14 @@ impl Host {
         &mut self,
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
         layers: &[Placement],
+        shots: &[Shot],
         full: Bounds,
-        changed: Bounds,
+        changed: &Regions,
         clean: bool,
     ) -> Result<()> {
         // EGL age is defined only after binding the resized surface.
-        let repaint = if changed == full {
-            full
+        let repaint = if changed.rects() == [full] {
+            changed.clone()
         } else {
             drop(backend.bind()?.1);
             let age = backend.buffer_age().unwrap_or(0);
@@ -543,21 +670,21 @@ impl Host {
         trace_frame!(
             self,
             "area {} {} {}",
-            changed.size.w * changed.size.h,
-            repaint.size.w * repaint.size.h,
+            changed.area(),
+            repaint.area(),
             full.size.w * full.size.h
         );
         let _sync = self.paint(
             renderer,
             &mut fb,
-            layers,
+            (layers, shots),
             full,
-            repaint,
+            &repaint,
             Transform::Flipped180,
         )?;
         drop(fb);
         trace_frame!(self, "submit");
-        timed!(self, submit, backend.submit(Some(&[changed])))?;
+        timed!(self, submit, backend.submit(Some(changed.rects())))?;
         Ok(())
     }
 }
@@ -658,5 +785,37 @@ mod tests {
             damage(&[a], &[Placement { color: [1; 3], ..a }]),
             Some(a.pixels)
         );
+    }
+
+    #[test]
+    fn regions_stay_disjoint_bounded_and_complete() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n) as i32
+        };
+        for _ in 0..500 {
+            let mut regions = Regions::default();
+            let mut added = Vec::new();
+            for _ in 0..12 {
+                let rect = Bounds::new((next(500), next(500)).into(), (next(60), next(60)).into());
+                regions.add(rect);
+                if !rect.is_empty() {
+                    added.push(rect);
+                }
+                let rects = regions.rects();
+                assert!(rects.len() <= Regions::LIMIT);
+                for (i, a) in rects.iter().enumerate() {
+                    assert!(rects[..i].iter().all(|b| !a.overlaps(*b)));
+                }
+                assert!(
+                    added
+                        .iter()
+                        .all(|r| rects.iter().any(|a| a.contains_rect(*r)))
+                );
+            }
+        }
     }
 }

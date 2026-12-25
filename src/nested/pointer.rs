@@ -4,7 +4,7 @@ use super::{Host, wm::Input as Event};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, ButtonState, Event as _, InputEvent, KeyboardKeyEvent,
-        PointerAxisEvent, PointerButtonEvent,
+        PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     desktop::{WindowSurfaceType, utils::under_from_surface_tree},
     input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
@@ -37,6 +37,8 @@ struct Drag {
 pub(super) struct Pointer {
     handle: PointerHandle<Host>,
     position: Option<Position>,
+    // Where an owned cursor returns after a pause, lock or output change.
+    rest: Option<Position>,
     hover: Option<Focus>,
     forwarded: Vec<u32>,
     owner: Option<WindowId>,
@@ -49,10 +51,15 @@ impl Pointer {
         self.drag.is_some_and(|d| d.id == id)
     }
 
+    pub(super) fn at(&self) -> Option<Position> {
+        self.position
+    }
+
     pub(super) fn new(handle: PointerHandle<Host>) -> Self {
         Self {
             handle,
             position: None,
+            rest: None,
             hover: None,
             forwarded: Vec::new(),
             owner: None,
@@ -70,6 +77,9 @@ impl Host {
             }
             InputEvent::PointerMotionAbsolute { event } => {
                 self.motion((event.x(), event.y()).into(), event.time_msec())
+            }
+            InputEvent::PointerMotion { event } => {
+                self.relative_motion(event.delta(), event.time_msec())
             }
             InputEvent::PointerButton { event } => {
                 self.button(event.button_code(), event.state(), event.time_msec())
@@ -189,13 +199,57 @@ impl Host {
             .iter()
             .find_map(|h| h.projection.logical(at))
         else {
-            self.cancel_pointer();
+            // Outside an outer window the pointer is gone. An owned one stays.
+            if !self.cursor.own {
+                self.cancel_pointer();
+            }
             return;
         };
+        self.move_pointer(at, time);
+    }
+
+    // The first movement starts from the middle of the first output.
+    pub(super) fn relative_motion(&mut self, delta: Position, time: u32) {
+        let heads = &self.outputs.heads;
+        let Some(from) = self.pointer.position.or(self.pointer.rest).or_else(|| {
+            let area = heads.first()?.projection.area;
+            Some(
+                (
+                    f64::from(area.x) + f64::from(area.width) / 2.,
+                    f64::from(area.y) + f64::from(area.height) / 2.,
+                )
+                    .into(),
+            )
+        }) else {
+            return;
+        };
+        if let Some(at) = super::outputs::confine(from + delta, heads.iter().map(|h| h.projection))
+        {
+            self.move_pointer(at, time);
+        }
+    }
+
+    /// Bring an owned cursor back onto the outputs that exist now. The next
+    /// submission establishes hover, as nothing current was presented yet.
+    pub(super) fn restore_pointer(&mut self) {
+        if self.cursor.own
+            && self.active
+            && let Some(from) = self.pointer.position.or(self.pointer.rest)
+        {
+            // Without outputs there is no position, only the memory of one.
+            self.pointer.rest = Some(from);
+            self.pointer.position =
+                super::outputs::confine(from, self.outputs.heads.iter().map(|h| h.projection));
+            self.cursor.changed = true;
+        }
+    }
+
+    fn move_pointer(&mut self, at: Position, time: u32) {
         if self.pointer.position == Some(at) {
             return;
         }
         self.pointer.position = Some(at);
+        self.cursor.changed |= self.cursor.drawn();
         self.pointer.time = time;
         if !self.active || !self.managed() {
             return;
@@ -457,7 +511,11 @@ impl Host {
         }
         self.pointer.owner = None;
         if let Some(at) = self.pointer.position.take() {
+            self.pointer.rest = Some(at);
+            self.cursor.changed |= self.cursor.drawn();
             self.point(at, None);
         }
+        // Ending grabs and hover does not move a cursor this host owns.
+        self.restore_pointer();
     }
 }

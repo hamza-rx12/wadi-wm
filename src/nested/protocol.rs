@@ -35,6 +35,8 @@ impl CompositorHandler for Host {
             .0
     }
     fn destroyed(&mut self, root: &WlSurface) {
+        let cursor = smithay::wayland::compositor::get_role(root) == Some("cursor_image");
+        self.retire_cursor(root);
         if self.retire_lock_root(root) {
             return;
         }
@@ -47,8 +49,10 @@ impl CompositorHandler for Host {
         {
             self.remove_popup(i, false);
             self.sync_focus();
-        } else {
-            self.unmap(root);
+        } else if !self.unmap(root) && !cursor {
+            // A subsurface disappears without a commit from its window.
+            self.frames.full = true;
+            self.dirty = true;
         }
     }
     fn commit(&mut self, root: &WlSurface) {
@@ -82,6 +86,9 @@ impl CompositorHandler for Host {
         on_commit_buffer_handler::<Self>(root);
         let buffer =
             with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true);
+        if self.cursor_commit(root) {
+            return;
+        }
         if self.lock_commit(root)
             || self.panel_commit(root, buffer)
             || self.popup_commit(root, buffer)
@@ -95,8 +102,6 @@ impl CompositorHandler for Host {
             .find(|t| t.wl_surface() == root)
             .cloned()
         else {
-            // Cursor images are supplied by the outer window. Redrawing our
-            // entire scene on their commits would turn hover into frame work.
             let mut ancestor = root.clone();
             while let Some(parent) = smithay::wayland::compositor::get_parent(&ancestor) {
                 ancestor = parent;
@@ -237,7 +242,9 @@ impl SeatHandler for Host {
         &mut self.seats
     }
     fn focus_changed(&mut self, _: &Seat<Self>, _: Option<&WlSurface>) {}
-    fn cursor_image(&mut self, _: &Seat<Self>, _: CursorImageStatus) {}
+    fn cursor_image(&mut self, _: &Seat<Self>, image: CursorImageStatus) {
+        self.set_cursor(image);
+    }
 }
 delegate_compositor!(Host);
 delegate_shm!(Host);

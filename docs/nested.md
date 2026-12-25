@@ -147,8 +147,9 @@ motions. After cleanup the dispatch and submission counters held steady
 across a 300 ms sample. These short samples cannot establish long-term
 idle cost. The S03 ordinary release host measured 7,944,216 bytes here.
 
-The outer window supplies the cursor. Client cursor images, client-initiated
-move and resize, gestures and animated transitions remain unsupported.
+The outer window draws named [cursor shapes](cursor.md). Wadi draws images
+supplied by clients. Client-initiated move and resize, gestures and animated
+transitions remain unsupported.
 The fixture exercises software rendering and simulated seat events. Physical
 device delivery, parent bindings and hardware rendering remain untested.
 

@@ -1786,6 +1786,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "wayland-scanner",
+ "xcursor",
  "xkbcommon 0.9.0",
 ]
 

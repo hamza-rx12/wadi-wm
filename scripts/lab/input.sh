@@ -41,8 +41,23 @@ while read -r action; do
         hold-flips) printf d >&5 ;;
         release-flips) printf c >&5 ;;
         inspect) printf s >&5 ;;
+        look)
+            # Only the new report. A snapshot repeats the whole history.
+            before=$(</run/host)
+            printf s >&5
+            for ((attempt=0; attempt<200; attempt++)); do
+                sleep .005
+                report=$(</run/host)
+                report=${report:${#before}}
+                if [[ $report == *inspected* ]]; then break; fi
+            done
+            echo "$report" ;;
         fullscreen) echo fullscreen >&8 ;;
         normal) echo restore >&8 ;;
+        # Only the hovered client holds a serial that may set the cursor.
+        cursor-red|cursor-hide|cursor-text|cursor-dense)
+            for fd in 6 7 8; do echo "$action" >&"$fd"; done ;;
+        close3) echo close-parent >&8 ;;
         repaint) echo repaint-frame >&9 ;;
         resources)
             for pid in "$host" $(<"/proc/$host/task/$host/children"); do
@@ -59,7 +74,7 @@ while read -r action; do
             done ;;
         pause) printf p >&5 ;;
         resume) printf r >&5 ;;
-        detach-keyboard|detach-tablet)
+        detach-keyboard|detach-tablet|detach-mouse)
             device=
             for node in /sys/class/input/event*; do
                 name=$(<"$node/device/name")

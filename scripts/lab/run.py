@@ -11,6 +11,7 @@ import time
 import tomllib
 
 import heads
+import mouse
 import seat
 from build import HERE, REPO, digest, image
 
@@ -99,7 +100,7 @@ def check_pixels(stream, path, rgb):
     raise RuntimeError(f"unexpected pixels in {path}")
 
 
-def input_probe(serial, stream, log, logs, address=None, mode=None, resume=False):
+def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None):
     boot = expect(serial, log, b"LAB INPUT READY")
 
     def control(action):
@@ -109,8 +110,10 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, resume=False
     def qmp(name, **args):
         return command(stream, name, **args)
 
-    if address:
-        heads.exercise(address, mode, control, qmp, logs, resume)
+    if profile == "mouse":
+        mouse.exercise(address, mode, control, qmp, logs)
+    elif address:
+        heads.exercise(address, mode, control, qmp, logs, profile == "resume")
     else:
         seat.exercise(control, qmp, logs)
     serial.sendall(b"quit\n")
@@ -145,7 +148,7 @@ def direct_probe(serial, stream, log, logs):
     return result
 
 
-def probe(process, tmp, logs, kernel, artifact, version, profile, address, resume):
+def probe(process, tmp, logs, kernel, artifact, version, profile, address, exercise):
     with (logs / "serial.log").open("wb", buffering=0) as log, \
             connect(tmp / "serial", process) as serial, connect(tmp / "qmp", process) as qmp, \
             qmp.makefile("rwb") as stream:
@@ -159,7 +162,7 @@ def probe(process, tmp, logs, kernel, artifact, version, profile, address, resum
         if profile == "direct":
             boot = direct_probe(serial, stream, log, logs)
         elif profile == "input" or address:
-            boot = input_probe(serial, stream, log, logs, address, profile, resume)
+            boot = input_probe(serial, stream, log, logs, address, profile, exercise)
         boot.extend(expect(serial, log, b"LAB READY"))
         for token in (f"LAB KERNEL {kernel}", f"LAB ARTIFACT {artifact}",
                       "LAB RENDERER llvmpipe", "\tconnected\tVirtual-1", "wadi: OK", "pattern: OK"):
@@ -184,7 +187,7 @@ def probe(process, tmp, logs, kernel, artifact, version, profile, address, resum
             raise RuntimeError("unexpected QEMU exit")
 
 
-def boot(base, manifest, logs, profile=None, resume=False):
+def boot(base, manifest, logs, profile=None, exercise=None):
     start = time.monotonic()
     logs.mkdir()
     with tempfile.TemporaryDirectory(prefix="wadi-vm-", dir="/tmp") as work:
@@ -204,7 +207,8 @@ def boot(base, manifest, logs, profile=None, resume=False):
             "systemd.log_target=console systemd.unit=lab.service wadi.lab=1",
         ]
         if profile in ("input", "ipc", "embedded"):
-            args.extend(["-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci"])
+            args.extend(["-device", "virtio-keyboard-pci", "-device",
+                         "virtio-mouse-pci" if exercise == "mouse" else "virtio-tablet-pci"])
         multi = profile in ("ipc", "embedded")
         with heads.display(tmp) if multi else nullcontext() as address:
             env = {"PATH": "/usr/bin", "HOME": work}
@@ -217,7 +221,7 @@ def boot(base, manifest, logs, profile=None, resume=False):
                     args, cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                     stdout=log, stderr=log) as process:
                 try:
-                    probe(process, tmp, logs, manifest["kernel"], artifact, version, profile, address, resume)
+                    probe(process, tmp, logs, manifest["kernel"], artifact, version, profile, address, exercise)
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -235,8 +239,8 @@ def run(base, logs, profile=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume") else profile
-        boot(base, manifest, logs / str(index), mode, profile == "resume")
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse") else profile
+        boot(base, manifest, logs / str(index), mode, profile)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
     print("PASS pristine base after two cold boots")
@@ -248,7 +252,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs", "resume"):
+    for name in ("direct", "input", "outputs", "resume", "mouse"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     args = parser.parse_args()
     run(args.base.resolve(), args.logs.resolve(), args.profile)

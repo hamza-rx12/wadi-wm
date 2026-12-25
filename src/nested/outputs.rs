@@ -47,6 +47,15 @@ impl Projection {
                 .into(),
         )
     }
+    /// The pixel under a desktop position, which may lie on another head.
+    pub fn pixel(self, at: Point<f64, Logical>) -> Point<i32, Physical> {
+        let scale = f64::from(self.scale);
+        (
+            self.pixels.loc.x + ((at.x - f64::from(self.area.x)) * scale).floor() as i32,
+            self.pixels.loc.y + ((at.y - f64::from(self.area.y)) * scale).floor() as i32,
+        )
+            .into()
+    }
     pub fn bounds(self) -> smithay::utils::Rectangle<i32, Logical> {
         smithay::utils::Rectangle::new(
             (self.area.x, self.area.y).into(),
@@ -94,6 +103,32 @@ impl Outputs {
         }
     }
 }
+/// Keep a position on some head. Outside all of them, take the nearest edge
+/// so motion slides along a border and cannot rest in a gap or a notch.
+pub(super) fn confine(
+    at: Point<f64, Logical>,
+    heads: impl Iterator<Item = Projection>,
+) -> Option<Point<f64, Logical>> {
+    let mut best: Option<(f64, Point<f64, Logical>)> = None;
+    for head in heads.filter(|h| h.area.width > 0 && h.area.height > 0) {
+        let bounds = head.bounds().to_f64();
+        if bounds.contains(at) {
+            return Some(at);
+        }
+        // The far edge is exclusive. Stop on the last device pixel.
+        let last = 1. / f64::from(head.scale);
+        let near = Point::<f64, Logical>::from((
+            at.x.clamp(bounds.loc.x, bounds.loc.x + bounds.size.w - last),
+            at.y.clamp(bounds.loc.y, bounds.loc.y + bounds.size.h - last),
+        ));
+        let distance = (near.x - at.x).powi(2) + (near.y - at.y).powi(2);
+        if best.is_none_or(|(d, _)| distance < d) {
+            best = Some((distance, near));
+        }
+    }
+    best.map(|(_, near)| near)
+}
+
 fn layout(size: Size<i32, Physical>, preset: u16) -> Vec<(u8, Projection, Transform)> {
     let (w, h) = (size.w, size.h);
     let single = Projection {
@@ -167,6 +202,7 @@ impl Host {
     ) {
         self.cancel_pointer();
         self.presented.clear();
+        self.cursor.presented.clear();
         #[cfg(feature = "nested-fixture")]
         if let Some(screen) = &mut self.screen {
             screen.invalidate();
@@ -258,6 +294,7 @@ impl Host {
             }
         }
         self.report_outputs();
+        self.restore_pointer();
         self.sync_focus();
         self.frames.full = true;
         trace_frame!(self, "outputs");
@@ -299,6 +336,78 @@ mod tests {
                 assert_eq!(p.project(p.bounds()), p.pixels);
                 if t == Transform::_90 {
                     assert_eq!(t.transform_size(p.pixels.size).w, 720);
+                }
+            }
+        }
+    }
+
+    fn head(x: i32, y: i32, width: i32, height: i32, scale: i32) -> Projection {
+        Projection {
+            area: Rect {
+                x,
+                y,
+                width,
+                height,
+            },
+            pixels: Bounds::from_size((width * scale, height * scale).into()),
+            scale,
+        }
+    }
+
+    #[test]
+    fn confined_motion_slides_and_ignores_missing_outputs() {
+        let heads = [head(-800, 0, 800, 600, 1), head(0, 0, 300, 400, 2)];
+        let go = |x: f64, y: f64| confine((x, y).into(), heads.iter().copied()).unwrap();
+        assert_eq!(go(-0.3, 10.), (-0.3, 10.).into());
+        assert_eq!(
+            go(5., 500.),
+            (-1., 500.).into(),
+            "notch below the right head"
+        );
+        assert_eq!(go(900., 200.), (299.5, 200.).into());
+        assert_eq!(go(-900., -50.), (-800., 0.).into());
+        assert_eq!(confine((1., 1.).into(), std::iter::empty()), None);
+        assert_eq!(
+            confine((1., 1.).into(), [head(0, 0, 0, 5, 1)].into_iter()),
+            None
+        );
+    }
+
+    #[test]
+    fn generated_motion_never_leaves_generated_outputs() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |n: i32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as i32
+        };
+        for _ in 0..300 {
+            let mut at = Point::<f64, Logical>::from((0., 0.));
+            // Each round is one topology. Gaps, overlap and notches all occur.
+            for _ in 0..4 {
+                let heads: Vec<_> = (0..1 + next(3))
+                    .map(|_| {
+                        head(
+                            next(4000) - 2000,
+                            next(4000) - 2000,
+                            1 + next(1500),
+                            1 + next(1500),
+                            1 + next(3),
+                        )
+                    })
+                    .collect();
+                for _ in 0..40 {
+                    at.x += f64::from(next(20_001) - 10_000) / 7.;
+                    at.y += f64::from(next(20_001) - 10_000) / 7.;
+                    at = confine(at, heads.iter().copied()).unwrap();
+                    let on = heads
+                        .iter()
+                        .find(|h| h.bounds().to_f64().contains(at))
+                        .expect("pointer left every output");
+                    let mut local = on.pixel(at);
+                    local -= on.pixels.loc;
+                    assert!(Bounds::from_size(on.pixels.size).contains(local));
                 }
             }
         }

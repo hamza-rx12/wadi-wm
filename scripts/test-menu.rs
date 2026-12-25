@@ -17,6 +17,7 @@ delegate_noop!(Client:XdgPositioner);
 pub(super) struct Input {
     pub probe: bool,
     pub seat: Option<WlSeat>,
+    pub cursor: Option<super::cursor::Cursor>,
     focus: Option<WlSurface>,
     hover: Option<WlSurface>,
     serial: u32,
@@ -237,8 +238,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                 surface,
                 surface_x,
                 surface_y,
-                ..
+                serial,
             } => {
+                if let Some(cursor) = &mut state.input.cursor {
+                    cursor.entered = serial;
+                }
                 state.input.hover = Some(surface);
                 println!(
                     "enter {} {surface_x} {surface_y}",

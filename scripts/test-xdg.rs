@@ -3,6 +3,8 @@
 mod buffer;
 #[path = "test-connection.rs"]
 mod connection;
+#[path = "test-cursor.rs"]
+mod cursor;
 #[path = "test-menu.rs"]
 mod menu;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -121,6 +123,8 @@ impl Client {
         match command {
             "menu" | "submenu" | "bad-grab" | "tooltip" | "reposition" | "apply-position"
             | "pop" => self.menu(command, qh),
+            "cursor-red" | "cursor-green" | "cursor-empty" | "cursor-dense" | "cursor-hide"
+            | "cursor-text" | "cursor-shift" => self.cursor(command, qh)?,
             "unmap" => {
                 let p = self.parent.as_mut().unwrap();
                 p.surface.attach(None, 0, 0);
@@ -357,7 +361,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     if client.input.probe || std::env::args().nth(1).as_deref() == Some("--menu") {
         let seat: wayland_client::protocol::wl_seat::WlSeat = globals.bind(&qh, 1..=5, ())?;
         seat.get_keyboard(&qh, ());
-        seat.get_pointer(&qh, ());
+        let pointer = seat.get_pointer(&qh, ());
+        client.input.cursor = cursor::Cursor::new(&globals, pointer, &qh);
         client.input.seat = Some(seat);
     }
     client.parent = Some(Pane::new(&client, Role::Parent, &qh));

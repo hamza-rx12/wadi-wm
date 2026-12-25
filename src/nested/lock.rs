@@ -216,6 +216,7 @@ impl SessionLockHandler for Host {
         self.activate(false);
         self.popup_focus(None);
         self.active = active;
+        self.restore_pointer();
         self.panels.selected = None;
         self.presented.clear();
         self.frames.full = true;

@@ -156,7 +156,11 @@ def exercise(address, mode, control, qmp, logs, resume=False):
     capture("rotated", 1)
     for axis, value in (("x", 8000), ("y", 16000)):
         qmp("input-send-event", events=[dict(type="abs", data=dict(axis=axis, value=value))])
+    # Two devices have no common order. Events queued during one draw are
+    # read device by device, so keep a human distance between them.
+    time.sleep(.05)
     key("meta_l", True)
+    time.sleep(.05)
     qmp("input-send-event", events=[dict(type="btn", data=dict(button="right", down=True))])
     snapshot = state(2, drag=True)
     enters = [line.split() for line in snapshot.splitlines() if line.startswith("enter parent ")]

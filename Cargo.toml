@@ -7,7 +7,7 @@ default-run = "wadi"
 [features]
 direct = ["dep:smithay", "smithay/backend_drm", "smithay/renderer_pixman", "dep:tempfile"]
 direct-input = ["direct", "nested", "smithay/backend_libinput", "dep:udev"]
-nested = ["smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
+nested = ["dep:xcursor", "smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
 nested-fixture = ["nested", "dep:tracing-core"]
 
 [[bin]]
@@ -21,6 +21,7 @@ path = "src/direct/main.rs"
 required-features = ["direct"]
 
 [dependencies]
+xcursor = { version = "0.3.12", optional = true }
 udev = { version = "0.9", optional = true }
 close_fds = { version = "0.3.2", optional = true }
 tracing-core = { version = "0.1.37", optional = true, default-features = false, features = ["std"] }
@@ -41,7 +42,7 @@ wayland-scanner = "0.31.11"
 unsafe_code = "forbid"
 
 [dev-dependencies]
-wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
 [[example]]

@@ -41,6 +41,7 @@ impl Host {
             }
             self.intercepted.clear();
         }
+        self.restore_pointer();
         self.dirty = true;
     }
     pub(super) fn key(&mut self, code: Keycode, state: KeyState, time: u32) {
