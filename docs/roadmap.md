@@ -25,7 +25,8 @@ for what has started.
 | C08a · Fullscreen and title bars | Fullscreen works in every host by shortcut and by app request. Apps can start a move or resize. **Done** in private sessions and the guest, see [nested host](nested.md#fullscreen-and-title-bars). |
 | C08b · Screenshots | Capture tools save or copy an output or a region. Clipboard tools work without a window. **Done** in private sessions and the guest, see [nested host](nested.md#screenshots). |
 | C08c · Media keys | Programs bound to keys repeat while held and work while locked. Direct shortcuts repeat too. **Done** in private sessions and the guest, see [media keys](configuration.md#media-keys). |
-| C08 · Everyday desktop | Touchpad gestures, idle and Xwayland, each on its own branch. |
+| C08d · Touchpad | Natural scrolling and other settings from Lua. Swipes run any action, other gestures reach apps. **Done** in private sessions and the guest, see [touchpad](configuration.md#touchpad-and-swipes). |
+| C08 · Everyday desktop | Idle and Xwayland, each on its own branch. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
 | E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |

@@ -147,6 +147,11 @@ repeats it through libinput.
 in either engine mode. The keyboard check reads the text Foot receives before
 and after a reload.
 
+`scripts/nested.py --gestures` feeds swipes to the host. The guest
+`--touchpad` profile moves fingers on a virtual touchpad through the kernel
+and libinput. The host turns a [bound swipe](configuration.md#touchpad-and-swipes)
+into a shortcut, so the engine and plugins see only its action.
+
 To exercise input, install Foot and use the fixture build only in the
 private harness. The extra feature consumes stdin records only when
 the harness sets WADI_NESTED_FIXTURE=1 in a headless environment. It enters the same seat handlers after backend event

@@ -219,8 +219,8 @@ target touchscreens. The headless registry advertised v1, but this XML was
 absent from the installed stable set. The standard pointer gestures protocol
 delivers to focused clients. The presence
 of swipe processing in [Cursor.zig](https://github.com/riverwm/river/blob/v0.5.2/river/Cursor.zig)
-doesn't provide a global WM touchpad binding. Wadi uses keyboard navigation
-and pointer drags.
+doesn't provide a global WM touchpad binding. On River Wadi uses
+keyboard navigation and pointer drags.
 
 ### Related projects
 

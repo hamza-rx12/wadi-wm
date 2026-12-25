@@ -163,6 +163,44 @@ Wadi says so. The compositor starts these programs itself, so they also work
 while the WM worker is stuck. After repeated crashes the
 [default shortcuts](nested.md#failure-handling) replace them.
 
+### Touchpad and swipes
+
+```lua
+wadi.touchpad { natural_scroll = true }
+
+wadi.swipe(3, "up", wadi.workspace_down)
+wadi.swipe(3, "down", wadi.workspace_up)
+wadi.swipe(3, "left", wadi.focus_right, { repeating = true })
+wadi.swipe(3, "right", wadi.focus_left, { repeating = true })
+```
+
+| Touchpad setting | Value |
+|---|---|
+| `natural_scroll` | Content follows the fingers. |
+| `tap` | Tap to click. |
+| `clickfinger` | Two or three fingers click right or middle, instead of a corner. |
+| `disable_while_typing` | Ignore the touchpad while typing. |
+| `speed` | Pointer speed, -1 to 1. |
+| `scroll_speed` | Scrolling distance, 0.1 to 10 times. |
+
+A setting left out keeps libinput's default for the device. A reload applies
+to connected touchpads, and one plugged in later gets the same. Mice keep
+their own settings.
+
+`wadi.swipe` takes 3 to 5 fingers, the direction the fingers move and any
+action that `wadi.bind` accepts. Use `false` to remove one. An action runs once
+per swipe, after about 9 mm. With `repeating = true` it runs again every 16 mm
+and in reverse when the fingers turn back. A `repeat_rate` turns this on for
+direct focus, move and resize actions, as it does for keys. A swipe keeps the
+axis it started on. Nothing bound runs under a lock.
+
+Once a number of fingers has a binding, apps no longer see swipes with it.
+They get every other swipe, and all pinches and resting fingers.
+
+This applies only to Wadi's own compositor when it drives the display. In a
+window, the outer desktop owns the touchpad. River ignores it too and Wadi
+says so.
+
 ## Window rules
 
 ```lua
