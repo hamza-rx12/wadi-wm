@@ -249,6 +249,7 @@ impl SessionLockHandler for Host {
             surfaces: Vec::new(),
         });
         self.clipboard.focus(None, SERIAL_COUNTER.next_serial());
+        self.clipboard.lock(true);
         let active = self.active;
         self.activate(false);
         self.popup_focus(None);
@@ -268,6 +269,7 @@ impl SessionLockHandler for Host {
         let active = self.active;
         self.activate(false);
         self.screen = None;
+        self.clipboard.lock(false);
         self.frames.full = true;
         self.activate(active);
     }
