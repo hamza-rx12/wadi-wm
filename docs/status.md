@@ -28,6 +28,10 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **G01a** — [Setups](configuration.md#setups), settings for one computer and a
+  shortcut to switch. Unit tests and private sessions in both engine modes
+  cover order, modules, broken setups, reloads and crashes. Not tried on the
+  owner's desktop yet. Hosted CI has not run.
 - **C08g** — Apps leave out their [title bars](nested.md#fullscreen-and-title-bars)
   unless they or `title_bars = true` want them. Private sessions checked it in
   both engine modes with a test client and foot. GTK apps and browsers were not

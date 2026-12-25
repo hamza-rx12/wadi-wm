@@ -67,7 +67,8 @@ become separate domains of one Lua configuration, loaded and swapped
 together. Files are a user's choice. A single `init.lua` must keep working
 and modules stay optional. The owner's example tree is a reference only.
 
-The owner decided the following on 25 December 2026. None of it is built yet.
+The owner decided the following on 25 December 2026. Setups, `local/` and
+switching [work](../configuration.md#setups). A `plugins/` folder does not yet.
 
 - **Setups, not themes.** A setup is a whole named configuration: compositor,
   WM, appearance and key bindings. One setting in the root file selects it,
@@ -99,8 +100,13 @@ The owner added the following on the same day.
   it. Expect one or two switches a day, more while testing.
 - **Plugins and setups are meant to be shared**, and Wadi ships default ones.
 
-Still open: where shipped plugins and setups live, how long a switch by shortcut
-lasts, and what Wadi shows about a shared setup before it runs.
+- **A switch lasts until logout.** The file always tells what the next login
+  brings, and logging in again leaves a bad setup.
+- **Shipped files stay outside `~/.config`**, such as in `/usr/share/wadi`, and
+  Wadi finds them there. An update then never overwrites a change or leaves an
+  old copy. A command copies one under a new name for editing.
+
+Still open: what Wadi shows about a shared setup before it runs.
 
 The future `wadi-shell` is a separate project with its own configuration.
 It stays out of scope until Wadi is ready for daily use. Wadi must always

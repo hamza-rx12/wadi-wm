@@ -35,6 +35,48 @@ so probing a named pipe cannot wait for a writer. Module caching and
 name. They never read stdin. Source is read synchronously, so keep configuration
 files on responsive local storage.
 
+## Setups
+
+A setup is a whole named configuration: window manager, shortcuts and
+appearance. The main file names the one to use, so trying another never means
+replacing `~/.config/wadi`. Every folder is optional. A single `init.lua` keeps
+working.
+
+```text
+~/.config/wadi/
+├── init.lua                  # Names the setup
+├── setups/
+│   ├── scrolling/init.lua
+│   └── gaming/init.lua
+└── local/init.lua            # Only this computer, such as display scales
+```
+
+```lua
+local wadi = require("wadi")
+wadi.setup("scrolling")
+wadi.bind("Super+F1", wadi.switch_setup("scrolling"))
+wadi.bind("Super+F2", wadi.switch_setup("gaming"))
+```
+
+- `wadi.setup("NAME")` runs `setups/NAME/init.lua` at that line. Later lines of
+  the main file win over it, and `local/init.lua` runs last and wins over both.
+  Only the main file can choose a setup, and only once. A name has letters,
+  digits, `-` and `_`.
+- `wadi.switch_setup("NAME")` returns an action for `wadi.bind`. Create it while
+  the configuration loads. A setup that does not exist is an error then. Put
+  these shortcuts in the main file, so that every setup has them.
+- A switch keeps every window. It lasts until logout, also through a reload or a
+  crash of the window manager. It ends earlier if the main file names another
+  setup and you reload, or if repeated crashes lead to the built-in defaults.
+- A mistake in any part rejects the whole load and keeps what runs. A part that
+  failed halfway counts even if the main file caught the error with `pcall`.
+- `require` and `wadi.lua` in a setup or in `local/` look in its own folder
+  first, then next to the main file. Each part gets its own copy of a module.
+  Load modules at the top of a file. In a shortcut's function, `require` only
+  looks next to the main file.
+- `wadi.autostart` programs start at login only. A switch starts none.
+- `wadi --check-config` also loads every setup that `switch_setup` names.
+
 ## During load
 
 Settings take effect only after the whole call passes validation. If Lua
