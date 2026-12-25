@@ -209,6 +209,8 @@ pub(super) struct Outputs {
     next: u64,
     pub layout: u16,
     pub kms_refresh: [Option<i32>; 2],
+    /// The kernel's names, for displays that Wadi drives itself.
+    pub connectors: [Option<String>; 2],
     pub size: Size<i32, Physical>,
     /// Configured scales in 120ths by output name.
     pub scales: std::collections::BTreeMap<String, u32>,
@@ -223,6 +225,7 @@ impl Outputs {
             next: 0,
             layout: 0,
             kms_refresh: [None; 2],
+            connectors: [None, None],
             size: Default::default(),
             scales: Default::default(),
             rescale: false,
@@ -402,10 +405,10 @@ impl Host {
                         size: (0, 0).into(),
                         subpixel: Subpixel::Unknown,
                         make: "Wadi".into(),
-                        model: if self.outputs.kms_refresh[port as usize].is_some() {
-                            "virtio"
+                        model: if self.outputs.connectors[port as usize].is_some() {
+                            "display"
                         } else {
-                            "winit"
+                            "window"
                         }
                         .into(),
                     },

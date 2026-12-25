@@ -1,0 +1,86 @@
+"""Run the guest like the console of a real computer, without its harness."""
+import time
+
+import console
+import heads
+import lock
+
+WINDOW = lock.WINDOW
+
+
+def exercise(address, control, qmp, logs):
+    def host():
+        return control("snapshot").split("APP ")[0]
+
+    def until(label, ready, seconds=5):
+        try:
+            console.until(label, ready, seconds)
+        except RuntimeError:
+            print(host()[-2500:], flush=True)
+            raise
+
+    def layout(size):
+        lines = [line for line in host().splitlines() if line.startswith("outputs ")]
+        return bool(lines) and lines[-1] == f"outputs {size}"
+
+    def windows(port):
+        path = logs / f"head-{port}.ppm"
+        qmp("screendump", device="lab", head=port, filename=str(path))
+        return path.read_bytes().count(WINDOW * 4)
+
+    def press(*keys):
+        for down in (True, False):
+            for code in keys if down else reversed(keys):
+                qmp("input-send-event", events=[dict(type="key", data=dict(
+                    key=dict(type="qcode", data=code), down=down))])
+                time.sleep(.02)
+
+    until("one display", lambda: layout("800x600"))
+    until("windows", lambda: windows(0))
+    if "direct virtio_gpu" in host():
+        raise RuntimeError("this used the ports of the harness")
+    # Displays keep their place, whichever leaves first.
+    heads.connector(address, 1, True)
+    until("two displays", lambda: layout("1600x600"))
+    press("meta_l", "shift", "o")
+    until("a window on the second display", lambda: windows(1))
+    heads.connector(address, 0, False)
+    until("the second display", lambda: layout("800x600"))
+    until("windows there", lambda: windows(1))
+    heads.connector(address, 0, True)
+    until("both displays", lambda: layout("1600x600"))
+    heads.connector(address, 1, False)
+    until("the first display", lambda: layout("800x600"))
+    until("windows back", lambda: windows(0))
+    # The configuration names the display like the kernel does.
+    before = windows(0)
+    control("tty-scale")
+    press("meta_l", "shift", "r")
+    until("the new scale", lambda: "Virtual-1" not in host() and windows(0) not in (0, before))
+    for _ in range(2):
+        left = host().count("seat inactive")
+        console.chord(qmp, 2)
+        until("release", lambda: host().count("seat inactive") == left + 1)
+        console.chord(qmp, 1)
+        until("return", lambda: host().count("seat active") == left + 2)
+        until("windows after the return", lambda: windows(0))
+    idle = heads.resources(control)
+    time.sleep(1)
+    heads.check_idle(idle, idle, heads.resources(control))
+    # The shortcut is the normal way out.
+    press("meta_l", "shift", "esc")
+    control("tty-gone")
+    # The trial script ends a run by its time limit, and a hung one by force.
+    for kind, word in (("time", "The time is over."), ("hung", "had to be killed.")):
+        report = control(f"tty-{kind}")
+        if word not in report:
+            raise RuntimeError(f"wrong end of a trial: {report}")
+    for number in (2, 1):
+        for _ in range(4):
+            console.chord(qmp, number)
+            time.sleep(.2)
+            if f"CONSOLE tty{number} " in control("console"):
+                break
+        else:
+            raise RuntimeError("the console is stuck after the trials")
+    print("tty: displays, scale, consoles, exit and both time limits", flush=True)

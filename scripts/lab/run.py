@@ -22,6 +22,7 @@ import scale
 import seat
 import sleep
 import touchpad
+import tty
 import vnc
 from build import HERE, MODULES, REPO, digest, image, verify
 
@@ -38,7 +39,7 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
         shutil.copy(REPO / "target/release/wadi-nested", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "input.sh", files)
-        if exercise in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid"):
+        if exercise in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty"):
             (files / "seat").touch()
         if exercise in ("touchpad", "lid"):
             module = MODULES / "kernel/drivers/input/misc/uinput.ko.zst"
@@ -52,11 +53,17 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
             shutil.copy(REPO / "target/release/examples/test-capture", files)
         if exercise == "power":
             shutil.copy(REPO / "target/release/examples/test-power", files)
-        if exercise in ("lock", "scale", "touchpad", "power", "away", "sleep", "lid"):
+        if exercise in ("lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty"):
             shutil.copy(REPO / "target/release/examples/test-shell", files)
-        if exercise in ("sleep", "lid"):
+        if exercise in ("sleep", "lid", "tty"):
             shutil.copy(HERE / "helper.sh", files / "wadi-helper")
             (files / "wadi-helper").chmod(0o755)
+        if exercise == "tty":
+            shutil.copy(REPO / "scripts/tty-trial.sh", files)
+            shutil.copy("/usr/bin/timeout", files)
+            # Ignores a normal end. The profile loss kills the real host.
+            (files / "hung").write_text("#!/bin/bash\ntrap '' TERM\nwhile :; do read -rt 1 <><(:); done\n")
+            (files / "hung").chmod(0o755)
         if exercise == "buffers":
             shutil.copy(REPO / "target/release/examples/test-dmabuf", files)
         if profile in ("ipc", "embedded"):
@@ -152,7 +159,7 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
     def qmp(name, **args):
         return command(stream, name, **args)
 
-    if profile in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid") and b"LAB UNPRIVILEGED" not in boot:
+    if profile in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty") and b"LAB UNPRIVILEGED" not in boot:
         raise RuntimeError("Wadi did not run as an ordinary user")
     if profile == "seat":
         console.exercise(address, mode, control, qmp, logs)
@@ -170,6 +177,8 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
         sleep.exercise(address, mode, control, qmp, logs)
     elif profile == "lid":
         lid.exercise(address, mode, control, qmp, logs)
+    elif profile == "tty":
+        tty.exercise(address, control, qmp, logs)
     elif profile == "loss":
         console.lose(mode, control, qmp)
     elif profile == "buffers":
@@ -321,7 +330,7 @@ def run(base, logs, profile=None, renderer=None, gpu=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid") else profile
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty") else profile
         boot(base, manifest, logs / str(index), mode, profile, renderer, gpu)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
@@ -334,7 +343,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid"):
+    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     parser.add_argument("--renderer", choices=("auto", "gles", "pixman"))
     parser.add_argument("--gpu", metavar="RENDER_NODE",

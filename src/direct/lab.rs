@@ -1,4 +1,5 @@
-//! Dedicated input guest. The serial service owns activation, independently of policy.
+//! Displays and input that Wadi drives itself, in the guest or a real console.
+//! In the guest a serial service owns activation, independently of policy.
 use super::{Host, Result};
 #[path = "heads.rs"]
 mod heads;
@@ -14,6 +15,7 @@ use smithay::{
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         session::{Session, libseat::LibSeatSession},
+        udev::primary_gpu,
     },
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
@@ -201,24 +203,68 @@ pub(super) enum Probe {
     Inspect,
 }
 
+/// Where Wadi drives the displays itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Place {
+    /// The guest, with devices opened as root.
+    Guest,
+    /// The guest, with devices lent by a seat manager.
+    GuestSeat,
+    /// A console of a real computer.
+    Console,
+}
+
+/// Refuse to start where a display already belongs to someone.
+fn desktop_free() -> Result<()> {
+    if ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        return Err("--tty needs a console of its own, this is inside a desktop".into());
+    }
+    if rustix::process::geteuid().is_root() {
+        return Err("--tty must not run as root".into());
+    }
+    Ok(())
+}
+
 pub(super) struct Lab {
     heads: Heads,
     input: Option<RegistrationToken>,
     session: Option<LibSeatSession>,
 }
 impl Lab {
-    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice, seat: bool) -> Result<Self> {
-        Card::guard()?;
-        let mut session = if seat {
+    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice, place: Place) -> Result<Self> {
+        if place == Place::Console {
+            desktop_free()?;
+        } else {
+            Card::guard()?;
+        }
+        let mut session = if place != Place::Guest {
             Some(session::open(sources)?)
         } else {
             None
         };
+        let card = match &session {
+            Some(session) if place == Place::Console => {
+                let seat = session.seat();
+                Some(primary_gpu(seat)?.ok_or("this seat has no graphics card")?)
+            }
+            _ => None,
+        };
         let lent = session
             .as_mut()
-            .map(|session| session::device(session, Path::new(DEVICE)))
+            .map(|session| session::device(session, card.as_deref().unwrap_or(Path::new(DEVICE))))
             .transpose()?;
-        let heads = Heads::new(sources, choice, lent)?;
+        let heads = Heads::new(sources, choice, lent, card.as_deref())?;
+        // A real console has no harness, and its input belongs to the shell.
+        if place == Place::Console {
+            return Ok(Self {
+                heads,
+                input: None,
+                session,
+            });
+        }
         sources.insert_source(
             Generic::new(io::stdin(), Interest::READ, Mode::Level),
             |_, _, host| {

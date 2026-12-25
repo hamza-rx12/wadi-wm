@@ -34,7 +34,7 @@ fn main() -> Result<()> {
         _ => None,
     }
     .ok_or("usage: wadi-direct --virtual-lab [--renderer=auto|gles|pixman]")?;
-    let mut card = Card::acquire(choice, None)?;
+    let mut card = Card::acquire(choice, None, true)?;
     let route = card.routes(1)?[0].ok_or("disconnected output")?;
     let mut kms = card.start(route)?;
     let root = tempfile::Builder::new()

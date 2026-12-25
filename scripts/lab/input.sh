@@ -26,9 +26,21 @@ if [[ -e lid ]]; then
     echo 1 >&17
     udevadm settle --timeout=5
 fi
+place=(--seat)
+if [[ -e tty-trial.sh ]]; then
+    : >/run/tty.lua
+    place=(--tty --config /run/tty.lua)
+fi
+# Run the trial script as an ordinary user, with the time and the program.
+trial() {
+    HOME=/tmp WADI_LOG=/tmp/trial WADI_CONFIG=/run/tty.lua WADI_BIN=$2 PATH=/payload:$PATH \
+        setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
+        bash ./tty-trial.sh "$1" --renderer="$renderer" --wm-mode="$mode" || true
+    echo "$(</tmp/trial)"
+}
 seated() {
     HOME=/tmp exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
-        ./wadi-nested --seat --renderer="$renderer" --wm-mode="$mode"
+        ./wadi-nested "${place[@]}" --renderer="$renderer" --wm-mode="$mode"
 }
 start_manager() {
     seatd -u wadi >/run/seatd 2>&1 &
@@ -297,6 +309,10 @@ while read -r action; do
                 echo "CONNECTOR ${port##*/} $(<"$port/status")"
             done ;;
         console) echo "CONSOLE $(</sys/class/tty/tty0/active) " ;;
+        tty-scale) echo "require('wadi').output('Virtual-1', { scale = 2 })" >/run/tty.lua ;;
+        tty-gone) lost=0; wait "$host" ;;
+        tty-time) trial 2 /payload/wadi-nested ;;
+        tty-hung) trial 2 /payload/hung ;;
         kill-host)
             kill -KILL "$host"
             wait "$host" || lost=$? ;;

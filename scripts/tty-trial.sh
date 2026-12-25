@@ -1,0 +1,32 @@
+#!/bin/bash
+# Try Wadi's own compositor in a free console for a short time.
+# Usage: scripts/tty-trial.sh [TIME], such as 3m, which is the default.
+set -u
+root=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
+wadi=${WADI_BIN:-$root/target/release/wadi-nested}
+config=${WADI_CONFIG:-$root/examples/tty.lua}
+log=${WADI_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/wadi/tty-trial.log}
+time=${1:-3m}
+
+if [[ -n ${WAYLAND_DISPLAY-}${DISPLAY-} ]]; then
+    echo "This is inside a desktop. Press Ctrl+Alt+F2, log in there and try again."
+    exit 1
+fi
+if [[ ! -x $wadi ]]; then
+    echo "Build it first: cargo build --release --locked --features direct-input --bin wadi-nested"
+    exit 1
+fi
+[[ -d ${log%/*} ]] || mkdir -p "${log%/*}" || exit 1
+
+# A normal end after the time, and a hard one if Wadi no longer listens.
+timeout -k 5 "$time" "$wadi" --tty --config "$config" "${@:2}" </dev/null >"$log" 2>&1
+status=$?
+case $status in
+    0) echo "Wadi ended normally." ;;
+    124) echo "The time is over. Wadi ended normally." ;;
+    137) echo "Wadi was stuck and had to be killed." ;;
+    *) echo "Wadi failed with status $status. The last words:"
+        tail -n 15 "$log" ;;
+esac
+echo "Log: $log"
+exit "$status"

@@ -211,7 +211,7 @@ fn main() -> Result<()> {
     let mut path = None;
     let mut worker = false;
     #[cfg(feature = "direct-input")]
-    let (mut virtual_input, mut seated) = (false, false);
+    let mut place = None;
     #[cfg(feature = "direct-input")]
     let mut renderer = None;
     #[cfg(not(feature = "direct-input"))]
@@ -220,9 +220,11 @@ fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             #[cfg(feature = "direct-input")]
-            Some("--virtual-input") if !virtual_input => virtual_input = true,
+            Some("--virtual-input") if place.is_none() => place = Some(lab::Place::Guest),
             #[cfg(feature = "direct-input")]
-            Some("--seat") if !virtual_input => (virtual_input, seated) = (true, true),
+            Some("--seat") if place.is_none() => place = Some(lab::Place::GuestSeat),
+            #[cfg(feature = "direct-input")]
+            Some("--tty") if place.is_none() => place = Some(lab::Place::Console),
             #[cfg(feature = "direct-input")]
             Some(arg) if renderer.is_none() && arg.starts_with("--renderer=") => {
                 renderer = Some(kms::Choice::parse(arg).ok_or("renderer is auto, gles or pixman")?)
@@ -238,7 +240,8 @@ fn main() -> Result<()> {
             Some("--defaults") if worker => defaults = true,
             _ => {
                 return Err(
-                    "usage: wadi-nested [--wm-mode=ipc|--wm-mode=embedded] [--config FILE]".into(),
+                    "usage: wadi-nested [--tty] [--wm-mode=ipc|--wm-mode=embedded] [--config FILE]"
+                        .into(),
                 );
             }
         }
@@ -247,7 +250,13 @@ fn main() -> Result<()> {
         return wm::serve(path.as_deref(), defaults);
     }
     let embedded = mode.unwrap_or(false);
-    if virtual_input && path.is_some() {
+    #[cfg(feature = "direct-input")]
+    let virtual_input = place.is_some();
+    #[cfg(feature = "direct-input")]
+    let guest = virtual_input && place != Some(lab::Place::Console);
+    #[cfg(not(feature = "direct-input"))]
+    let guest = false;
+    if guest && path.is_some() {
         return Err("virtual input requires the lab defaults".into());
     }
     let mut display = Display::<Host>::new()?;
@@ -259,10 +268,9 @@ fn main() -> Result<()> {
         return Err("--renderer applies only to a direct display".into());
     }
     let mut backend = Backend::new(
-        virtual_input,
         &sources,
         #[cfg(feature = "direct-input")]
-        (renderer.unwrap_or_default(), seated),
+        (renderer.unwrap_or_default(), place),
     )?;
     let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
@@ -341,7 +349,7 @@ fn main() -> Result<()> {
         #[cfg(feature = "direct-input")]
         seat_returned: false,
         #[cfg(feature = "direct-input")]
-        seated,
+        seated: place.is_some_and(|p| p != lab::Place::Guest),
         #[cfg(feature = "direct-input")]
         console: None,
         #[cfg(feature = "direct-input")]
@@ -563,17 +571,14 @@ impl Backend {
     }
 
     fn new(
-        virtual_input: bool,
         sources: &smithay::reexports::calloop::LoopHandle<'_, Host>,
-        #[cfg(feature = "direct-input")] (renderer, seated): (kms::Choice, bool),
+        #[cfg(feature = "direct-input")] (renderer, place): (kms::Choice, Option<lab::Place>),
     ) -> Result<Self> {
-        if virtual_input {
-            #[cfg(feature = "direct-input")]
+        #[cfg(feature = "direct-input")]
+        if let Some(place) = place {
             return Ok(Self::Lab(Box::new(lab::Lab::new(
-                sources, renderer, seated,
+                sources, renderer, place,
             )?)));
-            #[cfg(not(feature = "direct-input"))]
-            return Err("direct input unavailable".into());
         }
         #[cfg(feature = "nested-fixture")]
         let probe = fixture::renderer_probe();

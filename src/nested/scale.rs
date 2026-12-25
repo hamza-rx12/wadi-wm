@@ -94,11 +94,9 @@ impl Host {
 
 impl Outputs {
     pub fn name(&self, port: u8) -> String {
-        if self.kms_refresh[port as usize].is_some() {
-            // The kernel's connector name. Only virtual ones are accepted.
-            format!("Virtual-{}", port + 1)
-        } else {
-            format!("nested-{port}")
+        match &self.connectors[port as usize] {
+            Some(name) => name.clone(),
+            None => format!("nested-{port}"),
         }
     }
 

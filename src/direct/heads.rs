@@ -24,6 +24,7 @@ use smithay::{
 };
 use std::{
     os::fd::{AsFd, OwnedFd},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -135,6 +136,7 @@ fn projection(
     left: bool,
     scale: impl Fn(u8, Scale) -> Scale,
 ) -> (Projection, Transform) {
+    // The guest turns its second display, to test both ways.
     let (default, transform) = if port == 0 {
         (Scale::ONE, Transform::Normal)
     } else {
@@ -147,6 +149,15 @@ fn projection(
     );
     let scale = scale(port as u8, default);
     (Projection::new(pixels, scale, port == 0), transform)
+}
+
+/// A display of a real computer, right of the ones before it.
+fn upright(route: &Route, offset: i32, scale: Scale) -> (Projection, Transform) {
+    let pixels = Bounds::new((offset, 0).into(), route.mode().size);
+    (
+        Projection::new(pixels, scale, route.port == 0),
+        Transform::Normal,
+    )
 }
 
 /// The shared scene as seen by one head.
@@ -193,16 +204,21 @@ impl Heads {
         sources: &LoopHandle<'_, Host>,
         choice: Choice,
         lent: Option<OwnedFd>,
+        // The card of a real console, or None in the guest.
+        path: Option<&Path>,
     ) -> Result<Self> {
-        let card = Card::acquire(choice, lent)?;
+        let card = Card::acquire(choice, lent, path.is_none())?;
+        let name = (path.unwrap_or(Path::new(kms::DEVICE)).file_name())
+            .ok_or("invalid graphics card")?
+            .to_owned();
         let monitor = udev::MonitorBuilder::new_kernel()?
             .match_subsystem("drm")?
             .listen()?;
         sources.insert_source(
             Generic::new(monitor, Interest::READ, Mode::Level),
-            |_, monitor, host| {
+            move |_, monitor, host| {
                 for event in monitor.iter() {
-                    if event.sysname() == "card0" {
+                    if event.sysname() == name {
                         host.rescan = true;
                     }
                 }
@@ -230,8 +246,16 @@ impl Heads {
     }
 
     fn scan(&mut self, host: &mut Host) -> Result<()> {
-        let mut routes = self.card.routes(2)?;
         self.shut = host.lid_shut();
+        let mut routes = if self.card.lab() {
+            self.card.routes(2)?
+        } else {
+            let slot = |head: &Option<Head>| head.as_ref().filter(|h| !h.retired).map(|h| h.route);
+            let used = [slot(&self.ports[0]), slot(&self.ports[1])];
+            let gone = self.ports.iter().flatten().filter(|h| h.retired);
+            let draining: Vec<_> = gone.map(|h| h.route.crtc).collect();
+            self.card.displays(used, &draining, self.shut)?
+        };
         if self.shut && routes.iter().flatten().any(|r| !r.panel) {
             for route in &mut routes {
                 route.take_if(|r| r.panel);
@@ -282,11 +306,17 @@ impl Heads {
         let mut size = Size::<i32, Physical>::default();
         let mut layout = Vec::new();
         host.outputs.kms_refresh = [None; 2];
+        host.outputs.connectors = [None, None];
         for head in self.ports.iter().flatten().filter(|h| !h.retired) {
             let port = head.route.port;
             host.outputs.kms_refresh[port] = Some(head.scanout.mode.refresh);
+            host.outputs.connectors[port] = Some(head.route.name());
             let scale = |port, default| host.outputs.scale(port, default);
-            let (proj, transform) = projection(port, size.w != 0, scale);
+            let (proj, transform) = if self.card.lab() {
+                projection(port, size.w != 0, scale)
+            } else {
+                upright(&head.route, size.w, scale(port as u8, Scale::ONE))
+            };
             size.w += proj.pixels.size.w;
             size.h = size.h.max(proj.pixels.size.h);
             layout.push((port as u8, proj, transform));

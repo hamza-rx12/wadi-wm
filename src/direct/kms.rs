@@ -8,7 +8,7 @@ use smithay::{
     backend::drm::{DrmDevice, DrmDeviceFd, DrmSurface, PlaneConfig, PlaneState},
     reexports::drm::{
         Device,
-        control::{Device as Control, Event, Mode, connector, crtc},
+        control::{Device as Control, Event, Mode, ModeTypeFlags, connector, crtc},
     },
     utils::{DeviceFd, Rectangle, Transform},
 };
@@ -30,6 +30,8 @@ pub(super) struct Scanout {
 pub(super) struct Card {
     pub painter: Painter,
     device: DrmDevice,
+    /// The guest, with its fixed ports. Otherwise a real console.
+    lab: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +41,21 @@ pub(super) struct Route {
     pub panel: bool,
     pub crtc: crtc::Handle,
     connector: connector::Handle,
+    kind: connector::Interface,
+    number: u32,
     mode: Mode,
+}
+
+#[allow(dead_code)]
+impl Route {
+    /// The kernel's name for the connector, such as eDP-1.
+    pub fn name(&self) -> String {
+        format!("{}-{}", self.kind.as_str(), self.number)
+    }
+
+    pub fn mode(&self) -> smithay::output::Mode {
+        self.mode.into()
+    }
 }
 
 impl AsFd for Card {
@@ -63,8 +79,12 @@ impl Card {
     }
 
     /// Use the display a seat manager lent, or open it as root.
-    pub fn acquire(choice: Choice, lent: Option<OwnedFd>) -> Result<Self> {
-        Self::guard()?;
+    pub fn acquire(choice: Choice, lent: Option<OwnedFd>, lab: bool) -> Result<Self> {
+        if lab {
+            Self::guard()?;
+        } else if lent.is_none() {
+            return Err("a console needs a seat manager".into());
+        }
         let direct = lent.is_none();
         let file = match lent {
             Some(fd) => fd,
@@ -75,7 +95,7 @@ impl Card {
                 .into(),
         };
         let fd = DrmDeviceFd::new(DeviceFd::from(file));
-        if fd.get_driver()?.name() != "virtio_gpu" {
+        if lab && fd.get_driver()?.name() != "virtio_gpu" {
             return Err("unexpected DRM driver".into());
         }
         // A seat manager hands over a device that already controls the display.
@@ -87,7 +107,69 @@ impl Card {
             return Err("atomic KMS required".into());
         }
         let painter = Painter::new(device.device_fd(), choice)?;
-        Ok(Self { painter, device })
+        Ok(Self {
+            painter,
+            device,
+            lab,
+        })
+    }
+
+    #[allow(dead_code)]
+    pub fn lab(&self) -> bool {
+        self.lab
+    }
+
+    /// The displays of a real computer, at most two. Those in use keep their
+    /// slot and their controller. A controller that still drains is taken.
+    #[allow(dead_code)]
+    pub fn displays(
+        &self,
+        used: [Option<Route>; 2],
+        draining: &[crtc::Handle],
+        shut: bool,
+    ) -> Result<[Option<Route>; 2]> {
+        let fd = self.device.device_fd();
+        let resources = fd.resource_handles()?;
+        let mut found = Vec::new();
+        for &connector in resources.connectors() {
+            // A display chain can change while it is read.
+            let Ok(info) = fd.get_connector(connector, true) else {
+                continue;
+            };
+            if info.state() != connector::State::Connected
+                || info.interface() == connector::Interface::Writeback
+            {
+                continue;
+            }
+            let preferred = |m: &&Mode| m.mode_type().contains(ModeTypeFlags::PREFERRED);
+            let modes = info.modes();
+            let Some(mode) = modes.iter().find(preferred).or(modes.first()) else {
+                continue;
+            };
+            let mut crtcs = Vec::new();
+            for &encoder in info.encoders() {
+                crtcs.extend(resources.filter_crtcs(fd.get_encoder(encoder)?.possible_crtcs()));
+            }
+            found.push(Found {
+                panel: self.panel(&info),
+                connector,
+                kind: info.interface(),
+                number: info.interface_id(),
+                mode: *mode,
+                crtcs,
+            });
+        }
+        Ok(assign(found, used, draining, shut))
+    }
+
+    fn panel(&self, info: &connector::Info) -> bool {
+        use connector::Interface::{DSI, EmbeddedDisplayPort, LVDS, Virtual};
+        match info.interface() {
+            EmbeddedDisplayPort | LVDS | DSI => true,
+            // All ports of a guest are virtual, and the first one plays the panel.
+            Virtual => info.interface_id() == 1,
+            _ => false,
+        }
     }
 
     // virtio_gpu assigns a dedicated encoder and controller to each connector.
@@ -109,13 +191,7 @@ impl Card {
                 2 if limit == 2 => 1,
                 _ => return Err("unexpected virtual port".into()),
             };
-            // All ports of the guest are virtual, and the first one plays the panel.
-            use connector::Interface::{DSI, EmbeddedDisplayPort, LVDS, Virtual};
-            let panel = match output.interface() {
-                EmbeddedDisplayPort | LVDS | DSI => true,
-                Virtual => port == 0,
-                _ => false,
-            };
+            let panel = self.panel(&output);
             let [encoder] = output.encoders() else {
                 return Err("expected dedicated encoder".into());
             };
@@ -135,6 +211,8 @@ impl Card {
                     panel,
                     crtc,
                     connector,
+                    kind: output.interface(),
+                    number: output.interface_id(),
                     mode,
                 })
                 .is_some()
@@ -163,7 +241,8 @@ impl Card {
         let mut buffer = || self.painter.buffer(&fd, mode.size(), &formats);
         let buffers = [buffer()?, buffer()?];
         eprintln!(
-            "direct virtio_gpu {connector:?} {crtc:?} {mode:?} {} {:?}",
+            "direct {} {connector:?} {crtc:?} {mode:?} {} {:?}",
+            if self.lab { "virtio_gpu" } else { "display" },
             self.painter.name(),
             buffers[0].format()
         );
@@ -197,6 +276,55 @@ impl Card {
                 _ => None,
             }))
     }
+}
+
+struct Found {
+    panel: bool,
+    connector: connector::Handle,
+    kind: connector::Interface,
+    number: u32,
+    mode: Mode,
+    crtcs: Vec<crtc::Handle>,
+}
+
+fn assign(
+    mut found: Vec<Found>,
+    used: [Option<Route>; 2],
+    draining: &[crtc::Handle],
+    shut: bool,
+) -> [Option<Route>; 2] {
+    if shut && found.iter().any(|f| !f.panel) {
+        found.retain(|f| !f.panel);
+    }
+    let mut routes = used.map(|old| {
+        let old = old?;
+        let same = |f: &Found| f.connector == old.connector && f.mode == old.mode;
+        let at = found.iter().position(same)?;
+        found.remove(at);
+        Some(old)
+    });
+    // The panel first, then in the order of the kernel.
+    found.sort_by_key(|f| !f.panel);
+    for f in found {
+        let taken: Vec<_> = routes.iter().flatten().map(|r| r.crtc).collect();
+        let free = |c: &crtc::Handle| !taken.contains(c) && !draining.contains(c);
+        let Some(port) = routes.iter().position(Option::is_none) else {
+            break;
+        };
+        let Some(crtc) = f.crtcs.into_iter().find(free) else {
+            continue;
+        };
+        routes[port] = Some(Route {
+            port,
+            panel: f.panel,
+            crtc,
+            connector: f.connector,
+            kind: f.kind,
+            number: f.number,
+            mode: f.mode,
+        });
+    }
+    routes
 }
 
 /// The kernel refused because another program controls the display now.
