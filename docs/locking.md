@@ -71,12 +71,14 @@ when other programs use the buses.
 
 Wadi reads the lid from libinput and never asks for sleep itself. By default
 logind sleeps when the lid closes, unless the computer is docked. Its
-`HandleLidSwitch` settings change that. Wadi locks in either case.
+`HandleLidSwitch` settings change that. Wadi locks in either case, but only
+while its own console is active, and only with a lock program installed.
 
 Logind [checks again and again](https://github.com/systemd/systemd/blob/v262/src/login/logind-button.c)
 while the lid is closed, and counts another display only while it is switched
 on. Wadi switches displays off when nobody is there. A closed laptop with
-another display may then fall asleep. This follows from the source of systemd
+another display may then fall asleep. Coming back to Wadi's console could do
+the same, because the displays start dark. This follows from the source of systemd
 262 and was not tried. `HandleLidSwitch=ignore`, or on external power
 `HandleLidSwitchExternalPower=ignore`, prevents it.
 
@@ -162,7 +164,7 @@ Both engine modes passed with Pixman and with GLES on a 3D virtual GPU.
 
 - **Lid.** The guest profile `--lid` closes and opens a virtual lid switch, in
   both engine modes and with both renderers: alone, with another display that
-  comes and goes, several times at once, from another console and turned off.
+  comes and goes, closed before the start, from another console and turned off.
 
 Planted bugs checked the tests. The guest caught windows drawn after a lost
 lock program and shortcuts that ran under the lock. The unit test caught a

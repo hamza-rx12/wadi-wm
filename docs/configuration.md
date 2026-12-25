@@ -267,7 +267,7 @@ Both need the `wadi-helper` program next to `wadi-nested`, see
 [sleep and D-Bus](locking.md#sleep-and-d-bus).
 
 If you prefer swayidle or a similar program for everything, turn the three
-times and `before_sleep` off. Such programs still learn how long you have been away, and
+times and `before_sleep` off and add `wadi.lid(false)`. Such programs still learn how long you have been away, and
 [wlopm](https://git.sr.ht/~leon_plickat/wlopm) can switch displays.
 
 All of this needs a Wadi that owns the displays. Inside another desktop, that
