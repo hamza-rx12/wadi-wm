@@ -46,8 +46,8 @@ impl Host {
 
     fn inhibitor_shown(&mut self) -> bool {
         self.idle.inhibitors.retain(Resource::is_alive);
-        // A locked screen may go dark, and so may another console's.
-        if self.idle.inhibitors.is_empty() || self.screen.is_some() || !self.active {
+        // Nothing here is visible from another console.
+        if self.idle.inhibitors.is_empty() || !self.active {
             return false;
         }
         let mut roots = self.idle.inhibitors.clone();
@@ -56,6 +56,7 @@ impl Host {
                 *surface = parent;
             }
         }
+        // Under a lock this visits only the surfaces of the lock program.
         let mut shown = false;
         self.presented_roots(|root, _| shown |= roots.contains(root));
         shown

@@ -132,8 +132,8 @@ The host offers `ext-idle-notify-v1` version 2 and
   under a lock. So is returning to this console. Input on another console is
   not. The host marks activity once per turn of its event loop.
 - An inhibitor counts only while its surface was part of the last frame, on
-  this console and without a lock. The host checks this after drawing.
-  Input-only timers ignore inhibitors.
+  this console. A lock hides every window, so theirs stop counting. The host
+  checks this after drawing. Input-only timers ignore inhibitors.
 - Each timer is one deadline in the event loop. Without a client that asks for
   one there is none, and a timer that fired leaves nothing behind.
 
