@@ -33,7 +33,7 @@ def login(files):
     extra = files / "login"
     (extra / "lib").mkdir(parents=True)
     programs = [Path("/usr") / name for name in (
-        "bin/dbus-daemon", "bin/systemctl", "bin/mkdir", "lib/systemd/systemd-logind",
+        "bin/dbus-daemon", "bin/systemctl", "bin/mkdir", "bin/tty", "bin/mv", "bin/tail", "lib/systemd/systemd-logind",
         "lib/polkit-1/polkitd", "lib/security/pam_permit.so", "lib/security/pam_systemd.so")]
     texts = [Path("/usr/share/polkit-1/actions/org.freedesktop.login1.policy"),
              Path("/usr/lib/udev/rules.d/71-seat.rules")]
@@ -48,6 +48,15 @@ def login(files):
     for name, source in libraries.items():
         shutil.copy(source, extra / "lib" / name)
     shutil.copy(HERE / "login.sh", files)
+    # What the package installs, and the commands its launcher calls.
+    shutil.copy(REPO / "packaging/wadi-session", files)
+    shutil.copytree(REPO / "share", files / "share")
+    (extra / "bin").mkdir()
+    for name in ("mkdir", "tty", "mv", "tail"):
+        command = extra / "bin" / name
+        command.write_text("#!/bin/bash\nLD_LIBRARY_PATH=/payload/login/lib "
+                           f'exec /payload/login/{name} "$@"\n')
+        command.chmod(0o755)
 
 
 def payload(tmp, profile=None, renderer=None, exercise=None):
@@ -203,7 +212,7 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
     elif profile == "lid":
         lid.exercise(address, mode, control, qmp, logs)
     elif profile in ("tty", "login"):
-        tty.exercise(address, mode, control, qmp, logs)
+        tty.exercise(address, mode, control, qmp, logs, installed=profile == "login")
     elif profile == "loss":
         console.lose(mode, control, qmp)
     elif profile == "buffers":

@@ -55,6 +55,13 @@ login() {
     sc start wadi-login.service
     host=$(sc show -P MainPID wadi-login.service)
 }
+# The installed command, with a shipped setup and the given compositor folder.
+session() {
+    lib $SL/mkdir -p /run/session/wadi
+    echo "require('wadi').setup('floating')" >/run/session/wadi/init.lua
+    login "XDG_CONFIG_HOME=/run/session XDG_STATE_HOME=/tmp/state XDG_DATA_DIRS=/payload/share WADI_LIB=$1 PATH=/payload/login/bin:/usr/bin exec bash ./wadi-session --renderer=$renderer --wm-mode=$mode"
+}
+session_log() { if [[ -e /tmp/state/wadi/session.log ]]; then echo "$(</tmp/state/wadi/session.log)"; fi; }
 login_over() {
     for ((i=0; i<200; ++i)); do
         [[ $(sc is-active wadi-login.service || true) != active ]] && return

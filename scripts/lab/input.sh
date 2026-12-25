@@ -333,6 +333,15 @@ while read -r action; do
         tty-gone) lost=0; if [[ -d login ]]; then login_over; else wait "$host"; fi ;;
         tty-time) trial 2 /payload/wadi-nested ;;
         tty-hung) trial 2 /payload/hung ;;
+        session) session /payload; echo started ;;
+        session-log) session_log ;;
+        session-end) login_over && session_log ;;
+        session-broken)
+            session /missing
+            login_over
+            log=$(</run/host)
+            echo "${log##*LOGIN }"
+            ;;
         tty-killed)
             # Dies while it owns the display and the keyboard. The profile
             # loss does the same with seatd.

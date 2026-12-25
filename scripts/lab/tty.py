@@ -8,7 +8,7 @@ import lock
 WINDOW = lock.WINDOW
 
 
-def exercise(address, mode, control, qmp, logs):
+def exercise(address, mode, control, qmp, logs, installed=False):
     def host():
         return control("snapshot").split("APP ")[0]
 
@@ -97,4 +97,15 @@ def exercise(address, mode, control, qmp, logs):
                 break
         else:
             raise RuntimeError("the console is stuck after the trials")
+    if installed:
+        # The packaged command, with a setup that ships with Wadi.
+        control("session")
+        until("the installed session", lambda: "outputs 800x600" in control("session-log"))
+        press("meta_l", "shift", "esc")
+        report = control("session-end")
+        if "setup" in report or "error" in report.lower():
+            raise RuntimeError(f"the installed session complained: {report}")
+        report = control("session-broken")
+        if "Wadi ended with status 127" not in report or "missing/wadi-nested" not in report:
+            raise RuntimeError(f"a failed start was not explained: {report}")
     print("tty: displays, scale, consoles, exit and both time limits", flush=True)
