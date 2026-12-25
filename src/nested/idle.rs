@@ -41,7 +41,10 @@ impl Host {
             let seat: Seat<Self> = self.seat.clone();
             self.idle.notifier.notify_activity(&seat);
         }
-        let inhibited = self.inhibitor_shown();
+        // A program on the bus has no surface to look at. Like one that is
+        // hidden, it does not count behind a lock or another console.
+        let asked = self.helper.stay_awake() && self.active && self.screen.is_none();
+        let inhibited = asked || self.inhibitor_shown();
         self.idle.notifier.set_is_inhibited(inhibited);
         if touched || inhibited || self.away.held() {
             self.away.restart(inhibited);

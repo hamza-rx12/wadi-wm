@@ -49,6 +49,10 @@ impl Away {
         self.darkened = false;
     }
 
+    pub fn before_sleep(&self) -> bool {
+        self.settings.as_ref().is_some_and(|s| s.before_sleep)
+    }
+
     pub fn held(&self) -> bool {
         self.held
     }
@@ -120,6 +124,10 @@ impl Host {
                 new.lock_program.first()
             );
         }
+        let timed = [new.lock, new.displays_off, new.displays_off_locked];
+        self.want_helper(
+            new.before_sleep || !new.programs.is_empty() || timed.iter().any(Option::is_some),
+        );
         self.away.settings = Some(new);
     }
 
@@ -169,6 +177,12 @@ impl Host {
             self.away.darkened = true;
             self.displays_off();
         }
+    }
+
+    pub(super) fn locker_running(&self) -> bool {
+        self.away
+            .program
+            .is_some_and(|id| self.children.running(id))
     }
 
     /// Never hides the screen by itself. Without a program that can ask for

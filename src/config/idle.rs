@@ -12,6 +12,8 @@ pub struct Idle {
     pub displays_off_locked: Option<u32>,
     /// The program that draws the password screen.
     pub lock_program: Vec<String>,
+    /// Hold sleep back until the screen is locked.
+    pub before_sleep: bool,
     /// Programs to start after a time, in the order of the configuration.
     pub programs: Vec<(u32, Vec<String>)>,
 }
@@ -23,6 +25,7 @@ impl Default for Idle {
             displays_off: Some(330),
             displays_off_locked: Some(30),
             lock_program: vec!["swaylock".into(), "-f".into()],
+            before_sleep: true,
             programs: Vec::new(),
         }
     }

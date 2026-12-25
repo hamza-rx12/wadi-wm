@@ -811,26 +811,44 @@ fn idle(lua: &Lua, table: Table) -> Result<()> {
 }
 
 fn lock_screen(lua: &Lua, table: Table) -> Result<()> {
-    let mut program = None;
+    let (mut program, mut before_sleep) = (None, None);
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
         match (field.as_str(), value) {
-            ("program", Value::Table(list)) => program = Some(list),
+            ("program", list @ Value::Table(_)) => {
+                if let Target::Program(argv) = target(list)? {
+                    program = Some(argv);
+                }
+            }
             ("program", _) => {
                 return Err(Error::runtime("lock_screen.program expects a list"));
             }
+            ("before_sleep", Value::Boolean(on)) => before_sleep = Some(on),
+            ("before_sleep", _) => {
+                return Err(Error::runtime(
+                    "lock_screen.before_sleep must be true or false",
+                ));
+            }
             _ => {
                 return Err(Error::runtime(format!(
-                    "unknown lock_screen.{field} (expected program)"
+                    "unknown lock_screen.{field} (expected program or before_sleep)"
                 )));
             }
         }
     }
-    let program = program.ok_or_else(|| Error::runtime("lock_screen needs a program"))?;
-    if let Target::Program(argv) = target(Value::Table(program))? {
-        update_programs(lua, |config| config.idle.lock_program = argv)?;
+    if program.is_none() && before_sleep.is_none() {
+        return Err(Error::runtime(
+            "lock_screen expects program or before_sleep",
+        ));
     }
-    Ok(())
+    update_programs(lua, |config| {
+        if let Some(argv) = program {
+            config.idle.lock_program = argv;
+        }
+        if let Some(on) = before_sleep {
+            config.idle.before_sleep = on;
+        }
+    })
 }
 
 fn on_idle(lua: &Lua, args: Variadic<Value>) -> Result<()> {

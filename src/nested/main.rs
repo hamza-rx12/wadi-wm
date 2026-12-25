@@ -54,6 +54,7 @@ mod dmabuf;
 mod fixture;
 mod fullscreen;
 mod gesture;
+mod helper;
 mod idle;
 mod keyboard;
 #[cfg(feature = "direct-input")]
@@ -157,6 +158,7 @@ struct Host {
     touchpad: gesture::Touchpads,
     idle: idle::Idle,
     away: away::Away,
+    helper: helper::Helper,
     power: power::Power,
     autostarted: bool,
     buffers: dmabuf::Buffers,
@@ -319,6 +321,7 @@ fn main() -> Result<()> {
         touchpad: Default::default(),
         idle: idle::Idle::new(&handle, event_loop.handle()),
         away: away::Away::new(virtual_input),
+        helper: helper::Helper::new(event_loop.handle()),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,
         buffers: dmabuf::Buffers::new(),
@@ -532,6 +535,7 @@ fn main() -> Result<()> {
             display.flush_clients()?;
         }
         state.update_idle();
+        state.answer_sleep();
         display.flush_clients()?;
     }
     if let Some(mut child) = state.retired.take() {
