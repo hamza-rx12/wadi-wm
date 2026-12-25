@@ -6,7 +6,7 @@ mod wire;
 
 use crate::{
     active::{self, Active},
-    config::{Config, Event as Notification, Idle, Keyboard, Touchpad, WindowInfo},
+    config::{Choice, Config, Event as Notification, Idle, Keyboard, Setup, Touchpad, WindowInfo},
     input::{Action, Key},
 };
 pub use restore::Restart;
@@ -103,6 +103,8 @@ struct Profile {
     outputs: Option<BTreeMap<String, u32>>,
     autostart: Option<Vec<Vec<String>>>,
     idle: Option<Idle>,
+    /// For a replacement of this process.
+    setup: Option<Setup>,
 }
 
 /// Bytes of program names and arguments that one transaction may request.
@@ -118,6 +120,7 @@ struct Runner {
     metadata: BTreeMap<WindowId, WindowInfo>,
     profile: Option<Profile>,
     reload: bool,
+    switch: Option<String>,
     stop: bool,
     drag: Option<WindowId>,
     // The host starts these. No engine process ever launches a program.
@@ -131,11 +134,15 @@ struct Runner {
     scratch: Vec<u8>,
 }
 impl Runner {
-    fn open(path: Option<&Path>, defaults: bool) -> Result<(Self, Profile), String> {
+    fn open(
+        path: Option<&Path>,
+        defaults: bool,
+        setup: Option<&Setup>,
+    ) -> Result<(Self, Profile), String> {
         let config = if defaults {
             Config::default()
         } else {
-            Config::load(path)?
+            Config::load_setup(path, setup.map(Choice::from).as_ref())?
         };
         let (runner, mut profile) = Self::new(config, path);
         if defaults {
@@ -161,6 +168,7 @@ impl Runner {
             metadata: BTreeMap::new(),
             profile: None,
             reload: false,
+            switch: None,
             stop: false,
             drag: None,
             launches: Vec::new(),
@@ -238,11 +246,12 @@ impl Runner {
             outputs: Some(self.config.outputs.clone()),
             autostart: Some(self.config.autostart.clone()),
             idle: Some(self.config.idle.clone()),
+            setup: self.config.setup.clone(),
         }
     }
 
     fn replace(&mut self) -> Result<(), String> {
-        let next = Config::load(self.path.as_deref())?;
+        let next = self.config.next(self.path.as_deref(), self.switch.take())?;
         // Active validates a trial against all live objects and swaps only
         // after its first proposal succeeds. A failed trial retains both VMs.
         self.active
@@ -274,6 +283,11 @@ impl Runner {
             }
             Action::Reload => {
                 self.reload = true;
+                return Ok(());
+            }
+            Action::Setup(name) => {
+                self.reload = true;
+                self.switch = Some(name);
                 return Ok(());
             }
             Action::Stop => {
@@ -362,7 +376,10 @@ impl Runner {
             if let Err(error) = self.replace() {
                 diagnostic!("wadi-nested: keeping previous configuration: {error}");
             } else {
-                diagnostic!("wadi-nested: configuration reloaded");
+                diagnostic!(
+                    "wadi-nested: configuration reloaded{}",
+                    self.config.setup_note()
+                );
             }
         }
         let focus = self.active.decisions().focus();
@@ -394,6 +411,9 @@ pub struct Manager {
     pub calls: [u64; 3],
     backend: Backend,
     path: Option<PathBuf>,
+    /// The setup in use. The defaults forget a switch, since it may be why
+    /// they became necessary.
+    setup: Option<Setup>,
     pending_profile: Option<Profile>,
     pub animation: Animation,
     pub colors: [[u8; 3]; 2],
@@ -426,6 +446,7 @@ impl Manager {
             calls: [0; 3],
             backend: Backend::Stopped,
             path: path.map(Path::to_owned),
+            setup: None,
             animation: Animation::default(),
             colors: [[64; 3], [112, 202, 192]],
             pending_profile: None,
@@ -467,6 +488,7 @@ impl Manager {
             })
             .unwrap_or_default();
         self.colors = profile.colors;
+        self.setup = profile.setup;
         // Only the defaults leave the host's settings alone. A reload
         // returns from them to the user's configuration.
         self.restarts.defaults = profile.outputs.is_none();
@@ -503,11 +525,11 @@ impl Manager {
     }
     fn start(&mut self, embedded: bool, path: Option<&Path>, defaults: bool) -> crate::Result<()> {
         if embedded {
-            let (runner, profile) = Runner::open(path, defaults)?;
+            let (runner, profile) = Runner::open(path, defaults, self.setup.as_ref())?;
             self.install(profile);
             self.backend = Backend::Embedded(Box::new(runner));
         } else {
-            self.backend = Backend::Ipc(ipc::Worker::start(path, defaults)?);
+            self.backend = Backend::Ipc(ipc::Worker::start(path, defaults, self.setup.as_ref())?);
         }
         Ok(())
     }

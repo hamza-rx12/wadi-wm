@@ -221,6 +221,7 @@ fn main() -> Result<()> {
     #[cfg(not(feature = "direct-input"))]
     let virtual_input = false;
     let mut defaults = false;
+    let mut setup = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             #[cfg(feature = "direct-input")]
@@ -242,6 +243,12 @@ fn main() -> Result<()> {
             Some("--wm-mode=ipc") if mode.is_none() => mode = Some(false),
             Some("--internal-worker") if mode.is_none() => worker = true,
             Some("--defaults") if worker => defaults = true,
+            Some("--setup") if worker && setup.is_none() => {
+                let mut name = || args.next()?.into_string().ok();
+                let names = name().zip(name());
+                let (named, running) = names.ok_or("missing setup names")?;
+                setup = Some(config::Setup { named, running });
+            }
             _ => {
                 return Err(
                     "usage: wadi-nested [--tty] [--wm-mode=ipc|--wm-mode=embedded] [--config FILE]"
@@ -251,7 +258,7 @@ fn main() -> Result<()> {
         }
     }
     if worker {
-        return wm::serve(path.as_deref(), defaults);
+        return wm::serve(path.as_deref(), defaults, setup);
     }
     let embedded = mode.unwrap_or(false);
     #[cfg(feature = "direct-input")]

@@ -5,6 +5,7 @@ use super::{
     restore::Restore,
     wire::{Message, Reply, Request, Stamp},
 };
+use crate::config::Setup;
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -75,10 +76,10 @@ impl Channel {
     }
 }
 
-pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
+pub fn serve(path: Option<&Path>, defaults: bool, setup: Option<Setup>) -> crate::Result<()> {
     let socket = UnixDatagram::from(io::stdin().as_fd().try_clone_to_owned()?);
     let mut channel = Channel::new(socket);
-    let (mut runner, profile) = Runner::open(path, defaults)?;
+    let (mut runner, profile) = Runner::open(path, defaults, setup.as_ref())?;
     let mut profile: Option<Profile> = Some(profile);
     let mut expected = Stamp {
         session: u64::from(std::process::id()),
@@ -129,7 +130,7 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub fn start(path: Option<&Path>, defaults: bool) -> io::Result<Self> {
+    pub fn start(path: Option<&Path>, defaults: bool, setup: Option<&Setup>) -> io::Result<Self> {
         let (parent, child) = socketpair(
             AddressFamily::UNIX,
             SocketType::SEQPACKET,
@@ -148,6 +149,9 @@ impl Worker {
             if let Some(path) = path {
                 cmd.arg("--config").arg(path);
             }
+            if let Some(setup) = setup {
+                cmd.args(["--setup", &setup.named, &setup.running]);
+            }
         }
         #[cfg(test)]
         {
@@ -158,6 +162,10 @@ impl Worker {
             }
             if defaults {
                 cmd.env("WADI_TEST_DEFAULTS", "1");
+            }
+            if let Some(setup) = setup {
+                cmd.env("WADI_TEST_NAMED", &setup.named);
+                cmd.env("WADI_TEST_RUNNING", &setup.running);
             }
         }
         // Mesa may open inheritable renderer descriptors after initial startup.

@@ -73,7 +73,7 @@ pub(super) fn drive(
                 }
                 state.config.dispatch_observers(active);
                 if std::mem::take(&mut state.reload) && !state.stopping {
-                    match super::Config::load(file) {
+                    match state.config.next(file, state.switch.take()) {
                         Ok(config) => {
                             super::explain_host_settings(&config);
                             state.replacement = Some(config);

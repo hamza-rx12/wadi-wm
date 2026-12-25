@@ -58,6 +58,7 @@ struct State {
     drag: Option<pointer::Drag>,
     config: Config,
     reload: bool,
+    switch: Option<String>,
     replacement: Option<Config>,
     // Another reload can only be prepared after the next successful flush.
     retired: Option<Box<Config>>,
@@ -316,7 +317,7 @@ impl State {
         if old.pending_observers() {
             self.retired = Some(Box::new(old));
         }
-        diagnostic!("wadi: configuration reloaded");
+        diagnostic!("wadi: configuration reloaded{}", self.config.setup_note());
         true
     }
 

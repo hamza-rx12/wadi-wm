@@ -21,6 +21,10 @@ fn worker_process() {
     serve(
         path.as_deref(),
         std::env::var_os("WADI_TEST_DEFAULTS").is_some(),
+        std::env::var("WADI_TEST_NAMED")
+            .ok()
+            .zip(std::env::var("WADI_TEST_RUNNING").ok())
+            .map(|(named, running)| Setup { named, running }),
     )
     .unwrap();
 }
@@ -35,7 +39,7 @@ struct Pair {
 impl Pair {
     fn new(path: &Path) -> Self {
         let (embedded, profile) = Runner::new(Config::load(Some(path)).unwrap(), Some(path));
-        let worker = Worker::start(Some(path), false).unwrap();
+        let worker = Worker::start(Some(path), false, None).unwrap();
         assert_ne!(worker.stamp.session, u64::from(std::process::id()));
         Self {
             sample: [0; 6],
@@ -707,7 +711,7 @@ fn worker_spawn_marks_inheritable_host_handles_without_closing_them() {
     use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
     let handle = tempfile::tempfile().unwrap();
     fcntl_setfd(&handle, FdFlags::empty()).unwrap();
-    let _worker = Worker::start(None, true).unwrap();
+    let _worker = Worker::start(None, true, None).unwrap();
     assert!(fcntl_getfd(&handle).unwrap().contains(FdFlags::CLOEXEC));
     assert!(handle.metadata().is_ok());
 }

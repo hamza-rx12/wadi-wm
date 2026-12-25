@@ -6,6 +6,7 @@ pub(crate) mod luals;
 pub(crate) mod policy;
 mod rules;
 mod script;
+pub(crate) mod setup;
 mod touchpad;
 pub use events::Event;
 pub use idle::Idle;
@@ -17,6 +18,7 @@ use crate::input::{self, Action, Key};
 #[cfg(test)]
 pub(crate) use script::LUA_ENTRIES;
 use script::Script;
+pub use setup::{Choice, Setup};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -49,6 +51,9 @@ pub struct Config {
     /// Scales in 120ths by output name, for Wadi's own compositor.
     pub outputs: BTreeMap<String, u32>,
     pub mouse: Mouse,
+    pub setup: Option<Setup>,
+    /// Setups that a shortcut or function can switch to.
+    pub reachable: std::collections::BTreeSet<String>,
     rules: Vec<rules::Rule>,
     script: Option<Script>,
 }
@@ -128,6 +133,8 @@ impl Default for Config {
             idle: Idle::default(),
             outputs: BTreeMap::new(),
             mouse: Mouse::default(),
+            setup: None,
+            reachable: Default::default(),
             rules: Vec::new(),
             script: None,
         }
@@ -182,6 +189,29 @@ impl Config {
     /// An explicit path is required to exist. Only the user config home
     /// treats a missing file as a request for built-in defaults.
     pub fn load(file: Option<&Path>) -> Result<Self, String> {
+        Self::load_setup(file, None)
+    }
+
+    /// Load again after this one. It keeps a switched setup, or switches now.
+    pub fn next(&self, file: Option<&Path>, switch: Option<String>) -> Result<Self, String> {
+        let choice = match switch {
+            Some(name) => Some(Choice {
+                while_named: None,
+                name,
+            }),
+            None => self.setup.as_ref().map(Choice::from),
+        };
+        Self::load_setup(file, choice.as_ref())
+    }
+
+    /// Ends a message about a load, such as ", setup gaming".
+    pub fn setup_note(&self) -> String {
+        self.setup
+            .as_ref()
+            .map_or_else(String::new, |s| format!(", setup {}", s.running))
+    }
+
+    pub fn load_setup(file: Option<&Path>, choice: Option<&Choice>) -> Result<Self, String> {
         let default;
         let path = if let Some(file) = file {
             file
@@ -191,7 +221,7 @@ impl Config {
         } else {
             return Ok(Self::default());
         };
-        match Self::read(path) {
+        match Self::read(path, choice) {
             Ok(Some(config)) => Ok(config),
             Ok(None) if file.is_some() => Err(format!("{} not found", path.display())),
             Ok(None) => Ok(Self::default()),
@@ -199,11 +229,14 @@ impl Config {
         }
     }
 
-    fn read(path: &Path) -> Result<Option<Self>, Box<dyn std::error::Error>> {
+    fn read(
+        path: &Path,
+        choice: Option<&Choice>,
+    ) -> Result<Option<Self>, Box<dyn std::error::Error>> {
         let Some(source) = read_source(path)? else {
             return Ok(None);
         };
-        Ok(Some(Script::parse(path, &source)?))
+        Ok(Some(Script::parse(path, &source, choice)?))
     }
 
     pub fn callback(&self, index: usize) -> mlua::Result<Vec<Action>> {
@@ -215,6 +248,9 @@ impl Config {
 }
 
 #[cfg(test)]
+mod setup_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use wadi::desktop::Command;
@@ -224,6 +260,7 @@ mod tests {
         Script::parse(
             Path::new("test/init.lua"),
             &format!("local w=require('wadi')\n{script}"),
+            None,
         )
     }
 

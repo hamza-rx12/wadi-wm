@@ -8,7 +8,11 @@ use mlua::{
     Error, Function, HookTriggers, Lua, LuaOptions, Result, StdLib, Table, Value, Variadic,
     VmState, chunk::ChunkMode,
 };
-use std::{cell::Cell, collections::BTreeMap, path::Path};
+use std::{
+    cell::Cell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 use wadi::{
     desktop::Command,
     wm::descriptor::{MAX_PRESETS, Value as Setting},
@@ -27,6 +31,11 @@ struct Builder {
     policy: Option<super::policy::LuaPolicy>,
     attempted_policy: bool,
     selected: Option<(Table, String)>,
+    /// Folders for wadi.lua, the nearest first and the root last.
+    dirs: Vec<PathBuf>,
+    choice: Option<super::Choice>,
+    /// A setup that failed halfway, even if the script caught the error.
+    broken: Option<String>,
     scrolling_layout: bool,
     explicit: std::collections::BTreeSet<Key>,
     builtins: Vec<(Function, Action)>,
@@ -212,14 +221,24 @@ pub(super) fn budget(lua: &Lua, blocks: u32) -> Result<()> {
 }
 
 impl Script {
-    pub(super) fn parse(path: &Path, source: &str) -> Result<Config> {
-        let lua = new_vm(path)?;
+    pub(super) fn parse(
+        path: &Path,
+        source: &str,
+        choice: Option<&super::Choice>,
+    ) -> Result<Config> {
+        let (lua, scoped) = new_vm(path)?;
+        let root = path.parent().unwrap_or(Path::new(".")).to_owned();
         let api = lua.create_table()?;
-        let mut builder = Builder::default();
+        let mut builder = Builder {
+            dirs: vec![root.clone()],
+            choice: choice.cloned(),
+            ..Builder::default()
+        };
         register_builtins(&lua, &api, &mut builder)?;
         register_actions(&lua, &api)?;
         register_settings(&lua, &api)?;
-        register_selection(&lua, &api, path)?;
+        register_selection(&lua, &api)?;
+        register_setups(&lua, &api, &root, &scoped)?;
         lua.register_module("wadi", api)?;
         lua.set_app_data(builder);
         budget(&lua, 1000)?;
@@ -227,9 +246,21 @@ impl Script {
             .load(source)
             .set_mode(ChunkMode::Text)
             .set_name(format!("@{}", path.display()))
-            .exec();
+            .exec()
+            // This computer's settings win over any setup.
+            .and_then(|()| run_part(&lua, &scoped, root.join("local")).map(drop));
         let mut builder = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
         result?;
+        if let Some(error) = builder.broken.take() {
+            return Err(Error::runtime(error));
+        }
+        if builder.config.setup.is_none()
+            && let Some(name) = builder.config.reachable.first()
+        {
+            return Err(Error::runtime(format!(
+                "wadi.switch_setup({name:?}) needs wadi.setup in the main file"
+            )));
+        }
         builder.select()?;
         builder.config.keyboard.validate().map_err(Error::runtime)?;
         Ok(builder.finish(lua))
@@ -262,7 +293,8 @@ pub(super) fn base_vm(extra: StdLib) -> Result<Lua> {
     Ok(lua)
 }
 
-fn new_vm(path: &Path) -> Result<Lua> {
+/// The function runs a chunk with modules of its own folder.
+fn new_vm(path: &Path) -> Result<(Lua, Function)> {
     let lua = base_vm(StdLib::PACKAGE)?;
     let package: Table = lua.globals().get("package")?;
     let dir = path
@@ -280,10 +312,104 @@ fn new_vm(path: &Path) -> Result<Lua> {
             Err(e) => (None, Some(format!("{path}: {e}"))),
         })
     })?;
-    lua.load(include_str!("loader.lua"))
+    let scoped = lua
+        .load(include_str!("loader.lua"))
         .set_name("=wadi loader")
-        .call::<()>(read)?;
-    Ok(lua)
+        .call(read)?;
+    Ok((lua, scoped))
+}
+
+/// Run DIR/init.lua as a part of this configuration. False if there is none.
+fn run_part(lua: &Lua, scoped: &Function, dir: PathBuf) -> Result<bool> {
+    let path = dir.join("init.lua");
+    let source = super::read_source(&path)
+        .map_err(|e| Error::runtime(format!("{}: {e}", path.display())))?;
+    let Some(source) = source else {
+        return Ok(false);
+    };
+    let folder = dir
+        .to_str()
+        .ok_or_else(|| Error::runtime("module path must be UTF-8"))?;
+    let chunk = lua
+        .load(source)
+        .set_mode(ChunkMode::Text)
+        .set_name(format!("@{}", path.display()))
+        .into_function()?;
+    let enter = |dirs: &mut Vec<PathBuf>| dirs.insert(0, dir.clone());
+    enter(&mut lua.app_data_mut::<Builder>().ok_or_else(load_only)?.dirs);
+    scoped.call::<()>((folder, chunk))?;
+    lua.app_data_mut::<Builder>()
+        .ok_or_else(load_only)?
+        .dirs
+        .remove(0);
+    Ok(true)
+}
+
+fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Result<()> {
+    let setups = root.join("setups");
+    let check = |name: &str| {
+        if super::setup::valid(name) {
+            return Ok(());
+        }
+        Err(Error::runtime(format!(
+            "invalid setup name {name:?} (use letters, digits, - and _)"
+        )))
+    };
+    let (dir, scoped) = (setups.clone(), scoped.clone());
+    api.set(
+        "setup",
+        lua.create_function(move |lua, name: String| {
+            check(&name)?;
+            let running = {
+                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+                if builder.dirs.len() > 1 {
+                    return Err(Error::runtime(
+                        "only the main file chooses a setup, not a setup or local/init.lua",
+                    ));
+                }
+                if builder.config.setup.is_some() {
+                    return Err(Error::runtime("choose one setup"));
+                }
+                let setup = super::Choice::pick(builder.choice.as_ref(), name);
+                builder.broken = Some(format!("setup {:?} did not load", setup.running));
+                builder.config.setup.insert(setup).running.clone()
+            };
+            let result = run_part(lua, &scoped, dir.join(&running)).and_then(|found| {
+                if found {
+                    return Ok(());
+                }
+                Err(Error::runtime(missing(&dir, &running)))
+            });
+            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            builder.broken = result.as_ref().err().map(ToString::to_string);
+            result
+        })?,
+    )?;
+    api.set(
+        "switch_setup",
+        lua.create_function(move |lua, name: String| {
+            check(&name)?;
+            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            // Better now than when the key does nothing.
+            if !setups.join(&name).join("init.lua").is_file() {
+                return Err(Error::runtime(missing(&setups, &name)));
+            }
+            let action = Action::Setup(name.clone());
+            let command = action.clone();
+            let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
+            builder.config.reachable.insert(name);
+            builder.builtins.push((function.clone(), action));
+            Ok(function)
+        })?,
+    )?;
+    Ok(())
+}
+
+fn missing(setups: &Path, name: &str) -> String {
+    format!(
+        "setup {name:?} not found, expected {}",
+        setups.join(name).join("init.lua").display()
+    )
 }
 
 // Keep each function identity so bind() can compile a direct reference to
@@ -440,13 +566,17 @@ fn resolve<C: Copy>(
     }
 }
 
-fn register_selection(lua: &Lua, api: &Table, path: &Path) -> Result<()> {
-    let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
+fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
     api.set(
         "lua",
         lua.create_function(move |lua, file: String| {
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            let path = dir.join(file);
+            // A setup may bring its own policy or use one next to the main file.
+            let places = || builder.dirs.iter().map(|dir| dir.join(&file));
+            let path = places()
+                .find(|path| path.exists())
+                .or_else(|| places().next())
+                .ok_or_else(load_only)?;
             if let Some(policy) = &builder.policy
                 && policy.path == path
             {

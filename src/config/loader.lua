@@ -2,6 +2,7 @@
 -- file access to Wadi and keep Lua's require, cache and preload semantics.
 local read = ...
 local compile, raise, packages = load, error, package
+local loaded, files = package.loaded, {}
 
 local function replace(text, part, replacement)
     if part == "" then return text end
@@ -33,6 +34,7 @@ packages.searchers[2] = function(name)
     if not file then return result end
     local chunk, err = compile(result, "@" .. file, "t")
     if not chunk then raise(err, 0) end
+    files[name] = true
     return chunk, file
 end
 
@@ -50,4 +52,20 @@ function dofile(file)
     local chunk, err = loadfile(file)
     if not chunk then raise(err, 0) end
     return chunk()
+end
+
+-- Run a setup or the local settings. Its require looks in its own folder
+-- first. It neither sees nor leaves a module that another part has loaded.
+return function(dir, chunk)
+    local path, outer, kept = packages.path, files, {}
+    for name in pairs(outer) do
+        kept[name], loaded[name] = loaded[name], nil
+    end
+    files = {}
+    packages.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. path
+    chunk()
+    packages.path = path
+    for name in pairs(files) do loaded[name] = nil end
+    for name, value in pairs(kept) do loaded[name] = value end
+    files = outer
 end

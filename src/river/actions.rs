@@ -52,6 +52,10 @@ impl State {
                 Action::Reload => {
                     self.reload = true;
                 }
+                Action::Setup(name) => {
+                    self.reload = true;
+                    self.switch = Some(name);
+                }
                 Action::Callback(i) => match self.config.callback(i) {
                     Ok(actions)
                         if actions.iter().all(|action| match action {

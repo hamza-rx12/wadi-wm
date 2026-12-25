@@ -59,6 +59,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                 "configuration valid ({} bindings)",
                 config.keys.len()
             )?;
+            // A shortcut must not lead to a setup that cannot load.
+            let mut broken = false;
+            for name in &config.reachable {
+                match config.next(path, Some(name.clone())) {
+                    Ok(_) => writeln!(io::stdout().lock(), "setup {name} valid")?,
+                    Err(error) => {
+                        diagnostic!("setup {name}: {error}");
+                        broken = true;
+                    }
+                }
+            }
+            if broken {
+                return Err("a setup in reach of a shortcut is broken".into());
+            }
         }
         (Some("--luals"), Some(policy)) => {
             let types = config::luals::generate(policy)?;

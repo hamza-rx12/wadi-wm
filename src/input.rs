@@ -19,6 +19,8 @@ pub enum Action {
     Stop,
     Spawn(Vec<String>),
     Reload,
+    /// Load again with another setup.
+    Setup(String),
     /// Wadi's own compositor does these two without its window manager.
     Lock,
     DisplaysOff,
