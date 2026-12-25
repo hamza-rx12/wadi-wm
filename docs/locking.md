@@ -5,7 +5,8 @@ display was used.
 
 When Wadi drives a display directly, a lock program can lock it through
 `ext-session-lock-v1`. Wadi has no lock screen of its own. Any program that
-speaks the protocol works, for example swaylock.
+speaks the protocol works, for example swaylock. Wadi starts it by itself
+when you are [away](configuration.md#locking-when-idle) or press a shortcut.
 
 Inside another desktop Wadi still offers no locking, because it cannot see
 what its parent shows. Use the parent's lock there.
@@ -22,7 +23,8 @@ what its parent shows. Use the parent's lock there.
 4. An unlock from the program that holds the lock restores the windows.
 
 While locked, Wadi runs no shortcut except [bindings](configuration.md#media-keys)
-that you marked `locked = true`. Those can only start a program. The lock
+that you marked `locked = true`. Those can only start a program or switch
+the displays off. The lock
 screen does not receive these keys.
 
 These never count as proof: a frame from before the lock, a frame that was on
@@ -34,7 +36,7 @@ its way when the seat left, a timeout, or having no display at all.
 
 | Event | Result |
 |---|---|
-| The lock program dies | The screen stays black and locked. Start a lock program again, from another console if needed, and it takes over. While the first is alive, others are refused. |
+| The lock program dies | The screen stays black and locked. Wadi starts the configured program again, up to three times, and each key press allows three more. Another program can also take over, from another console if needed. While the first is alive, others are refused. |
 | The WM worker dies | It restarts behind the lock. |
 | A display is added or returns | It shows black until the program covers it. |
 | You switch consoles | Ctrl+Alt+F1 to F12 still work. On return only the lock is drawn. |
@@ -101,9 +103,9 @@ checks the worker, the workspace and an unlocked click.
   unit test covers it.
 - Wadi draws only on the main plane of each display. A real driver could leave
   another plane lit. Check this on hardware.
-- Wadi does not lock by itself. A program such as swayidle must run, see the
-  [setup](configuration.md#starting-programs-and-locking-when-idle). If it exits,
-  nothing locks on idle or before sleep.
+- Wadi locks when idle but not yet before sleep. A program such as swayidle
+  must do that, see the [setup](configuration.md#locking-when-idle).
+- Without an installed lock program, Wadi never locks. It says so at the start.
 - logind waits for a lock only for a limited time, 5 seconds by default. A
   lock program that takes longer lets the computer sleep unlocked.
 - A change on the lock screen repaints both displays in full.

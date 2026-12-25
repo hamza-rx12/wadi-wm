@@ -41,9 +41,10 @@ quitting Wadi restored it.
 
 ## Switching displays off
 
-Programs switch displays off through `wlr-output-power-management-unstable-v1`,
-see the [setup](configuration.md#starting-programs-and-locking-when-idle).
-Wadi offers it only here, never inside another desktop.
+Wadi switches displays off [when idle](configuration.md#locking-when-idle) or
+by shortcut. Programs can do it through
+`wlr-output-power-management-unstable-v1`. All of this works only here, never
+inside another desktop.
 
 1. Wadi waits for the frame in flight, then disables the controller, its plane
    and its connector. This is not a black picture.

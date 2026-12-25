@@ -201,43 +201,79 @@ This applies only to Wadi's own compositor when it drives the display. In a
 window, the outer desktop owns the touchpad. River ignores it too and Wadi
 says so.
 
-### Starting programs and locking when idle
+### Locking when idle
+
+These are the defaults, so you only write what you want to change:
 
 ```lua
-wadi.autostart { "swayidle", "-w",
-    "timeout", "300", "swaylock -f",
-    "timeout", "330", "wlopm --off '*'",
-    "before-sleep", "swaylock -f" }
+wadi.idle { lock = 300, displays_off = 330, displays_off_locked = 30 }
+wadi.lock_screen { program = { "swaylock", "-f" } }
+```
+
+Times are whole seconds without input, up to a day. `false` turns one off.
+
+| Setting | Effect |
+|---|---|
+| `lock` | Start the lock program. |
+| `displays_off` | Switch every display off. |
+| `displays_off_locked` | The same on a locked screen, counted from the lock or the last input. The earlier of the two times wins. |
+
+Wadi has no password screen of its own. It starts a separate program, by
+default [swaylock](https://github.com/swaywm/swaylock), and any program that
+speaks `ext-session-lock-v1` works. If the program is not installed, Wadi says
+so and does not lock, because nothing could unlock the screen again. The
+displays still switch off. See [locking](locking.md) for what a lock promises.
+
+Both actions can have a shortcut. `displays_off` may also work on the lock
+screen:
+
+```lua
+wadi.bind("Super+Escape", wadi.lock)
+wadi.bind("Super+F12", wadi.displays_off, { locked = true })
+```
+
+`wadi.on_idle` starts any other program after a time, up to 32 of them. They
+run on the lock screen too:
+
+```lua
+wadi.on_idle(900, { "systemctl", "suspend" })
+```
+
+Any key press, click, scroll or movement switches the displays back on. The
+press also reaches the lock screen or the focused window. With at least one
+display still on, Wadi leaves the others as they are.
+
+A visible video player can hold every time back. It cannot while its window is
+hidden, on another workspace or behind the lock. Time on another console
+counts as time away.
+
+Wadi does not lock before the computer sleeps yet. Until it does, let
+[swayidle](https://github.com/swaywm/swayidle) do only that:
+
+```lua
+wadi.autostart { "swayidle", "-w", "before-sleep", "swaylock -f" }
+```
+
+Both options matter. With `-w`, swayidle holds sleep back until its command
+ends. With `-f`, swaylock ends its command once Wadi has confirmed the lock.
+
+If you prefer swayidle or a similar program for everything, turn the three
+times off. Such programs still learn how long you have been away, and
+[wlopm](https://git.sr.ht/~leon_plickat/wlopm) can switch displays.
+
+All of this needs a Wadi that owns the displays. Inside another desktop, that
+desktop locks. River ignores these settings and Wadi says so.
+
+### Starting programs with the session
+
+```lua
+wadi.autostart { "waybar" }
 ```
 
 `wadi.autostart` starts one program per call, once per session. A reload or a
 restarted WM never starts it again. If the configuration is broken at login,
 the programs start after the first reload that works. Wadi does not restart a
-program that exits.
-
-Wadi has no idle settings of its own. It tells programs such as
-[swayidle](https://github.com/swaywm/swayidle) how long you have been away,
-and they decide what to do. The example locks after five minutes, switches the
-displays off half a minute later and locks before the computer sleeps. Both options matter for sleep. With `-w`, swayidle holds
-sleep back until its command ends. With `-f`, swaylock ends its command once
-Wadi has confirmed the lock.
-
-Any key press, click, scroll or movement switches the displays back on. Wadi
-does this itself, so it works even if swayidle is gone. The press also reaches
-the lock screen or the focused window. With at least one display still on,
-Wadi leaves the others as they are. To switch them off from a shortcut, bind
-[wlopm](https://git.sr.ht/~leon_plickat/wlopm):
-
-```lua
-wadi.bind("Super+F12", { "wlopm", "--off", "*" }, { locked = true })
-```
-
-A visible video player can hold idling back. It cannot while its window is
-hidden, on another workspace or behind the lock. Time on another console
-counts as time away.
-
-`autostart` applies only to Wadi's own compositor. River ignores it and Wadi
-says so.
+program that exits. River ignores `autostart` and Wadi says so.
 
 ## Window rules
 
@@ -268,7 +304,7 @@ and float. See [layout](layout.md) for sizing and focus behavior.
 Pass a built-in directly to bind for native dispatch or pass a Lua function
 to combine actions. Call `wadi.focus_left()` inside a callback. Other built-ins
 are focus_right, focus_up, focus_down, move_left, move_right, move_up,
-move_down, stack_left, split_right, toggle_fullscreen, close_window, reload and stop.
+move_down, stack_left, split_right, toggle_fullscreen, close_window, lock, displays_off, reload and stop.
 `wadi.spawn("foot", "-T", "two words")` passes separate arguments directly
 to the program. It never splits a shell command. Supply a nonempty program
 name and up to 127 arguments as UTF-8 strings of at most 4096 bytes each,

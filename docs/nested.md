@@ -125,8 +125,9 @@ buttons for maximize, minimize and the window menu.
 ## Idle time
 
 The host offers `ext-idle-notify-v1` version 2 and
-`idle-inhibit-unstable-v1`. It takes no action itself, see the
-[setup](configuration.md#starting-programs-and-locking-when-idle).
+`idle-inhibit-unstable-v1`. Acting on
+idle time itself needs a host that owns the displays, see
+[locking when idle](configuration.md#locking-when-idle).
 
 - Every key, button, pointer movement, scroll and gesture is activity, also
   under a lock. So is returning to this console. Input on another console is
@@ -134,8 +135,8 @@ The host offers `ext-idle-notify-v1` version 2 and
 - An inhibitor counts only while its surface was part of the last frame, on
   this console. A lock hides every window, so theirs stop counting. The host
   checks this after drawing. Input-only timers ignore inhibitors.
-- Each timer is one deadline in the event loop. Without a client that asks for
-  one there is none, and a timer that fired leaves nothing behind.
+- Each timer is one deadline in the event loop. Without a client or setting
+  that asks for one there is none, and a timer that fired leaves nothing behind.
 
 `scripts/nested.py --idle` covers this in both engine modes. The guest
 `--seat` profile repeats activity with real input events and console switches.
@@ -157,7 +158,9 @@ Programs get this host's `WAYLAND_DISPLAY`. The host removes `DISPLAY` and
 `WAYLAND_SOCKET` so nothing opens on the outer desktop. They inherit
 standard output, standard error and no other host descriptor. Nothing starts
 while the screen is locked, including a launch requested just before the lock.
-The one exception is a [binding marked `locked`](configuration.md#media-keys).
+The exceptions come straight from the configuration: a
+[binding marked `locked`](configuration.md#media-keys), an `on_idle` program
+and the lock program.
 
 One held shortcut can repeat, with one deadline in the event loop while its
 key is down. It waits for the previous program or the worker instead of

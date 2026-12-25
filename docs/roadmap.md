@@ -26,9 +26,12 @@ for what has started.
 | C08b · Screenshots | Capture tools save or copy an output or a region. Clipboard tools work without a window. **Done** in private sessions and the guest, see [nested host](nested.md#screenshots). |
 | C08c · Media keys | Programs bound to keys repeat while held and work while locked. Direct shortcuts repeat too. **Done** in private sessions and the guest, see [media keys](configuration.md#media-keys). |
 | C08d · Touchpad | Natural scrolling and other settings from Lua. Swipes run any action, other gestures reach apps. **Done** in private sessions and the guest, see [touchpad](configuration.md#touchpad-and-swipes). |
-| C08e · Idle | Programs learn when the user is away and can lock then or before sleep. Lua starts them once per session. **Done** in private sessions and the guest, see [idle](configuration.md#starting-programs-and-locking-when-idle). |
+| C08e · Idle | Programs learn when the user is away and can lock then or before sleep. Lua starts them once per session. **Done** in private sessions and the guest, see [idle](configuration.md#locking-when-idle). |
 | C08h · Displays off | Programs switch displays off and input brings them back. **Done** in the guest, see [displays](seats.md#switching-displays-off). |
-| C08 · Everyday desktop | Xwayland and title bar negotiation, each on its own branch. |
+| C08i · Built-in idle and lock | Wadi locks and switches displays off by itself, by time or shortcut. The password screen stays a separate program. **Done** in the guest, see [idle](configuration.md#locking-when-idle). |
+| C08j · Sleep helper | A small process of our own locks before sleep and passes on stay-awake requests from D-Bus. |
+| C08k · Laptop lid | Closing the lid does the right thing, also with a dock or external display. |
+| C08 · Everyday desktop | X11 apps through xwayland-satellite and title bar negotiation, each on its own branch. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
 | E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
