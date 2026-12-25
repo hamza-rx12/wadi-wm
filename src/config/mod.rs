@@ -34,6 +34,8 @@ pub struct Config {
     pub keys: BTreeMap<Key, Action>,
     pub repeat: KeyRepeat,
     pub keyboard: Keyboard,
+    /// Scales in 120ths by output name, for Wadi's own compositor.
+    pub outputs: BTreeMap<String, u32>,
     pub mouse: Mouse,
     rules: Vec<rules::Rule>,
     script: Option<Script>,
@@ -91,6 +93,7 @@ impl Default for Config {
             keys: input::defaults(),
             repeat: KeyRepeat::default(),
             keyboard: Keyboard::default(),
+            outputs: BTreeMap::new(),
             mouse: Mouse::default(),
             rules: Vec::new(),
             script: None,
@@ -478,6 +481,33 @@ mod tests {
         let defaults = Config::default();
         assert_eq!(cfg.focused_border, defaults.focused_border);
         assert_eq!(cfg.inactive_border, defaults.inactive_border);
+    }
+
+    #[test]
+    fn output_scales_are_checked_and_stored_in_120ths() {
+        let cfg = parse(
+            "w.output('eDP-1', {scale=1.6}) w.output('DP-2', {scale=1.33})
+             w.output('DP-2', {scale=2})
+             assert(not pcall(w.output, 'eDP-1', {scale=9}))",
+        )
+        .unwrap();
+        let expected = [("DP-2".into(), 240), ("eDP-1".into(), 192)];
+        assert_eq!(cfg.outputs, expected.into());
+        for bad in [
+            "'eDP-1', {scale=0.5}",
+            "'eDP-1', {scale=4.1}",
+            "'eDP-1', {scale=0/0}",
+            "'eDP-1', {scale='1.6'}",
+            "'eDP-1', {}",
+            "'eDP-1', {scale=1, mode='1x1'}",
+            "'', {scale=1}",
+            "'e DP', {scale=1}",
+            "('x'):rep(65), {scale=1}",
+        ] {
+            let error = parse(&format!("w.output({bad})")).err();
+            let error = error.unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(error.to_string().contains("output"), "{bad}: {error}");
+        }
     }
 
     #[test]

@@ -68,6 +68,7 @@ mod pointer;
 mod popup;
 mod protocol;
 mod render;
+mod scale;
 mod wm;
 #[path = "../xdg.rs"]
 mod xdg;
@@ -322,6 +323,8 @@ fn main() -> Result<()> {
         Backend::Lab(lab) => lab.resume(&mut state, &sources)?,
     }
     smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
+    smithay::wayland::viewporter::ViewporterState::new::<Host>(&display.handle());
+    smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Host>(&display.handle());
     let runtime = tempfile::Builder::new()
         .prefix("wadi-")
         .permissions(Permissions::from_mode(0o700))
@@ -447,6 +450,9 @@ fn main() -> Result<()> {
                 sources.remove(token);
             }
             state.recover_manager(embedded);
+        }
+        if matches!(backend, Backend::Window(_)) {
+            state.rescale();
         }
         display.flush_clients()?;
         match &backend {

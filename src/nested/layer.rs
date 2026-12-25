@@ -232,6 +232,7 @@ impl WlrLayerShellHandler for Host {
             surface.send_close();
             return;
         };
+        super::scale::announce(surface.wl_surface(), head.projection.scale);
         self.panels.items.push(Panel {
             head: head.id,
             surface,

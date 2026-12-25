@@ -106,6 +106,9 @@ impl CompositorHandler for Host {
             while let Some(parent) = smithay::wayland::compositor::get_parent(&ancestor) {
                 ancestor = parent;
             }
+            if &ancestor != root {
+                self.announce_scale(root);
+            }
             if self
                 .panels
                 .items

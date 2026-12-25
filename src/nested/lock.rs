@@ -83,6 +83,18 @@ impl Screen {
             })
             .map(|c| &c.root)
     }
+    pub fn head_of(&self, root: &WlSurface) -> Option<OutputId> {
+        self.surfaces
+            .iter()
+            .find(|c| c.root == *root)
+            .map(|c| c.head)
+    }
+    pub fn roots(&self) -> impl Iterator<Item = &WlSurface> {
+        self.surfaces
+            .iter()
+            .map(|c| &c.root)
+            .filter(|root| root.is_alive())
+    }
     pub fn unconfirmed(&self) -> bool {
         self.pending.is_some()
     }
@@ -367,6 +379,7 @@ impl Dispatch<Lock, SessionLockState> for Host {
                     acked: None,
                     mapped: false,
                 };
+                super::scale::announce(&cover.root, head.projection.scale);
                 cover.configure();
                 screen.surfaces.push(cover);
             }

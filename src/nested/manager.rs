@@ -152,6 +152,7 @@ impl Host {
             Ok(true) => {}
         }
         self.apply_keyboard();
+        self.apply_outputs();
         trace_frame!(self, "decision");
         let decisions = self.engine.decisions();
         self.stack.clear();
@@ -194,6 +195,16 @@ impl Host {
         self.validate_drag();
         self.sync_focus();
         self.dirty = true;
+    }
+
+    /// The layout changes after this decision is complete.
+    fn apply_outputs(&mut self) {
+        if let Some(new) = self.engine.outputs.take()
+            && new != self.outputs.scales
+        {
+            self.outputs.scales = new;
+            self.outputs.rescale = true;
+        }
     }
 
     pub(super) fn sync_focus(&mut self) {

@@ -126,8 +126,12 @@ pub(super) struct Heads {
     refused: Option<Instant>,
 }
 
-fn projection(port: usize, left: bool) -> (Projection, Transform) {
-    let (scale, transform) = if port == 0 {
+fn projection(
+    port: usize,
+    left: bool,
+    scale: impl Fn(u8, Scale) -> Scale,
+) -> (Projection, Transform) {
+    let (default, transform) = if port == 0 {
         (Scale::ONE, Transform::Normal)
     } else {
         (Scale::whole(2), Transform::_90)
@@ -137,6 +141,7 @@ fn projection(port: usize, left: bool) -> (Projection, Transform) {
         (offset, 0).into(),
         transform.transform_size((800, 600).into()),
     );
+    let scale = scale(port as u8, default);
     (Projection::new(pixels, scale, port == 0), transform)
 }
 
@@ -218,7 +223,7 @@ impl Heads {
 
     fn scan(&mut self, host: &mut Host) -> Result<()> {
         let routes = self.card.routes(2)?;
-        let mut changed = false;
+        let mut changed = std::mem::take(&mut host.outputs.rescale);
         for (slot, route) in self.ports.iter_mut().zip(routes) {
             if let Some(head) = slot {
                 if !head.retired && Some(head.route) == route {
@@ -260,8 +265,9 @@ impl Heads {
         host.outputs.kms_refresh = [None; 2];
         for head in self.ports.iter().flatten().filter(|h| !h.retired) {
             let port = head.route.port;
-            let (proj, transform) = projection(port, size.w != 0);
             host.outputs.kms_refresh[port] = Some(head.scanout.mode.refresh);
+            let scale = |port, default| host.outputs.scale(port, default);
+            let (proj, transform) = projection(port, size.w != 0, scale);
             size.w += proj.pixels.size.w;
             size.h = size.h.max(proj.pixels.size.h);
             layout.push((port as u8, proj, transform));
@@ -325,7 +331,7 @@ impl Heads {
     }
 
     pub fn update(&mut self, host: &mut Host, start: Instant) -> Result<()> {
-        if host.active && std::mem::take(&mut host.rescan) {
+        if host.active && (std::mem::take(&mut host.rescan) || host.outputs.rescale) {
             let result = self.scan(host);
             self.unless_refused(result)?;
         }
@@ -637,7 +643,7 @@ mod tests {
     #[test]
     fn oriented_projections_keep_physical_modes_and_round_trip_clicks() {
         for (port, left) in [(0, false), (1, true), (1, false)] {
-            let (p, transform) = projection(port, left);
+            let (p, transform) = projection(port, left, |_, s| s);
             assert_eq!(transform.transform_size(p.pixels.size), (800, 600).into());
             assert_eq!(p.project(p.bounds()), p.pixels);
             for x in [p.area.x, p.area.x + p.area.width - 1] {
@@ -650,8 +656,8 @@ mod tests {
                 }
             }
         }
-        let (primary, _) = projection(0, false);
-        let (secondary, _) = projection(1, true);
+        let (primary, _) = projection(0, false, |_, s| s);
+        let (secondary, _) = projection(1, true, |_, s| s);
         assert_eq!(primary.logical((800., 100.).into()), None);
         assert_eq!(
             secondary.logical((800., 100.).into()),

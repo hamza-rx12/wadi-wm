@@ -75,7 +75,7 @@ pub(super) fn drive(
                 if std::mem::take(&mut state.reload) && !state.stopping {
                     match super::Config::load(file) {
                         Ok(config) => {
-                            super::explain_keyboard(&config);
+                            super::explain_host_settings(&config);
                             state.replacement = Some(config);
                             state.request_manage(manager);
                             continue;

@@ -86,6 +86,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
     let (mut runner, profile) = Runner::new(config, path);
     let mut profile = Some(Profile {
         keyboard: profile.keyboard.filter(|_| !defaults),
+        outputs: profile.outputs.filter(|_| !defaults),
         ..profile
     });
     let mut expected = Stamp {

@@ -30,6 +30,10 @@ impl From<Scale> for Advertised {
 impl Scale {
     pub const ONE: Self = Self::whole(1);
 
+    /// Settings use the protocol's unit and are validated at load.
+    pub fn new(scale: u32) -> Self {
+        Self(scale as i32)
+    }
     pub const fn whole(scale: i32) -> Self {
         Self(scale * 120)
     }
@@ -60,13 +64,13 @@ pub(super) struct Projection {
 impl Projection {
     /// An output that shows these pixels, placed left or right of x = 0.
     pub fn new(pixels: Bounds, scale: Scale, left: bool) -> Self {
-        let width = scale.logical(pixels.size.w);
+        let width = scale.logical(pixels.size.w).max(1);
         Self {
             area: Rect {
                 x: if left { -width } else { 0 },
                 y: 0,
                 width,
-                height: scale.logical(pixels.size.h),
+                height: scale.logical(pixels.size.h).max(1),
             },
             pixels,
             scale,
@@ -182,6 +186,10 @@ pub(super) struct Outputs {
     pub layout: u16,
     pub kms_refresh: [Option<i32>; 2],
     pub size: Size<i32, Physical>,
+    /// Configured scales in 120ths by output name.
+    pub scales: std::collections::BTreeMap<String, u32>,
+    /// The scales changed, so the layout has to be computed again.
+    pub rescale: bool,
 }
 impl Outputs {
     pub fn new(display: DisplayHandle) -> Self {
@@ -192,6 +200,8 @@ impl Outputs {
             layout: 0,
             kms_refresh: [None; 2],
             size: Default::default(),
+            scales: Default::default(),
+            rescale: false,
         }
     }
     pub fn get(&self, id: OutputId) -> Option<&Head> {
@@ -201,6 +211,7 @@ impl Outputs {
         for head in &self.heads {
             if Some(head.id) == id {
                 head.output.enter(root);
+                super::scale::announce(root, head.projection.scale);
             } else {
                 head.output.leave(root);
             }
@@ -239,10 +250,14 @@ pub(super) fn confine(
     best.map(|(_, near)| near)
 }
 
-fn layout(size: Size<i32, Physical>, preset: u16) -> Vec<(u8, Projection, Transform)> {
+fn layout(
+    size: Size<i32, Physical>,
+    preset: u16,
+    scale: impl Fn(u8, Scale) -> Scale,
+) -> Vec<(u8, Projection, Transform)> {
     let (w, h) = (size.w, size.h);
     if preset == 0 || w < 4 || h < 2 {
-        let single = Projection::new(Bounds::from_size(size), Scale::ONE, false);
+        let single = Projection::new(Bounds::from_size(size), scale(0, Scale::ONE), false);
         return vec![(0, single, Transform::Normal)];
     }
     let mut heads = Vec::new();
@@ -250,7 +265,7 @@ fn layout(size: Size<i32, Physical>, preset: u16) -> Vec<(u8, Projection, Transf
         let pixels = Bounds::from_size((w / 2, h).into());
         heads.push((
             0,
-            Projection::new(pixels, Scale::ONE, true),
+            Projection::new(pixels, scale(0, Scale::ONE), true),
             Transform::Normal,
         ));
     }
@@ -258,7 +273,7 @@ fn layout(size: Size<i32, Physical>, preset: u16) -> Vec<(u8, Projection, Transf
         let pixels = Bounds::new((w / 2, 0).into(), (w / 4 * 2, h / 2 * 2).into());
         heads.push((
             1,
-            Projection::new(pixels, Scale::whole(2), false),
+            Projection::new(pixels, scale(1, Scale::whole(2)), false),
             if preset == 4 {
                 Transform::Normal
             } else {
@@ -278,7 +293,18 @@ impl Host {
             return;
         }
         self.outputs.layout = preset;
-        self.apply_layout(size, layout(size, preset));
+        self.relayout(size);
+    }
+    /// Use new scales. A direct display computes its own layout.
+    pub fn rescale(&mut self) {
+        if std::mem::take(&mut self.outputs.rescale) && !self.outputs.size.is_empty() {
+            self.relayout(self.outputs.size);
+        }
+    }
+    fn relayout(&mut self, size: Size<i32, Physical>) {
+        let scale = |port, default| self.outputs.scale(port, default);
+        let heads = layout(size, self.outputs.layout, scale);
+        self.apply_layout(size, heads);
     }
 
     pub(super) fn apply_layout(
@@ -334,7 +360,7 @@ impl Host {
             } else {
                 self.outputs.next += 1;
                 let output = Output::new(
-                    format!("nested-{port}"),
+                    self.outputs.name(port),
                     PhysicalProperties {
                         size: (0, 0).into(),
                         subpixel: Subpixel::Unknown,
@@ -379,6 +405,8 @@ impl Host {
                 screen.resize(head.id, area.width, area.height);
             }
         }
+        // Clients then paint once, at the new scale and size.
+        self.announce_scales();
         self.report_outputs();
         self.restore_pointer();
         self.sync_focus();
@@ -411,7 +439,7 @@ mod tests {
     #[test]
     fn oriented_pixel_roundtrip() {
         for width in 1277..1284 {
-            for (_, p, t) in layout((width, 720).into(), 1) {
+            for (_, p, t) in layout((width, 720).into(), 1, |_, scale| scale) {
                 let a = p.area;
                 let point = (a.x + a.width - 1, a.y + a.height - 1);
                 let Point { x, y, .. } = p.origin(point);

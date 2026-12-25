@@ -71,6 +71,7 @@ struct Profile {
     resize: Option<Chord>,
     // None keeps what the host uses, so recovery cannot change the layout.
     keyboard: Option<Keyboard>,
+    outputs: Option<BTreeMap<String, u32>>,
 }
 
 /// Bytes of program names and arguments that one transaction may request.
@@ -155,6 +156,7 @@ impl Runner {
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
             keyboard: Some(self.config.keyboard.clone()),
+            outputs: Some(self.config.outputs.clone()),
         }
     }
 
@@ -306,6 +308,7 @@ pub struct Manager {
     inventory: Inventory,
     pub keys: BTreeMap<Key, Shortcut>,
     pub keyboard: Option<Keyboard>,
+    pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
@@ -327,6 +330,7 @@ impl Manager {
             inventory: Inventory::default(),
             keys: BTreeMap::new(),
             keyboard: None,
+            outputs: None,
             launches: Vec::new(),
             move_window: None,
             resize: None,
@@ -352,6 +356,9 @@ impl Manager {
         if profile.keyboard.is_some() {
             self.keyboard = profile.keyboard;
         }
+        if profile.outputs.is_some() {
+            self.outputs = profile.outputs;
+        }
         self.keys = profile
             .keys
             .into_iter()
@@ -370,6 +377,7 @@ impl Manager {
             let (runner, mut profile) = Runner::new(config, path);
             if defaults {
                 profile.keyboard = None;
+                profile.outputs = None;
             }
             self.install(profile);
             self.backend = Backend::Embedded(Box::new(runner));

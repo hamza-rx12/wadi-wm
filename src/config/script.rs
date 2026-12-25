@@ -505,6 +505,7 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set("appearance", lua.create_function(appearance)?)?;
     api.set("keyboard", lua.create_function(keyboard)?)?;
     api.set("mouse", lua.create_function(mouse)?)?;
+    api.set("output", lua.create_function(output)?)?;
     api.set(
         "bind",
         lua.create_function(|lua, (spec, action): (String, Function)| {
@@ -687,6 +688,35 @@ fn keyboard(lua: &Lua, table: Table) -> Result<()> {
     }
     builder.config.repeat = repeat;
     builder.config.keyboard = settings;
+    Ok(())
+}
+
+fn output(lua: &Lua, (name, table): (String, Table)) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    if name.is_empty() || name.len() > 64 || !name.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(Error::runtime(format!("invalid output name {name:?}")));
+    }
+    let mut scale = None;
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        let number = match value {
+            Value::Integer(n) => n as f64,
+            Value::Number(n) => n,
+            _ => f64::NAN,
+        };
+        if field != "scale" || !(1. ..=4.).contains(&number) {
+            return Err(Error::runtime(format!(
+                "invalid output {name:?} setting {field} (expected scale 1..4)"
+            )));
+        }
+        // Clients receive scales in this unit.
+        scale = Some((number * 120.).round() as u32);
+    }
+    let scale = scale.ok_or_else(|| Error::runtime(format!("output {name:?} sets nothing")))?;
+    builder.config.outputs.insert(name, scale);
+    if builder.config.outputs.len() > 16 {
+        return Err(Error::runtime("too many output settings"));
+    }
     Ok(())
 }
 

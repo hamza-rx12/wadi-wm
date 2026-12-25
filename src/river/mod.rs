@@ -505,11 +505,16 @@ pub fn probe() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// River owns the keymap and typing repeat of its seats.
-fn explain_keyboard(config: &Config) {
+/// River owns its outputs, and the keymap and typing repeat of its seats.
+fn explain_host_settings(config: &Config) {
     if config.keyboard != crate::config::Keyboard::default() {
         diagnostic!(
             "wadi: keyboard layout, variant, model, options and typing repeat apply only to Wadi's own compositor. Configure them in River"
+        );
+    }
+    if !config.outputs.is_empty() {
+        diagnostic!(
+            "wadi: output settings apply only to Wadi's own compositor. On River, use a program such as kanshi or wlr-randr"
         );
     }
 }
@@ -523,7 +528,7 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
             Config::default()
         }
     };
-    explain_keyboard(&config);
+    explain_host_settings(&config);
     let (globals, mut queue) = discover(false)?;
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 3..=6, ())?;

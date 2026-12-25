@@ -124,6 +124,7 @@ impl Host {
             surface.send_popup_done();
             return;
         };
+        let root = surface.wl_surface().clone();
         self.popups.next += 1;
         self.popups.items.push(Popup {
             id: self.popups.next,
@@ -135,6 +136,7 @@ impl Host {
             damaged: false,
             grabbed: false,
         });
+        self.announce_scale(&root);
     }
 
     pub(super) fn grab_popup(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
