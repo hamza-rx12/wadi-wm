@@ -31,8 +31,9 @@ explained this. Keep those draws and recheck if output batching changes.
   and any input brings them back, even without the program. The guest checked
   two displays in both engine modes and with both renderers, including locks
   taken in the dark, frames in flight, hotplug and console switches. Real
-  displays and the power saved are untested. Hosted CI has no display
-  controller and only builds this. It has not run yet.
+  displays and the power saved are untested. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51792924471)
+  passed all four jobs at `2589610`. It has no display controller and only
+  builds this.
 - **C08e** — [Idle time](nested.md#idle-time) reaches programs through the
   standard protocols, visible inhibitors hold it back and Lua starts programs
   once per session. Private sessions in both engine modes covered timers,
