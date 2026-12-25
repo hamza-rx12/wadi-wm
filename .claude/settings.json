@@ -1,4 +1,5 @@
 {
+  "attribution": { "commit": "" },
   "permissions": {
     "allow": ["Read(~/.cargo/registry/src/**)"],
     "deny": ["Edit(~/.cargo/registry/**)"]

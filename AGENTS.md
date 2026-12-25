@@ -69,6 +69,7 @@ project's identity, interaction model or long-term direction.
 - Inspect status and existing work first. Preserve user edits. Work on
   descriptive branches. Review and make small buildable Conventional Commits.
   Delete a branch only when its commits are contained in an accepted one.
+  Add no `Co-Authored-By` or other AI attribution to commits.
   No history rewriting, pushing, releases or destructive cleanup without
   explicit permission.
 - For each milestone define acceptance, research constraints, implement with

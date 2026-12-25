@@ -23,7 +23,7 @@ has started unless [status](status.md) says so.
 | C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug |
 | C08 · Everyday desktop | Client move and resize requests, fullscreen in all hosts, touchpad gestures, media keys, screenshots, idle and Xwayland. Split into separate branches. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
-| G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together |
+| G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
 | V01 · Visual effects | Rounded corners first, then transparency, shadows and blur. Each is off by default and measured. Needs C04. |
 
 `wadi-shell` stays out of scope until C06 passes and Wadi has survived

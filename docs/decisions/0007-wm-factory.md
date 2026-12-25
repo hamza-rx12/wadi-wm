@@ -1,7 +1,6 @@
 # 7. Keep the engine layout-agnostic and settings plugin-defined
 
-**Direction accepted by the owner on 25 December 2026. The open questions
-below are not decided.**
+**Direction accepted by the owner on 25 December 2026.**
 
 The engine is a factory for window managers. It provides mechanisms: live
 windows and outputs, ordered events, validated decisions, focus, stacking,
@@ -68,17 +67,32 @@ become separate domains of one Lua configuration, loaded and swapped
 together. Files are a user's choice. A single `init.lua` must keep working
 and modules stay optional. The owner's example tree is a reference only.
 
-Open questions, each needing the owner's decision before implementation:
+The owner decided the following on 25 December 2026. None of it is built yet.
 
-1. **What belongs in a theme?** The example puts monitors, input and key
-   bindings inside a theme. Switching theme would then change hardware
-   settings and shortcuts. Suggested: themes hold appearance and assets
-   only, with everything else outside.
-2. **Is `plugin.toml` needed?** A Lua plugin already returns its ID, version,
-   fields and actions. A second file could disagree with it. Suggested:
-   skip it until something must read metadata without running Lua.
-3. **`config.lua` or `init.lua`?** Suggested: keep `init.lua`, which is
-   documented and works with existing files.
+- **Setups, not themes.** A setup is a whole named configuration: compositor,
+  WM, appearance and key bindings. One setting in the root file selects it,
+  so trying another configuration never means replacing `~/.config/wadi`.
+  Switching validates the complete new setup first and keeps the current one
+  if anything fails. The word theme is left for the future shell.
+- **`init.lua` stays the entry point**, at the root and in each setup. A root
+  file without any setup must keep working.
+- **No `plugin.toml` for now.** A plugin's Lua table already declares its ID,
+  version, fields and actions. Revisit if something must read that metadata
+  without running Lua.
+
+```text
+~/.config/wadi/
+├── init.lua            # Selects the setup
+├── plugins/            # WMs shared by every setup
+│   └── tiling/init.lua
+├── setups/
+│   ├── default/init.lua
+│   └── minimal/init.lua
+└── local/              # Settings for this machine, such as monitors
+```
+
+Still open: the name of the selecting setting, and whether `local/` always
+overrides the setup. Settle both when this work starts.
 
 The future `wadi-shell` is a separate project with its own configuration.
 It stays out of scope until Wadi is ready for daily use. Wadi must always
