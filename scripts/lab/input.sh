@@ -10,6 +10,8 @@ if [[ -f mode ]]; then read -r mode <mode; fi
 renderer=auto
 if [[ -f renderer ]]; then read -r renderer <renderer; fi
 lost=
+# A link in the read-only payload. Without its target, defaults apply.
+export XDG_CONFIG_HOME=/payload/config
 seated() {
     HOME=/tmp exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
         ./wadi-nested --seat --renderer="$renderer" --wm-mode="$mode"
@@ -84,6 +86,15 @@ while read -r action; do
         # Only the hovered client holds a serial that may set the cursor.
         cursor-red|cursor-hide|cursor-text|cursor-dense)
             for fd in 6 7 8; do echo "$action" >&"$fd"; done ;;
+        scale-client)
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-scale >/run/log4 2>&1 &
+            apps[4]=$!
+            wait_log /run/log4 ready ;;
+        scale-stop) kill "${apps[4]}"; wait "${apps[4]}" || true; unset "apps[4]" ;;
+        scale-mixed)
+            echo "local w = require('wadi')
+                w.output('Virtual-1', {scale=1.6}) w.output('Virtual-2', {scale=1.25})" >/run/init.lua ;;
+        scale-default) : >/run/init.lua ;;
         lock)
             [[ -e /run/lock-in ]] || mkfifo /run/lock-in
             exec 10<>/run/lock-in
