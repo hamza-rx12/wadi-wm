@@ -45,6 +45,7 @@ mod floating_rust;
 #[path = "../input.rs"]
 mod input;
 
+mod away;
 mod capture;
 mod clipboard;
 mod cursor;
@@ -155,6 +156,7 @@ struct Host {
     swipe: Option<gesture::Swipe>,
     touchpad: gesture::Touchpads,
     idle: idle::Idle,
+    away: away::Away,
     power: power::Power,
     autostarted: bool,
     buffers: dmabuf::Buffers,
@@ -316,6 +318,7 @@ fn main() -> Result<()> {
         swipe: None,
         touchpad: Default::default(),
         idle: idle::Idle::new(&handle, event_loop.handle()),
+        away: away::Away::new(virtual_input),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,
         buffers: dmabuf::Buffers::new(),
@@ -421,7 +424,10 @@ fn main() -> Result<()> {
             )?);
         }
         let mut timeout = state.engine.timeout();
-        if let Some(wait) = state.hold_timeout() {
+        for wait in [state.hold_timeout(), state.away_timeout()]
+            .into_iter()
+            .flatten()
+        {
             timeout = Some(timeout.map_or(wait, |other| other.min(wait)));
         }
         let wait = match &backend {
@@ -469,7 +475,9 @@ fn main() -> Result<()> {
             state.apply_result(result);
             state.deliver_keys();
         }
+        state.apply_idle();
         state.autostart();
+        state.run_away();
         // After input and replies, so a release always comes first.
         state.repeat_held();
         if state.engine.timeout().is_some_and(|time| time.is_zero()) {

@@ -157,6 +157,7 @@ impl Host {
 
     pub(super) fn apply_result(&mut self, result: Result<bool, String>) {
         self.launch();
+        self.answer();
         self.toggle_fullscreen();
         if self.engine.stop_requested {
             self.stop_manager();

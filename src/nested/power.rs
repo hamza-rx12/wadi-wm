@@ -56,6 +56,12 @@ impl Power {
         }
     }
 
+    pub fn sleep(&mut self, heads: &[Head]) {
+        for head in heads {
+            self.set(&head.output, Mode::Off);
+        }
+    }
+
     /// Input must always lead out of the dark, even when the program that
     /// switched the displays off is gone. While one is on, leave the rest.
     #[cfg_attr(not(feature = "direct-input"), allow(dead_code))]

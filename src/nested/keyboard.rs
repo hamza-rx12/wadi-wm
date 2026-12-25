@@ -99,6 +99,9 @@ impl Host {
         }
         let keyboard = self.keyboard.clone();
         if self.screen.is_some() {
+            if state == KeyState::Pressed {
+                self.away.retry();
+            }
             let before = keyboard.modifier_state();
             let binding = keyboard.input::<Option<Binding>, _>(
                 self,
@@ -119,7 +122,10 @@ impl Host {
                         && let Some(key) = chord(mods, &handle)
                         && let Some(binding) = host.engine.keys.get(&key)
                         && binding.locked
-                        && matches!(binding.shortcut, Shortcut::Program(_))
+                        && matches!(
+                            binding.shortcut,
+                            Shortcut::Program(_) | Shortcut::DisplaysOff
+                        )
                     {
                         host.intercepted.push(code);
                         FilterResult::Intercept(Some(binding.clone()))
@@ -211,6 +217,8 @@ impl Host {
                 }
             }
             Shortcut::Stop => self.stop_manager(),
+            Shortcut::Lock => self.lock_screen(),
+            Shortcut::DisplaysOff => self.displays_off(),
         }
         None
     }

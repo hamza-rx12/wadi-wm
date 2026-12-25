@@ -1,4 +1,4 @@
-//! Tell programs when the user is away. Locking and sleeping are their job.
+//! Tell programs when the user is away. What Wadi does itself is in away.rs.
 use super::Host;
 use smithay::{
     input::Seat,
@@ -36,12 +36,16 @@ impl Idle {
 impl Host {
     /// Call after drawing, because only what is on screen can hold idling back.
     pub(super) fn update_idle(&mut self) {
-        if std::mem::take(&mut self.idle.touched) {
+        let touched = std::mem::take(&mut self.idle.touched);
+        if touched {
             let seat: Seat<Self> = self.seat.clone();
             self.idle.notifier.notify_activity(&seat);
         }
         let inhibited = self.inhibitor_shown();
         self.idle.notifier.set_is_inhibited(inhibited);
+        if touched || inhibited || self.away.held() {
+            self.away.restart(inhibited);
+        }
     }
 
     fn inhibitor_shown(&mut self) -> bool {

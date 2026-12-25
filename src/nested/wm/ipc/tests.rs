@@ -319,6 +319,7 @@ fn queue_preserves_lifecycle_and_bounds_cumulative_motion() {
             calls: [0; 3],
             stop: false,
             launches: Vec::new(),
+            asks: Vec::new(),
             stamp: request.stamp,
             result: Err("test".into()),
             profile: None,
@@ -352,6 +353,7 @@ fn rejects_stale_session_sequence_and_excess_data() {
             calls: [0; 3],
             stop: false,
             launches: Vec::new(),
+            asks: Vec::new(),
             stamp,
             result: Err("test".into()),
             profile: None,
@@ -457,7 +459,7 @@ fn wait(manager: &mut crate::wm::Manager) {
 
 #[test]
 fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
-    use crate::wm::Manager;
+    use crate::wm::{Ask, Manager};
     use std::fs;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("init.lua");
@@ -467,6 +469,9 @@ fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
              w.keyboard {{{keyboard}}}
              w.bind('Super+A', function() w.spawn('one','two words') w.spawn('three') end)
              w.bind('Super+B', w.reload)
+             w.idle {{lock=60}}
+             w.bind('Super+D', w.lock)
+             w.bind('Super+E', function() w.displays_off() w.lock() end)
              w.bind('Super+C', function() w.spawn('big', string.rep('x',4096), string.rep('x',4096),
                  string.rep('x',4096), string.rep('x',4096)) w.spawn('small') end)"
         )
@@ -488,6 +493,14 @@ fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
             std::mem::take(&mut m.launches),
             [vec!["one", "two words"], vec!["three"]]
         );
+        assert_eq!(m.idle.take().unwrap().lock, Some(60));
+        // A direct shortcut needs no engine. A callback has to ask.
+        assert_eq!(
+            m.keys[&Key::parse("Super+D").unwrap()].shortcut,
+            Shortcut::Lock
+        );
+        press(&mut m, "Super+E");
+        assert_eq!(std::mem::take(&mut m.asks), [Ask::DisplaysOff, Ask::Lock]);
         // One oversized command must not break the packet or the next one.
         press(&mut m, "Super+C");
         assert_eq!(std::mem::take(&mut m.launches), [["small"]]);

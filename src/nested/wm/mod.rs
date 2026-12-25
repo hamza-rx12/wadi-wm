@@ -6,7 +6,7 @@ mod wire;
 
 use crate::{
     active::{self, Active},
-    config::{Config, Event as Notification, Keyboard, Touchpad, WindowInfo},
+    config::{Config, Event as Notification, Idle, Keyboard, Touchpad, WindowInfo},
     input::{Action, Key},
 };
 pub use restore::Restart;
@@ -45,8 +45,17 @@ pub enum Input {
 pub enum Shortcut {
     Close,
     Stop,
+    Lock,
+    DisplaysOff,
     Program(Vec<String>),
     Policy(u64),
+}
+
+/// Something a Lua callback asks that has nothing to do with the layout.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Ask {
+    Lock,
+    DisplaysOff,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -92,6 +101,7 @@ struct Profile {
     touchpad: Option<Touchpad>,
     outputs: Option<BTreeMap<String, u32>>,
     autostart: Option<Vec<Vec<String>>>,
+    idle: Option<Idle>,
 }
 
 /// Bytes of program names and arguments that one transaction may request.
@@ -111,6 +121,7 @@ struct Runner {
     drag: Option<WindowId>,
     // The host starts these. No engine process ever launches a program.
     launches: Vec<Vec<String>>,
+    asks: Vec<Ask>,
     // Windows to toggle. Only the host knows which ones are fullscreen.
     fullscreen: Vec<WindowId>,
     state: State,
@@ -131,6 +142,7 @@ impl Runner {
             profile.touchpad = None;
             profile.outputs = None;
             profile.autostart = None;
+            profile.idle = None;
         }
         Ok((runner, profile))
     }
@@ -150,6 +162,7 @@ impl Runner {
             stop: false,
             drag: None,
             launches: Vec::new(),
+            asks: Vec::new(),
             fullscreen: Vec::new(),
             state: State::Same,
             reported: None,
@@ -167,6 +180,8 @@ impl Runner {
             let shortcut = match action {
                 Action::Close => Shortcut::Close,
                 Action::Stop => Shortcut::Stop,
+                Action::Lock => Shortcut::Lock,
+                Action::DisplaysOff => Shortcut::DisplaysOff,
                 Action::Spawn(argv) => Shortcut::Program(argv.clone()),
                 _ => {
                     // Keep compatible typed commands across a swap. VM-local
@@ -219,6 +234,7 @@ impl Runner {
             touchpad: Some(self.config.touchpad),
             outputs: Some(self.config.outputs.clone()),
             autostart: Some(self.config.autostart.clone()),
+            idle: Some(self.config.idle.clone()),
         }
     }
 
@@ -259,6 +275,14 @@ impl Runner {
             }
             Action::Stop => {
                 self.stop = true;
+                return Ok(());
+            }
+            Action::Lock => {
+                self.asks.push(Ask::Lock);
+                return Ok(());
+            }
+            Action::DisplaysOff => {
+                self.asks.push(Ask::DisplaysOff);
                 return Ok(());
             }
             Action::Fullscreen => {
@@ -380,8 +404,10 @@ pub struct Manager {
     pub keyboard: Option<Keyboard>,
     pub touchpad: Option<Touchpad>,
     pub autostart: Option<Vec<Vec<String>>>,
+    pub idle: Option<Idle>,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
+    pub asks: Vec<Ask>,
     pub fullscreen: Vec<WindowId>,
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
@@ -409,7 +435,9 @@ impl Manager {
             touchpad: None,
             outputs: None,
             autostart: None,
+            idle: None,
             launches: Vec::new(),
+            asks: Vec::new(),
             fullscreen: Vec::new(),
             move_window: None,
             resize: None,
@@ -443,6 +471,9 @@ impl Manager {
         }
         if profile.outputs.is_some() {
             self.outputs = profile.outputs;
+        }
+        if profile.idle.is_some() {
+            self.idle = profile.idle;
         }
         if profile.autostart.is_some() {
             self.autostart = profile.autostart;
@@ -537,6 +568,7 @@ impl Manager {
             Backend::Embedded(runner) => {
                 let result = runner.apply(&[event]).map(|_| ());
                 self.launches.append(&mut runner.launches);
+                self.asks.append(&mut runner.asks);
                 self.fullscreen.append(&mut runner.fullscreen);
                 result?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
@@ -576,6 +608,7 @@ impl Manager {
         self.stop_requested = reply.stop;
         // Independent of the layout, so an obsolete reply still launches.
         self.launches.extend(reply.launches);
+        self.asks.extend(reply.asks);
         self.fullscreen
             .extend(reply.fullscreen.into_iter().map(WindowId));
         let snapshot = reply.result?;

@@ -95,6 +95,11 @@ impl Screen {
             .map(|c| &c.root)
             .filter(|root| root.is_alive())
     }
+    /// Whether the program that locked still runs. Only it can unlock.
+    pub fn owned(&self) -> bool {
+        self.owner.is_alive()
+    }
+
     pub fn unconfirmed(&self) -> bool {
         self.pending.is_some()
     }
@@ -248,6 +253,7 @@ impl SessionLockHandler for Host {
             blank: None,
             surfaces: Vec::new(),
         });
+        self.away.lock_started();
         self.clipboard.focus(None, SERIAL_COUNTER.next_serial());
         self.clipboard.lock(true);
         let active = self.active;

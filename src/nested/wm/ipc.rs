@@ -109,6 +109,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             calls: crate::fixture::calls(),
             stop: runner.stop,
             launches: std::mem::take(&mut runner.launches),
+            asks: std::mem::take(&mut runner.asks),
             state: std::mem::take(&mut runner.state),
             fullscreen: runner.fullscreen.drain(..).map(|id| id.0).collect(),
             stamp: expected,
