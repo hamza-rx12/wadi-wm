@@ -15,7 +15,7 @@ def exercise(control, qmp, logs):
 
     def heard():
         return [line for app in apps() for line in app
-                if line.split()[0] in ("swipe", "pinch", "hold", "scroll", "button")]
+                if line.startswith(("swipe", "pinch", "hold", "scroll", "button"))]
 
     def until(label, ready, seconds=5):
         deadline = time.monotonic() + seconds
