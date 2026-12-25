@@ -977,11 +977,13 @@ def capture(root, outer):
         ask("capture")
         until(lambda: last() == "ready 460800" and "transform _90" in text())
         ask("capture")
+        time.sleep(.2)  # Let it wait before its output changes.
         packet(host, 7, 4)  # Rotate back. The old buffer no longer fits.
         until(lambda: text().count("size 640 720") == 2)
         ask("capture")
         until(lambda: last().startswith("ready"))
         ask("capture")
+        time.sleep(.2)  # Let it wait before its output changes.
         packet(host, 7, 3)
         until(lambda: "stopped" in text())
         until(lambda: "failed Value(Stopped)" in text())
