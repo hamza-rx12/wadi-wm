@@ -63,6 +63,7 @@ jobs:
       - run: >-
           sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
           libpixman-1-dev libgbm-dev libudev-dev libinput-dev libseat-dev libwayland-client0
+          libdbus-1-dev dbus
       # Lint each combination people build. A missing cfg can hide in one.
       - run: cargo clippy --workspace --all-targets --locked --features nested -- -D warnings
       - run: cargo clippy --workspace --all-targets --locked --features nested-fixture -- -D warnings
@@ -70,6 +71,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --features direct-input -- -D warnings
       - run: cargo clippy --workspace --all-targets --locked --features direct-input,nested-fixture -- -D warnings
       - run: cargo test --workspace --locked --features direct-input,nested-fixture
+      # On a private bus with a stand-in for logind.
+      - run: cargo clippy --locked --all-targets --features helper -- -D warnings
+      - run: cargo test --locked --features helper --test helper
 
   nested:
     runs-on: ubuntu-latest
