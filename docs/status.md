@@ -25,6 +25,7 @@ Smithay code. No C, E, G or V milestone has started. Physical work still needs
 | 7. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
 | 8. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 9. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+| 10. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.

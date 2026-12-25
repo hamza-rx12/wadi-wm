@@ -33,18 +33,22 @@ project's identity, interaction model or long-term direction.
    policy events only.
 5. Visual effects are optional, off by default and configured one by one.
    When disabled they add no passes, buffers, shaders, damage or wakeups.
-6. Give mutable state one owner. Use stable IDs, explicit transitions and
+6. Keep two ways to run the WM engine in the compositor: embedded direct calls
+   and an IPC worker that can crash and restart without losing apps. Both use
+   the same plugins and give the same decisions. Test and compare both in
+   every compositor milestone. See docs/decisions/0008-wm-execution-modes.md.
+7. Give mutable state one owner. Use stable IDs, explicit transitions and
    typed actions. Prefer one blocking event loop, no periodic idle work,
    no redundant requests and timers only while needed.
-7. Use stable idiomatic Rust, small interfaces, explicit errors and safe code.
+8. Use stable idiomatic Rust, small interfaces, explicit errors and safe code.
    Document invariants for any unavoidable unsafe operation. Avoid speculative
    abstractions, shared mutability, hidden allocations and panic paths.
    Review dependencies for maintenance, advisories, license, transitive cost,
    overhead, stability and alternatives.
-8. Check official protocol XML and version-matched upstream source before
+9. Check official protocol XML and version-matched upstream source before
    depending on a protocol or Smithay feature. Follow version, lifecycle and
    transaction rules. Stopping Wadi on River must never end the session.
-9. Wadi must work without a shell. `wadi-shell` is a separate future project,
+10. Wadi must work without a shell. `wadi-shell` is a separate future project,
    out of scope until Wadi is ready for daily use.
 
 ## Delegation

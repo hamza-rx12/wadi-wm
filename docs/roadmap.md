@@ -8,7 +8,8 @@ for daily use, with [window managers as plugins](decisions/0007-wm-factory.md).
 
 ## Own compositor
 
-Work one row at a time. The order can change with evidence. Nothing here
+Every row is tested and compared in [both engine modes](decisions/0008-wm-execution-modes.md),
+embedded and IPC. Work one row at a time. The order can change with evidence. Nothing here
 has started unless [status](status.md) says so.
 
 | Milestone | Done when |
@@ -23,6 +24,7 @@ has started unless [status](status.md) says so.
 | C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug |
 | C08 · Everyday desktop | Client move and resize requests, fullscreen in all hosts, touchpad gestures, media keys, screenshots, idle and Xwayland. Split into separate branches. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
+| E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
 | V01 · Visual effects | Rounded corners first, then transparency, shadows and blur. Each is off by default and measured. Needs C04. |
 
