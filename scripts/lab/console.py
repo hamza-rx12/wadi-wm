@@ -55,6 +55,7 @@ def exercise(address, mode, control, qmp, logs):
             raise RuntimeError(f"descriptor drift: {warm} {last}")
     print("switches during an animation:", warm, last, flush=True)
     replug(control, qmp)
+    away(control, qmp)
 
 
 def until(label, ready, seconds=5):
@@ -88,6 +89,43 @@ def busy(control, qmp):
     until("animation end", lambda: seen("animated") == done + 1, 30)
     time.sleep(.5)
     return heads.resources(control)
+
+
+def away(control, qmp):
+    """Real keys, pointer motion and a returned console end an idle time."""
+    def state(want):
+        def ready():
+            last = {line.split()[0]: line.split()[1] for line in control("idle-log").splitlines()
+                    if line.startswith(("user ", "input "))}
+            return last == dict(user=want, input=want)
+        until(f"{want} timers", ready)
+
+    def key():
+        for down in (True, False):
+            qmp("input-send-event", events=[dict(type="key", data=dict(
+                key=dict(type="qcode", data="shift"), down=down))])
+
+    def move():
+        qmp("input-send-event", events=[dict(type="abs", data=dict(axis="x", value=9000))])
+
+    control("idle")
+    state("idled")
+    for act in (key, move):
+        act()
+        state("resumed")
+        state("idled")
+    # Away on another console counts as away, whatever happens there.
+    chord(qmp, 2)
+    time.sleep(.3)
+    state("idled")
+    before = control("idle-log")
+    key()
+    time.sleep(.2)
+    if control("idle-log") != before:
+        raise RuntimeError("input on another console reached the idle timers")
+    chord(qmp, 1)
+    state("resumed")
+    state("idled")
 
 
 def replug(control, qmp):

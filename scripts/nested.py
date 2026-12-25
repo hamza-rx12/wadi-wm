@@ -64,8 +64,9 @@ def session(root, outer, *extra, stderr=None, binary="target/release/wadi-nested
         assert socket.parent.stat().st_mode & 0o777 == 0o700
         inner = dict(outer, WAYLAND_DISPLAY=str(socket), WADI_TEST_SOCKET=str(socket),
                      XDG_RUNTIME_DIR=str(socket.parent))
-        children = workers(host)
-        assert len(children) == (0 if mode == "embedded" else 1)
+        # The configuration may have started programs already.
+        engines = [pid for pid in children(host) if pid not in programs(host)]
+        assert len(engines) == (0 if mode == "embedded" else 1)
         yield host, inner
         stat = Path(f"/proc/{host.pid}/stat")
         time.sleep(0.2)
@@ -75,7 +76,7 @@ def session(root, outer, *extra, stderr=None, binary="target/release/wadi-nested
         host.terminate()
         assert host.wait(timeout=3) == 0
         assert not socket.parent.exists()
-        assert all(not Path(f"/proc/{pid}").exists() for pid in children)
+        assert all(not Path(f"/proc/{pid}").exists() for pid in engines)
 
 
 def lifecycle(root, outer):
@@ -2424,6 +2425,137 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
     print("PASS media keys, held repeats, slow programs, a stuck worker and the lock")
 
 
+def idle(root, outer):
+    config, log, errors, started = (root / n for n in ("idle.lua", "events", "errors", "started"))
+    wait = 500
+    base = f"""
+local w = require('wadi')
+w.autostart {{ 'sh', '-c', 'printf "a %s\\n" "$WAYLAND_DISPLAY" >> {started}' }}
+w.autostart {{ '/nonexistent/wadi' }}
+w.autostart {{ 'sleep', '61' }}
+"""
+    config.write_text(base)
+
+    def seen(name):
+        """The changes one timer reported, and when, in milliseconds."""
+        rows = [line.split() for line in log.read_text().splitlines()]
+        return [(r[1], int(r[2])) for r in rows if r[0] == name]
+
+    def last(name):
+        return (seen(name) or [("resumed", 0)])[-1][0]
+
+    with errors.open("wb") as err, log.open("wb") as out, \
+            session(root, outer, "--config", config, stderr=err) as (host, inner):
+        until(lambda: started.exists() and started.read_text())
+        until(lambda: 'starting "/nonexistent/wadi"' in errors.read_text())
+        assert started.read_text() == f"a {inner['WAYLAND_DISPLAY']}\n"
+        until(lambda: len(programs(host)) == 1)
+        packet(host, 1, 1)
+        with run(inner, "target/release/examples/test-xdg", "--idle", str(wait), stdout=out) as client:
+            def say(text):
+                client.stdin.write(text.encode() + b"\n")
+                client.stdin.flush()
+
+            def both(state):
+                until(lambda: last("user") == last("input") == state)
+
+            def tap():
+                """Shift alone. Some activity that changes nothing else."""
+                chord(host, 42)
+
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            both("idled")
+            for i in range(4):  # One key, a moving mouse and a button.
+                (tap, lambda: packet(host, 2, 200, 200), lambda: packet(host, 16, 3, 3),
+                 lambda: packet(host, 3, 272))[i]()
+                both("resumed")
+                both("idled")
+            for name in ("user", "input"):
+                events = seen(name)
+                assert [e for e, _ in events] == ["idled", "resumed"] * 4 + ["idled"], events
+                times = [t for _, t in events]
+                assert times[0] >= wait - 5, events
+                assert all(b - a >= wait - 5 for a, b in zip(times[1::2], times[2::2])), events
+            # Everything that waited has fired. Nothing is left to wake for.
+            before = query(root, host, 6, "metrics")
+            time.sleep(.5)
+            after = query(root, host, 6, "metrics")
+            assert after[1:4] == before[1:4] and after[0] - before[0] <= 2, (before, after)
+
+            quiet = len(seen("user"))
+            for i in range(24):
+                packet(host, 2, 100 + i, 100)
+                time.sleep(.05)
+            assert len(seen("user")) == quiet + 1 and last("user") == "resumed", seen("user")
+            both("idled")
+
+            def blocked():
+                """Only the timer that ignores inhibitors may fire."""
+                tap()
+                both("resumed")
+                until(lambda: last("input") == "idled")
+                time.sleep(.4)
+                assert last("user") == "resumed", seen("user")
+
+            def unblocked():
+                tap()
+                both("resumed")
+                both("idled")
+
+            say("inhibit")
+            until(lambda: last("user") == "resumed")
+            blocked()
+            chord(host, 125, 3)  # An empty workspace hides the window.
+            both("idled")
+            chord(host, 125, 2)
+            blocked()
+            say("unmap")
+            until(lambda: status(root, host)[3] == 0)
+            both("idled")
+            say("map")
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            blocked()
+            say("release")
+            both("idled")
+            say("inhibit")
+            blocked()
+            # Another console, then back.
+            packet(host, 1, 0)
+            both("idled")
+            packet(host, 1, 1)
+            both("resumed")
+            blocked()
+            with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+                both("idled")
+                unblocked()
+                locker.stdin.close()
+                assert locker.wait(timeout=3) == 0
+            blocked()
+
+            # Neither a reload nor a new engine starts the programs again.
+            config.write_text(base + "w.autostart { 'touch', '%s' }" % (root / "late"))
+            chord(host, 125, 42, 19)
+            until(lambda: "configuration reloaded" in errors.read_text())
+            if outer.get("TEST_MODE") != "embedded":
+                pid, = (p for p in children(host) if p not in programs(host))
+                os.kill(pid, signal.SIGKILL)
+                until(lambda: pid not in children(host) and status(root, host)[1:] == (0, 0, 1, 1))
+            blocked()
+            assert len(started.read_text().splitlines()) == 1 and not (root / "late").exists()
+            assert len(programs(host)) == 1
+
+            # A program that vanishes takes its inhibitor and timers along.
+            client.kill()
+            client.wait(timeout=3)
+        until(lambda: status(root, host)[3] == 0)
+        with run(inner, "target/release/examples/test-xdg", "--idle", str(wait), stdout=log.open("wb")):
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            until(lambda: last("user") == last("input") == "idled")
+        for p in programs(host):
+            os.kill(p, signal.SIGTERM)
+    print("PASS idle timers, activity, visible inhibitors, the lock, another console and autostart")
+
+
 def gestures(root, outer):
     config, log, errors = root / "swipe.lua", root / "events", root / "errors"
     marks = {name: root / f"mark-{name}" for name in ("up", "down", "left", "late")}
@@ -2895,6 +3027,7 @@ def main():
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--media", action="store_true")
     parser.add_argument("--gestures", action="store_true")
+    parser.add_argument("--idle", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
@@ -2941,6 +3074,8 @@ def main():
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
+            if args.idle:
+                idle(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
             if args.gestures:
                 gestures(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return

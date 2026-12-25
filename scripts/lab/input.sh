@@ -67,6 +67,13 @@ while read -r action; do
             WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-xdg --seat <&9 >/run/log4 &
             apps[4]=$!
             wait_log /run/log4 configured ;;
+        idle)
+            mkfifo /run/idle-in
+            exec 14<>/run/idle-in
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-xdg --idle 500 \
+                <&14 >/run/idle 2>&1 &
+            wait_log /run/idle configured ;;
+        idle-log) echo "$(</run/idle)" ;;
         hold-flips) printf d >&5 ;;
         release-flips) printf c >&5 ;;
         inspect) printf s >&5 ;;

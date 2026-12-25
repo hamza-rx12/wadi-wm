@@ -7,6 +7,8 @@ mod connection;
 mod cursor;
 #[path = "test-gesture.rs"]
 mod gesture;
+#[path = "test-idle.rs"]
+mod idle;
 #[path = "test-menu.rs"]
 mod menu;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -119,6 +121,7 @@ struct Client {
     parent: Option<Pane>,
     dialog: Option<Pane>,
     frames: u32,
+    idle: Option<idle::Idle>,
 }
 
 /// Enough frames to measure a host whose CPU clock counts 10 ms ticks.
@@ -157,6 +160,11 @@ impl Client {
                 p.surface.commit();
                 p.painted = None;
             }
+            "inhibit" => {
+                let surface = &self.parent.as_ref().ok_or("missing parent")?.surface;
+                self.idle.as_mut().ok_or("not idle")?.inhibit(surface, qh);
+            }
+            "release" => self.idle.as_mut().ok_or("not idle")?.release(),
             "animate" => {
                 self.frames = FRAMES;
                 self.animate(qh);
@@ -429,6 +437,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         parent: None,
         dialog: None,
         frames: 0,
+        idle: None,
     };
     client.input.probe = std::env::args().nth(1).as_deref() == Some("--seat");
     if client.input.probe || std::env::args().nth(1).as_deref() == Some("--menu") {
@@ -440,6 +449,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         client.input.cursor = cursor::Cursor::new(&globals, pointer, &qh);
         client.input.seat = Some(seat);
+    }
+    // --idle MILLISECONDS
+    if std::env::args().nth(1).as_deref() == Some("--idle") {
+        let timeout = std::env::args().nth(2).ok_or("missing timeout")?.parse()?;
+        let seat = globals.bind(&qh, 1..=9, ())?;
+        let timeout = std::time::Duration::from_millis(timeout);
+        client.idle = Some(idle::Idle::new(&globals, &seat, timeout, &qh)?);
     }
     client.parent = Some(Pane::new(&client, Role::Parent, &qh));
     let stdin = io::stdin();
