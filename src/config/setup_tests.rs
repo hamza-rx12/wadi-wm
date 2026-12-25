@@ -85,26 +85,27 @@ fn every_folder_except_the_root_file_is_optional() {
 
 #[test]
 fn each_part_loads_its_own_modules_and_can_share_those_of_the_root() {
-    let gaps = |n| format!("w.layout {{gaps={n}}} return {n}");
+    let gaps = |n| format!("w.layout {{gaps={n}}} return {{ {n} }}");
     let folder = Folder::new(&[
         (
             "init.lua",
-            "assert(require('sizes') == 1)
+            "local sizes = require('sizes')
+             assert(sizes[1] == 1)
              w.setup('one')
-             assert(require('sizes') == 1 and not pcall(require, 'extra'))",
+             assert(require('sizes') == sizes and not pcall(require, 'extra'))",
         ),
         ("sizes.lua", &gaps(1)),
         ("shared.lua", "return 'shared'"),
         (
             "setups/one/init.lua",
-            "assert(require('sizes') == 2 and require('extra') == 5)
-             assert(require('sizes') == 2 and require('shared') == 'shared')",
+            "assert(require('sizes')[1] == 2 and require('extra') == 5)
+             assert(require('sizes')[1] == 2 and require('shared') == 'shared')",
         ),
         ("setups/one/sizes.lua", &gaps(2)),
         ("setups/one/extra/init.lua", "return 5"),
         (
             "local/init.lua",
-            "assert(require('sizes') == 3 and not pcall(require, 'extra'))",
+            "assert(require('sizes')[1] == 3 and not pcall(require, 'extra'))",
         ),
         ("local/sizes.lua", &gaps(3)),
     ]);
@@ -160,6 +161,13 @@ fn a_switch_lasts_until_the_root_names_another_setup() {
     assert_eq!(running(&restarted), "two");
     assert_eq!(running(&folder.next(&again, Some("one")).unwrap()), "one");
 
+    // A renamed setup must not block every reload.
+    fs::rename(folder.0.join("setups/two"), folder.0.join("setups/new")).unwrap();
+    folder.write("init.lua", "w.setup('one') w.switch_setup('new')");
+    assert_eq!(running(&folder.next(&two, None).unwrap()), "one");
+    assert!(folder.next(&one, Some("two")).is_err());
+    fs::rename(folder.0.join("setups/new"), folder.0.join("setups/two")).unwrap();
+
     // Naming another one is a newer decision than the switch.
     folder.write("init.lua", "w.setup('three')");
     assert_eq!(running(&folder.next(&two, None).unwrap()), "three");
@@ -204,6 +212,20 @@ fn a_broken_part_rejects_everything_and_names_its_file_and_line() {
         error.contains("setups/one/init.lua:3") && error.contains("scrolling.gap"),
         "{error}"
     );
+    // Some mistakes only show once everything has run.
+    folder.write(
+        "setups/one/init.lua",
+        "local wm = require('wadi.wm.floating_rust').new() wm.snap = 1 w.use(wm)",
+    );
+    let error = folder.error();
+    assert!(
+        error.contains("setups/one/init.lua: floating_rust.snap"),
+        "{error}"
+    );
+    folder.write("setups/one/init.lua", "w.keyboard {layout='nonsense'}");
+    let error = folder.error();
+    assert!(error.contains("setup one"), "{error}");
+    folder.write("setups/one/init.lua", "\nw.layout {gap=1}");
     // Half a setup must not run, even if the root catches the error.
     folder.write("init.lua", "pcall(w.setup, 'one')");
     assert!(folder.error().contains("scrolling.gap"));

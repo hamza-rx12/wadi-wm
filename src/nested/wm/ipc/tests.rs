@@ -707,6 +707,68 @@ fn a_plugin_without_state_clears_the_state_of_another() {
 }
 
 #[test]
+fn a_restart_keeps_a_switched_setup() {
+    use crate::wm::{Manager, Restart};
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        (
+            "init.lua",
+            "w.setup('one') w.bind('F2', w.switch_setup('two'))",
+        ),
+        ("setups/one/init.lua", ""),
+        ("setups/two/init.lua", ""),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("local w = require('wadi') {text}")).unwrap();
+    }
+    let root = dir.path().join("init.lua");
+    let running = |m: &Manager| m.setup.as_ref().map(|s| s.running.clone());
+    let switch = |m: &Manager| {
+        let Shortcut::Policy(id) = m.keys[&Key::parse("F2").unwrap()].shortcut else {
+            panic!()
+        };
+        Input::Binding(id)
+    };
+    for embedded in [true, false] {
+        let mut m = Manager::new(embedded, Some(&root)).unwrap();
+        settle(&mut m, connect(1, 0));
+        settle(&mut m, open(1));
+        assert_eq!(running(&m).as_deref(), Some("one"));
+        let press = switch(&m);
+        settle(&mut m, press);
+        assert_eq!(running(&m).as_deref(), Some("two"));
+        crash(&mut m, embedded, &[]);
+        assert_eq!(running(&m).as_deref(), Some("two"));
+        // Without a usable arrangement the configuration loads once more.
+        m.checkpoint.damage();
+        crash(&mut m, embedded, &[]);
+        assert_eq!(running(&m).as_deref(), Some("two"));
+        // The setup may be why the defaults became necessary.
+        drop(m.stop().map(|mut child| child.wait()));
+        m.recover(embedded, Restart::Defaults).unwrap();
+        wait(&mut m);
+        assert_eq!(running(&m), None);
+    }
+
+    // The worker switched, and died before the host could use that reply.
+    let mut m = Manager::new(false, Some(&root)).unwrap();
+    settle(&mut m, connect(1, 0));
+    let press = switch(&m);
+    m.dispatch(press).unwrap();
+    m.dispatch(open(1)).unwrap();
+    let mut fds = [PollFd::new(m.socket().unwrap(), PollFlags::IN)];
+    let limit = Timespec {
+        tv_sec: 5,
+        tv_nsec: 0,
+    };
+    assert_eq!(poll(&mut fds, Some(&limit)).unwrap(), 1);
+    assert!(!m.receive().unwrap(), "expected an obsolete reply");
+    crash(&mut m, false, &[]);
+    assert_eq!(running(&m).as_deref(), Some("two"));
+}
+
+#[test]
 fn worker_spawn_marks_inheritable_host_handles_without_closing_them() {
     use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
     let handle = tempfile::tempfile().unwrap();

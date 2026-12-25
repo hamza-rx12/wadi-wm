@@ -86,6 +86,10 @@ pub struct Checkpoint {
     windows: BTreeMap<WindowId, WindowInfo>,
 }
 impl Checkpoint {
+    #[cfg(test)]
+    pub fn damage(&mut self) {
+        self.state = Some(vec![255; 9]);
+    }
     /// Call before the inventory changes.
     pub fn record(&mut self, inventory: &Inventory, event: &Input) {
         match event {
@@ -299,41 +303,5 @@ mod tests {
         assert_eq!(r.next(at(201)), None);
         r.requested(at(300));
         assert_eq!(r.next(at(301)), None);
-    }
-
-    #[test]
-    fn a_restart_keeps_a_switched_setup_even_without_its_arrangement() {
-        use crate::{
-            input::Key,
-            wm::{Manager, Shortcut},
-        };
-        let root = std::env::temp_dir().join(format!("wadi-restore-{}", std::process::id()));
-        for (name, text) in [
-            (
-                "init.lua",
-                "w.setup('one') w.bind('F2', w.switch_setup('two'))",
-            ),
-            ("setups/one/init.lua", ""),
-            ("setups/two/init.lua", ""),
-        ] {
-            let path = root.join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, format!("local w = require('wadi') {text}")).unwrap();
-        }
-        let mut manager = Manager::new(true, Some(&root.join("init.lua"))).unwrap();
-        let Shortcut::Policy(id) = manager.keys[&Key::parse("F2").unwrap()].shortcut else {
-            panic!()
-        };
-        manager.dispatch(Input::Binding(id)).unwrap();
-        let running = |m: &Manager| m.setup.as_ref().map(|s| s.running.clone());
-        assert_eq!(running(&manager).as_deref(), Some("two"));
-        for state in [None, Some(vec![255; 9])] {
-            manager.checkpoint.state = state;
-            assert!(manager.recover(true, Restart::Same).unwrap());
-            assert_eq!(running(&manager).as_deref(), Some("two"));
-        }
-        manager.recover(true, Restart::Defaults).unwrap();
-        assert_eq!(running(&manager), None);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

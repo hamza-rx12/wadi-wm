@@ -61,9 +61,19 @@ fn run() -> Result<(), Box<dyn Error>> {
             )?;
             // A shortcut must not lead to a setup that cannot load.
             let mut broken = false;
-            for name in &config.reachable {
+            let mut seen = config.reachable.clone();
+            let mut waiting: Vec<String> = seen.iter().cloned().collect();
+            while let Some(name) = waiting.pop() {
                 match config.next(path, Some(name.clone())) {
-                    Ok(_) => writeln!(io::stdout().lock(), "setup {name} valid")?,
+                    Ok(next) => {
+                        writeln!(io::stdout().lock(), "setup {name} valid")?;
+                        // It can lead to further ones.
+                        for name in next.reachable {
+                            if seen.insert(name.clone()) {
+                                waiting.push(name);
+                            }
+                        }
+                    }
                     Err(error) => {
                         diagnostic!("setup {name}: {error}");
                         broken = true;

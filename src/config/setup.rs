@@ -17,9 +17,15 @@ pub struct Choice {
 }
 
 impl Choice {
-    pub fn pick(choice: Option<&Self>, named: String) -> Setup {
+    /// A reload keeps a switched setup only while it exists. Otherwise renaming
+    /// it would block every reload.
+    pub fn pick(choice: Option<&Self>, named: String, exists: impl Fn(&str) -> bool) -> Setup {
         let running = choice
-            .filter(|c| c.while_named.as_ref().is_none_or(|n| *n == named))
+            .filter(|c| {
+                c.while_named
+                    .as_ref()
+                    .is_none_or(|n| *n == named && exists(&c.name))
+            })
             .map_or_else(|| named.clone(), |c| c.name.clone());
         Setup { named, running }
     }

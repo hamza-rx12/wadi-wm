@@ -639,6 +639,9 @@ impl Manager {
             self.calls = reply.calls;
         }
         if let Some(profile) = reply.profile {
+            // The worker already runs it. Its replacement must as well, even
+            // if this one fails before the rest is installed.
+            self.setup.clone_from(&profile.setup);
             self.pending_profile = Some(profile);
         }
         self.stop_requested = reply.stop;
