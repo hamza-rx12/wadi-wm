@@ -70,6 +70,7 @@ mod outputs;
 mod pacing;
 mod pointer;
 mod popup;
+mod power;
 mod protocol;
 mod render;
 mod scale;
@@ -154,6 +155,7 @@ struct Host {
     swipe: Option<gesture::Swipe>,
     touchpad: gesture::Touchpads,
     idle: idle::Idle,
+    power: power::Power,
     autostarted: bool,
     buffers: dmabuf::Buffers,
     handle: smithay::reexports::wayland_server::DisplayHandle,
@@ -314,6 +316,7 @@ fn main() -> Result<()> {
         swipe: None,
         touchpad: Default::default(),
         idle: idle::Idle::new(&handle, event_loop.handle()),
+        power: power::Power::new(&handle, virtual_input),
         autostarted: false,
         buffers: dmabuf::Buffers::new(),
         handle: handle.clone(),

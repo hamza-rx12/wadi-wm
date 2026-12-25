@@ -8,7 +8,7 @@ use crate::kms::{Card, Choice, DEVICE};
 use heads::Heads;
 use smithay::{
     backend::{
-        input::{AbsolutePositionEvent, Event, InputEvent},
+        input::{AbsolutePositionEvent, Event, InputBackend, InputEvent},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         session::{Session, libseat::LibSeatSession},
     },
@@ -115,6 +115,9 @@ fn connect(
                 InputEvent::DeviceAdded { device } => host.touchpad.added(device.clone()),
                 InputEvent::DeviceRemoved { device } => host.touchpad.removed(device),
                 _ => host.idle.touched = true,
+            }
+            if wakes(&event) {
+                host.power.wake(&host.outputs.heads);
             }
             if !host.active {
                 return;
@@ -280,6 +283,18 @@ impl Lab {
             return Ok(());
         }
         self.heads.draw(host)
+    }
+}
+
+/// Whether input switches dark displays on. A release does not, because it
+/// can belong to the very shortcut that switched them off.
+fn wakes<B: InputBackend>(event: &InputEvent<B>) -> bool {
+    use smithay::backend::input::{ButtonState, KeyState, KeyboardKeyEvent, PointerButtonEvent};
+    match event {
+        InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } => false,
+        InputEvent::Keyboard { event } => event.state() == KeyState::Pressed,
+        InputEvent::PointerButton { event } => event.state() == ButtonState::Pressed,
+        _ => true,
     }
 }
 

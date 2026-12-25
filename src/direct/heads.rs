@@ -93,6 +93,8 @@ struct Head {
     pending: Option<Flip>,
     dirty: bool,
     retired: bool,
+    /// The controller is disabled, so this display shows nothing at all.
+    off: bool,
     /// The lock whose black frame this controller finished showing. Every
     /// frame until the confirmation is black too, so this stays true.
     dark: Option<Lock>,
@@ -254,6 +256,7 @@ impl Heads {
                     pending: None,
                     dirty: true,
                     retired: false,
+                    off: false,
                     dark: None,
                     stale: [None, None],
                 });
@@ -276,6 +279,7 @@ impl Heads {
             layout.push((port as u8, proj, transform));
         }
         host.apply_layout(size, layout);
+        host.power.relayout(&host.outputs.heads);
         println!("outputs {}x{}", size.w, size.h);
         Ok(())
     }
@@ -388,7 +392,12 @@ impl Heads {
             return;
         };
         let live = self.ports.iter().flatten().filter(|h| !h.retired);
-        if !proven(lock, live.map(|h| h.dark.as_ref())) {
+        // A disabled display cannot show a window, and its next frame is drawn
+        // under the lock.
+        if !proven(
+            lock,
+            live.map(|h| if h.off { Some(lock) } else { h.dark.as_ref() }),
+        ) {
             return;
         }
         screen.confirm();
@@ -470,7 +479,7 @@ impl Heads {
             if let Some(flip) = &head.pending {
                 let left = flip.remaining(Instant::now())?;
                 wait = Some(wait.map_or(left, |prior: Duration| prior.min(left)));
-            } else if !stopping && (dirty || head.dirty) {
+            } else if !stopping && !head.off && (dirty || head.dirty) {
                 wait = Some(Duration::ZERO);
             }
         }
@@ -481,8 +490,36 @@ impl Heads {
         if self.refused.is_some() {
             return Ok(());
         }
-        let result = self.submit(host);
-        self.unless_refused(result)
+        let result = self.switch(host).and_then(|()| self.submit(host));
+        self.unless_refused(result)?;
+        // A disabled display sends no completion that would check this later.
+        self.confirm_lock(host);
+        Ok(())
+    }
+
+    /// Follow the wishes in Power once no frame is in flight.
+    fn switch(&mut self, host: &Host) -> Result<()> {
+        for head in self.ports.iter_mut().flatten() {
+            if head.retired || head.pending.is_some() {
+                continue;
+            }
+            let port = head.route.port;
+            let dark = host
+                .outputs
+                .heads
+                .iter()
+                .any(|h| usize::from(h.port) == port && host.power.dark(&h.output));
+            if head.off == dark {
+                continue;
+            }
+            if dark {
+                head.scanout.clear()?;
+            }
+            head.off = dark;
+            head.invalidate();
+            println!("display {port} {}", if dark { "off" } else { "on" });
+        }
+        Ok(())
     }
 
     fn submit(&mut self, host: &mut Host) -> Result<()> {
@@ -516,7 +553,7 @@ impl Heads {
             {
                 head.dirty |= on(&shots, output.id) != on(&host.cursor.presented, output.id);
             }
-            ready[head.route.port] = head.dirty && head.pending.is_none();
+            ready[head.route.port] = head.dirty && !head.off && head.pending.is_none();
         }
         if !ready.contains(&true) {
             return Ok(());

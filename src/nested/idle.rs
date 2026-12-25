@@ -58,7 +58,11 @@ impl Host {
         }
         // Under a lock this visits only the surfaces of the lock program.
         let mut shown = false;
-        self.presented_roots(|root, _| shown |= roots.contains(root));
+        let power = std::mem::take(&mut self.power);
+        self.presented_roots(|root, output| {
+            shown |= roots.contains(root) && !power.dark(output);
+        });
+        self.power = power;
         shown
     }
 }

@@ -203,6 +203,13 @@ pub(super) fn refused(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 impl Scanout {
+    /// Disable the controller, its plane and its connector. The next frame
+    /// brings them back. Never call this with a flip outstanding.
+    #[allow(dead_code)]
+    pub fn clear(&self) -> Result<()> {
+        Ok(self.surface.clear()?)
+    }
+
     // The caller permits exactly one outstanding flip. Never write the
     // front buffer. A failed submission terminates this lab session.
     pub fn submit(&mut self, painter: &mut Painter, paint: impl Paint) -> Result<()> {
