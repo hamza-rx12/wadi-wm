@@ -685,6 +685,7 @@ mod tests {
              assert(not pcall(w.idle, {lock=1, displays_off=0}))
              w.lock_screen {program={'my-lock', '--now'}}
              w.lock_screen {before_sleep=false}
+             w.lid(false)
              assert(not pcall(w.lock_screen, {before_sleep=true, program={}}))
              w.on_idle(600, {'saver'}) w.on_idle(20, {'dim', 'it'})
              w.bind('F1', w.lock)
@@ -700,6 +701,7 @@ mod tests {
                 displays_off_locked: Some(30),
                 lock_program: vec!["my-lock".into(), "--now".into()],
                 before_sleep: false,
+                lid: false,
                 programs: vec![
                     (600, vec!["saver".into()]),
                     (20, vec!["dim".into(), "it".into()])
@@ -729,6 +731,8 @@ mod tests {
             "w.lock_screen {program='swaylock'}",
             "w.lock_screen {program={}}",
             "w.lock_screen {before_sleep=1}",
+            "w.lid(1)",
+            "w.lid()",
             "w.lock_screen {program={'a'}, color=1}",
             "w.on_idle({'a'})",
             "w.on_idle(0, {'a'})",

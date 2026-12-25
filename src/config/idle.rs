@@ -14,6 +14,8 @@ pub struct Idle {
     pub lock_program: Vec<String>,
     /// Hold sleep back until the screen is locked.
     pub before_sleep: bool,
+    /// Follow the lid of a laptop.
+    pub lid: bool,
     /// Programs to start after a time, in the order of the configuration.
     pub programs: Vec<(u32, Vec<String>)>,
 }
@@ -26,6 +28,7 @@ impl Default for Idle {
             displays_off_locked: Some(30),
             lock_program: vec!["swaylock".into(), "-f".into()],
             before_sleep: true,
+            lid: true,
             programs: Vec::new(),
         }
     }

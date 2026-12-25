@@ -578,6 +578,15 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set("autostart", lua.create_function(autostart)?)?;
     api.set("idle", lua.create_function(idle)?)?;
     api.set("lock_screen", lua.create_function(lock_screen)?)?;
+    api.set(
+        "lid",
+        lua.create_function(|lua, on: Value| {
+            let Value::Boolean(on) = on else {
+                return Err(Error::runtime("lid must be true or false"));
+            };
+            update_programs(lua, |config| config.idle.lid = on)
+        })?,
+    )?;
     api.set("on_idle", lua.create_function(on_idle)?)?;
     api.set("swipe", lua.create_function(swipe)?)?;
     api.set("output", lua.create_function(output)?)?;
