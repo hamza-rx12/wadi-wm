@@ -68,8 +68,9 @@ def exercise(address, mode, control, qmp, logs):
             key(code, False)
 
     def click():
-        for axis in ("x", "y"):
-            qmp("input-send-event", events=[dict(type="abs", data=dict(axis=axis, value=9000))])
+        # The middle of a window on the first head.
+        for axis, value in (("x", 4500), ("y", 9000)):
+            qmp("input-send-event", events=[dict(type="abs", data=dict(axis=axis, value=value))])
         for down in (True, False):
             qmp("input-send-event", events=[dict(type="btn", data=dict(button="left", down=down))])
 
@@ -144,9 +145,16 @@ def exercise(address, mode, control, qmp, logs):
 
     control("lock-kill")
     both("dead locker", BLACK, BLACK)
+    # A leaked shortcut would replace the worker, or leave the windows behind
+    # on another workspace after the unlock.
+    processes = heads.resources(control).keys()
     press("a")
     press("meta_l", "ctrl", "shift", "esc")
+    time.sleep(.3)
+    press("meta_l", "2")
     both("still locked", BLACK, BLACK)
+    if heads.resources(control).keys() != processes:
+        raise RuntimeError("a shortcut replaced the window manager under the lock")
     if seat.events(apps()) != before:
         raise RuntimeError("input reached a window after the locker died")
 
@@ -160,6 +168,12 @@ def exercise(address, mode, control, qmp, logs):
     until("focus after unlock", lambda: any(map(seat.focused, apps())))
     press("a")
     until("window key", lambda: sum(a.count("key Released") for a in apps()) == sum(taps) + 1)
+    # The same click that vanished under the lock has a window to reach.
+    presses = sum(len(e) for e in seat.events(apps()))
+    click()
+    until("window click", lambda: any(
+        s.startswith("button ") for e in seat.events(apps()) for s in e)
+        and sum(len(e) for e in seat.events(apps())) > presses)
 
     # Nothing can be proven while another console is in front.
     active = host().count("seat active")
