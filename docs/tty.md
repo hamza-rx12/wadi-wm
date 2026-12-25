@@ -42,7 +42,7 @@ The script uses `examples/tty.lua` and writes
 | Wadi does not react | Wait. After the time limit it gets five seconds to end, then it is killed. |
 | The screen stays black | Press Ctrl+Alt+F1 for your desktop, or wait for the time limit. |
 | Consoles do not switch either | Wait for the time limit. After that, restart the computer. |
-| The script reports a failure | Keep a copy of the log. The next trial replaces it. |
+| The script reports a failure | Keep a copy of the log. Only one older one stays, as `tty-trial.log.old`. |
 
 ## What `--tty` does
 
@@ -56,6 +56,11 @@ the other, the laptop panel first. A color tint from a night mode can remain. If
 the kernel refuses a picture for three seconds, Wadi ends and logs the reason.
 
 ## Evidence
+
+The owner ran it on 25 December 2026 on a Radeon laptop with a 2880x1800 panel at
+120 Hz. Both runs showed windows on the real display. The kept log shows Pixman,
+because the GPU check used a buffer layout that the display cannot show. That is
+fixed and passes in the guest, but has not run on the laptop yet.
 
 The guest profile `--tty` uses seatd. `--login` starts Wadi through PAM in a
 session of the real logind, with D-Bus and polkit from the installed packages.

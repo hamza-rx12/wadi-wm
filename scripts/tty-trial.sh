@@ -31,6 +31,8 @@ if [[ ! -x $wadi ]]; then
 fi
 if [[ $log == */* && ! -d ${log%/*} ]]; then mkdir -p "${log%/*}" || exit 1; fi
 
+# Keep one older log for a comparison.
+if [[ -e $log ]]; then printf '%s\n' "$(<"$log")" >"$log.old"; fi
 # A normal end after the time, and a hard one if Wadi no longer listens.
 timeout -k 5 "$time" "$wadi" --tty --config "$config" "${@:2}" </dev/null >"$log" 2>&1
 status=$?
@@ -41,6 +43,10 @@ case $status in
     137) echo "Wadi was stuck and had to be killed." ;;
     *) echo "Wadi failed with status $status. The last words:"
         tail -n 15 "$log" ;;
+esac
+case $(<"$log") in
+    *"direct display"*" GLES "*) echo "Drawn by the GPU." ;;
+    *"direct display"*) echo "Drawn by the CPU, which is slower. The log says why." ;;
 esac
 echo "Log: $log"
 exit "$status"
