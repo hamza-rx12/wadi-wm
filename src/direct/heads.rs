@@ -11,6 +11,7 @@ use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer, gles::GlesRenderer, sync::SyncPoint},
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
+        wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1 as Lock,
         wayland_server::{
             Resource,
             protocol::{wl_callback::WlCallback, wl_surface::WlSurface},
@@ -29,16 +30,19 @@ use wadi::layout::Rect;
 
 type Callbacks = Vec<(WlSurface, Vec<WlCallback>)>;
 
-struct Flip {
+struct Flip<L = Lock> {
     sent: Instant,
     // None reserves the controller solely to drain an invalidated submission.
     callbacks: Option<Callbacks>,
+    /// The waiting lock for which this frame is entirely black.
+    dark: Option<L>,
 }
 
-impl Flip {
-    fn new(sent: Instant) -> Self {
+impl<L> Flip<L> {
+    fn new(sent: Instant, dark: Option<L>) -> Self {
         Self {
             sent,
+            dark,
             callbacks: Some(Vec::new()),
         }
     }
@@ -60,6 +64,12 @@ impl Flip {
         }
     }
 
+    /// The lock this finished frame counts for. A frame drawn before the
+    /// lock counts for none, and an invalidated one proves nothing.
+    fn proof(&mut self) -> Option<L> {
+        self.dark.take().filter(|_| self.callbacks.is_some())
+    }
+
     fn resume(&mut self, now: Instant) {
         self.sent = now;
     }
@@ -71,12 +81,22 @@ impl Flip {
     }
 }
 
+/// Whether every head finished a black frame for this lock. Without any head
+/// there is no evidence.
+fn proven<'a, L: PartialEq + 'a>(lock: &L, heads: impl IntoIterator<Item = Option<&'a L>>) -> bool {
+    let mut heads = heads.into_iter().peekable();
+    heads.peek().is_some() && heads.all(|dark| dark == Some(lock))
+}
+
 struct Head {
     route: Route,
     scanout: Scanout,
     pending: Option<Flip>,
     dirty: bool,
     retired: bool,
+    /// The lock whose black frame this controller finished showing. Every
+    /// frame until the confirmation is black too, so this stays true.
+    dark: Option<Lock>,
     // Damage each buffer has missed since it was painted. None is everything.
     stale: [Option<Regions>; 2],
 }
@@ -93,6 +113,7 @@ impl Head {
         }
         // The presented scene is forgotten too, so nothing can be compared.
         self.stale = [None, None];
+        self.dark = None;
         self.dirty = true;
     }
 }
@@ -234,6 +255,7 @@ impl Heads {
                     pending: None,
                     dirty: true,
                     retired: false,
+                    dark: None,
                     stale: [None, None],
                 });
                 changed = true;
@@ -325,7 +347,11 @@ impl Heads {
                     .flatten()
                     .find(|h| h.route.crtc == crtc)
                     .ok_or("unexpected controller")?;
-                let flip = head.pending.take().ok_or("unsolicited page flip")?;
+                let mut flip = head.pending.take().ok_or("unsolicited page flip")?;
+                head.dark = flip.proof();
+                if head.dark.is_some() {
+                    println!("dark {}", head.route.port);
+                }
                 let Some(callbacks) = flip.callbacks else {
                     println!("drained {}", head.route.port);
                     retired |= head.retired;
@@ -344,7 +370,30 @@ impl Heads {
             let result = self.scan(host);
             self.unless_refused(result)?;
         }
+        self.confirm_lock(host);
         Ok(())
+    }
+
+    /// Grant a lock once every connected head has finished a black frame
+    /// that was drawn for it. See decision 0005.
+    fn confirm_lock(&self, host: &mut Host) {
+        // A pending rescan can still add a head.
+        if !host.active || host.rescan {
+            return;
+        }
+        let Some(screen) = &mut host.screen else {
+            return;
+        };
+        let Some(lock) = screen.waiting() else {
+            return;
+        };
+        let live = self.ports.iter().flatten().filter(|h| !h.retired);
+        if !proven(lock, live.map(|h| h.dark.as_ref())) {
+            return;
+        }
+        screen.confirm();
+        host.dirty = true;
+        println!("lock confirmed");
     }
 
     // Invoked only by the private serial harness. Compare identities across
@@ -438,6 +487,14 @@ impl Heads {
 
     fn submit(&mut self, host: &mut Host) -> Result<()> {
         let dirty = std::mem::take(&mut host.dirty);
+        let locked = host.screen.is_some();
+        let waiting = host.screen.as_ref().and_then(|s| s.waiting()).cloned();
+        if locked && dirty {
+            // Locked frames track no damage beyond the cursor.
+            for head in self.ports.iter_mut().flatten() {
+                head.stale = [None, None];
+            }
+        }
         let mut ready = [false; 2];
         // Pointer motion alone submits only the heads that show the cursor.
         let moved = std::mem::take(&mut host.cursor.changed);
@@ -466,7 +523,11 @@ impl Heads {
         if !moved {
             shots = host.cursor_shots();
         }
-        let (mut layers, changed) = host.scene(Bounds::from_size(host.outputs.size));
+        let (mut layers, changed) = if locked {
+            (Vec::new(), None)
+        } else {
+            host.scene(Bounds::from_size(host.outputs.size))
+        };
         host.frames.full = false;
         // Even a busy head must remember this, because the scene reports
         // committed content only once.
@@ -498,7 +559,7 @@ impl Heads {
                 transform: output.output.current_transform(),
             };
             head.scanout.submit(&mut self.card.painter, view)?;
-            head.pending = Some(Flip::new(Instant::now()));
+            head.pending = Some(Flip::new(Instant::now(), waiting.clone()));
             head.dirty = false;
             submitted[port] = Some((output.id, output.output.clone()));
         }
@@ -550,7 +611,7 @@ mod tests {
     #[test]
     fn paused_flip_retains_only_its_drain_obligation_after_resume() {
         let start = Instant::now();
-        let mut pending = Some(Flip::new(start));
+        let mut pending = Some(Flip::<u8>::new(start, None));
         let flip = pending.as_mut().unwrap();
         flip.invalidate();
         flip.invalidate();
@@ -561,7 +622,25 @@ mod tests {
         assert!(flip.remaining(resume + Duration::from_secs(4)).is_err());
         assert!(pending.take().unwrap().callbacks.is_none());
         assert!(pending.is_none());
-        assert!(Flip::new(resume).callbacks.is_some());
+        assert!(Flip::<u8>::new(resume, None).callbacks.is_some());
+    }
+
+    #[test]
+    fn only_finished_black_frames_of_this_lock_confirm_it() {
+        let now = Instant::now();
+        // An ordinary frame was on its way when the lock arrived.
+        assert_eq!(Flip::<u8>::new(now, None).proof(), None);
+        let mut dark = Flip::new(now, Some(1));
+        assert_eq!(dark.proof(), Some(1));
+        // The seat left, so the late completion belongs to an old display.
+        let mut stale = Flip::new(now, Some(1));
+        stale.invalidate();
+        assert_eq!(stale.proof(), None);
+
+        assert!(proven(&1, [Some(&1), Some(&1)]));
+        assert!(!proven(&1, [Some(&1), None]));
+        assert!(!proven(&2, [Some(&1), Some(&2)]));
+        assert!(!proven(&1, []));
     }
 
     #[test]

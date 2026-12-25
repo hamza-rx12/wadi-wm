@@ -376,14 +376,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         frames: 0,
     };
     client.input.probe = std::env::args().nth(1).as_deref() == Some("--seat");
-    if client.input.probe
-        && globals.contents().with_list(|list| {
-            list.iter()
-                .any(|global| global.interface == "ext_session_lock_manager_v1")
-        })
-    {
-        return Err("unexpected lock protocol in the guest".into());
-    }
     if client.input.probe || std::env::args().nth(1).as_deref() == Some("--menu") {
         let seat: wayland_client::protocol::wl_seat::WlSeat = globals.bind(&qh, 1..=5, ())?;
         seat.get_keyboard(&qh, ());

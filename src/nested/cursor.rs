@@ -341,6 +341,10 @@ impl Host {
     /// An image can cross onto a neighbour, so consider every head.
     pub(super) fn cursor_shots(&mut self) -> Vec<Shot> {
         let mut shots = Vec::new();
+        // Until the lock is confirmed every pixel must be black.
+        if self.screen.as_ref().is_some_and(|s| s.unconfirmed()) {
+            return shots;
+        }
         let Some(at) = self.pointer.at().filter(|_| self.cursor.drawn()) else {
             return shots;
         };

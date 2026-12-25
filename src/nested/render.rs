@@ -356,6 +356,14 @@ impl Host {
             &smithay::output::Output,
         ),
     ) {
+        if let Some(screen) = &self.screen {
+            for head in &self.outputs.heads {
+                if let Some(root) = screen.root(head.id) {
+                    visit(root, &head.output);
+                }
+            }
+            return self.cursor_root(visit);
+        }
         for (index, place) in self.presented.iter().enumerate() {
             if place.popup.is_none()
                 && let Some(view) = self.mapped.get_mut(&place.slot.id)
@@ -484,6 +492,44 @@ impl Host {
             (!rects.is_empty()).then_some(rects)
         };
         let size = transform.transform_size(full.size);
+        // Every direct frame passes here, so none can show a window while
+        // the screen is locked.
+        if let Some(screen) = &self.screen {
+            let mut draws = Vec::new();
+            for head in &self.outputs.heads {
+                let proj = head.projection;
+                if let Some(root) = screen.root(head.id)
+                    && let Some(clip) = clipped(proj.pixels)
+                {
+                    let scale = f64::from(proj.scale);
+                    let elements: Vec<WaylandSurfaceRenderElement<R>> =
+                        render_elements_from_surface_tree(
+                            renderer,
+                            root,
+                            proj.pixels.loc - full.loc,
+                            scale,
+                            1.,
+                            Kind::Unspecified,
+                        );
+                    draws.push((clip, scale, elements));
+                }
+            }
+            let mut cursors = Vec::new();
+            for shot in shots {
+                if let Some(clip) = clipped(shot.rect) {
+                    cursors.push((clip, self.cursor.elements(renderer, shot, full.loc)?));
+                }
+            }
+            let mut frame = renderer.render(fb, size, transform)?;
+            frame.clear(Color32F::new(0., 0., 0., 1.), &repaint.within(full, full))?;
+            for (clip, scale, elements) in draws {
+                draw_client(&mut frame, scale, &elements, &clip);
+            }
+            for (clip, elements) in cursors {
+                elements.draw(&mut frame, &clip)?;
+            }
+            return Ok(frame.finish()?);
+        }
         let mut draws = Vec::with_capacity(layers.len());
         for above in [false, true] {
             for p in self

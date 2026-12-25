@@ -247,12 +247,13 @@ fn main() -> Result<()> {
     let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, if virtual_input { "virtual" } else { "nested" });
-    // Winit exposes no safe presentation feedback for the submitted surface.
-    // Only the private test harness can observe the entire parent framebuffer.
+    // A direct display reports when each head finished a frame. Winit exposes
+    // no such feedback for the submitted surface. There only the private test
+    // harness can observe the entire parent framebuffer.
     #[cfg(feature = "nested-fixture")]
-    let lock_observer = !virtual_input && fixture::lock_observer();
+    let can_lock = virtual_input || fixture::lock_observer();
     #[cfg(not(feature = "nested-fixture"))]
-    let lock_observer = false;
+    let can_lock = virtual_input;
     let settings = config::Keyboard::default();
     let mut state = Host {
         compositor: CompositorState::new::<Host>(&handle),
@@ -260,7 +261,7 @@ fn main() -> Result<()> {
         screen: None,
         lock_manager: smithay::wayland::session_lock::SessionLockManagerState::new::<Host, _>(
             &handle,
-            move |_| lock_observer,
+            move |_| can_lock,
         ),
         panels: Default::default(),
         shell: XdgShellState::new::<Host>(&handle),

@@ -82,6 +82,27 @@ impl Screen {
             })
             .map(|c| &c.root)
     }
+    pub fn unconfirmed(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The lock that still waits for proof that every head went dark.
+    #[cfg(feature = "direct-input")]
+    pub fn waiting(&self) -> Option<&Lock> {
+        self.pending
+            .is_some()
+            .then_some(&self.owner)
+            .filter(|owner| owner.is_alive())
+    }
+
+    /// Tell the lock program that nothing else is visible any more.
+    #[cfg(any(feature = "direct-input", feature = "nested-fixture"))]
+    pub fn confirm(&mut self) {
+        if let Some(locker) = self.pending.take() {
+            locker.lock();
+        }
+    }
+
     pub fn remove(&mut self, id: OutputId) {
         self.surfaces.retain(|c| c.head != id);
     }
@@ -121,8 +142,8 @@ impl Screen {
             return false;
         }
         self.invalidate();
-        if presented && let Some(locker) = self.pending.take() {
-            locker.lock();
+        if presented {
+            self.confirm();
         }
         // Retry an explicitly discarded blank, or show pre-grant covers.
         !presented || self.surfaces.iter().any(|c| c.mapped)
@@ -225,6 +246,10 @@ impl SessionLockHandler for Host {
         self.frames.full = true;
         trace_frame!(self, "lock");
         self.dirty = true;
+        #[cfg(feature = "direct-input")]
+        if self.seated {
+            println!("lock requested");
+        }
     }
     fn unlock(&mut self) {
         let active = self.active;
