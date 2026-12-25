@@ -294,8 +294,8 @@ buffers. Winit 0.30.13 uses wl_surface.frame to pace future redraws.
 A second redraw gives no proof that the previous submission was shown.
 
 Winit exposes raw handles here. Importing a foreign display and surface
-through wayland-backend 0.3.17 requires unsafe calls, forbidden by this
-checkout. The ordinary host therefore withholds the manager global.
+through wayland-backend 0.3.17 requires unsafe calls, which this checkout
+allows only for [screenshots](nested.md#screenshots). The ordinary host therefore withholds the manager global.
 The [private observer](nested.md#private-session-lock) exercises state
 transitions only. Revisit ordinary support with safe ownership of the
 parent connection and surface, per-commit feedback, visible coverage of

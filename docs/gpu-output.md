@@ -31,7 +31,7 @@ The `direct virtio_gpu` line in the log names the renderer and format.
   formats this renderer can import. It offers nothing with Pixman, software
   GLES or no render node. Those clients keep using shared memory.
 - Smithay's multi-GPU helper creates the EGL context behind a safe
-  interface. Wadi still forbids unsafe code and uses one GPU.
+  interface, so drawing needs no unsafe code. Wadi uses one GPU.
 
 ## Repeat the tests
 

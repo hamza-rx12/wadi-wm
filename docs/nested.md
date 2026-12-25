@@ -423,7 +423,12 @@ Smithay 0.7.1's default selection dispatch checks client focus but ignores
 the request serial and retains the source in each offer. Wadi instead
 checks the generation and MIME type before forwarding a receive descriptor.
 The clients stream bytes directly. Wadi keeps no payload or history.
-There is no parent bridge, primary selection, data control or drag and drop.
+There is no parent bridge, primary selection or drag and drop.
+
+Tools such as `wl-copy`, `wl-paste` and clipboard managers use
+ext-data-control-v1 and never open a window. They can read and replace the
+selection without focus. While the screen is locked they see an empty
+clipboard and cannot read an older offer. It returns on unlock.
 
 With the fixture build run `python3 -B scripts/nested.py --clipboard`
 and repeat with `--mode embedded`. Two private Foot processes use synthetic
@@ -431,6 +436,41 @@ OSC 52 writes and Ctrl+Shift+V. The probe checks replacement, loss of
 focus, 16 repeats, a 512 KiB paste to a delayed PTY reader, a concurrent
 resize and the host FD count returning to baseline. After source exit the
 next paste produces no data and the recipient still accepts a key.
+
+## Screenshots
+
+[capture.rs](../src/nested/capture.rs) serves ext-image-copy-capture-v1 with
+outputs as its only source, for `grim`, `slurp` and `hyprpicker`. For a
+capture, Wadi repaints the last presented scene off screen with the same
+painter as the display, then copies it into the client's shared memory.
+
+- The painter also enforces the lock. While locked, a capture holds the lock
+  surface or black, never a window.
+- The first capture of a session completes at once. Later ones wait until
+  that output shows something new. Waiting draws nothing.
+- The cursor appears only when the client asks. In a nested window the parent
+  draws named cursors, so only cursor images from apps can appear there.
+- A wrong buffer, a vanished output or a protocol error ends that capture or
+  that client only.
+- Smithay offers client memory only as a raw pointer. `write` in capture.rs
+  holds the only `unsafe` block, with its invariants. The compiler rejects
+  any other in `wadi-nested`, and forbids them in the other binaries.
+
+`python3 -B scripts/nested.py --capture`, also with `--mode embedded`,
+compares `grim` with the parent's picture at scale 1 and 1.6, for a region and
+on a rotated output. It copies a screenshot and pastes it byte for byte, then
+covers waiting, locks, output changes and misuse. The guest `--mouse` and
+`--scale` profiles require a screenshot to equal the bytes of each virtual
+panel, with Pixman and GLES.
+
+One 1280 × 720 `grim` run cost the host about 22 ms of CPU with software GLES,
+over 100 runs. Host memory was flat from the 100th to the 500th. Neither was
+measured on a real GPU. `slurp` and `hyprpicker` were tried by hand.
+
+There is no capture of single windows, GPU buffers or cursor sessions. Every
+capture reports its whole image as changed, so this does not suit video
+recording yet. Omarchy's `omasnap` also calls `hyprctl`, which Wadi does not
+have.
 
 ## Layer panels
 
