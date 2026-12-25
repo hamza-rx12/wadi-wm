@@ -36,8 +36,9 @@ explained this. Keep those draws and recheck if output batching changes.
   worker. An app can move or resize its window only during its own press.
   Smithay cleared the announced window capabilities on unmap, which would
   have hidden fullscreen buttons. Wadi now keeps them. The nested suite
-  passed in both modes and every guest profile with both renderers. Hosted
-  CI has not run on this branch yet.
+  passed in both modes and every guest profile with both renderers. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51751165444)
+  at `4cc79f1`, without the guest tests.
 - **E03** — A failed WM [returns with the same arrangement](decisions/0009-restoring-a-wm.md)
   in private sessions. Killing the worker gave the same picture for scrolling
   and both floating examples, on two outputs. The guest input test now requires
