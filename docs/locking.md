@@ -67,6 +67,23 @@ brings an async runtime, and rustbus, without a release since 2023. The helper
 has one thread for each bus, about 0.7 MB of its own memory, and does not wake
 when other programs use the buses.
 
+## The lid and sleep
+
+Wadi reads the lid from libinput and never asks for sleep itself. By default
+logind sleeps when the lid closes, unless the computer is docked. Its
+`HandleLidSwitch` settings change that. Wadi locks in either case.
+
+Logind [checks again and again](https://github.com/systemd/systemd/blob/v262/src/login/logind-button.c)
+while the lid is closed, and counts another display only while it is switched
+on. Wadi switches displays off when nobody is there. A closed laptop with
+another display may then fall asleep. This follows from the source of systemd
+262 and was not tried. `HandleLidSwitch=ignore`, or on external power
+`HandleLidSwitchExternalPower=ignore`, prevents it.
+
+A key press lights the panel even if the lid counts as closed, so a broken
+sensor leaves nobody in the dark. If the computer wakes up closed, the panel
+stays off.
+
 ## If something fails
 
 | Event | Result |
@@ -143,6 +160,10 @@ Both engine modes passed with Pixman and with GLES on a 3D virtual GPU.
   and after the confirmed lock. That step was only a log line, and Wadi ran as
   root because the guest has no polkit.
 
+- **Lid.** The guest profile `--lid` closes and opens a virtual lid switch, in
+  both engine modes and with both renderers: alone, with another display that
+  comes and goes, several times at once, from another console and turned off.
+
 Planted bugs checked the tests. The guest caught windows drawn after a lost
 lock program and shortcuts that ran under the lock. The unit test caught a
 stale frame and a single display counting as proof. Clicks are
@@ -157,7 +178,9 @@ checks the worker, the workspace and an unlocked click.
   unit test covers it.
 - Wadi draws only on the main plane of each display. A real driver could leave
   another plane lit. Check this on hardware.
-- `loginctl lock-session` and the laptop lid do nothing in Wadi yet.
+- `loginctl lock-session` does nothing in Wadi yet.
+- The lid was only tried with a virtual switch. The first port of the guest
+  played the panel.
 - No computer has really slept or woken up under Wadi.
 - Without an installed lock program, Wadi never locks. It says so at the start.
 - logind waits for a lock only for a limited time, 5 seconds by default. A

@@ -252,6 +252,13 @@ sleep waits until the screen is really locked. This is on by default.
 `wadi.lock_screen { before_sleep = false }` turns it off. The lock program must
 either stay open or, like `swaylock -f`, exit only once it has locked.
 
+**The laptop lid.** Closed without another display, Wadi locks at once and
+switches the panel off. With another display, only the panel goes. Its windows
+move to the other display and nothing locks. They
+[stay there](decisions/0002-workspaces.md) when the lid opens.
+`wadi.lid(false)` turns this off. Whether the computer sleeps is up to logind,
+see [the lid and sleep](locking.md#the-lid-and-sleep).
+
 **Staying awake.** Browsers and games often ask for the screen to stay on over
 D-Bus. Wadi honours that until the program lets go or exits, but not on the
 lock screen or from another console.

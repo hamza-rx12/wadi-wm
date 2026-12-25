@@ -27,6 +27,11 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C08k** — Closing the [laptop lid](locking.md#the-lid-and-sleep) locks and
+  switches the panel off, or moves its windows if another display is on. The
+  guest checked it with a virtual switch, in both engine modes and with both
+  renderers. No real lid or dock was tried. Hosted CI has not run yet and only
+  builds it.
 - **C08j** — Wadi [locks before sleep](locking.md#sleep-and-d-bus) and programs
   can keep the screen on over D-Bus, through a small separate `wadi-helper`.
   The helper passed on a private bus and the compositor in the guest, in both
