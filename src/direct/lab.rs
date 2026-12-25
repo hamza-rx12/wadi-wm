@@ -2,12 +2,15 @@
 use super::{Host, Result};
 #[path = "heads.rs"]
 mod heads;
-use crate::kms::Choice;
+#[path = "session.rs"]
+mod session;
+use crate::kms::{Card, Choice, DEVICE};
 use heads::Heads;
 use smithay::{
     backend::{
         input::{AbsolutePositionEvent, Event, InputEvent},
-        libinput::LibinputInputBackend,
+        libinput::{LibinputInputBackend, LibinputSessionInterface},
+        session::{Session, libseat::LibSeatSession},
     },
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
@@ -80,14 +83,30 @@ fn devices() -> Result<Vec<PathBuf>> {
 
 // A fresh path context per activation closes both event descriptors on
 // removal. Never resume an old queue or forward a release without its press.
-fn connect(sources: &LoopHandle<'_, Host>) -> Result<RegistrationToken> {
-    let paths = devices()?;
-    let mut context = Libinput::new_from_path(Devices(paths.clone()));
-    for path in paths {
+fn connect(
+    sources: &LoopHandle<'_, Host>,
+    session: Option<&LibSeatSession>,
+) -> Result<RegistrationToken> {
+    // A seat follows its devices as they come and go. The fixed lab devices
+    // pause everything instead, so tests can see the loss.
+    let seated = session.is_some();
+    let context = if let Some(session) = session {
+        let access = LibinputSessionInterface::from(session.clone());
+        let mut context = Libinput::new_with_udev(access);
         context
-            .path_add_device(path.to_str().ok_or("invalid input path")?)
-            .ok_or("libinput rejected device")?;
-    }
+            .udev_assign_seat(&session.seat())
+            .map_err(|()| "libinput rejected the seat")?;
+        context
+    } else {
+        let paths = devices()?;
+        let mut context = Libinput::new_from_path(Devices(paths.clone()));
+        for path in paths {
+            context
+                .path_add_device(path.to_str().ok_or("invalid input path")?)
+                .ok_or("libinput rejected device")?;
+        }
+        context
+    };
     let backend = LibinputInputBackend::new(context);
     let mut keys = Vec::new();
     Ok(sources
@@ -96,7 +115,7 @@ fn connect(sources: &LoopHandle<'_, Host>) -> Result<RegistrationToken> {
                 return;
             }
             match event {
-                InputEvent::DeviceRemoved { .. } => host.activate(false),
+                InputEvent::DeviceRemoved { .. } if !seated => host.activate(false),
                 InputEvent::Keyboard { event } => {
                     use smithay::backend::input::{KeyState, KeyboardKeyEvent};
                     let code = event.key_code();
@@ -134,10 +153,21 @@ pub(super) enum Probe {
 pub(super) struct Lab {
     heads: Heads,
     input: Option<RegistrationToken>,
+    session: Option<LibSeatSession>,
 }
 impl Lab {
-    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice) -> Result<Self> {
-        let heads = Heads::new(sources, choice)?;
+    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice, seat: bool) -> Result<Self> {
+        Card::guard()?;
+        let mut session = if seat {
+            Some(session::open(sources)?)
+        } else {
+            None
+        };
+        let lent = session
+            .as_mut()
+            .map(|session| session::device(session, Path::new(DEVICE)))
+            .transpose()?;
+        let heads = Heads::new(sources, choice, lent)?;
         sources.insert_source(
             Generic::new(io::stdin(), Interest::READ, Mode::Level),
             |_, _, host| {
@@ -160,11 +190,18 @@ impl Lab {
                 Ok(PostAction::Continue)
             },
         )?;
-        Ok(Self { heads, input: None })
+        Ok(Self {
+            heads,
+            input: None,
+            session,
+        })
     }
     pub fn resume(&mut self, host: &mut Host, sources: &LoopHandle<'_, Host>) -> Result<()> {
+        if self.session.is_some() && !self.heads.retake_display()? {
+            return Ok(());
+        }
         self.heads.resume(host)?;
-        self.input = Some(connect(sources)?);
+        self.input = Some(connect(sources, self.session.as_ref())?);
         host.activate(true);
         println!("seat active");
         Ok(())
@@ -183,7 +220,20 @@ impl Lab {
         {
             sources.remove(token);
             self.heads.pause(host);
+            if self.session.is_some() {
+                self.heads.yield_display();
+            }
             println!("seat inactive");
+        }
+        if let Some(session) = &mut self.session {
+            if let Some(console) = host.console.take()
+                && let Err(error) = session.change_vt(console)
+            {
+                eprintln!("cannot switch to console {console}: {error}");
+            }
+            if std::mem::take(&mut host.seat_returned) && !host.stop && self.input.is_none() {
+                self.resume(host, sources)?;
+            }
         }
         self.heads.update(host, start)?;
         match host.display_probe.take() {

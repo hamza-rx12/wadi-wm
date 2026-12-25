@@ -6,6 +6,7 @@ Only the parts of RFC 6143 that QEMU needs are here.
 from contextlib import contextmanager
 import socket
 import struct
+import time
 
 
 def read(sock, size):
@@ -70,6 +71,8 @@ def resize(path, width, height):
         for w, h in ((800, 600), (width, height)):
             sock.sendall(struct.pack(">BxHHBx", 251, w, h, 1))
             sock.sendall(struct.pack(">IHHHHI", 0, 0, 0, w, h, 0))
+            # The guest driver can lose a change that follows too closely.
+            time.sleep(.2)
         # A request answered afterwards proves the message was handled.
         sock.sendall(struct.pack(">BBHHHH", 3, 0, 0, 0, 1, 1))
         read(sock, 1)

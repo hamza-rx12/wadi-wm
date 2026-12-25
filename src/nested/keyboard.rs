@@ -5,7 +5,9 @@ use crate::{
 };
 use smithay::{
     backend::input::KeyState,
-    input::keyboard::{FilterResult, KeyboardTarget, Keycode, ModifiersState, XkbConfig},
+    input::keyboard::{
+        FilterResult, KeyboardTarget, Keycode, KeysymHandle, ModifiersState, XkbConfig,
+    },
     utils::SERIAL_COUNTER,
 };
 
@@ -44,6 +46,27 @@ impl Host {
         self.restore_pointer();
         self.dirty = true;
     }
+    /// Ctrl+Alt+F1 to F12. The host owns these ahead of the lock screen, the
+    /// WM and every binding, so a way out always works.
+    #[cfg(feature = "direct-input")]
+    fn console_key(&mut self, code: Keycode, state: KeyState, key: &KeysymHandle<'_>) -> bool {
+        use smithay::input::keyboard::keysyms::{KEY_XF86Switch_VT_1, KEY_XF86Switch_VT_12};
+        if !self.seated || state != KeyState::Pressed {
+            return false;
+        }
+        let symbol = key.modified_sym().raw();
+        if !(KEY_XF86Switch_VT_1..=KEY_XF86Switch_VT_12).contains(&symbol) {
+            return false;
+        }
+        self.console = Some((symbol - KEY_XF86Switch_VT_1 + 1) as i32);
+        self.intercepted.push(code);
+        true
+    }
+    #[cfg(not(feature = "direct-input"))]
+    fn console_key(&mut self, _: Keycode, _: KeyState, _: &KeysymHandle<'_>) -> bool {
+        false
+    }
+
     pub(super) fn key(&mut self, code: Keycode, state: KeyState, time: u32) {
         if !self.active {
             return;
@@ -56,12 +79,27 @@ impl Host {
                 state,
                 SERIAL_COUNTER.next_serial(),
                 time,
-                |_, _, _| FilterResult::Forward,
+                |host, _, handle| {
+                    let held = host.intercepted.iter().position(|k| *k == code);
+                    if state == KeyState::Released
+                        && let Some(i) = held
+                    {
+                        host.intercepted.swap_remove(i);
+                        FilterResult::Intercept(())
+                    } else if host.console_key(code, state, &handle) {
+                        FilterResult::Intercept(())
+                    } else {
+                        FilterResult::Forward
+                    }
+                },
             );
             return;
         }
         let (action, changed) =
             keyboard.input_intercept(self, code, state, |host, mods, handle| {
+                if host.console_key(code, state, &handle) {
+                    return FilterResult::Intercept(None);
+                }
                 if state == KeyState::Released {
                     if let Some(i) = host.intercepted.iter().position(|k| *k == code) {
                         host.intercepted.swap_remove(i);

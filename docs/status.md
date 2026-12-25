@@ -8,16 +8,16 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — C05, real seats, in the [roadmap](roadmap.md#own-compositor).
-Its code can be written and tested in the guest first. Physical work still needs
+**Next** — C06, screen locking, in the [roadmap](roadmap.md#own-compositor).
+It is required before daily use and can start in the guest. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU in C05. |
-| 2. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
+| 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
+| 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. The host still accepts only the QEMU virtio display. logind, real displays, refresh, input and suspend are unverified. | An owner-approved run after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
 | 3. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
 | 4. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
@@ -31,6 +31,12 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C05** — [Real seats](seats.md) passed in the guest in both engine modes and
+  with both renderers. Wadi ran without privileges and kept every client
+  through console switches, also during a drag, an animation, a pending flip
+  and a stuck worker. While away it used no CPU. A killed host left usable
+  consoles. A dead seat manager made libseat spin one core. Wadi now
+  notices and stops. The new Ubuntu dependency has not run on GitHub yet.
 - **C04** — [GPU output](gpu-output.md) passed all guest profiles with GLES on
   a 3D virtual GPU and with Pixman, plus private sessions on a Radeon, in
   both engine modes. Client GPU buffers showed exact pixels. An invalid

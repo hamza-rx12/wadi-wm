@@ -67,7 +67,7 @@ def pixels_match(name, ppm):
     return True
 
 
-def exercise(address, mode, control, qmp, logs, resume=False):
+def exercise(address, mode, control, qmp, logs, resume=False, console=False):
     failures = 0
     inspected = 0
 
@@ -104,7 +104,9 @@ def exercise(address, mode, control, qmp, logs, resume=False):
                 if not busy and not mask and (placed != "0" or focus != "0"):
                     raise RuntimeError("stale placement or focus")
                 return text
-        raise RuntimeError(f"missing topology {mask} with {count} clients, last {latest}")
+        # Tell a missed event from a virtual cable that never changed.
+        seen = [s for s in control("connectors").splitlines() if s.startswith("CONNECTOR")]
+        raise RuntimeError(f"missing topology {mask} with {count} clients, last {latest}, {seen}")
 
     def key(code, down):
         qmp("input-send-event", events=[dict(type="key", data=dict(
@@ -257,7 +259,14 @@ def exercise(address, mode, control, qmp, logs, resume=False):
             # Longer than the active flip timeout. No guest power change.
             control("repaint")
             time.sleep(3.2)
-            capture("paused", 0)
+            if console:
+                # The text console replaced every Wadi pixel.
+                path = logs / "console.ppm"
+                qmp("screendump", device="lab", head=0, filename=str(path))
+                if bytes.fromhex("2266aa") * 8 in path.read_bytes():
+                    raise RuntimeError("Wadi still covers the other console")
+            else:
+                capture("paused", 0)
             if "frame" in clients()[3]:
                 raise RuntimeError("frame delivered while paused")
         qmp("stop")

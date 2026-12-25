@@ -9,7 +9,27 @@ if [[ -f mode ]]; then read -r mode <mode; fi
 [[ $mode == ipc || $mode == embedded ]]
 renderer=auto
 if [[ -f renderer ]]; then read -r renderer <renderer; fi
-./wadi-nested --virtual-input --renderer="$renderer" --wm-mode="$mode" <&5 >/run/host 2>&1 &
+lost=
+seated() {
+    HOME=/tmp exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
+        ./wadi-nested --seat --renderer="$renderer" --wm-mode="$mode"
+}
+start_manager() {
+    seatd -u wadi >/run/seatd 2>&1 &
+    manager=$!
+    for ((i=0; i<100; ++i)); do [[ -S /run/seatd.sock ]] && return; sleep .02; done
+    return 1
+}
+if [[ -f seat ]]; then
+    # The kernel ignores Ctrl+Alt+F2 while nothing holds that console. Logins
+    # would, but this guest has none.
+    exec 12<>/dev/tty2 13<>/dev/tty3
+    # The seat manager is root. Wadi is an ordinary user without capabilities.
+    start_manager
+    seated <&5 >/run/host 2>&1 &
+else
+    ./wadi-nested --virtual-input --renderer="$renderer" --wm-mode="$mode" <&5 >/run/host 2>&1 &
+fi
 host=$!
 wait_log() {
     local file=$1 marker=$2 attempt
@@ -31,6 +51,11 @@ for id in 1 2 3; do
     apps[$id]=$!
     wait_log "/run/log$id" configured
 done
+if [[ -f seat ]]; then
+    status=$(<"/proc/$host/status")
+    [[ $status == *$'Uid:\t1000\t1000\t1000\t1000'* && $status == *$'CapEff:\t0000000000000000'* ]]
+    echo "LAB UNPRIVILEGED"
+fi
 echo "LAB INPUT READY"
 while read -r action; do
     case "$action" in
@@ -123,17 +148,46 @@ while read -r action; do
                 release-worker) kill -CONT "$worker" ;;
                 fail-worker) kill -KILL "$worker" ;;
             esac ;;
+        connectors)
+            for port in /sys/class/drm/card0-*; do
+                echo "CONNECTOR ${port##*/} $(<"$port/status")"
+            done ;;
+        console) echo "CONSOLE $(</sys/class/tty/tty0/active) " ;;
+        kill-host)
+            kill -KILL "$host"
+            wait "$host" || lost=$? ;;
+        kill-seat)
+            kill -KILL "$manager"
+            wait "$host" || lost=$?
+            log=$(</run/host)
+            echo "${log: -400}"
+            # An ordinary failed exit, not a panic or a signal.
+            [[ $lost == 1 && $log == *"the seat manager is gone"* ]] ;;
+        restart-seat)
+            # A killed manager leaves its console without a keyboard. The next
+            # session takes that console over and restores it on exit.
+            start_manager
+            { sleep 1; printf q; } | seated >/run/again 2>&1
+            [[ $(</run/again) == *"seat active"* ]] ;;
         quit) break ;;
         *) echo "LAB FAILED invalid seat command"; exit 1 ;;
     esac
     echo "LAB ACK"
 done
-for id in "${!apps[@]}"; do
-    echo close-parent >"/run/app$id"
-    wait "${apps[$id]}"
-done
-printf q >&5
-wait "$host"
-[[ ! -e ${socket%/*} ]]
+if [[ -n $lost ]]; then
+    for id in "${!apps[@]}"; do wait "${apps[$id]}" || true; done
+else
+    for id in "${!apps[@]}"; do
+        echo close-parent >"/run/app$id"
+        wait "${apps[$id]}"
+    done
+    printf q >&5
+    wait "$host"
+    [[ ! -e ${socket%/*} ]]
+fi
+if [[ -f seat ]]; then
+    kill "$manager" 2>/dev/null || true
+    wait "$manager" || true
+fi
 exec 5>&- 6>&- 7>&- 8>&-
 echo "LAB INPUT EXIT"

@@ -3,7 +3,7 @@
 use crate::{
     Host, Result,
     cursor::Shot,
-    kms::{Card, Choice, Paint, Route, Scanout},
+    kms::{self, Card, Choice, Paint, Route, Scanout},
     outputs::Projection,
     render::{Bounds, Placement, Regions, damage},
 };
@@ -22,7 +22,7 @@ use smithay::{
     },
 };
 use std::{
-    os::fd::AsFd,
+    os::fd::{AsFd, OwnedFd},
     time::{Duration, Instant},
 };
 use wadi::layout::Rect;
@@ -101,6 +101,9 @@ pub(super) struct Heads {
     ports: [Option<Head>; 2],
     card: Card,
     pub(super) flips: RegistrationToken,
+    // Since when the display refuses frames. The seat change that explains it
+    // must follow shortly.
+    refused: Option<Instant>,
 }
 
 fn projection(port: usize, left: bool) -> (Projection, Transform) {
@@ -162,8 +165,12 @@ impl Heads {
         self.card.painter.gles()
     }
 
-    pub fn new(sources: &LoopHandle<'_, Host>, choice: Choice) -> Result<Self> {
-        let card = Card::acquire(choice)?;
+    pub fn new(
+        sources: &LoopHandle<'_, Host>,
+        choice: Choice,
+        lent: Option<OwnedFd>,
+    ) -> Result<Self> {
+        let card = Card::acquire(choice, lent)?;
         let monitor = udev::MonitorBuilder::new_kernel()?
             .match_subsystem("drm")?
             .listen()?;
@@ -193,6 +200,7 @@ impl Heads {
             ports: [None, None],
             card,
             flips,
+            refused: None,
         })
     }
 
@@ -250,6 +258,37 @@ impl Heads {
         Ok(())
     }
 
+    /// Give the display to whoever has the seat now.
+    pub fn yield_display(&mut self) {
+        self.refused = None;
+        self.card.pause();
+    }
+
+    /// Returns whether the display is really back. The seat can leave again
+    /// before Wadi hears of it.
+    pub fn retake_display(&mut self) -> Result<bool> {
+        match self.card.resume() {
+            Err(error) if kms::refused(error.as_ref()) => {
+                self.card.pause();
+                Ok(false)
+            }
+            result => result.map(|()| true),
+        }
+    }
+
+    // Without a seat manager nobody else can take the display.
+    fn unless_refused(&mut self, result: Result<()>) -> Result<()> {
+        match result {
+            Err(error) if kms::refused(error.as_ref()) => {
+                if self.refused.replace(Instant::now()).is_none() {
+                    println!("display refused");
+                }
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
     pub fn pause(&mut self, host: &mut Host) {
         host.presented.clear();
         host.cursor.presented.clear();
@@ -262,7 +301,8 @@ impl Heads {
         // The guest retains its DRM file. Do not rely on an intervening
         // hotplug notification or charge inactive time to a pending flip.
         host.rescan = false;
-        self.scan(host)?;
+        let result = self.scan(host);
+        self.unless_refused(result)?;
         for head in self.ports.iter_mut().flatten() {
             if let Some(flip) = &mut head.pending {
                 flip.resume(Instant::now());
@@ -273,7 +313,8 @@ impl Heads {
 
     pub fn update(&mut self, host: &mut Host, start: Instant) -> Result<()> {
         if host.active && std::mem::take(&mut host.rescan) {
-            self.scan(host)?;
+            let result = self.scan(host);
+            self.unless_refused(result)?;
         }
         let mut retired = false;
         if std::mem::take(&mut host.flip_ready) {
@@ -300,7 +341,8 @@ impl Heads {
             }
         }
         if retired && host.active {
-            self.scan(host)?;
+            let result = self.scan(host);
+            self.unless_refused(result)?;
         }
         Ok(())
     }
@@ -367,6 +409,13 @@ impl Heads {
     }
 
     pub fn timeout(&self, dirty: bool, stopping: bool) -> Result<Option<Duration>> {
+        if let Some(since) = self.refused {
+            // Trying again would only spin until the seat change arrives.
+            return Duration::from_secs(3)
+                .checked_sub(since.elapsed())
+                .map(Some)
+                .ok_or_else(|| "lost the display without a seat change".into());
+        }
         let mut wait = None;
         for head in self.ports.iter().flatten() {
             if let Some(flip) = &head.pending {
@@ -380,6 +429,14 @@ impl Heads {
     }
 
     pub fn draw(&mut self, host: &mut Host) -> Result<()> {
+        if self.refused.is_some() {
+            return Ok(());
+        }
+        let result = self.submit(host);
+        self.unless_refused(result)
+    }
+
+    fn submit(&mut self, host: &mut Host) -> Result<()> {
         let dirty = std::mem::take(&mut host.dirty);
         let mut ready = [false; 2];
         // Pointer motion alone submits only the heads that show the cursor.

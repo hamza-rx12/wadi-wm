@@ -156,6 +156,14 @@ struct Host {
     flip_ready: bool,
     #[cfg(feature = "direct-input")]
     rescan: bool,
+    /// The seat manager returned the devices.
+    #[cfg(feature = "direct-input")]
+    seat_returned: bool,
+    /// Whether this host switches consoles, and to which one it should now.
+    #[cfg(feature = "direct-input")]
+    seated: bool,
+    #[cfg(feature = "direct-input")]
+    console: Option<i32>,
     #[cfg(feature = "direct-input")]
     display_probe: Option<lab::Probe>,
     #[cfg(feature = "direct-input")]
@@ -183,7 +191,7 @@ fn main() -> Result<()> {
     let mut path = None;
     let mut worker = false;
     #[cfg(feature = "direct-input")]
-    let mut virtual_input = false;
+    let (mut virtual_input, mut seated) = (false, false);
     #[cfg(feature = "direct-input")]
     let mut renderer = None;
     #[cfg(not(feature = "direct-input"))]
@@ -193,6 +201,8 @@ fn main() -> Result<()> {
         match arg.to_str() {
             #[cfg(feature = "direct-input")]
             Some("--virtual-input") if !virtual_input => virtual_input = true,
+            #[cfg(feature = "direct-input")]
+            Some("--seat") if !virtual_input => (virtual_input, seated) = (true, true),
             #[cfg(feature = "direct-input")]
             Some(arg) if renderer.is_none() && arg.starts_with("--renderer=") => {
                 renderer = Some(kms::Choice::parse(arg).ok_or("renderer is auto, gles or pixman")?)
@@ -232,7 +242,7 @@ fn main() -> Result<()> {
         virtual_input,
         &sources,
         #[cfg(feature = "direct-input")]
-        renderer.unwrap_or_default(),
+        (renderer.unwrap_or_default(), seated),
     )?;
     let engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
@@ -294,6 +304,12 @@ fn main() -> Result<()> {
         flip_ready: false,
         #[cfg(feature = "direct-input")]
         rescan: true,
+        #[cfg(feature = "direct-input")]
+        seat_returned: false,
+        #[cfg(feature = "direct-input")]
+        seated,
+        #[cfg(feature = "direct-input")]
+        console: None,
         #[cfg(feature = "direct-input")]
         display_probe: None,
         #[cfg(feature = "direct-input")]
@@ -480,11 +496,13 @@ impl Backend {
     fn new(
         virtual_input: bool,
         sources: &smithay::reexports::calloop::LoopHandle<'_, Host>,
-        #[cfg(feature = "direct-input")] renderer: kms::Choice,
+        #[cfg(feature = "direct-input")] (renderer, seated): (kms::Choice, bool),
     ) -> Result<Self> {
         if virtual_input {
             #[cfg(feature = "direct-input")]
-            return Ok(Self::Lab(Box::new(lab::Lab::new(sources, renderer)?)));
+            return Ok(Self::Lab(Box::new(lab::Lab::new(
+                sources, renderer, seated,
+            )?)));
             #[cfg(not(feature = "direct-input"))]
             return Err("direct input unavailable".into());
         }

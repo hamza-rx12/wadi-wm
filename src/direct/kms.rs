@@ -17,6 +17,8 @@ use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
 };
 
+pub(super) const DEVICE: &str = "/dev/dri/card0";
+
 pub(super) struct Scanout {
     surface: DrmSurface,
     buffers: [Buffer; 2],
@@ -45,8 +47,8 @@ impl AsFd for Card {
 }
 
 impl Card {
-    pub fn acquire(choice: Choice) -> Result<Self> {
-        // Fail before opening a device outside the dedicated H00 guest.
+    /// Fail before opening any device outside the dedicated H00 guest.
+    pub fn guard() -> Result<()> {
         if !fs::read_to_string("/proc/cmdline")?
             .split_whitespace()
             .any(|s| s == "wadi.lab=1")
@@ -55,15 +57,29 @@ impl Card {
         {
             return Err("requires the private QEMU virtio-gpu lab".into());
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open("/dev/dri/card0")?;
-        let fd = DrmDeviceFd::new(DeviceFd::from(OwnedFd::from(file)));
+        Ok(())
+    }
+
+    /// Use the display a seat manager lent, or open it as root.
+    pub fn acquire(choice: Choice, lent: Option<OwnedFd>) -> Result<Self> {
+        Self::guard()?;
+        let direct = lent.is_none();
+        let file = match lent {
+            Some(fd) => fd,
+            None => fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(DEVICE)?
+                .into(),
+        };
+        let fd = DrmDeviceFd::new(DeviceFd::from(file));
         if fd.get_driver()?.name() != "virtio_gpu" {
             return Err("unexpected DRM driver".into());
         }
-        fd.acquire_master_lock()?;
+        // A seat manager hands over a device that already controls the display.
+        if direct {
+            fd.acquire_master_lock()?;
+        }
         let (device, _) = DrmDevice::new(fd, false)?;
         if !device.is_atomic() {
             return Err("atomic KMS required".into());
@@ -149,6 +165,19 @@ impl Card {
         })
     }
 
+    // Only a host with a seat manager loses the display while it runs.
+    #[allow(dead_code)]
+    pub fn pause(&mut self) {
+        self.device.pause();
+    }
+
+    /// Another program drew here in between. Start from a dark display and
+    /// read its state again, so the next frame sets everything.
+    #[allow(dead_code)]
+    pub fn resume(&mut self) -> Result<()> {
+        Ok(self.device.activate(true)?)
+    }
+
     pub fn flips(&self) -> Result<impl Iterator<Item = crtc::Handle>> {
         Ok(self
             .device
@@ -157,6 +186,19 @@ impl Card {
                 Event::PageFlip(flip) => Some(flip.crtc),
                 _ => None,
             }))
+    }
+}
+
+/// The kernel refused because another program controls the display now.
+#[allow(dead_code)]
+pub(super) fn refused(error: &(dyn std::error::Error + 'static)) -> bool {
+    use smithay::backend::drm::DrmError;
+    match error.downcast_ref::<DrmError>() {
+        Some(DrmError::DeviceInactive) => true,
+        Some(DrmError::Access(access)) => {
+            access.source.kind() == std::io::ErrorKind::PermissionDenied
+        }
+        _ => false,
     }
 }
 
@@ -192,5 +234,20 @@ impl Scanout {
         }
         self.next ^= 1;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smithay::backend::drm::DrmError;
+
+    // Smithay keeps its access error private. The guest's seat profile
+    // covers a refusal by the kernel.
+    #[test]
+    fn only_a_lost_display_counts_as_refused() {
+        assert!(refused(&DrmError::DeviceInactive));
+        assert!(!refused(&DrmError::DrmMasterFailed));
+        assert!(!refused(&std::io::Error::other("page flip timeout")));
     }
 }

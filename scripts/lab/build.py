@@ -26,10 +26,10 @@ def output(*args):
 
 def sources():
     files = {Path("/usr/bin") / name for name in
-             "bash kmod mkfifo udevadm stty sleep mount modetest sha256sum sync uname".split()}
+             "bash kmod mkfifo udevadm stty sleep mount modetest sha256sum sync uname seatd setpriv".split()}
     files.update(Path("/usr/lib") / name for name in (
         "systemd/systemd", "systemd/systemd-executor", "libEGL.so.1", "libGLESv2.so.2", "libEGL_mesa.so.0",
-        "dri/swrast_dri.so", "libinput.so.10", "libxkbcommon.so.0",
+        "dri/swrast_dri.so", "libinput.so.10", "libseat.so.1", "libxkbcommon.so.0",
         "libgbm.so.1", "gbm/dri_gbm.so", "dri/virtio_gpu_dri.so"))
     files.update(Path("/usr/lib").glob("libgallium-*.so"))
     for path in list(files):
@@ -99,8 +99,10 @@ def build(dest):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
             target.chmod(0o755 if source.stat().st_mode & 0o111 else 0o644)
-        (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\n")
-        (root / "etc/group").write_text("root:x:0:\n")
+        (root / "tmp").chmod(0o1777)
+        (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\n"
+                                       "wadi:x:1000:1000:wadi:/tmp:/bin/bash\n")
+        (root / "etc/group").write_text("root:x:0:\nwadi:x:1000:\n")
         (root / "etc/machine-id").touch()
         shutil.copyfile(HERE / "guest.sh", root / "guest.sh")
         shutil.copyfile(HERE / "lab.service", root / "etc/systemd/system/lab.service")

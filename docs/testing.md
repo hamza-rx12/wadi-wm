@@ -287,7 +287,7 @@ podman run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
 ```
 
 On Ubuntu 26.04 the direct features need `libpixman-1-dev`, `libgbm-dev`,
-`libudev-dev` and `libinput-dev` besides `libxkbcommon-dev`. One unit test also needs
+`libudev-dev`, `libinput-dev` and `libseat-dev` besides `libxkbcommon-dev`. One unit test also needs
 `libwayland-client0` at run time.
 
 ## Decision presentation
