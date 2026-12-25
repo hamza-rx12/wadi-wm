@@ -45,6 +45,7 @@ mod floating_rust;
 #[path = "../input.rs"]
 mod input;
 
+mod capture;
 mod clipboard;
 mod cursor;
 mod dmabuf;
@@ -80,7 +81,7 @@ use signal_hook::{
 };
 use smithay::{
     backend::{
-        renderer::gles::GlesRenderer,
+        renderer::gles::{GlesRenderbuffer, GlesRenderer},
         winit::{self, WinitEvent},
     },
     input::{
@@ -146,6 +147,7 @@ struct Host {
     worker_ready: bool,
     next_id: u64,
     clipboard: clipboard::Clipboard,
+    captures: capture::Captures,
     buffers: dmabuf::Buffers,
     handle: smithay::reexports::wayland_server::DisplayHandle,
     outputs: outputs::Outputs,
@@ -297,6 +299,7 @@ fn main() -> Result<()> {
         children: Default::default(),
         seats,
         clipboard: clipboard::Clipboard::new(&handle),
+        captures: capture::Captures::new(&handle),
         buffers: dmabuf::Buffers::new(),
         handle: handle.clone(),
         outputs: outputs::Outputs::new(handle.clone()),
@@ -324,6 +327,7 @@ fn main() -> Result<()> {
         Backend::Lab(lab) => lab.resume(&mut state, &sources)?,
     }
     smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
+    smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Host>(&display.handle());
     smithay::wayland::viewporter::ViewporterState::new::<Host>(&display.handle());
     smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Host>(&display.handle());
     let runtime = tempfile::Builder::new()
@@ -478,6 +482,21 @@ fn main() -> Result<()> {
             Backend::Window(_) => {}
             #[cfg(feature = "direct-input")]
             Backend::Lab(lab) => lab.draw(&mut state)?,
+        }
+        if state.captures.waiting(&state.outputs.heads) {
+            match &mut backend {
+                Backend::Window(window) => {
+                    state.capture::<_, GlesRenderbuffer>(window.renderer());
+                }
+                #[cfg(feature = "direct-input")]
+                Backend::Lab(lab) => match lab.painter() {
+                    kms::Painter::Pixman(pixman) => state.capture(&mut **pixman),
+                    kms::Painter::Gles(gpu) => {
+                        state.capture::<_, GlesRenderbuffer>(gpu.renderer_mut());
+                    }
+                },
+            }
+            display.flush_clients()?;
         }
     }
     if let Some(mut child) = state.retired.take() {

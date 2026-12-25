@@ -257,6 +257,9 @@ impl Lab {
     pub fn gles(&mut self) -> Option<&mut smithay::backend::renderer::gles::GlesRenderer> {
         self.heads.gles()
     }
+    pub fn painter(&mut self) -> &mut crate::kms::Painter {
+        self.heads.painter()
+    }
     pub fn draining(&self) -> bool {
         self.heads.draining()
     }

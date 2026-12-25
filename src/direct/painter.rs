@@ -101,6 +101,12 @@ impl Gpu {
         self.device.renderer()
     }
 
+    // Only wadi-nested copies pictures for clients.
+    #[allow(dead_code)]
+    pub fn renderer_mut(&mut self) -> &mut GlesRenderer {
+        self.device.renderer_mut()
+    }
+
     fn hardware(&self) -> bool {
         EGLDevice::device_for_display(self.renderer().egl_context().display())
             .is_ok_and(|device| !device.is_software())

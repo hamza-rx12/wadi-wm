@@ -21,6 +21,7 @@
 //! });
 //! assert_eq!(visible, [WindowId(2), WindowId(3)]);
 //! ```
+#![forbid(unsafe_code)]
 pub mod desktop;
 pub mod layout;
 pub mod wm;

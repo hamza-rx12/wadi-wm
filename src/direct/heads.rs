@@ -181,6 +181,9 @@ impl Heads {
     pub fn gles(&mut self) -> Option<&mut GlesRenderer> {
         self.card.painter.gles()
     }
+    pub fn painter(&mut self) -> &mut crate::kms::Painter {
+        &mut self.card.painter
+    }
 
     pub fn new(
         sources: &LoopHandle<'_, Host>,
@@ -488,6 +491,7 @@ impl Heads {
         let waiting = host.screen.as_ref().and_then(|s| s.waiting()).cloned();
         if locked && dirty {
             // Locked frames track no damage beyond the cursor.
+            host.outputs.touch(Bounds::from_size(host.outputs.size));
             for head in self.ports.iter_mut().flatten() {
                 head.stale = [None, None];
             }
@@ -532,6 +536,7 @@ impl Heads {
             for head in self.ports.iter_mut().flatten() {
                 head.damage(rect);
             }
+            host.outputs.touch(rect);
         }
         let mut submitted = [None, None];
         for output in &host.outputs.heads {
@@ -558,10 +563,15 @@ impl Heads {
             head.scanout.submit(&mut self.card.painter, view)?;
             head.pending = Some(Flip::new(Instant::now(), waiting.clone()));
             head.dirty = false;
-            submitted[port] = Some((output.id, output.output.clone()));
+            submitted[port] = Some((output.id, output.output.clone(), old != new));
+        }
+        for (id, _, cursor) in submitted.iter().flatten() {
+            if let Some(head) = host.outputs.heads.iter_mut().find(|h| h.id == *id) {
+                head.submitted(*cursor);
+            }
         }
         // Hit tests on busy heads must keep using the last submitted scene.
-        let updated = |id| submitted.iter().flatten().any(|(head, _)| *head == id);
+        let updated = |id| submitted.iter().flatten().any(|(head, ..)| *head == id);
         layers.retain(|p| updated(p.head));
         layers.extend(host.presented.iter().filter(|p| !updated(p.head)).copied());
         host.scratch = std::mem::replace(&mut host.presented, layers);
@@ -571,7 +581,7 @@ impl Heads {
         host.presented_roots(|root, output| {
             let Some(port) = submitted
                 .iter()
-                .position(|s| s.as_ref().is_some_and(|(_, o)| o == output))
+                .position(|s| s.as_ref().is_some_and(|(_, o, _)| o == output))
             else {
                 return;
             };

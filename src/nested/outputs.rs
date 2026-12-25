@@ -1,6 +1,6 @@
 //! Heads share oriented desktop coordinates. Winit draws one parent
 //! framebuffer. KMS subtracts each head's pixel origin before painting.
-use super::{Host, render::Bounds, wm::Input};
+use super::{Host, cursor::Shot, render::Bounds, wm::Input};
 use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale as Advertised, Subpixel},
     reexports::wayland_server::{
@@ -178,6 +178,26 @@ pub(super) struct Head {
     pub projection: Projection,
     global: GlobalId,
     pub port: u8,
+    /// Pictures shown since the last layout, and those that moved the cursor.
+    /// Both stay still while nothing visible changes.
+    shown: (u64, u64),
+    changed: bool,
+}
+impl Head {
+    /// Identifies what this output shows. Zero means nothing yet.
+    pub fn picture(&self, cursor: bool) -> (u64, u64) {
+        (self.shown.0, if cursor { self.shown.1 } else { 0 })
+    }
+    pub fn submitted(&mut self, cursor: bool) {
+        self.shown.0 += u64::from(std::mem::take(&mut self.changed));
+        self.shown.1 += u64::from(cursor);
+    }
+    /// Pixels as the display receives them, before its own rotation.
+    pub fn buffer_size(&self) -> Size<i32, Physical> {
+        self.output
+            .current_transform()
+            .transform_size(self.projection.pixels.size)
+    }
 }
 pub(super) struct Outputs {
     pub heads: Vec<Head>,
@@ -206,6 +226,19 @@ impl Outputs {
     }
     pub fn get(&self, id: OutputId) -> Option<&Head> {
         self.heads.iter().find(|h| h.id == id)
+    }
+    /// Pixels changed. They count once their output is submitted.
+    pub fn touch(&mut self, rect: Bounds) {
+        for head in &mut self.heads {
+            head.changed |= head.projection.pixels.overlaps(rect);
+        }
+    }
+    /// Every output was submitted together.
+    pub fn submitted(&mut self, old: &[Shot], new: &[Shot]) {
+        for head in &mut self.heads {
+            let on = |shots: &[Shot]| shots.iter().find(|s| s.head == head.id).copied();
+            head.submitted(on(old) != on(new));
+        }
     }
     pub fn membership(&self, root: &WlSurface, id: Option<OutputId>) {
         for head in &self.heads {
@@ -381,10 +414,14 @@ impl Host {
                     projection,
                     global,
                     port,
+                    shown: (0, 0),
+                    changed: true,
                 });
                 &mut self.outputs.heads[index]
             };
             head.projection = projection;
+            head.shown = (0, 0);
+            head.changed = true;
             let area = projection.area;
             let mode = Mode {
                 size: transform.transform_size(projection.pixels.size),
@@ -405,6 +442,7 @@ impl Host {
                 screen.resize(head.id, area.width, area.height);
             }
         }
+        self.captures.relayout(&self.outputs.heads);
         // Clients then paint once, at the new scale and size.
         self.announce_scales();
         self.report_outputs();

@@ -291,6 +291,8 @@ impl Host {
             drop(fb);
             backend.submit(Some(&[full]))?;
             self.frames.submitted(full.into());
+            self.outputs.touch(full);
+            self.outputs.submitted(&self.cursor.presented, &shots);
             self.cursor.presented = shots;
             for head in &self.outputs.heads {
                 if let Some(root) = screen.root(head.id) {
@@ -328,6 +330,9 @@ impl Host {
         if let Some(changed) = changed.and_then(|r| r.intersection(full)) {
             regions.add(changed);
         }
+        for rect in regions.rects() {
+            self.outputs.touch(*rect);
+        }
         self.cursor.damage(&shots, &mut regions);
         if regions.rects().is_empty() && self.dirty {
             regions.add(Bounds::from_size((1, 1).into()));
@@ -342,6 +347,7 @@ impl Host {
             self.draw(backend, &layers, &shots, full, &regions, clean)
         )?;
         self.frames.submitted(regions);
+        self.outputs.submitted(&self.cursor.presented, &shots);
         self.cursor.presented = shots;
         self.scratch = std::mem::replace(&mut self.presented, layers);
         #[cfg(feature = "nested-fixture")]

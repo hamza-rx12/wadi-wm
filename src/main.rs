@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 // A closed log pipe or a full disk must not bring down the desktop.
 macro_rules! diagnostic {
     ($($arg:tt)*) => {{

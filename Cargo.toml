@@ -39,7 +39,8 @@ wayland-backend = "0.3.17"
 wayland-scanner = "0.31.11"
 
 [lints.rust]
-unsafe_code = "forbid"
+# One documented copy in src/nested/capture.rs. Other crates forbid it.
+unsafe_code = "deny"
 
 [dev-dependencies]
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
