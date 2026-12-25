@@ -509,6 +509,7 @@ retires only its cover. The River suite separately exercises transfer, rotation,
 and zero outputs. River owns its own rendering and input mapping.
 
 These are synthetic integer scales and already oriented viewports.
-They do not test scanout rotation, monitor identity, fractional scaling,
+[Fractional scales](scale.md) have their own test.
+They do not test scanout rotation, monitor identity,
 physical hotplug or a parent spanning monitors. No new workspace rules
 are involved.

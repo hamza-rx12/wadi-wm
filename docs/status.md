@@ -8,7 +8,7 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — C07 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
+**Next** — C08 or E03 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
@@ -18,7 +18,7 @@ TTY launch remains unverified.
 | 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
 | 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. The host still accepts only the QEMU virtio display. logind, real displays, refresh, input and suspend are unverified. | An owner-approved run after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
 | 3. A lock ends with Wadi | [C06](locking.md) locks every display in the guest. If Wadi itself dies, the console that started it is open. Extra planes on real displays are unchecked. Nothing locks on idle or before suspend. | Define a launch that logs out on exit, then check planes on hardware. |
-| 4. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
+| 4. Everyday protocols are missing | No client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C08. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
 | 7. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
@@ -30,6 +30,11 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C07** — [Fractional scale](scale.md) passed in both engine modes, in
+  private sessions and in the guest with both renderers. At six scales every
+  pixel of a test client reached the screen unchanged, with even borders and
+  exact clicks. Mixed scales passed moves, rotation, unplugging and locking.
+  foot and kitty drew at 1.6. GTK 3 fell back to 2. Hosted CI has not run on it yet.
 - **C06** — [Screen locking](locking.md) passed in the guest in both engine
   modes and with both renderers. A lock is confirmed only after every display
   finished a black frame drawn for it. No window pixel, key or click leaked

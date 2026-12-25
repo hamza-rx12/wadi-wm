@@ -91,6 +91,25 @@ An unchanged keymap keeps all of them. In a layout without Latin letters,
 shortcuts use the Latin letter that another configured layout has on that key.
 [Recovery](nested.md#failure-handling) keeps the current keyboard settings.
 
+### Monitor scale
+
+This applies to [Wadi's own compositor](nested.md). On River, Wadi checks it
+and prints one line saying it has no effect.
+
+```lua
+wadi.output("eDP-1", { scale = 1.6 })
+```
+
+- The name is the one in `wayland-info -i wl_output`. A name that is not
+  connected is kept for when it is. Use up to 16 names.
+- `scale` is a number from 1 to 4, rounded to the nearest 120th. An output
+  without a setting uses 1. Test outputs have their own defaults.
+- A reload applies a new scale at once and keeps every app. A bad value
+  rejects the whole configuration and keeps the current one.
+  [Recovery](nested.md#failure-handling) keeps the current scales.
+
+See [fractional scale](scale.md) for how apps are drawn.
+
 ### Repeating held keys
 
 Shortcuts run once per press by default. To enable repeat for direct
