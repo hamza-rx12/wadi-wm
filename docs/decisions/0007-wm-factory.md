@@ -68,7 +68,8 @@ together. Files are a user's choice. A single `init.lua` must keep working
 and modules stay optional. The owner's example tree is a reference only.
 
 The owner decided the following on 25 December 2026. Setups, `local/` and
-switching [work](../configuration.md#setups). A `plugins/` folder does not yet.
+switching [work](../configuration.md#setups), and so do `plugins/` and
+[shipped files](../configuration.md#plugins-and-shipped-files).
 
 - **Setups, not themes.** A setup is a whole named configuration: compositor,
   WM, appearance and key bindings. One setting in the root file selects it,

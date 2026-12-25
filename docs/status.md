@@ -28,6 +28,11 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **G01b** — Wadi finds [plugins and setups](configuration.md#plugins-and-shipped-files)
+  by name, also shipped ones, and copies them. An Arch package installs it with
+  [`wadi-session`](tty.md#start-a-session). The guest ran that command through a
+  real login with the shipped floating setup. Nobody has installed the package
+  on a real computer yet. The floating WM moves and resizes with the keyboard.
 - **G01a** — [Setups](configuration.md#setups), settings for one computer and a
   shortcut to switch. Unit tests and private sessions in both engine modes
   cover order, modules, broken setups, reloads and crashes. The owner switched

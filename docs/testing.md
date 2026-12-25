@@ -130,10 +130,10 @@ No user editor configuration is required.
 
 LuaLS **3.19.1** produced these results with the release binary.
 
-| Module after `require` and `.new()` | Completion after `wm.` | `wm.snap_distance = 12` | `wm.columns = 3` |
+| Annotated variable | Completion after `wm.` | `wm.snap_distance = 12` | `wm.columns = 3` |
 |---|---|---|---|
-| `wadi.wm.floating` | `snap_distance` | No diagnostics | `inject-field` on `columns` |
-| `wadi.wm.floating_rust` | `snap_distance` | No diagnostics | `inject-field` on `columns` |
+| `Wadi.Settings.floating` | `snap_distance` | No diagnostics | `inject-field` on `columns` |
+| `Wadi.Settings.floating_rust` | `snap_distance` | No diagnostics | `inject-field` on `columns` |
 
 The probe checks the class named in each diagnostic and waits for the
 warning to clear after removing the invalid line. The [generator tests](../tests/luals.rs)

@@ -46,17 +46,26 @@ working.
 ~/.config/wadi/
 ├── init.lua                  # Names the setup
 ├── setups/
-│   ├── scrolling/init.lua
+│   ├── scrolling/
+│   │   ├── init.lua          # Window manager and its settings
+│   │   ├── appearance.lua    # Loaded with require("appearance")
+│   │   └── keybindings.lua
 │   └── gaming/init.lua
+├── plugins/
+│   └── my-tiling/init.lua    # Your own window managers
 └── local/init.lua            # Only this computer, such as display scales
 ```
 
 ```lua
+-- init.lua
 local wadi = require("wadi")
 wadi.setup("scrolling")
 wadi.bind("Super+F1", wadi.switch_setup("scrolling"))
 wadi.bind("Super+F2", wadi.switch_setup("gaming"))
 ```
+
+How a setup is split into files is up to you. Keep everything it needs in its
+folder, and it can be shared by copying that folder.
 
 - `wadi.setup("NAME")` runs `setups/NAME/init.lua` at that line. Later lines of
   the main file win over it, and `local/init.lua` runs last and wins over both.
@@ -78,6 +87,35 @@ wadi.bind("Super+F2", wadi.switch_setup("gaming"))
   looks next to the main file.
 - `wadi.autostart` programs start at login only. A switch starts none.
 - `wadi --check-config` also loads every setup that a switch can lead to.
+
+### Plugins and shipped files
+
+A plugin is a window manager. The setup chooses one and sets its options:
+
+```lua
+local wm = wadi.plugin("floating")
+wm.snap_distance = 12
+wadi.use(wm)
+```
+
+`scrolling` and `floating_rust` are part of the program. Every other name is a
+folder with an `init.lua`. Wadi looks for `plugins/NAME` in the setup's own
+folder, next to the main file, then in `wadi/` below each folder in
+`XDG_DATA_DIRS`, normally `/usr/local/share` and `/usr/share`. Setups are found
+the same way, without the first step.
+
+- Yours wins over a shipped one of the same name, so an update cannot replace
+  it. The name of a built-in plugin is an error.
+- An update replaces shipped files. To change one, copy it under a new name:
+
+```sh
+wadi --list
+wadi --copy-setup scrolling my-scrolling
+wadi --copy-plugin floating my-floating
+```
+
+Copying never overwrites anything. Wadi ships the setups `scrolling` and
+`floating`, and the plugin [`floating`](floating.md).
 
 ## During load
 
@@ -545,9 +583,8 @@ policy and keys. Native recovery drops floating-only bindings and restores
 scrolling defaults for available keys. Reload the profile to select the
 floating policy again.
 
-The [Lua profile](../examples/floating.lua) selects `wadi.wm.floating`
-with the same options and actions. Keep its `wadi/` directory beside
-the profile. See [both examples and the snapping experiment](floating.md).
+The [Lua profile](../examples/floating.lua) selects the shipped plugin
+`floating` with the same options and actions. See [both examples and the snapping experiment](floating.md).
 
 ### Neovim completion with LuaLS
 
@@ -555,9 +592,9 @@ the profile. See [both examples and the snapping experiment](floating.md).
 to Wayland. Use `scrolling`, `floating_rust` or the path to a trusted Lua
 **policy implementation**. For Lua, the command evaluates the top level
 and validates the descriptor and presence of the three functions as in check mode.
-It never invokes the policy handlers. The generated `---@meta` name maps
-`require("wadi.wm.<id>")` to a factory whose `new()` returns its own exact
-settings class. A local factory must follow that naming convention.
+It never invokes the policy handlers. The generated file declares the
+exact settings class `Wadi.Settings.<id>`. Name it in a `---@type` line above
+`wadi.plugin`.
 
 Try it in a disposable workspace from the repository root. This assumes
 Neovim already uses LuaLS. Keep the generated library outside Lua's runtime
@@ -574,15 +611,15 @@ refresh_wadi_types() (
 )
 refresh_wadi_types scrolling scrolling
 refresh_wadi_types floating_rust floating_rust
-refresh_wadi_types examples/wadi/wm/floating/policy.lua floating
+refresh_wadi_types share/wadi/plugins/floating/init.lua floating
 printf '{"workspace.library":["%s/types"]}\n' "$trial" > "$trial/workspace/.luarc.json"
-printf '%s\n' 'local wm = require("wadi.wm.floating").new()' 'wm.snap_distance = 12' > "$trial/workspace/init.lua"
+printf '%s\n' '---@type Wadi.Settings.floating' 'local wm = require("wadi").plugin("floating")' 'wm.snap_distance = 12' > "$trial/workspace/init.lua"
 ```
 
 Open `$trial/workspace/init.lua` with `$trial/workspace` as the LuaLS root.
 Request completion after `wm.` and try adding `wm.columns = 3`. The
-`inject-field` warning comes from the exact class. Change the module to
-`wadi.wm.floating_rust` to repeat the experiment with the Rust schema.
+`inject-field` warning comes from the exact class. Change the class
+and the plugin to `floating_rust` to repeat the experiment with the Rust schema.
 
 Re-run the matching `refresh_wadi_types` line after editing a schema.
 Rebuild first for Rust changes. Reusing the same destination replaces
@@ -591,7 +628,7 @@ in place. Correct the error and refresh again before relying on completions.
 Reload the workspace if the server still has an older definition cached.
 To undo this trial, close the disposable workspace.
 
-Types cover settings on explicit factory paths. The editor cannot enforce
+Types cover settings of an annotated variable. The editor cannot enforce
 all runtime constraints such as bounds, increasing ratios or computed keys.
 Keep using `--check-config` with the actual configuration.
 See the [automated LuaLS check](testing.md#luals-settings).

@@ -49,14 +49,14 @@ def request(server, number, method, params):
 
 def check(server, workspace, name):
     uri = (workspace / f"{name}.lua").as_uri()
-    prefix = f'local wm = require("wadi.wm.{name}").new()\n'
+    prefix = f'---@type Wadi.Settings.{name}\nlocal wm = require("wadi").plugin("{name}")\n'
     doc = {"uri": uri, "languageId": "lua", "version": 1, "text": prefix + "wm.\n"}
     send(server, method="textDocument/didOpen", params={"textDocument": doc})
     # The first query can race indexing of the library.
     deadline = time.monotonic() + 10
     while True:
         result = request(server, 2, "textDocument/completion", {
-            "textDocument": {"uri": uri}, "position": {"line": 1, "character": 3},
+            "textDocument": {"uri": uri}, "position": {"line": 2, "character": 3},
         }) or []
         items = result["items"] if isinstance(result, dict) else result
         fields = {item["label"] for item in items}
@@ -90,7 +90,7 @@ def check(server, workspace, name):
     errors = diagnostics(2, valid + "wm.columns = 3\n")
     if (
         len(errors) != 1
-        or errors[0]["range"]["start"] != {"line": 2, "character": 3}
+        or errors[0]["range"]["start"] != {"line": 3, "character": 3}
         or f"Wadi.Settings.{name}" not in errors[0]["message"]
     ):
         raise RuntimeError(f"{name} unexpected diagnostics {errors}")

@@ -1,10 +1,44 @@
-# Trying Wadi in a real console
+# Wadi in a real console
 
 `wadi-nested --tty` drives the displays and input devices of a computer
-directly. It is an early trial, not a daily session. It has only run in the
-QEMU guest so far, never on a physical display.
+directly. The owner's laptop is the only real computer it has run on, in short
+sessions.
 
-## Before you start
+## Install it
+
+On Arch, build the package from this checkout. It asks for your password.
+
+```sh
+cd packaging/arch && makepkg -si
+```
+
+| Installed | Purpose |
+|---|---|
+| `/usr/bin/wadi-session` | Start Wadi on the console you logged in to |
+| `/usr/bin/wadi` | Check a configuration, list and copy setups and plugins. Started alone it still looks for River. |
+| `/usr/lib/wadi/` | The compositor and its helper |
+| `/usr/share/wadi/` | Shipped [plugins and setups](configuration.md#plugins-and-shipped-files) |
+
+Install `swaylock` too, or nothing can lock the screen. `pacman -R wadi-git`
+removes everything except your own `~/.config/wadi`.
+
+## Start a session
+
+1. Press Ctrl+Alt+F3 and log in. Your desktop keeps running on its console.
+2. Run `wadi-session`. It has no time limit.
+3. Leave with Super+Shift+Escape. This closes its windows. Then type `exit`,
+   because the console stays logged in.
+
+The log is `~/.local/state/wadi/session.log`, with one older copy. Options such
+as `--wm-mode=embedded` go to the compositor. The login screen does not offer
+Wadi yet.
+
+## A short trial with a time limit
+
+`scripts/tty-trial.sh` runs a build from the checkout and always ends by itself.
+Use it after changing the compositor.
+
+### Before you start
 
 - Save your work. A hanging graphics driver can need a restart.
 - Leave the lid open and do not suspend during the trial. `examples/tty.lua`
@@ -22,7 +56,7 @@ Build it once:
 cargo build --release --locked --features direct-input --bin wadi-nested
 ```
 
-## Steps
+### Steps
 
 1. Press Ctrl+Alt+F2 and log in. Your desktop keeps running on its console.
 2. Run `scripts/tty-trial.sh` in the checkout. It ends after three minutes.
@@ -69,7 +103,8 @@ session of the real logind, with D-Bus and polkit from the installed packages.
 Both check one and two displays, a display that leaves and returns, the
 configured scale, console switches, the shortcut and the time limit. With the IPC
 engine they also send a late stop request to a locked screen. `--login` also kills a running Wadi, after
-which the consoles and the keyboard work. This passed in both engine modes, with
+which the consoles and the keyboard work, and runs `wadi-session` with the
+shipped floating setup. This passed in both engine modes, with
 Pixman and with GLES.
 
 The guest cannot show how amdgpu, a real panel, its refresh or its power saving

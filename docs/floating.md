@@ -2,26 +2,35 @@
 
 ## Configure the example
 
-Wadi starts with scrolling. To select Lua floating, put this in an init
-file alongside the [wadi directory](../examples/wadi).
+Wadi starts with scrolling. The shipped [setup](configuration.md#setups)
+`floating` selects this window manager, or select it yourself:
 
 ```lua
 local wadi = require("wadi")
-local wm = require("wadi.wm.floating").new()
+local wm = wadi.plugin("floating")
 wm.snap_distance = 12
 wadi.use(wm)
 ```
 
-Change only `wadi.wm.floating` to `wadi.wm.floating_rust` to use Rust.
-Both [Lua](../examples/floating.lua) and [Rust](../examples/floating-rust.lua)
-profiles also bind Super+Shift+H/L to move and Super+Space to raise.
-You can copy both into a temporary directory and check them without
-connecting to a display. Run from the checkout.
+`floating` is the shipped Lua plugin and `floating_rust` the same window manager
+in Rust. Both accept these actions through `wadi.action("NAME")`:
+
+| Action | Effect |
+|---|---|
+| `bring_to_front` | Raise the focused window |
+| `move_left`, `move_right`, `move_up`, `move_down` | Move it by 32 pixels |
+| `narrow`, `widen` | Move its right edge by 64 pixels |
+| `shrink`, `grow` | Move its bottom edge by 64 pixels |
+
+The [Lua](../examples/floating.lua) and [Rust](../examples/floating-rust.lua)
+profiles are single files. Without an installed Wadi, tell it where the plugins
+are and check both without a display. Run from the checkout.
 
 ```sh
 cargo build --release --locked
+export XDG_DATA_DIRS="$PWD/share"
 trial=$(mktemp -d)
-cp -R examples/wadi examples/floating.lua examples/floating-rust.lua "$trial/"
+cp examples/floating.lua examples/floating-rust.lua "$trial/"
 target/release/wadi --check-config "$trial/floating.lua"
 target/release/wadi --check-config "$trial/floating-rust.lua"
 ```
@@ -44,10 +53,8 @@ commands separately against a personal session.
 
 ## Implement the policy
 
-The [factory](../examples/wadi/wm/floating.lua) runs in the configuration
-VM and calls `wadi.lua` with a path relative to the init file. The
-[implementation](../examples/wadi/wm/floating/policy.lua) runs in a separate
-VM using the [public callbacks](configuration.md#lua-authored-policies).
+The [plugin](../share/wadi/plugins/floating/init.lua) runs in a Lua VM of its
+own, using the [public callbacks](configuration.md#lua-authored-policies).
 It keeps stacking, requested positions and sizes in a flat state table. Numeric
 indices order the IDs. Each string ID maps to four packed signed numbers.
 Initialization rebuilds window facts and fills in missing positions.
