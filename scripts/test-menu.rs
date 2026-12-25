@@ -20,7 +20,7 @@ pub(super) struct Input {
     pub cursor: Option<super::cursor::Cursor>,
     focus: Option<WlSurface>,
     hover: Option<WlSurface>,
-    serial: u32,
+    pub serial: u32,
     delayed: Option<u32>,
     hold: bool,
     menus: Vec<Menu>,
@@ -249,11 +249,22 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                     state.recipient(&state.input.hover)
                 );
             }
-            wl_pointer::Event::Leave { .. } => state.input.hover = None,
+            wl_pointer::Event::Leave { .. } => {
+                if state.input.probe {
+                    println!("leave");
+                }
+                state.input.hover = None;
+            }
             wl_pointer::Event::Button {
                 state: WEnum::Value(button),
+                serial,
                 ..
-            } if state.input.probe => println!("button {button:?}"),
+            } if state.input.probe => {
+                if button == wl_pointer::ButtonState::Pressed {
+                    state.input.serial = serial;
+                }
+                println!("button {button:?}");
+            }
             wl_pointer::Event::Button {
                 state: WEnum::Value(wl_pointer::ButtonState::Pressed),
                 serial,

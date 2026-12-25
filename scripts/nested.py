@@ -634,6 +634,297 @@ def restore(root, outer):
     print("PASS a failing plugin command changes nothing, a plugin that always fails ends in scrolling")
 
 
+BLUE, ORANGE, BAR = (bytes.fromhex(c) for c in ("2266aa", "e08723", "ca5e18"))
+
+
+def bounds(data, color):
+    """The box around a color in a 1280 x 720 picture, and its pixel count."""
+    rows = [y for y in range(720) if color in data[1280*y*3:1280*(y+1)*3]]
+    if not rows:
+        return None
+    spans = [data[1280*y*3:1280*(y+1)*3] for y in rows]
+    def ends(row):
+        pixels = [x for x in range(1280) if row[3*x:3*x+3] == color]
+        return pixels[0], pixels[-1]
+    left, right = ends(spans[len(spans) // 2])
+    return left, rows[0], right - left + 1, rows[-1] - rows[0] + 1
+
+
+@contextmanager
+def window(root, outer, *flags, name="window"):
+    """One client that reports its input and follows its configured size."""
+    log = root / name
+    with session(root, outer, *flags) as (host, inner), log.open("wb") as out, run(
+            inner, "target/release/examples/test-xdg", "--seat", stdout=out) as client:
+        packet(host, 1, 1)
+        until(lambda: "configured" in log.read_text())
+
+        def tell(command):
+            client.stdin.write((command + "\n").encode())
+            client.stdin.flush()
+
+        def size():
+            return [s for s in log.read_text().splitlines() if s.startswith("size ")][-1]
+
+        tell("follow")
+        yield host, inner, client, log, tell, size
+
+
+def fullscreen(root, outer):
+    ipc = outer.get("TEST_MODE") != "embedded"
+    config = root / "full.lua"
+    config.write_text("""local w=require('wadi')
+w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
+""")
+    picture = lambda: screenshot(outer)
+    count = lambda color: picture().count(color)
+
+    with window(root, outer, "--config", config) as (host, inner, client, log, tell, size), ExitStack() as stack:
+        idle = lambda: status(root, host)[1:3] == (0, 0)
+        assert "capabilities [3, 0, 0, 0]" in log.read_text()
+
+        def full(expected="size 1280 720 false"):
+            until(lambda: count(BLUE) == 1280 * 720)
+            assert size() == expected, size()
+
+        with probe(root, inner, "panel") as (panel, request):
+            request("none")
+            until(lambda: count(BAR) == 1280 * 48 and 0 < count(BLUE) < 700_000)
+            time.sleep(.1)
+            normal, tiled = picture(), size()
+            chord(host, 125, 33)
+            full()
+            # A launcher with the keyboard, then an overlay, stay visible.
+            for show, hide in (("exclusive", "none"), ("overlay", "top")):
+                request(show)
+                until(lambda: count(BAR) == 1280 * 48 and count(BLUE) == 1280 * 672)
+                packet(host, 2, 600, 20)
+                request(hide)
+                full()
+            # A click where the hidden bar was belongs to the window.
+            before = len(log.read_text())
+            packet(host, 2, 601, 21)
+            packet(host, 3, 0x110, 1)
+            packet(host, 3, 0x110)
+            until(lambda: "button Released" in log.read_text()[before:])
+            packet(host, 2, 640, 400)
+            chord(host, 125, 33)
+            until(lambda: picture() == normal)
+            assert size() == tiled
+            tell("fullscreen")
+            full()
+            replies = log.read_text().count("size ")
+            tell("fullscreen")
+            until(lambda: log.read_text().count("size ") == replies + 1)
+            check_repaint(root, outer, host)
+            before = query(root, host, 6, "metrics")
+            time.sleep(.4)
+            assert query(root, host, 6, "metrics")[2:4] == before[2:4]
+            tell("restore")
+            until(lambda: picture() == normal)
+        until(lambda: BAR not in picture())
+
+        # A window that stays small sits in the middle of black.
+        tell("fullscreen")
+        full()
+        tell("letterbox")
+        until(lambda: bounds(picture(), BLUE) == (540, 310, 200, 100))
+        assert count(b"\0\0\0") >= 1280 * 720 - 200 * 100
+        tell("letterbox")
+        full()
+        # Its dialog joins it. An unrelated window ends it.
+        tell("dialog")
+        until(lambda: count(ORANGE) > 100_000 and count(BLUE) > 100_000)
+        until(idle)
+        assert count(BLUE) + count(ORANGE) > 1280 * 720 * .98, (count(BLUE), count(ORANGE))
+        assert size() == "size 1280 720 false"
+        green = bytes.fromhex(COLORS[1])
+        foot = stack.enter_context(run(inner, "foot", "-d", "error", "-o",
+                                       f"colors-dark.background={COLORS[1]}", "sleep", "60"))
+        until(lambda: count(green) > 100_000 and size().split()[1] not in ("1280", "0"))
+        # Focus and fullscreen in one Lua function act on the new focus.
+        foot.terminate()
+        until(lambda: green not in picture())
+    print("PASS fullscreen by key, by app, over a bar, below a launcher and overlay, small, with a dialog")
+
+    with window(root, outer, "--config", config) as (host, inner, client, log, tell, size), ExitStack() as stack:
+        idle = lambda: status(root, host)[1:3] == (0, 0)
+        half = 640 * 720
+        green = bytes.fromhex(COLORS[1])
+        # Acknowledging a size from before an unmap is an error, so settle.
+        until(lambda: (b := bounds(picture(), BLUE)) and b[2] > 400)
+        until(idle)
+        before = len(log.read_text())
+        tell("early")
+        until(lambda: count(BLUE) == 1280 * 720)
+        first = log.read_text()[before:].split("configured")[0]
+        assert "size 1280 720 false" in first and "size 0 0" not in first, first
+        assert "capabilities [3, 0, 0, 0]" in first, first
+        stack.enter_context(run(inner, "foot", "-d", "error", "-o",
+                                f"colors-dark.background={COLORS[1]}", "sleep", "60"))
+        until(lambda: green in picture() and count(BLUE) < 700_000)
+        until(idle)
+        chord(host, 125, 34)
+        until(lambda: count(BLUE) == 1280 * 720)
+        chord(host, 125, 34)
+        until(lambda: count(BLUE) < 700_000)
+
+        # Two monitors. Work on one, keep the other fullscreen.
+        packet(host, 7, 1)
+        until(idle)
+        chord(host, 125, 38)
+        until(idle)
+        chord(host, 125, 42, 24)  # Carry the terminal to the second monitor.
+        until(lambda: (b := bounds(picture(), green)) and b[0] >= 640)
+        chord(host, 125, 24)  # Focus the first again.
+        until(idle)
+        chord(host, 125, 33)
+        until(lambda: count(BLUE) == half and size() == "size 640 720 false")
+        chord(host, 125, 24)
+        until(idle)
+        time.sleep(.1)
+        assert count(BLUE) == half and green in picture()
+        if ipc:
+            pid, = workers(host)
+            kill(pid)
+            until(lambda: not Path(f"/proc/{pid}").exists())
+            until(lambda: status(root, host)[-1] and idle())
+            assert count(BLUE) == half
+        chord(host, 125, 24)
+        until(idle)
+        chord(host, 125, 3)
+        until(lambda: BLUE not in picture())
+        chord(host, 125, 2)
+        until(lambda: count(BLUE) == half)
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            assert BLUE not in picture()
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: count(BLUE) == half)
+        # The other monitor remains. The fullscreen window has the focus.
+        packet(host, 7, 2)
+        until(lambda: count(BLUE) == half and size() == "size 320 360 false")
+        packet(host, 7, 3)
+        until(lambda: BLUE not in picture())
+        packet(host, 7, 0)
+        until(lambda: count(BLUE) == 1280 * 720)
+    print("PASS fullscreen before the first frame, from Lua, per monitor, across a crash, workspaces, lock and unplug")
+
+
+def client_drags(root, outer):
+    picture = lambda: screenshot(outer)
+    box = lambda: bounds(picture(), BLUE)
+    for policy in ("init", "floating-rust", "floating"):
+        with window(root, outer, "--config", f"examples/{policy}.lua") as (host, inner, client, log, tell, size):
+            idle = lambda: status(root, host)[1:3] == (0, 0)
+            until(box)
+            if policy == "init":
+                chord(host, 125, 42, 57)  # Float it.
+                until(lambda: (b := box()) and b[1] > 100)
+                until(idle)
+            time.sleep(.1)
+            x, y, w, h = until(box)
+            since = lambda n: log.read_text()[n:]
+
+            def press(at=(20, 20)):
+                n = len(log.read_text())
+                packet(host, 2, x + at[0], y + at[1])
+                packet(host, 3, 0x110, 1)
+                until(lambda: "button Pressed" in since(n))
+                until(idle)
+                return n
+
+            def ask(command, sync="restore"):
+                tell(command)
+                # A reply to a later request proves that this one was read.
+                n = log.read_text().count("size ")
+                tell(sync)
+                until(lambda: log.read_text().count("size ") > n)
+
+            # Refused: no press, an old serial, a second button.
+            packet(host, 2, x + 20, y + 20)
+            ask("move")
+            packet(host, 2, x + 60, y + 60)
+            until(idle)
+            n = press()
+            ask("stale-move")
+            packet(host, 2, x + 50, y + 40)
+            packet(host, 3, 0x110)
+            until(lambda: "button Released" in since(n))
+            n = press()
+            packet(host, 3, 0x111, 1)
+            until(lambda: since(n).count("button Pressed") == 2)
+            ask("move")
+            packet(host, 2, x + 50, y + 40)
+            packet(host, 3, 0x111)
+            packet(host, 3, 0x110)
+            until(lambda: since(n).count("button Released") == 2)
+            until(idle)
+            assert box() == (x, y, w, h)
+
+            # Accepted: the window follows from the point of the press.
+            n = press()
+            ask("move")
+            until(lambda: "leave" in since(n))
+            packet(host, 2, x + 70, y + 60)
+            until(lambda: box() == (x + 50, y + 40, w, h))
+            packet(host, 3, 0x111, 1)
+            packet(host, 3, 0x111)
+            packet(host, 3, 0x110)
+            until(idle)
+            until(lambda: "enter parent 70" not in since(n) and "enter parent 20 20" in since(n))
+            assert "button Released" not in since(n)
+            packet(host, 2, x + 200, y + 100)
+            until(idle)
+            x, y = x + 50, y + 40
+            assert box() == (x, y, w, h)
+            n = press()
+            packet(host, 3, 0x110)
+            until(lambda: "button Released" in since(n))
+
+            if policy == "init":
+                n = press()
+                ask("resize-top-left")
+                packet(host, 2, x - 10, y - 5)
+                until(lambda: box() == (x - 30, y - 25, w + 30, h + 25))
+                assert size().endswith("true")
+                packet(host, 3, 0x110)
+                until(lambda: size() == f"size {w + 30} {h + 25} false")
+                x, y, w, h = box()
+                n = press()
+                ask("resize-right")
+                packet(host, 2, x + 60, y + 90)
+                until(lambda: box() == (x, y, w + 40, h))
+                packet(host, 3, 0x110)
+                until(idle)
+                chord(host, 125, 33)
+                until(lambda: picture().count(BLUE) == 1280 * 720)
+                x, y = 0, 0
+                n = press()
+                ask("move", "fullscreen")
+                packet(host, 2, 90, 90)
+                packet(host, 3, 0x110)
+                until(lambda: "button Released" in since(n))
+                chord(host, 125, 33)
+                x, y, w, h = until(lambda: (b := box()) and b[2] < 1280 and b)
+            n = press()
+            ask("move")
+            until(lambda: "leave" in since(n))
+            client.kill()
+            until(lambda: BLUE not in picture() and status(root, host)[3] == 0)
+            packet(host, 3, 0x110)
+            again = root / "again"
+            with again.open("wb") as out, run(
+                    inner, "target/release/examples/test-xdg", "--seat", stdout=out):
+                x, y, *_ = until(box)
+                until(idle)
+                packet(host, 2, x + 30, y + 30)
+                packet(host, 3, 0x110, 1)
+                packet(host, 3, 0x110)
+                until(lambda: "button Released" in again.read_text())
+        print(f"PASS {policy}: an app moves its window only during its own press, and nothing sticks")
+
+
 def delayed(root, outer):
     """Stop only the verified test child. The parent display gets no input."""
     with session(root, outer) as (host, inner):
@@ -2126,6 +2417,7 @@ def main():
     parser.add_argument("--keyboard", action="store_true")
     parser.add_argument("--scale", action="store_true")
     parser.add_argument("--restore", action="store_true")
+    parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -2170,6 +2462,11 @@ def main():
                 return
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.fullscreen:
+                observed = dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1")
+                fullscreen(root, observed)
+                client_drags(root, observed)
                 return
             if args.restore:
                 restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))

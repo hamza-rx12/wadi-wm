@@ -272,6 +272,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                     panel.set_exclusive_zone(64);
                     panel.set_margin(4, 0, 0, 0);
                 }
+                "overlay" => panel.set_layer(Layer::Overlay),
+                "top" => panel.set_layer(Layer::Top),
+                "exclusive" => panel.set_keyboard_interactivity(KeyboardInteractivity::Exclusive),
                 "none" => panel.set_keyboard_interactivity(KeyboardInteractivity::None),
                 "demand" => panel.set_keyboard_interactivity(KeyboardInteractivity::OnDemand),
                 _ => {}

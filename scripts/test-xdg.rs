@@ -48,6 +48,8 @@ struct Pane {
     normal: (u32, u32),
     resize: Resize,
     fullscreen: Option<(u32, u32)>,
+    letterbox: bool,
+    offered: Option<(u32, u32)>,
     painted: Option<(u32, u32)>,
 }
 
@@ -78,12 +80,17 @@ impl Pane {
             normal,
             resize: Resize::Fixed,
             fullscreen: None,
+            letterbox: false,
+            offered: None,
             painted: None,
         }
     }
 
     fn paint(&mut self, shm: &WlShm, qh: &QueueHandle<Client>) {
-        let size = self.fullscreen.unwrap_or(self.normal);
+        let size = match self.fullscreen {
+            Some(_) if self.letterbox => (200, 100),
+            full => full.unwrap_or(self.normal),
+        };
         if self.painted != Some(size) {
             if std::env::args().nth(1).as_deref() == Some("--frame") {
                 self.surface.frame(qh, ());
@@ -209,6 +216,42 @@ impl Client {
                 .ok_or("missing parent")?
                 .top
                 .set_fullscreen(None),
+            "early" => {
+                // Unmap, then ask before the next first frame.
+                let p = self.parent.as_mut().ok_or("missing parent")?;
+                p.surface.attach(None, 0, 0);
+                p.surface.commit();
+                p.painted = None;
+                p.top.set_fullscreen(None);
+                p.surface.commit();
+            }
+            "move" | "stale-move" | "resize-top-left" | "resize-right" => {
+                let serial = self.input.serial - u32::from(command == "stale-move");
+                let top = &self.parent.as_ref().ok_or("missing parent")?.top;
+                let seat = self.input.seat.as_ref().ok_or("missing seat")?;
+                match command {
+                    "resize-top-left" => {
+                        top.resize(seat, serial, xdg_toplevel::ResizeEdge::TopLeft)
+                    }
+                    "resize-right" => top.resize(seat, serial, xdg_toplevel::ResizeEdge::Right),
+                    _ => top._move(seat, serial),
+                }
+            }
+            "letterbox" => {
+                let p = self.parent.as_mut().ok_or("missing parent")?;
+                p.letterbox = !p.letterbox;
+                p.painted = None;
+                p.paint(&self.shm, qh);
+            }
+            "follow" => {
+                let p = self.parent.as_mut().ok_or("missing parent")?;
+                p.resize = Resize::Follow;
+                // The size may have arrived already.
+                if let Some(size) = p.offered {
+                    p.normal = size;
+                    p.paint(&self.shm, qh);
+                }
+            }
             "restore" => self
                 .parent
                 .as_ref()
@@ -305,11 +348,18 @@ impl Dispatch<XdgToplevel, Role> for Client {
                     let (states, _) = states.as_chunks::<4>();
                     if probe {
                         let resizing = (xdg_toplevel::State::Resizing as u32).to_ne_bytes();
-                        println!("size {width} {height} {}", states.contains(&resizing));
+                        let name = match role {
+                            Role::Parent => "size",
+                            Role::Dialog => "dialog-size",
+                        };
+                        println!("{name} {width} {height} {}", states.contains(&resizing));
                     }
                     pane.fullscreen = states
                         .contains(&full)
                         .then_some((width as u32, height as u32));
+                    if pane.fullscreen.is_none() && width > 0 && height > 0 {
+                        pane.offered = Some((width as u32, height as u32));
+                    }
                     if !matches!(pane.resize, Resize::Fixed)
                         && pane.fullscreen.is_none()
                         && width > 0
@@ -323,6 +373,9 @@ impl Dispatch<XdgToplevel, Role> for Client {
                 if let Some(pane) = pane.take() {
                     pane.destroy();
                 }
+            }
+            xdg_toplevel::Event::WmCapabilities { capabilities } if probe => {
+                println!("capabilities {capabilities:?}");
             }
             _ => {}
         }
@@ -413,11 +466,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             drop(guard);
         }
         if input {
-            let mut line = String::new();
-            if stdin.read_line(&mut line)? == 0 {
+            // A buffered reader could keep a second line that poll cannot see.
+            let mut bytes = [0; 4096];
+            let count = rustix::io::read(&stdin, &mut bytes)?;
+            if count == 0 {
                 break;
             }
-            client.command(line.trim(), &qh)?;
+            for line in std::str::from_utf8(&bytes[..count])?.lines() {
+                client.command(line.trim(), &qh)?;
+            }
         }
     }
     Ok(())
