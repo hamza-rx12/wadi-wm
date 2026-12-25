@@ -79,6 +79,10 @@ name = "test-capture"
 path = "scripts/test-capture.rs"
 
 [[example]]
+name = "test-power"
+path = "scripts/test-power.rs"
+
+[[example]]
 name = "test-dmabuf"
 path = "scripts/test-dmabuf.rs"
 required-features = ["direct"]

@@ -74,6 +74,19 @@ while read -r action; do
                 <&14 >/run/idle 2>&1 &
             wait_log /run/idle configured ;;
         idle-log) echo "$(</run/idle)" ;;
+        power)
+            [[ -e /run/power-in ]] || mkfifo /run/power-in
+            exec 15<>/run/power-in
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-power <&15 >/run/power 2>&1 &
+            power=$!
+            wait_log /run/power ready ;;
+        power-log) echo "$(</run/power)" ;;
+        power-end) kill "$power"; wait "$power" || true ;;
+        power-*) action=${action#power-}; echo "${action/-/ }" >&15 ;;
+        lit)
+            for port in /sys/class/drm/card0-*; do
+                echo "LIT ${port##*/} $(<"$port/enabled") $(<"$port/dpms")"
+            done ;;
         hold-flips) printf d >&5 ;;
         release-flips) printf c >&5 ;;
         inspect) printf s >&5 ;;
