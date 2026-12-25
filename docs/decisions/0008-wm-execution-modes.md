@@ -29,17 +29,9 @@ measured whole-stack medians of 2.35 versus 1.76 CPU ms per action and about
 42 versus 41 MiB on Radeon. A 120 Hz frame lasts 8.3 ms. Energy and latency on
 real hardware are unmeasured, so the default can still change with evidence.
 
-## What recovery does not preserve yet
+## Recovery
 
-Apps and their windows survive a worker crash. Their arrangement does not.
-[Recovery](../nested.md#failure-handling) rebuilds default scrolling, so
-workspaces, column sizes, floating positions, the chosen WM and custom
-settings can reset. Only one automatic restart is allowed, then recovery
-needs Super+Ctrl+Shift+Escape.
-
-E03 in the [roadmap](../roadmap.md#own-compositor) covers this. The host should
-keep the last accepted arrangement and offer it to the new worker. Restart
-the chosen WM first and fall back to native scrolling if it fails again.
-Limit repeated restarts so a crash loop cannot drain the battery.
+Apps, windows and their arrangement survive a worker crash. See
+[decision 9](0009-restoring-a-wm.md).
 
 Neither mode protects apps if the compositor process itself crashes.

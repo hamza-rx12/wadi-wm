@@ -24,7 +24,7 @@ for what has started.
 | C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug. **Done** in private sessions and the guest, see [scale](scale.md). |
 | C08 · Everyday desktop | Client move and resize requests, fullscreen in all hosts, touchpad gestures, media keys, screenshots, idle and Xwayland. Split into separate branches. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
-| E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. |
+| E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
 | V01 · Visual effects | Rounded corners first, then transparency, shadows and blur. Each is off by default and measured. Needs C04. |
 

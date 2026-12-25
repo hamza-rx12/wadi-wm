@@ -182,8 +182,8 @@ input, presentation and the recovery shortcut.
 
 The host socket is nonblocking and registered with calloop. One request
 can be outstanding and 128 events can wait. Each ordinary event gets a
-decision boundary. Recovery supplies the live outputs and windows in one
-batch. During a drag only adjacent cumulative deltas for the same window
+decision boundary. [Recovery](#failure-handling) supplies the saved outputs,
+windows and state, then later changes as one batch. During a drag only adjacent cumulative deltas for the same window
 replace one another. The host retains up to 128 deferred input deliveries
 so that typing or closing immediately after focus selection uses the
 corresponding decision. An obsolete decision discards its queued input.
@@ -231,30 +231,40 @@ and sustained throughput remain unmeasured.
 
 ## Failure handling
 
-Running management has one automatic fallback. A disconnect, invalid
-decision, exhausted queue or two seconds without a reply clears seat focus,
-deferred keys and grabs. The deadline runs only during a request. The host
-retires the old socket, kills and reaps its own child and rebuilds default
-native scrolling from the current output and live windows in the same
-execution mode. Presentation and client retirement continue during replacement.
-The fresh socket and session stamp exclude late responses. The host never
-restores an old worker's focus, hidden windows or key mappings over a new
-decision. Policy history, workspace selection, custom settings and floating
-positions can reset.
+When the WM fails, the host replaces it and continues where it stopped. A
+failure is a disconnect, an invalid decision, an exhausted queue or two
+seconds without a reply. In embedded mode it is an error from the WM.
 
-A fallback failure leaves management stopped. No further automatic attempts
-run. Super+Shift+Escape and a binding calling `wadi.stop()` explicitly stop
-management without spending a retry or ending the compositor. Existing
-surfaces can still paint. New windows remain parked until recovery.
-Super+Ctrl+Shift+Escape requests a fresh native fallback even while the
-worker is stuck. Only the active outer window can use nested input. Ordinary
-builds withhold the session-lock protocol. See [private session lock](#private-session-lock).
+1. The host clears seat focus, deferred keys and grabs. It retires the old
+   socket, then kills and reaps its own child. Drawing and closing continue.
+2. It starts the same configuration again in the same mode, read afresh from
+   disk, and hands it the last accepted state. Workspaces, sizes, positions,
+   stacking, focus and scrolling return.
+3. A second failure within 60 seconds starts default scrolling with default
+   settings instead. A third stops management. No timer runs meanwhile. After
+   60 healthy seconds the next failure starts at step 2 again.
+
+Windows and outputs that changed during the outage are replayed in order, so
+rules apply once to a new window. Commands and key presses sent to the failed
+WM are lost, and programs are never started twice. A window leaves fullscreen.
+Lua variables in `init.lua` start over. Keyboard and scale settings stay.
+
+State that does not fit, for example after choosing another WM in the file,
+costs only the arrangement. The chosen WM then starts fresh with the previous
+focus. [Decision 9](decisions/0009-restoring-a-wm.md) explains the design.
+
+Super+Shift+Escape and a binding calling `wadi.stop()` stop management without
+ending the compositor. Existing surfaces can still paint. New windows remain
+parked. Super+Ctrl+Shift+Escape always starts default scrolling afresh, even
+while the worker is stuck. Only the active outer window can use nested input.
+Ordinary builds withhold the session-lock protocol. See
+[private session lock](#private-session-lock).
 
 Embedded mode shares the host thread and address space. A fatal failure can
 end the session and a stuck handler can prevent both dispatch and recovery.
 Use only disposable clients for experiments. The IPC fixture controls its
 own child with pidfds, fills 128 queue entries, closes a terminal around
-replacement, observes a disconnect and times out the fallback. It checks
+replacement, observes a disconnect and times out the last restart. It checks
 no retry storm, survivor typing and explicit recovery. The embedded fixture
 also checks policy stop and recovery. The packet tests supply a stale
 session stamp and an old sequence and check both are rejected.

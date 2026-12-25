@@ -8,7 +8,7 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — E03 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
+**Next** — C08 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
@@ -21,7 +21,6 @@ TTY launch remains unverified.
 | 4. Everyday protocols are missing | No client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C08. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
-| 7. A WM crash loses the arrangement | In IPC mode apps survive, but [recovery](nested.md#failure-handling) resets to default scrolling and restarts automatically only once. | E03. |
 
 Held shortcuts do not repeat in the own host yet. `repeat_rate` works on River.
 
@@ -30,6 +29,11 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **E03** — A failed WM [returns with the same arrangement](decisions/0009-restoring-a-wm.md)
+  in private sessions. Killing the worker gave the same picture for scrolling
+  and both floating examples, on two outputs. The guest input test now requires
+  the same focus and column widths after a crash. A second quick failure uses
+  default scrolling and a third stops. Hosted CI has not run on it yet.
 - **C07** — [Fractional scale](scale.md) passed in both engine modes, in
   private sessions and in the guest with both renderers. At six scales every
   pixel of a test client reached the screen unchanged, with even borders and

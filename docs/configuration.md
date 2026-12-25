@@ -524,6 +524,11 @@ reload. Rebuild any derived data from live facts during initialization.
 Only the table contents transfer. The floating example retains positions
 and stacking and ends any grab on a settings change.
 
+In Wadi's own compositor the same table also survives
+[a crash of the WM](nested.md#failure-handling). Wadi copies it after each
+decision without running plugin code, so keep it small. More than 16 KiB is
+not kept. Raise the descriptor `version` when the table's meaning changes.
+
 Without this table, a settings edit starts fresh. Changing the selected
 implementation, policy path, descriptor or policy source (including
 comments) also starts fresh. The new policy receives the live inventory
@@ -533,6 +538,9 @@ decision triggers [native recovery](#native-recovery), removing direct Lua
 policy commands and restoring available scrolling defaults.
 
 ## Native recovery
+
+This section describes the River client. Wadi's own compositor
+[restores the arrangement first](nested.md#failure-handling).
 
 Press **Super+Ctrl+Shift+Escape** to reset window placement when the
 manager is responsive. This reserved XKB shortcut bypasses Lua bindings

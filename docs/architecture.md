@@ -213,6 +213,8 @@ uses its own commands and settings. A failed update, proposal or validation
 quarantines that policy. Lifecycle input still updates the inventory.
 `into_inventory` and `from_inventory` provide a fresh start from facts,
 without preserving private groups. [Recovery](configuration.md#native-recovery) uses this boundary.
+`save` and `restore` carry private state to a fresh policy in a new process.
+See [decision 9](decisions/0009-restoring-a-wm.md).
 Run `cargo test --locked --test engine` to see 100 redraws and 100
 unchanged output reports add zero updates or proposals.
 
