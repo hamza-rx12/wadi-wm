@@ -32,6 +32,8 @@ pub struct Config {
     pub inactive_border: [u8; 3],
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
+    /// Only bindings that set an option, for Wadi's own compositor.
+    pub presses: BTreeMap<Key, input::Press>,
     pub repeat: KeyRepeat,
     pub keyboard: Keyboard,
     /// Scales in 120ths by output name, for Wadi's own compositor.
@@ -80,6 +82,18 @@ impl Default for Mouse {
     }
 }
 
+impl Config {
+    fn program_bytes(&self) -> usize {
+        self.keys
+            .values()
+            .map(|action| match action {
+                Action::Spawn(argv) => argv.iter().map(|a| a.len() + 8).sum(),
+                _ => 0,
+            })
+            .sum()
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -91,6 +105,7 @@ impl Default for Config {
             inactive_border: [0x40, 0x46, 0x50],
             animation: Default::default(),
             keys: input::defaults(),
+            presses: BTreeMap::new(),
             repeat: KeyRepeat::default(),
             keyboard: Keyboard::default(),
             outputs: BTreeMap::new(),

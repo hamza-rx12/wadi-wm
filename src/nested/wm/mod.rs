@@ -39,12 +39,25 @@ pub enum Input {
     EndDrag(WindowId),
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+/// Programs reach the host with the configuration, so starting one needs
+/// neither the worker nor Lua.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Shortcut {
     Close,
     Stop,
+    Program(Vec<String>),
     Policy(u64),
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Binding {
+    pub shortcut: Shortcut,
+    pub repeating: bool,
+    pub locked: bool,
+}
+
+/// Repeats per second for `repeating` bindings without a `repeat_rate`.
+const DEFAULT_RATE: u32 = 25;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Chord(u32, bool, bool, bool, bool);
@@ -69,7 +82,9 @@ impl From<Chord> for Key {
 struct Profile {
     motion: Option<(std::time::Duration, bool)>,
     colors: [[u8; 3]; 2],
-    keys: Vec<(Chord, Shortcut)>,
+    keys: Vec<(Chord, Binding)>,
+    /// Delay and interval of held shortcuts.
+    repeat: (std::time::Duration, std::time::Duration),
     move_window: Option<Chord>,
     resize: Option<Chord>,
     // None keeps what the host uses, so recovery cannot change the layout.
@@ -148,6 +163,7 @@ impl Runner {
             let shortcut = match action {
                 Action::Close => Shortcut::Close,
                 Action::Stop => Shortcut::Stop,
+                Action::Spawn(argv) => Shortcut::Program(argv.clone()),
                 _ => {
                     // Keep compatible typed commands across a swap. VM-local
                     // indices never identify an action in a different script.
@@ -168,7 +184,14 @@ impl Runner {
                     Shortcut::Policy(id)
                 }
             };
-            keys.push((key.into(), shortcut));
+            let press = self.config.presses.get(&key).copied().unwrap_or_default();
+            let direct = self.config.repeat.interval.is_some() && action.repeatable();
+            let binding = Binding {
+                shortcut,
+                repeating: press.repeating || direct,
+                locked: press.locked,
+            };
+            keys.push((key.into(), binding));
         }
         self.actions = actions;
         self.ids = ids;
@@ -178,6 +201,13 @@ impl Runner {
                 self.config.animation.easing == Easing::Linear,
             )),
             keys,
+            repeat: (
+                self.config.repeat.delay,
+                self.config
+                    .repeat
+                    .interval
+                    .unwrap_or(std::time::Duration::from_secs(1) / DEFAULT_RATE),
+            ),
             colors: [self.config.inactive_border, self.config.focused_border],
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
@@ -339,7 +369,8 @@ pub struct Manager {
     inventory: Inventory,
     checkpoint: Checkpoint,
     restarts: Restarts,
-    pub keys: BTreeMap<Key, Shortcut>,
+    pub keys: BTreeMap<Key, Binding>,
+    pub repeat: (std::time::Duration, std::time::Duration),
     pub keyboard: Option<Keyboard>,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
@@ -365,6 +396,7 @@ impl Manager {
             checkpoint: Checkpoint::default(),
             restarts: Restarts::default(),
             keys: BTreeMap::new(),
+            repeat: Default::default(),
             keyboard: None,
             outputs: None,
             launches: Vec::new(),
@@ -404,6 +436,7 @@ impl Manager {
             .into_iter()
             .map(|(k, v)| (k.into(), v))
             .collect();
+        self.repeat = profile.repeat;
         self.move_window = profile.move_window.map(Into::into);
         self.resize = profile.resize.map(Into::into);
     }

@@ -47,16 +47,16 @@ impl Pair {
     }
     fn binding(&self, spec: &str) -> Input {
         let key = Key::parse(spec).unwrap();
-        let (_, Shortcut::Policy(index)) = self
+        let (_, binding) = self
             .profile
             .keys
             .iter()
             .find(|(k, _)| Key::from(*k) == key)
-            .unwrap()
-        else {
+            .unwrap();
+        let Shortcut::Policy(index) = binding.shortcut else {
             panic!("missing policy binding")
         };
-        Input::Binding(*index)
+        Input::Binding(index)
     }
     #[track_caller]
     fn step(&mut self, events: &[Input]) -> Result<Decisions, String> {
@@ -478,7 +478,7 @@ fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
         let first = m.keyboard.take().unwrap();
         assert_eq!((first.layout.as_str(), first.typing_rate), ("us,fr", 30));
         let press = |m: &mut Manager, key: &str| {
-            let Shortcut::Policy(id) = m.keys[&Key::parse(key).unwrap()] else {
+            let Shortcut::Policy(id) = m.keys[&Key::parse(key).unwrap()].shortcut else {
                 panic!()
             };
             settle(m, Input::Binding(id));
@@ -556,7 +556,11 @@ fn each_wm_continues_after_its_process_dies() {
     ] {
         for embedded in [true, false] {
             let mut m = Manager::new(embedded, Some(Path::new(path))).unwrap();
-            let press = |m: &mut Manager, key: &str| match m.keys.get(&Key::parse(key).unwrap()) {
+            let press = |m: &mut Manager, key: &str| match m
+                .keys
+                .get(&Key::parse(key).unwrap())
+                .map(|b| &b.shortcut)
+            {
                 Some(Shortcut::Policy(id)) => settle(m, Input::Binding(*id)),
                 _ => panic!("{path} has no {key}"),
             };
@@ -669,7 +673,7 @@ fn a_plugin_without_state_clears_the_state_of_another() {
         for event in [connect(1, 0), open(1), open(2), open(3)] {
             settle(&mut m, event);
         }
-        let Shortcut::Policy(id) = m.keys[&Key::parse("Super+Shift+L").unwrap()] else {
+        let Shortcut::Policy(id) = m.keys[&Key::parse("Super+Shift+L").unwrap()].shortcut else {
             panic!()
         };
         settle(&mut m, Input::Binding(id));

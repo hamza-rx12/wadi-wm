@@ -135,6 +135,17 @@ impl Host {
         true
     }
     pub(super) fn dispatch(&mut self, event: Event) {
+        // A repeated action must not move on to a window that just appeared
+        // or was just chosen in another way.
+        if matches!(
+            event,
+            Event::Open(..)
+                | Event::Focus(_)
+                | Event::BeginDrag { .. }
+                | Event::Change(wadi::wm::Change::Close(_))
+        ) {
+            self.release_policy_hold();
+        }
         #[cfg(feature = "nested-fixture")]
         {
             self.counts.dispatches += 1;
@@ -289,6 +300,7 @@ impl Host {
     }
     pub(super) fn stop_manager(&mut self) {
         self.management = Management::Stopped;
+        self.held = None;
         self.deferred.clear();
         if let Some(child) = self.engine.stop() {
             self.retired = Some(child);
@@ -306,17 +318,21 @@ impl Host {
                 diagnostic!("wadi-nested: not starting {:?} while locked", argv.first());
                 continue;
             }
-            // Drivers can leave inheritable descriptors open. See ipc.rs.
-            close_fds::set_fds_cloexec_threadsafe(3, &[]);
-            let display = &self.display;
-            self.children.start(&argv, |command| {
-                // DISPLAY would open X11 programs on the outer desktop.
-                command
-                    .env("WAYLAND_DISPLAY", display)
-                    .env_remove("WAYLAND_SOCKET")
-                    .env_remove("DISPLAY");
-            });
+            self.start(&argv);
         }
+    }
+
+    pub(super) fn start(&mut self, argv: &[String]) -> Option<u32> {
+        // Drivers can leave inheritable descriptors open. See ipc.rs.
+        close_fds::set_fds_cloexec_threadsafe(3, &[]);
+        let display = &self.display;
+        self.children.start(argv, |command| {
+            // DISPLAY would open X11 programs on the outer desktop.
+            command
+                .env("WAYLAND_DISPLAY", display)
+                .env_remove("WAYLAND_SOCKET")
+                .env_remove("DISPLAY");
+        })
     }
 
     pub(super) fn reap(&mut self) {

@@ -512,6 +512,11 @@ fn explain_host_settings(config: &Config) {
             "wadi: keyboard layout, variant, model, options and typing repeat apply only to Wadi's own compositor. Configure them in River"
         );
     }
+    if !config.presses.is_empty() {
+        diagnostic!(
+            "wadi: the binding options repeating and locked apply only to Wadi's own compositor"
+        );
+    }
     if !config.outputs.is_empty() {
         diagnostic!(
             "wadi: output settings apply only to Wadi's own compositor. On River, use a program such as kanshi or wlr-randr"

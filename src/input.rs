@@ -22,6 +22,30 @@ pub enum Action {
     Callback(usize),
 }
 
+/// How a binding behaves beyond one press on an unlocked screen.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Press {
+    pub repeating: bool,
+    pub locked: bool,
+}
+
+impl Press {
+    /// A lock must never let Lua or a window action run. Programs named in
+    /// the binding itself need neither.
+    pub fn check(self, action: Option<&Action>) -> Result<(), &'static str> {
+        let program = matches!(action, Some(Action::Spawn(_)));
+        if self.locked && !program {
+            return Err("only a program given as a list can be locked = true");
+        }
+        if self.repeating && !program && !action.is_some_and(Action::repeatable) {
+            return Err(
+                "only a program given as a list or a direct focus, move or resize action can be repeating = true",
+            );
+        }
+        Ok(())
+    }
+}
+
 impl Action {
     /// Repeating a live shortcut must never invoke arbitrary Lua or launch,
     /// close or toggle something while the user holds a key.

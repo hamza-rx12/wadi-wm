@@ -148,6 +148,7 @@ struct Host {
     next_id: u64,
     clipboard: clipboard::Clipboard,
     captures: capture::Captures,
+    held: Option<keyboard::Held>,
     buffers: dmabuf::Buffers,
     handle: smithay::reexports::wayland_server::DisplayHandle,
     outputs: outputs::Outputs,
@@ -300,6 +301,7 @@ fn main() -> Result<()> {
         seats,
         clipboard: clipboard::Clipboard::new(&handle),
         captures: capture::Captures::new(&handle),
+        held: None,
         buffers: dmabuf::Buffers::new(),
         handle: handle.clone(),
         outputs: outputs::Outputs::new(handle.clone()),
@@ -402,6 +404,9 @@ fn main() -> Result<()> {
             )?);
         }
         let mut timeout = state.engine.timeout();
+        if let Some(wait) = state.hold_timeout() {
+            timeout = Some(timeout.map_or(wait, |other| other.min(wait)));
+        }
         let wait = match &backend {
             Backend::Window(window)
                 if (state.dirty || state.cursor.changed) && !window.window_size().is_empty() =>
@@ -447,6 +452,8 @@ fn main() -> Result<()> {
             state.apply_result(result);
             state.deliver_keys();
         }
+        // After input and replies, so a release always comes first.
+        state.repeat_held();
         if state.engine.timeout().is_some_and(|time| time.is_zero()) {
             state.failed("worker reply timed out");
         }

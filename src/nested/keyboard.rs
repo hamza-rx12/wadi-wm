@@ -1,7 +1,7 @@
 use super::Host;
 use crate::{
     input::Key,
-    wm::{Input, Shortcut},
+    wm::{Binding, Input, Shortcut},
 };
 use smithay::{
     backend::input::KeyState,
@@ -10,6 +10,7 @@ use smithay::{
     },
     utils::SERIAL_COUNTER,
 };
+use std::time::{Duration, Instant};
 
 pub(super) struct Deferred {
     sequence: u64,
@@ -20,15 +21,37 @@ enum Delivery {
     Close,
 }
 enum Action {
-    Shortcut(Shortcut),
+    Binding(Binding),
     Recover,
 }
+/// The one shortcut that repeats while its key stays down.
+pub(super) struct Held {
+    code: Keycode,
+    shortcut: Shortcut,
+    next: Instant,
+    /// The program of the last press or repeat.
+    child: Option<u32>,
+}
+fn chord(mods: &ModifiersState, handle: &KeysymHandle<'_>) -> Option<Key> {
+    if mods.iso_level3_shift || mods.iso_level5_shift {
+        return None;
+    }
+    Some(Key {
+        symbol: handle.raw_latin_sym_or_raw_current_sym()?.raw(),
+        logo: mods.logo,
+        shift: mods.shift,
+        ctrl: mods.ctrl,
+        alt: mods.alt,
+    })
+}
+
 impl Host {
     pub(super) fn activate(&mut self, active: bool) {
         self.active = active;
         self.sync_focus();
         if !active {
             self.deferred.clear();
+            self.held = None;
             self.cancel_pointer();
             let keyboard = self.keyboard.clone();
             for code in keyboard.pressed_keys() {
@@ -73,26 +96,39 @@ impl Host {
         }
         let keyboard = self.keyboard.clone();
         if self.screen.is_some() {
-            keyboard.input::<(), _>(
+            let before = keyboard.modifier_state();
+            let binding = keyboard.input::<Option<Binding>, _>(
                 self,
                 code,
                 state,
                 SERIAL_COUNTER.next_serial(),
                 time,
-                |host, _, handle| {
+                |host, mods, handle| {
                     let held = host.intercepted.iter().position(|k| *k == code);
                     if state == KeyState::Released
                         && let Some(i) = held
                     {
                         host.intercepted.swap_remove(i);
-                        FilterResult::Intercept(())
+                        FilterResult::Intercept(None)
                     } else if host.console_key(code, state, &handle) {
-                        FilterResult::Intercept(())
+                        FilterResult::Intercept(None)
+                    } else if state == KeyState::Pressed
+                        && let Some(key) = chord(mods, &handle)
+                        && let Some(binding) = host.engine.keys.get(&key)
+                        && binding.locked
+                        && matches!(binding.shortcut, Shortcut::Program(_))
+                    {
+                        host.intercepted.push(code);
+                        FilterResult::Intercept(Some(binding.clone()))
                     } else {
                         FilterResult::Forward
                     }
                 },
             );
+            self.end_hold(code, state, before != keyboard.modifier_state());
+            if let Some(binding) = binding.flatten() {
+                self.press(code, binding);
+            }
             return;
         }
         let (action, changed) =
@@ -105,21 +141,11 @@ impl Host {
                         host.intercepted.swap_remove(i);
                         return FilterResult::Intercept(None);
                     }
-                } else if !mods.iso_level3_shift
-                    && !mods.iso_level5_shift
-                    && let Some(symbol) = handle.raw_latin_sym_or_raw_current_sym()
-                {
-                    let key = Key {
-                        symbol: symbol.raw(),
-                        logo: mods.logo,
-                        shift: mods.shift,
-                        ctrl: mods.ctrl,
-                        alt: mods.alt,
-                    };
+                } else if let Some(key) = chord(mods, &handle) {
                     let action = if key == Key::RECOVERY {
                         Some(Action::Recover)
                     } else {
-                        host.engine.keys.get(&key).copied().map(Action::Shortcut)
+                        host.engine.keys.get(&key).cloned().map(Action::Binding)
                     };
                     if action.is_some() {
                         host.intercepted.push(code);
@@ -128,6 +154,7 @@ impl Host {
                 }
                 FilterResult::Forward
             });
+        self.end_hold(code, state, changed);
         let action = match action {
             // Never hold back a release for a press already delivered. The
             // client might otherwise repeat indefinitely during a stalled reply.
@@ -144,20 +171,82 @@ impl Host {
             FilterResult::Intercept(action) => action,
         };
         match action {
-            Some(Action::Shortcut(Shortcut::Policy(index))) => self.dispatch(Input::Binding(index)),
-            Some(Action::Shortcut(Shortcut::Close)) => {
+            Some(Action::Binding(binding)) => self.press(code, binding),
+            Some(Action::Recover) => {
+                self.engine.recovery_requested();
+                self.replace_manager(super::wm::Restart::Defaults);
+            }
+            None => {}
+        }
+    }
+
+    fn press(&mut self, code: Keycode, binding: Binding) {
+        if binding.repeating {
+            self.held = Some(Held {
+                code,
+                shortcut: binding.shortcut.clone(),
+                next: Instant::now() + self.engine.repeat.0,
+                child: None,
+            });
+        }
+        self.run_shortcut(&binding.shortcut);
+    }
+
+    fn run_shortcut(&mut self, shortcut: &Shortcut) {
+        match shortcut {
+            Shortcut::Policy(index) => self.dispatch(Input::Binding(*index)),
+            Shortcut::Program(argv) => {
+                let child = self.start(argv);
+                if let Some(held) = &mut self.held {
+                    held.child = child;
+                }
+            }
+            Shortcut::Close => {
                 if self.engine.busy() {
                     self.defer(Delivery::Close)
                 } else {
                     self.close_focused()
                 }
             }
-            Some(Action::Shortcut(Shortcut::Stop)) => self.stop_manager(),
-            Some(Action::Recover) => {
-                self.engine.recovery_requested();
-                self.replace_manager(super::wm::Restart::Defaults);
-            }
-            None => {}
+            Shortcut::Stop => self.stop_manager(),
+        }
+    }
+
+    /// Any other press or a change of modifiers ends a hold. Releasing an
+    /// unrelated key does not, so fast typing keeps working.
+    fn end_hold(&mut self, code: Keycode, state: KeyState, modifiers: bool) {
+        if state == KeyState::Pressed
+            || modifiers
+            || self.held.as_ref().is_some_and(|held| held.code == code)
+        {
+            self.held = None;
+        }
+    }
+
+    pub(super) fn release_policy_hold(&mut self) {
+        self.held
+            .take_if(|held| matches!(held.shortcut, Shortcut::Policy(_)));
+    }
+
+    pub(super) fn hold_timeout(&self) -> Option<Duration> {
+        let held = self.held.as_ref()?;
+        Some(held.next.saturating_duration_since(Instant::now()))
+    }
+
+    pub(super) fn repeat_held(&mut self) {
+        let now = Instant::now();
+        let Some(held) = self.held.as_mut().filter(|held| held.next <= now) else {
+            return;
+        };
+        // Skip missed ticks. A slow program or worker must not build a queue.
+        held.next = now + self.engine.repeat.1;
+        let waiting = match held.shortcut {
+            Shortcut::Program(_) => held.child.is_some_and(|id| self.children.running(id)),
+            _ => self.engine.busy(),
+        };
+        if !waiting {
+            let shortcut = held.shortcut.clone();
+            self.run_shortcut(&shortcut);
         }
     }
 
@@ -183,6 +272,8 @@ impl Host {
         let Some(new) = self.engine.keyboard.take() else {
             return;
         };
+        // This arrives with every new configuration.
+        self.held = None;
         let keyboard = self.keyboard.clone();
         if !new.same_keymap(&self.settings) {
             let names = XkbConfig {

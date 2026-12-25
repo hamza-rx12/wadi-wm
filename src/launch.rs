@@ -6,17 +6,29 @@ use std::process::{Child, Command, Stdio};
 pub struct Launcher(Vec<Child>);
 
 impl Launcher {
-    pub fn start(&mut self, argv: &[String], prepare: impl FnOnce(&mut Command)) {
-        let Some((program, args)) = argv.split_first() else {
-            return;
-        };
+    pub fn start(&mut self, argv: &[String], prepare: impl FnOnce(&mut Command)) -> Option<u32> {
+        let (program, args) = argv.split_first()?;
         let mut command = Command::new(program);
         command.args(args).stdin(Stdio::null());
         prepare(&mut command);
         match command.spawn() {
-            Ok(child) => self.0.push(child),
-            Err(e) => diagnostic!("wadi: starting {program:?}: {e}"),
+            Ok(child) => {
+                let id = child.id();
+                self.0.push(child);
+                Some(id)
+            }
+            Err(e) => {
+                diagnostic!("wadi: starting {program:?}: {e}");
+                None
+            }
         }
+    }
+
+    /// Only wadi-nested repeats held programs. River never asks.
+    #[allow(dead_code)]
+    pub fn running(&self, id: u32) -> bool {
+        // The kernel cannot reuse the number of a child we have not reaped.
+        self.0.iter().any(|child| child.id() == id)
     }
 
     /// Call after SIGCHLD. One signal can stand for several exits.

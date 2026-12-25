@@ -3,7 +3,7 @@ use super::{
     events::Observers,
     rules::{Rule, ratio, size, workspace_number},
 };
-use crate::input::Axis;
+use crate::input::{Axis, Press};
 use mlua::{
     Error, Function, HookTriggers, Lua, LuaOptions, Result, StdLib, Table, Value, Variadic,
     VmState, chunk::ChunkMode,
@@ -36,6 +36,14 @@ struct Builder {
     custom: BTreeMap<Key, Function>,
 }
 
+/// The compositor receives every bound program in one message.
+const MAX_PROGRAM_BYTES: usize = 16 * 1024;
+
+enum Target {
+    Function(Function),
+    Program(Vec<String>),
+}
+
 impl Builder {
     fn instance(&mut self, lua: &Lua, id: &str) -> Result<Table> {
         if self.factories.len() >= 64 {
@@ -53,21 +61,43 @@ impl Builder {
             ));
         }
         self.config.keys.remove(&key);
+        self.config.presses.remove(&key);
         self.custom.remove(&key);
         self.explicit.remove(&key);
         Ok(())
     }
 
-    fn bind(&mut self, key: Key, action: Function) -> Result<()> {
+    fn bind(&mut self, key: Key, target: Target, press: Press) -> Result<()> {
+        let native = match &target {
+            Target::Program(argv) => Some(Action::Spawn(argv.clone())),
+            Target::Function(f) => self
+                .builtins
+                .iter()
+                .find(|(g, _)| g == f)
+                .map(|(_, action)| action.clone()),
+        };
+        press.check(native.as_ref()).map_err(Error::runtime)?;
         self.unbind(key)?;
         self.explicit.insert(key);
         if self.custom.len() + self.config.keys.len() >= 512 {
             return Err(Error::runtime("too many bindings"));
         }
-        if let Some((_, builtin)) = self.builtins.iter().find(|(f, _)| *f == action) {
-            self.config.keys.insert(key, builtin.clone());
-        } else {
-            self.custom.insert(key, action);
+        match (native, target) {
+            (Some(action), _) => {
+                self.config.keys.insert(key, action);
+                if self.config.program_bytes() > MAX_PROGRAM_BYTES {
+                    return Err(Error::runtime(
+                        "programs in bindings exceed 16 KiB in total. Put long commands in a script",
+                    ));
+                }
+            }
+            (None, Target::Function(function)) => {
+                self.custom.insert(key, function);
+            }
+            (None, Target::Program(_)) => {}
+        }
+        if press != Press::default() {
+            self.config.presses.insert(key, press);
         }
         Ok(())
     }
@@ -322,37 +352,74 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
     api.set(
         "spawn",
         lua.create_function(|lua, args: Variadic<Value>| {
-            if !(1..=128).contains(&args.len()) {
-                return Err(Error::runtime(
-                    "spawn expects a program and up to 127 arguments",
-                ));
-            }
-            // Check the Lua strings before copying them into Rust. The same
-            // large Lua string can appear in many argument slots.
-            let mut argv = Vec::with_capacity(args.len());
-            for (i, value) in args.into_iter().enumerate() {
-                let Value::String(arg) = value else {
-                    return Err(Error::runtime(format!(
-                        "spawn argument {} must be a string",
-                        i + 1
-                    )));
-                };
-                let bytes = arg.as_bytes();
-                if i == 0 && bytes.is_empty() {
-                    return Err(Error::runtime("spawn requires a nonempty program name"));
-                }
-                if bytes.len() > 4096 || bytes.contains(&0) {
-                    return Err(Error::runtime(format!(
-                        "spawn argument {} exceeds 4096 bytes or contains a NUL",
-                        i + 1
-                    )));
-                }
-                argv.push(arg.to_str()?.to_owned());
-            }
-            enqueue(lua, Action::Spawn(argv))
+            enqueue(lua, Action::Spawn(program(args.into())?))
         })?,
     )?;
     Ok(())
+}
+
+fn program(args: Vec<Value>) -> Result<Vec<String>> {
+    if !(1..=128).contains(&args.len()) {
+        return Err(Error::runtime(
+            "spawn expects a program and up to 127 arguments",
+        ));
+    }
+    // Check the Lua strings before copying them into Rust. The same
+    // large Lua string can appear in many argument slots.
+    let mut argv = Vec::with_capacity(args.len());
+    for (i, value) in args.into_iter().enumerate() {
+        let Value::String(arg) = value else {
+            return Err(Error::runtime(format!(
+                "spawn argument {} must be a string",
+                i + 1
+            )));
+        };
+        let bytes = arg.as_bytes();
+        if i == 0 && bytes.is_empty() {
+            return Err(Error::runtime("spawn requires a nonempty program name"));
+        }
+        if bytes.len() > 4096 || bytes.contains(&0) {
+            return Err(Error::runtime(format!(
+                "spawn argument {} exceeds 4096 bytes or contains a NUL",
+                i + 1
+            )));
+        }
+        argv.push(arg.to_str()?.to_owned());
+    }
+    Ok(argv)
+}
+
+/// A binding runs a function, or a program written as a list of strings.
+fn target(action: Value) -> Result<Target> {
+    match action {
+        Value::Function(f) => Ok(Target::Function(f)),
+        Value::Table(list) => {
+            let args = list.sequence_values().collect::<Result<Vec<Value>>>()?;
+            if args.len() != list.pairs::<Value, Value>().count() {
+                return Err(Error::runtime("a program must be a plain list of strings"));
+            }
+            Ok(Target::Program(program(args)?))
+        }
+        _ => Err(Error::runtime(
+            "bind expects a function or a program such as { \"foot\", \"-e\", \"htop\" }",
+        )),
+    }
+}
+
+fn press(options: Option<Table>) -> Result<Press> {
+    let mut press = Press::default();
+    for pair in options.iter().flat_map(|t| t.pairs::<String, Value>()) {
+        match pair? {
+            (name, Value::Boolean(on)) if name == "repeating" => press.repeating = on,
+            (name, Value::Boolean(on)) if name == "locked" => press.locked = on,
+            (name, _) => {
+                return Err(Error::runtime(format!(
+                    "invalid binding option {name} (expected repeating or locked, true or false)"
+                )));
+            }
+        }
+    }
+    Ok(press)
 }
 
 fn resolve<C: Copy>(
@@ -508,12 +575,15 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set("output", lua.create_function(output)?)?;
     api.set(
         "bind",
-        lua.create_function(|lua, (spec, action): (String, Function)| {
-            let key = Key::parse(&spec).map_err(Error::runtime)?;
-            lua.app_data_mut::<Builder>()
-                .ok_or_else(load_only)?
-                .bind(key, action)
-        })?,
+        lua.create_function(
+            |lua, (spec, action, options): (String, Value, Option<Table>)| {
+                let key = Key::parse(&spec).map_err(Error::runtime)?;
+                let (action, press) = (target(action)?, press(options)?);
+                lua.app_data_mut::<Builder>()
+                    .ok_or_else(load_only)?
+                    .bind(key, action, press)
+            },
+        )?,
     )?;
     api.set(
         "unbind",
