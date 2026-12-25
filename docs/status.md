@@ -34,8 +34,10 @@ explained this. Keep those draws and recheck if output batching changes.
   both engine modes, and the panel bytes in the guest with both renderers, at
   fractional scales and rotated. A lock hides windows and clipboard content.
   This found that rotated outputs were painted upside down since H03. The old
-  guest checks assumed the same mistake. Hosted CI has not run yet. Next check
-  is capture cost on a real GPU.
+  guest checks assumed the same mistake. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51761544039)
+  at `7679487`, without the guest tests. Next check is capture cost on a real
+  GPU.
 - **C08a** — [Fullscreen and title bars](nested.md#fullscreen-and-title-bars)
   work in every host and in both engine modes, with all three example WMs.
   Fullscreen covers bars, keeps dialogs and a focused launcher visible, and
