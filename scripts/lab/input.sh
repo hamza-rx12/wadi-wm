@@ -73,6 +73,7 @@ while read -r action; do
             WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-xdg --idle 500 \
                 <&14 >/run/idle 2>&1 &
             wait_log /run/idle configured ;;
+        idle-inhibit|idle-release) echo "${action#idle-}" >&14 ;;
         idle-log) echo "$(</run/idle)" ;;
         power)
             [[ -e /run/power-in ]] || mkfifo /run/power-in
@@ -119,6 +120,31 @@ while read -r action; do
             echo "local w = require('wadi')
                 w.bind('XF86AudioRaiseVolume', {'sh', '-c', 'echo up >>/tmp/media'}, {repeating=true, locked=true})
                 w.bind('XF86AudioMute', {'sh', '-c', 'echo mute >>/tmp/media'})" >/run/init.lua ;;
+        # away-LOCK-DARK-PROGRAM, with the times in seconds or false.
+        away-end) echo >&10 ;;
+        away-kill) kill -KILL "$(</tmp/away-pid)" ;;
+        away-break) echo yes >/tmp/away-broken ;;
+        away-repair) : >/tmp/away-broken ;;
+        away-log) if [[ -e /tmp/away ]]; then echo "$(</tmp/away)"; fi ;;
+        away-*)
+            read -ra away <<<"${action//-/ }"
+            if [[ ! -e /run/lock-in ]]; then
+                mkfifo -m 666 /run/lock-in
+                exec 10<>/run/lock-in
+                # Without a controller, a program reads its orders from here.
+                echo 'echo start >>/tmp/away
+                    if [ -s /tmp/away-broken ]; then exit 1; fi
+                    echo $$ >/tmp/away-pid
+                    export WLR_BACKENDS=headless WADI_TEST_SOCKET="$WAYLAND_DISPLAY"
+                    exec /payload/test-shell lock probe </run/lock-in' >/run/away-lock
+            fi
+            echo "local w = require('wadi')
+                w.idle { lock=${away[1]}, displays_off=false, displays_off_locked=${away[2]} }
+                w.lock_screen { program={'${away[3]}', '/run/away-lock'} }
+                w.on_idle(3, {'sh', '-c', 'echo idle >>/tmp/away'})
+                w.bind('F1', w.lock)
+                w.bind('F2', w.displays_off, {locked=true})
+                w.bind('F3', function() w.lock() end)" >/run/init.lua ;;
         media-marks) if [[ -e /tmp/media ]]; then echo "$(</tmp/media)"; fi ;;
         lock)
             [[ -e /run/lock-in ]] || mkfifo /run/lock-in
