@@ -108,7 +108,13 @@ impl Card {
         if !device.is_atomic() {
             return Err("atomic KMS required".into());
         }
-        let painter = Painter::new(device.device_fd(), choice)?;
+        let mut formats = Vec::new();
+        if let Some(crtc) = device.crtcs().first() {
+            for plane in device.planes(crtc)?.primary {
+                formats.extend(plane.formats.iter().copied());
+            }
+        }
+        let painter = Painter::new(device.device_fd(), choice, &formats)?;
         Ok(Self {
             painter,
             device,

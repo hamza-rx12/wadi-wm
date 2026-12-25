@@ -78,7 +78,7 @@ pub struct Gpu {
 impl Gpu {
     // Smithay's multi-GPU backend creates the EGL display and context behind
     // a safe interface. Wadi uses its single device directly.
-    fn new(fd: &DrmDeviceFd) -> Result<Self> {
+    fn new(fd: &DrmDeviceFd, plane: &[Format]) -> Result<Self> {
         let gbm = GbmDevice::new(fd.clone())?;
         let mut backend = GbmGlesBackend::<GlesRenderer, _>::default();
         backend.add_node(DrmNode::from_file(fd)?, gbm.clone())?;
@@ -92,7 +92,7 @@ impl Gpu {
         };
         // Find a driver that cannot draw into a display buffer now, while
         // Pixman can still take over.
-        let mut trial = gpu.buffer(fd, (64, 64), None)?;
+        let mut trial = gpu.buffer(fd, (64, 64), plane)?;
         drop(gpu.device.renderer_mut().bind(&mut trial.target)?);
         Ok(gpu)
     }
@@ -112,43 +112,47 @@ impl Gpu {
             .is_ok_and(|device| !device.is_software())
     }
 
-    // Use layouts that both the renderer and the plane accept. Without a
-    // plane this only checks that drawing works at all.
-    fn buffer(
-        &mut self,
-        fd: &DrmDeviceFd,
-        (w, h): (u16, u16),
-        plane: Option<&[Format]>,
-    ) -> Result<Buffer> {
+    // Use layouts that both the renderer and the plane accept. A plane can
+    // still refuse the one the driver picks, so try the simplest one last.
+    fn buffer(&mut self, fd: &DrmDeviceFd, (w, h): (u16, u16), plane: &[Format]) -> Result<Buffer> {
         let code = Fourcc::Xrgb8888;
         let modifiers: Vec<Modifier> = self
             .renderer()
             .egl_context()
             .dmabuf_render_formats()
             .iter()
-            .filter(|f| f.code == code && plane.is_none_or(|formats| formats.contains(f)))
+            .filter(|f| f.code == code && plane.contains(f))
             .map(|f| f.modifier)
             .collect();
         if modifiers.is_empty() {
             return Err("the GPU and the display share no buffer format".into());
         }
-        let storage = self
-            .allocator
-            .create_buffer(w.into(), h.into(), code, &modifiers)?;
-        Ok(Buffer {
-            fb: Attached::Gbm(framebuffer_from_bo(fd, &storage, true)?),
-            target: storage.export()?,
-            _storage: Storage::Gbm(storage),
+        let mut attach = |modifiers: &[Modifier]| -> Result<Buffer> {
+            let storage = self
+                .allocator
+                .create_buffer(w.into(), h.into(), code, modifiers)?;
+            Ok(Buffer {
+                fb: Attached::Gbm(framebuffer_from_bo(fd, &storage, true)?),
+                target: storage.export()?,
+                _storage: Storage::Gbm(storage),
+            })
+        };
+        attach(&modifiers).or_else(|error| {
+            if !modifiers.contains(&Modifier::Linear) {
+                return Err(error);
+            }
+            eprintln!("using a linear display buffer ({error})");
+            attach(&[Modifier::Linear])
         })
     }
 }
 
 impl Painter {
-    pub fn new(fd: &DrmDeviceFd, choice: Choice) -> Result<Self> {
+    pub fn new(fd: &DrmDeviceFd, choice: Choice, plane: &[Format]) -> Result<Self> {
         let reason = match choice {
             Choice::Pixman => "requested".into(),
-            Choice::Gles => return Ok(Self::Gles(Box::new(Gpu::new(fd)?))),
-            Choice::Auto => match Gpu::new(fd) {
+            Choice::Gles => return Ok(Self::Gles(Box::new(Gpu::new(fd, plane)?))),
+            Choice::Auto => match Gpu::new(fd, plane) {
                 Ok(gpu) if gpu.hardware() => return Ok(Self::Gles(Box::new(gpu))),
                 Ok(_) => "GLES would run on the CPU".into(),
                 Err(error) => format!("no usable GPU, {error}"),
@@ -183,7 +187,7 @@ impl Painter {
     ) -> Result<Buffer> {
         match self {
             Self::Pixman(_) => Buffer::dumb(fd, size),
-            Self::Gles(gpu) => gpu.buffer(fd, size, Some(plane)),
+            Self::Gles(gpu) => gpu.buffer(fd, size, plane),
         }
     }
 
