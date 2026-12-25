@@ -7,6 +7,10 @@ wadi=${WADI_BIN:-$root/target/release/wadi-nested}
 config=${WADI_CONFIG:-$root/examples/tty.lua}
 log=${WADI_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/wadi/tty-trial.log}
 time=${1:-3m}
+if [[ ! $time =~ ^[1-9][0-9]*[sm]?$ ]]; then
+    echo "Give a time such as 90s or 3m."
+    exit 1
+fi
 
 if [[ -n ${WAYLAND_DISPLAY-}${DISPLAY-} ]]; then
     echo "This is inside a desktop. Press Ctrl+Alt+F2, log in there and try again."
@@ -25,11 +29,12 @@ if [[ ! -x $wadi ]]; then
     echo "Build it first: cargo build --release --locked --features direct-input --bin wadi-nested"
     exit 1
 fi
-[[ -d ${log%/*} ]] || mkdir -p "${log%/*}" || exit 1
+if [[ $log == */* && ! -d ${log%/*} ]]; then mkdir -p "${log%/*}" || exit 1; fi
 
 # A normal end after the time, and a hard one if Wadi no longer listens.
 timeout -k 5 "$time" "$wadi" --tty --config "$config" "${@:2}" </dev/null >"$log" 2>&1
 status=$?
+if [[ $status == 124 && $(<"$log") == *$'\n'Error:* ]]; then status=1; fi
 case $status in
     0) echo "Wadi ended normally." ;;
     124) echo "The time is over. Wadi ended normally." ;;
