@@ -5,6 +5,8 @@ mod buffer;
 mod connection;
 #[path = "test-cursor.rs"]
 mod cursor;
+#[path = "test-gesture.rs"]
+mod gesture;
 #[path = "test-menu.rs"]
 mod menu;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -430,9 +432,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     client.input.probe = std::env::args().nth(1).as_deref() == Some("--seat");
     if client.input.probe || std::env::args().nth(1).as_deref() == Some("--menu") {
-        let seat: wayland_client::protocol::wl_seat::WlSeat = globals.bind(&qh, 1..=5, ())?;
+        let seat: wayland_client::protocol::wl_seat::WlSeat = globals.bind(&qh, 1..=9, ())?;
         seat.get_keyboard(&qh, ());
         let pointer = seat.get_pointer(&qh, ());
+        if client.input.probe {
+            gesture::listen(&globals, &pointer, &qh);
+        }
         client.input.cursor = cursor::Cursor::new(&globals, pointer, &qh);
         client.input.seat = Some(seat);
     }

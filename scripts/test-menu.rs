@@ -18,6 +18,7 @@ pub(super) struct Input {
     pub probe: bool,
     pub seat: Option<WlSeat>,
     pub cursor: Option<super::cursor::Cursor>,
+    pub gestures: super::gesture::Gestures,
     focus: Option<WlSurface>,
     hover: Option<WlSurface>,
     pub serial: u32,
@@ -233,6 +234,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if state.input.probe {
+            state.input.gestures.pointer(&event);
+        }
         match event {
             wl_pointer::Event::Enter {
                 surface,

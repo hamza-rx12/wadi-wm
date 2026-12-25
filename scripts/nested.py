@@ -2424,6 +2424,124 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
     print("PASS media keys, held repeats, slow programs, a stuck worker and the lock")
 
 
+def gestures(root, outer):
+    config, log, errors = root / "swipe.lua", root / "events", root / "errors"
+    marks = {name: root / f"mark-{name}" for name in ("up", "down", "left", "late")}
+    count = lambda name: len(marks[name].read_text()) if marks[name].exists() else 0
+    say = lambda name: f"{{'sh', '-c', 'printf x >> {marks[name]}'}}"
+    base = f"""
+local w = require('wadi')
+w.touchpad {{ natural_scroll = true }}
+w.swipe(3, 'up', {say("up")})
+w.swipe(3, 'down', {say("down")})
+w.swipe(3, 'left', {say("left")}, {{repeating=true}})
+w.swipe(3, 'right', w.close_window)
+"""
+    config.write_text(base)
+    with errors.open("wb") as err, log.open("wb") as out, \
+            session(root, outer, "--config", config, stderr=err) as (host, inner), run(
+                inner, "target/release/examples/test-xdg", "--seat", stdout=out):
+        packet(host, 1, 1)
+        until(lambda: "configured" in log.read_text())
+        until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        x, y, w, h = until(lambda: bounds(screenshot(outer), bytes.fromhex("2266aa")))
+        packet(host, 2, x + w // 2, y + h // 2)
+        until(lambda: "enter parent" in log.read_text())
+
+        def move(x, y, steps=1):
+            for _ in range(steps):
+                packet(host, 20, x & 0xffff, y & 0xffff)
+
+        def swipe(fingers, x, y, steps):
+            packet(host, 19, fingers)
+            move(x, y, steps)
+            packet(host, 19, 0, 1)
+
+        def lines():
+            """What the app saw, after the host handled everything before it."""
+            status(root, host)
+            time.sleep(.1)
+            return [s for s in log.read_text().splitlines() if s.startswith("swipe")]
+
+        def settled(want):
+            until(lambda: tuple(map(count, ("up", "down", "left"))) == want)
+            time.sleep(.15)
+            assert tuple(map(count, ("up", "down", "left"))) == want
+
+        # Once per swipe, or by distance. A short one does nothing.
+        swipe(3, 0, -10, 40)
+        settled((1, 0, 0))
+        swipe(3, 0, 10, 8)
+        settled((1, 1, 0))
+        swipe(3, -10, 0, 40)
+        settled((1, 1, 3))
+        swipe(3, 0, -10, 7)
+        settled((1, 1, 3))
+        assert not lines(), lines()
+        # Another number of fingers belongs to the app, scaled as it is.
+        swipe(4, 5, -3, 10)
+        assert lines() == ["swipe begin 4", "swipe end false 50 -30"], lines()
+
+        def reload():
+            seen = errors.read_text().count("configuration reloaded")
+            chord(host, 125, 42, 19)
+            until(lambda: errors.read_text().count("configuration reloaded") > seen)
+
+        # A reload in the middle ends a bound swipe. Its end reaches nobody.
+        packet(host, 19, 3)
+        move(0, -5, 10)
+        config.write_text(base + f"w.swipe(4, 'up', {say('late')})")
+        reload()
+        move(0, -10, 40)
+        packet(host, 19, 0, 1)
+        settled((1, 1, 3))
+        assert len(lines()) == 2, lines()
+        swipe(4, 0, -10, 10)
+        until(lambda: count("late") == 1)
+        assert len(lines()) == 2, lines()
+        config.write_text(base + "w.touchpad { speed = 7 }")
+        chord(host, 125, 42, 19)
+        until(lambda: "touchpad.speed must be" in errors.read_text())
+        swipe(4, 0, -10, 10)
+        until(lambda: count("late") == 2)
+
+        # A pause and a lock cancel what the app saw begin, exactly once.
+        packet(host, 19, 5)
+        move(1, 1)
+        packet(host, 1, 0)
+        move(1, 1)
+        packet(host, 19, 0, 1)
+        packet(host, 1, 1)
+        assert lines()[2:] == ["swipe begin 5", "swipe end true 1 1"], lines()
+        packet(host, 19, 3)
+        move(0, -5, 10)
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            move(0, -10, 40)
+            packet(host, 19, 0, 1)
+            for direction in ((0, -10), (-10, 0), (10, 0)):
+                swipe(3, *direction, 40)
+            settled((1, 1, 3))
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        assert status(root, host)[1:] == (0, 0, 1, 1)
+        assert len(lines()) == 4, lines()
+
+        # Fingers at rest or gone leave no timer and draw nothing.
+        packet(host, 19, 3)
+        move(0, -10, 20)
+        settled((2, 1, 3))
+        before = query(root, host, 6, "metrics")
+        time.sleep(.5)
+        after = query(root, host, 6, "metrics")
+        assert after[1:4] == before[1:4] and after[0] - before[0] <= 2, (before, after)
+        packet(host, 19, 0, 1)
+
+        # Window actions work with either engine, and nothing hides the app.
+        swipe(3, 10, 0, 8)
+        until(lambda: status(root, host)[3] == 0)
+    print("PASS bound swipes, distance, app gestures, reloads, pauses and the lock")
+
+
 def keyboard(root, outer):
     config, log, errors = root / "keys.lua", root / "typed", root / "errors"
     compose = root / "compose"
@@ -2776,6 +2894,7 @@ def main():
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--media", action="store_true")
+    parser.add_argument("--gestures", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
@@ -2821,6 +2940,9 @@ def main():
                 return
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.gestures:
+                gestures(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.media:
                 media(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
