@@ -106,7 +106,7 @@ jobs:
         timeout-minutes: 8
         run: |
           docker run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
-            --read-only --tmpfs /tmp:rw,nosuid,nodev \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,exec \
             -v "$PWD/scripts:/wadi/scripts:ro" \
             -v "$PWD/examples:/wadi/examples:ro" \
             -v "$PWD/share:/wadi/share:ro" \
