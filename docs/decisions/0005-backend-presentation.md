@@ -1,5 +1,7 @@
 # 5. Separate display bring-up from lock confirmation
 
+**Update:** [C06](../locking.md) implements this contract in the guest.
+
 **P14 decision after [P13](../presentation-feedback.md).** Keep Winit
 for development. Keep ordinary nested locking unavailable. Evaluate
 physical presentation on the future direct backend. A dedicated

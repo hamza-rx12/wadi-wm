@@ -84,4 +84,4 @@ This passed in both engine modes, with Pixman and with GLES on the 3D guest.
   `--renderer=pixman` avoids it.
 - Wadi still reads test commands from standard input and stops when it
   closes. This must go before real use.
-- There is one seat, no login session entry and no locking.
+- There is one seat and no login session entry. [Locking](locking.md) came later.

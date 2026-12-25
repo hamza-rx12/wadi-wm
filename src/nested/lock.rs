@@ -1,4 +1,5 @@
-//! Private nested lock. Losing either the locker or its surface never
+//! Session lock, offered on direct displays and to the private nested
+//! observer. Losing either the locker or its surface never
 //! authorizes a transition back to normal presentation.
 use super::Host;
 use smithay::{

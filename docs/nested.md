@@ -419,6 +419,8 @@ parent compositor and its own shortcuts, captures and stored images remain
 outside the lock boundary. A lost locker leaves this disposable session
 locked. Closing the nested host disconnects its clients.
 
+On a direct display, [completed frames](locking.md) confirm a lock instead.
+
 Ordinary builds do not advertise ext-session-lock-v1. Winit does not
 expose a safe way to obtain presentation feedback for the submitted
 surface. See the [protocol assessment](protocols.md#nested-lock-confirmation).

@@ -20,7 +20,7 @@ for what has started.
 | E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. |
 | C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. **Done** in the guest and compared with Pixman, see [GPU output](gpu-output.md). The River comparison waits for hardware. |
 | C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. **Done** in the guest with seatd, see [seats](seats.md). logind and real hardware still need the [hardware gates](hardware-readiness.md). |
-| C06 · Screen locking | The [lock contract](decisions/0005-backend-presentation.md) passes on every head. **Required before daily use.** |
+| C06 · Screen locking | [Verified in the guest](locking.md). The [lock contract](decisions/0005-backend-presentation.md) passes on both virtual heads. Real displays remain. |
 | C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug |
 | C08 · Everyday desktop | Client move and resize requests, fullscreen in all hosts, touchpad gestures, media keys, screenshots, idle and Xwayland. Split into separate branches. |
 | E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
