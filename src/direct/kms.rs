@@ -102,7 +102,9 @@ impl Card {
         if direct {
             fd.acquire_master_lock()?;
         }
-        let (device, _) = DrmDevice::new(fd, false)?;
+        // Another desktop can leave planes and controllers in use that Wadi never
+        // touches. Start from a cleared state, as after each console switch.
+        let (device, _) = DrmDevice::new(fd, !lab)?;
         if !device.is_atomic() {
             return Err("atomic KMS required".into());
         }
@@ -327,12 +329,13 @@ fn assign(
     routes
 }
 
-/// The kernel refused because another program controls the display now.
+/// The kernel refused, usually because another program controls the display
+/// now. A failed test hides its reason. Without a seat change it ends Wadi too.
 #[allow(dead_code)]
 pub(super) fn refused(error: &(dyn std::error::Error + 'static)) -> bool {
     use smithay::backend::drm::DrmError;
     match error.downcast_ref::<DrmError>() {
-        Some(DrmError::DeviceInactive) => true,
+        Some(DrmError::DeviceInactive | DrmError::TestFailed(_)) => true,
         Some(DrmError::Access(access)) => {
             access.source.kind() == std::io::ErrorKind::PermissionDenied
         }
@@ -392,6 +395,8 @@ mod tests {
     #[test]
     fn only_a_lost_display_counts_as_refused() {
         assert!(refused(&DrmError::DeviceInactive));
+        let crtc = smithay::reexports::drm::control::from_u32(1).unwrap();
+        assert!(refused(&DrmError::TestFailed(crtc)));
         assert!(!refused(&DrmError::DrmMasterFailed));
         assert!(!refused(&std::io::Error::other("page flip timeout")));
     }
