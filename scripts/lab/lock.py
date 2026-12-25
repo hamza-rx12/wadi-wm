@@ -91,6 +91,27 @@ def exercise(address, mode, control, qmp, logs):
     until("windows", lambda: WINDOW * 4 in screen(0))
     until("focus", lambda: any(map(seat.focused, apps())))
 
+    def marks():
+        lines = control("media-marks").splitlines()
+        return lines.count("up"), lines.count("mute")
+
+    def held(seconds):
+        """Programs that one long press of volume up starts."""
+        started = marks()[0]
+        key("volumeup", True)
+        time.sleep(seconds)
+        key("volumeup", False)
+        time.sleep(.2)
+        return marks()[0] - started
+
+    control("media-keys")
+    press("meta_l", "shift", "r")
+    until("reload", lambda: "configuration reloaded" in host())
+    if held(.05) != 1 or held(1) < 3:
+        raise RuntimeError(f"volume key did not repeat: {marks()}")
+    press("audiomute")
+    until("mute", lambda: marks()[1] == 1)
+
     # Frames from before the lock are still on their way to both heads.
     control("hold-flips")
     time.sleep(.2)
@@ -112,6 +133,9 @@ def exercise(address, mode, control, qmp, logs):
     click()
     press("meta_l", "shift", "o")
     press("meta_l", "q")
+    if held(1) < 3:
+        raise RuntimeError(f"volume key did not work while locked: {marks()}")
+    press("audiomute")
     press("meta_l", "ctrl", "shift", "esc")
     if mode == "ipc":
         control("fail-worker")
@@ -133,6 +157,8 @@ def exercise(address, mode, control, qmp, logs):
     active = host().count("seat active")
     console.chord(qmp, 2)
     until("release", lambda: host().count("seat inactive") == active)
+    if marks()[1] != 1:
+        raise RuntimeError("an ordinary shortcut ran under the lock")
     console.chord(qmp, 1)
     until("return", lambda: host().count("seat active") == active + 1)
     both("lock after a console switch", PURPLE, PURPLE)
@@ -177,8 +203,15 @@ def exercise(address, mode, control, qmp, logs):
 
     # Nothing can be proven while another console is in front.
     active = host().count("seat active")
+    key("volumeup", True)
+    time.sleep(.6)
     console.chord(qmp, 2)
     until("second release", lambda: host().count("seat inactive") == active)
+    quiet = marks()
+    time.sleep(.4)
+    if marks() != quiet:
+        raise RuntimeError("a held key repeats while another console is in front")
+    key("volumeup", False)
     control("lock")
     time.sleep(.5)
     if confirmed() != 2:

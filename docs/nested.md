@@ -125,13 +125,23 @@ buttons for maximize, minimize and the window menu.
 ## Launching programs
 
 The host starts programs, never the WM worker. They keep running when the
-worker crashes or restarts. A worker only returns the arguments with its
-reply, and the host collects each exit on SIGCHLD.
+worker crashes or restarts. The host collects each exit on SIGCHLD.
+
+A program bound as a list arrives with the configuration and starts at once,
+without the worker. A Lua function that calls `wadi.spawn` runs in the worker,
+which only returns the arguments with its reply.
 
 Programs get this host's `WAYLAND_DISPLAY`. The host removes `DISPLAY` and
 `WAYLAND_SOCKET` so nothing opens on the outer desktop. They inherit
 standard output, standard error and no other host descriptor. Nothing starts
 while the screen is locked, including a launch requested just before the lock.
+The one exception is a [binding marked `locked`](configuration.md#media-keys).
+
+One held shortcut can repeat, with one deadline in the event loop while its
+key is down. It waits for the previous program or the worker instead of
+queueing. `scripts/nested.py --media` covers rates, slow programs, a stuck
+worker, locks and everything that ends a hold. The guest `--lock` profile
+repeats it through libinput.
 
 `scripts/nested.py --launch` and `--keyboard` check this with real programs
 in either engine mode. The keyboard check reads the text Foot receives before

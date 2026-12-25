@@ -18,17 +18,21 @@ TTY launch remains unverified.
 | 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
 | 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. The host still accepts only the QEMU virtio display. logind, real displays, refresh, input and suspend are unverified. | An owner-approved run after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
 | 3. A lock ends with Wadi | [C06](locking.md) locks every display in the guest. If Wadi itself dies, the console that started it is open. Extra planes on real displays are unchecked. Nothing locks on idle or before suspend. | Define a launch that logs out on exit, then check planes on hardware. |
-| 4. Everyday protocols are missing | No media keys, touchpad gestures, idle, primary selection, activation, pointer constraints or Xwayland. Apps such as foot draw their own title bars, since xdg-decoration is missing. | C08. |
+| 4. Everyday protocols are missing | No touchpad gestures, idle, primary selection, activation, pointer constraints or Xwayland. Apps such as foot draw their own title bars, since xdg-decoration is missing. | C08. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
-
-Held shortcuts do not repeat in the own host yet. `repeat_rate` works on River.
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C08c** — [Media keys](configuration.md#media-keys) start programs without
+  the WM worker or Lua, repeat while held and can work under a lock. Direct
+  shortcuts repeat in the own host too. Private sessions in both engine modes
+  and the guest with both renderers covered rates, slow programs, a stopped
+  worker, locks, reloads and console switches. Hosted CI has not run yet. No
+  physical media key was pressed.
 - **C08b** — [Screenshots](nested.md#screenshots) work through `grim`, `slurp`
   and `hyprpicker`, and `wl-copy` needs no window. They equal the screen in
   both engine modes, and the panel bytes in the guest with both renderers, at

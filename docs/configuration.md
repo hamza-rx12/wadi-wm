@@ -58,6 +58,9 @@ catches a setting error with `pcall`, the previous values stay in place.
   Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.
   Wadi uses the active keyboard layout. The limit is 512 active bindings
   including defaults. Replacing a binding frees its previous callback.
+- `wadi.bind("Super+B", { "firefox", "--new-window" })` starts a program, given
+  as a list of 1 to 128 strings. There is no shell. All bound programs together
+  can take 16 KiB. See [media keys](#media-keys) for its options.
 
 ### Keyboard layout and typing
 
@@ -123,7 +126,6 @@ Hold Super+H to move left immediately, again after 400 ms and then up to
 25 times per second. The delay is an integer from 100 to 5000 ms, default
 400. The rate accepts integers from 0 to 60 Hz. Zero disables repeat.
 These settings affect Wadi shortcuts only. They leave typing in apps alone.
-Only the River build repeats shortcuts so far.
 
 The eligible actions are `focus_left`, `focus_right`, `focus_up`,
 `focus_down`, the four corresponding `move_*` actions, `narrow`, `widen`,
@@ -135,6 +137,31 @@ Releasing the key, pressing another key, reaching a limit, changing the
 layout externally or installing a new configuration cancels repeat.
 The next key press starts a new delay. Wadi needs River XKB bindings v2
 or later to stop when an unbound key interrupts a shortcut.
+In Wadi's own compositor, a changed modifier, a lock, a console switch or a
+newly opened window also cancels it. Reaching a limit does not.
+
+### Media keys
+
+```lua
+local hold = { repeating = true, locked = true }
+wadi.bind("XF86AudioRaiseVolume", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+" }, hold)
+wadi.bind("XF86AudioLowerVolume", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" }, hold)
+wadi.bind("XF86MonBrightnessUp", { "brightnessctl", "set", "5%+" }, hold)
+wadi.bind("XF86AudioPlay", { "playerctl", "play-pause" }, { locked = true })
+```
+
+- `locked = true` lets the key work while the screen is locked. Only a program
+  given as a list may use it, so no Lua or window action can run there. Bind
+  only programs that are safe for anyone at the keyboard.
+- `repeating = true` runs it again while the key is held, after `repeat_delay`
+  and at `repeat_rate`, or 25 times per second if that is unset. The next run
+  waits until the previous program has exited. Direct focus, move and resize
+  actions accept it too, without turning on repeat for the others.
+
+These two options apply only to Wadi's own compositor. River ignores them and
+Wadi says so. The compositor starts these programs itself, so they also work
+while the WM worker is stuck. After repeated crashes the
+[default shortcuts](nested.md#failure-handling) replace them.
 
 ## Window rules
 

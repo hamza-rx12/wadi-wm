@@ -95,6 +95,11 @@ while read -r action; do
             echo "local w = require('wadi')
                 w.output('Virtual-1', {scale=1.6}) w.output('Virtual-2', {scale=1.25})" >/run/init.lua ;;
         scale-default) : >/run/init.lua ;;
+        media-keys)
+            echo "local w = require('wadi')
+                w.bind('XF86AudioRaiseVolume', {'sh', '-c', 'echo up >>/tmp/media'}, {repeating=true, locked=true})
+                w.bind('XF86AudioMute', {'sh', '-c', 'echo mute >>/tmp/media'})" >/run/init.lua ;;
+        media-marks) if [[ -e /tmp/media ]]; then echo "$(</tmp/media)"; fi ;;
         lock)
             [[ -e /run/lock-in ]] || mkfifo /run/lock-in
             exec 10<>/run/lock-in

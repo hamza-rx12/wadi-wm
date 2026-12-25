@@ -21,6 +21,10 @@ what its parent shows. Use the parent's lock there.
    display without a lock surface stays black.
 4. An unlock from the program that holds the lock restores the windows.
 
+While locked, Wadi runs no shortcut except [bindings](configuration.md#media-keys)
+that you marked `locked = true`. Those can only start a program. The lock
+screen does not receive these keys.
+
 These never count as proof: a frame from before the lock, a frame that was on
 its way when the seat left, a timeout, or having no display at all.
 [heads.rs](../src/direct/heads.rs) holds this rule in `Flip::proof` and

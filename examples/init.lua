@@ -30,6 +30,11 @@ wadi.bind("Super+L", wadi.focus_right)
 -- Uncomment to repeat direct focus, move and resize shortcuts while held.
 -- wadi.keyboard { repeat_delay = 400, repeat_rate = 25 }
 
+-- Volume keys that repeat while held and work on the lock screen.
+-- local hold = { repeating = true, locked = true }
+-- wadi.bind("XF86AudioRaiseVolume", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+" }, hold)
+-- wadi.bind("XF86AudioLowerVolume", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" }, hold)
+
 wadi.bind("Super+Return", function()
     wadi.spawn("foot", "-T", "Wadi terminal")
 end)
