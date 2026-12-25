@@ -99,6 +99,7 @@ struct Profile {
     // None keeps what the host uses, so recovery cannot change the layout.
     keyboard: Option<Keyboard>,
     touchpad: Option<Touchpad>,
+    title_bars: Option<bool>,
     outputs: Option<BTreeMap<String, u32>>,
     autostart: Option<Vec<Vec<String>>>,
     idle: Option<Idle>,
@@ -140,6 +141,7 @@ impl Runner {
         if defaults {
             profile.keyboard = None;
             profile.touchpad = None;
+            profile.title_bars = None;
             profile.outputs = None;
             profile.autostart = None;
             profile.idle = None;
@@ -232,6 +234,7 @@ impl Runner {
             resize: self.config.mouse.resize.map(Into::into),
             keyboard: Some(self.config.keyboard.clone()),
             touchpad: Some(self.config.touchpad),
+            title_bars: Some(self.config.title_bars),
             outputs: Some(self.config.outputs.clone()),
             autostart: Some(self.config.autostart.clone()),
             idle: Some(self.config.idle.clone()),
@@ -403,6 +406,7 @@ pub struct Manager {
     pub repeat: (std::time::Duration, std::time::Duration),
     pub keyboard: Option<Keyboard>,
     pub touchpad: Option<Touchpad>,
+    pub title_bars: Option<bool>,
     pub autostart: Option<Vec<Vec<String>>>,
     pub idle: Option<Idle>,
     idle_known: bool,
@@ -434,6 +438,7 @@ impl Manager {
             repeat: Default::default(),
             keyboard: None,
             touchpad: None,
+            title_bars: None,
             outputs: None,
             autostart: None,
             idle: None,
@@ -470,6 +475,9 @@ impl Manager {
         }
         if profile.touchpad.is_some() {
             self.touchpad = profile.touchpad;
+        }
+        if profile.title_bars.is_some() {
+            self.title_bars = profile.title_bars;
         }
         if profile.outputs.is_some() {
             self.outputs = profile.outputs;

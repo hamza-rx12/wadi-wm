@@ -174,6 +174,7 @@ impl Host {
         self.apply_keyboard();
         self.apply_touchpad();
         self.apply_outputs();
+        self.apply_title_bars();
         trace_frame!(self, "decision");
         let decisions = self.engine.decisions();
         self.stack.clear();

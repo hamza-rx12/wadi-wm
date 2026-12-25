@@ -152,6 +152,7 @@ impl CompositorHandler for Host {
         } else if self.unmap(root) {
             crate::xdg::reset_unmapped(root);
         } else if !top.is_initial_configure_sent() {
+            self.decorate(&top);
             top.send_configure();
         }
     }

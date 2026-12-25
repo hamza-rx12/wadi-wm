@@ -34,6 +34,8 @@ pub struct Config {
     pub column_widths: Vec<u16>,
     pub focused_border: [u8; 3],
     pub inactive_border: [u8; 3],
+    /// Apps draw their own title bars, for Wadi's own compositor.
+    pub title_bars: bool,
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
     /// Only bindings that set an option, for Wadi's own compositor.
@@ -115,6 +117,7 @@ impl Default for Config {
             column_widths: wadi::desktop::Settings::default().column_widths,
             focused_border: [0x70, 0xca, 0xc0],
             inactive_border: [0x40, 0x46, 0x50],
+            title_bars: false,
             animation: Default::default(),
             keys: input::defaults(),
             presses: BTreeMap::new(),
@@ -925,6 +928,12 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.focused_border, [255, 0, 0]);
         assert_eq!(cfg.inactive_border, [26, 0, 178]);
+        assert!(!cfg.title_bars);
+        assert!(
+            parse("w.appearance { title_bars=true }")
+                .unwrap()
+                .title_bars
+        );
         assert!(cfg.script.is_none());
     }
 
@@ -932,6 +941,8 @@ mod tests {
     fn reject_malformed_config_without_panics() {
         for source in [
             "w.appearance{border='green'}",
+            "w.appearance{title_bars='no'}",
+            "w.appearance{title_bars=0}",
             "w.appearance{focused_border='FFFFFF'}",
             "w.appearance{focused_border='#123'}",
             "w.appearance{inactive_border='#01ffGG'}",

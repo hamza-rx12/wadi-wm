@@ -49,6 +49,7 @@ mod away;
 mod capture;
 mod clipboard;
 mod cursor;
+mod decoration;
 mod dmabuf;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
@@ -128,6 +129,7 @@ struct Host {
     lock_manager: smithay::wayland::session_lock::SessionLockManagerState,
     panels: layer::Panels,
     shell: XdgShellState,
+    decorations: decoration::Decorations,
     shm: ShmState,
     seats: SeatState<Self>,
     keyboard: KeyboardHandle<Self>,
@@ -274,7 +276,7 @@ fn main() -> Result<()> {
         #[cfg(feature = "direct-input")]
         (renderer.unwrap_or_default(), place),
     )?;
-    let engine = wm::Manager::new(embedded, path.as_deref())?;
+    let mut engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, if virtual_input { "virtual" } else { "nested" });
     // A direct display reports when each head finished a frame. Winit exposes
@@ -294,6 +296,10 @@ fn main() -> Result<()> {
             move |_| can_lock,
         ),
         panels: Default::default(),
+        decorations: decoration::Decorations::new(
+            &handle,
+            engine.title_bars.take().unwrap_or_default(),
+        ),
         shell: XdgShellState::new_with_capabilities::<Host>(
             &handle,
             [smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities::Fullscreen],

@@ -205,7 +205,7 @@ impl Head {
 }
 pub(super) struct Outputs {
     pub heads: Vec<Head>,
-    display: DisplayHandle,
+    pub display: DisplayHandle,
     next: u64,
     pub layout: u16,
     pub kms_refresh: [Option<i32>; 2],

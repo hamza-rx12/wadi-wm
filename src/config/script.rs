@@ -725,9 +725,21 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     }
     let mut focused = builder.config.focused_border;
     let mut inactive = builder.config.inactive_border;
-    for pair in table.pairs::<String, String>() {
-        let (field, color) = pair?;
+    let mut title_bars = builder.config.title_bars;
+    for pair in table.pairs::<String, Value>() {
+        let (field, value) = pair?;
+        if field == "title_bars" {
+            title_bars = value
+                .as_boolean()
+                .ok_or_else(|| Error::runtime("appearance.title_bars must be true or false"))?;
+            continue;
+        }
+        let color = value
+            .as_string()
+            .and_then(|s| Some(s.to_str().ok()?.to_owned()));
         let rgb = color
+            .as_deref()
+            .unwrap_or_default()
             .strip_prefix('#')
             .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|s| u32::from_str_radix(s, 16).ok())
@@ -745,6 +757,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     }
     builder.config.focused_border = focused;
     builder.config.inactive_border = inactive;
+    builder.config.title_bars = title_bars;
     Ok(())
 }
 
