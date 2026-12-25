@@ -134,8 +134,11 @@ impl Card {
         let resources = fd.resource_handles()?;
         let mut found = Vec::new();
         for &connector in resources.connectors() {
-            // A display chain can change while it is read.
+            // A display chain can change while it is read. Do not lose a
+            // display in use over one failed question.
             let Ok(info) = fd.get_connector(connector, true) else {
+                let old = used.iter().flatten().find(|r| r.connector == connector);
+                found.extend(old.map(Found::kept));
                 continue;
             };
             if info.state() != connector::State::Connected
@@ -150,7 +153,9 @@ impl Card {
             };
             let mut crtcs = Vec::new();
             for &encoder in info.encoders() {
-                crtcs.extend(resources.filter_crtcs(fd.get_encoder(encoder)?.possible_crtcs()));
+                if let Ok(encoder) = fd.get_encoder(encoder) {
+                    crtcs.extend(resources.filter_crtcs(encoder.possible_crtcs()));
+                }
             }
             found.push(Found {
                 panel: self.panel(&info),
@@ -289,6 +294,19 @@ struct Found {
     crtcs: Vec<crtc::Handle>,
 }
 
+impl Found {
+    fn kept(route: &Route) -> Self {
+        Self {
+            panel: route.panel,
+            connector: route.connector,
+            kind: route.kind,
+            number: route.number,
+            mode: route.mode,
+            crtcs: vec![route.crtc],
+        }
+    }
+}
+
 fn assign(
     mut found: Vec<Found>,
     used: [Option<Route>; 2],
@@ -399,5 +417,55 @@ mod tests {
         assert!(refused(&DrmError::TestFailed(crtc)));
         assert!(!refused(&DrmError::DrmMasterFailed));
         assert!(!refused(&std::io::Error::other("page flip timeout")));
+    }
+
+    fn crtc(id: u32) -> crtc::Handle {
+        smithay::reexports::drm::control::from_u32(id).unwrap()
+    }
+
+    fn found(id: u32, panel: bool, crtcs: &[u32]) -> Found {
+        use smithay::reexports::drm::control::from_u32;
+        Found {
+            panel,
+            connector: from_u32(id).unwrap(),
+            kind: connector::Interface::DisplayPort,
+            number: id,
+            mode: drm_ffi::drm_mode_modeinfo::default().into(),
+            crtcs: crtcs.iter().map(|id| crtc(*id)).collect(),
+        }
+    }
+
+    fn ids(routes: &[Option<Route>; 2]) -> [Option<(u32, u32)>; 2] {
+        routes.map(|r| r.map(|r| (r.number, r.crtc.into())))
+    }
+
+    #[test]
+    fn displays_keep_their_slot_and_never_share_a_controller() {
+        let all = [1, 2, 3];
+        let none = [None, None];
+        let both = || vec![found(20, false, &all), found(10, true, &all)];
+        // The panel comes first, whatever the kernel lists first.
+        let two = assign(both(), none, &[], false);
+        assert_eq!(ids(&two), [Some((10, 1)), Some((20, 2))]);
+        // A third display waits, and the others stay as they are.
+        let three = || {
+            let mut list = both();
+            list.insert(0, found(30, false, &all));
+            list
+        };
+        assert_eq!(assign(three(), two, &[], false), two);
+        // It takes the free slot once one leaves, but not a draining controller.
+        let mut left = three();
+        left.retain(|f| f.number != 10);
+        let next = assign(left, two, &[crtc(1)], false);
+        assert_eq!(ids(&next), [Some((30, 3)), Some((20, 2))]);
+        // A closed panel makes room for another display, unless it is alone.
+        let shut = assign(three(), two, &[], true);
+        assert_eq!(ids(&shut), [Some((30, 1)), Some((20, 2))]);
+        let alone = assign(vec![found(10, true, &all)], none, &[], true);
+        assert_eq!(ids(&alone), [Some((10, 1)), None]);
+        // Without a free controller a display stays dark.
+        let tight = vec![found(1, false, &[1]), found(2, false, &[1])];
+        assert_eq!(ids(&assign(tight, none, &[], false)), [Some((1, 1)), None]);
     }
 }

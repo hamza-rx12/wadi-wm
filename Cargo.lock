@@ -1848,6 +1848,7 @@ dependencies = [
  "bitflags 2.13.2",
  "close_fds",
  "dbus",
+ "drm-ffi",
  "mlua",
  "postcard",
  "rustix 1.1.6",
