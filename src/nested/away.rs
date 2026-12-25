@@ -125,8 +125,8 @@ impl Host {
             && !new.lock_program.first().is_some_and(|p| installed(p))
         {
             diagnostic!(
-                "wadi-nested: {:?} is not installed, so Wadi cannot lock the screen",
-                new.lock_program.first()
+                "wadi-nested: {} is not installed, so Wadi cannot lock the screen",
+                new.lock_program.first().map_or("", String::as_str)
             );
         }
         let timed = [new.lock, new.displays_off, new.displays_off_locked];
@@ -221,8 +221,8 @@ impl Host {
             self.away.program = self.start(&argv);
         } else {
             diagnostic!(
-                "wadi-nested: not locking, {:?} is not installed",
-                argv.first()
+                "wadi-nested: not locking, {} is not installed",
+                argv.first().map_or("", String::as_str)
             );
             self.away.attempts = ATTEMPTS;
         }
