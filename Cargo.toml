@@ -75,6 +75,10 @@ name = "test-scale"
 path = "scripts/test-scale.rs"
 
 [[example]]
+name = "test-capture"
+path = "scripts/test-capture.rs"
+
+[[example]]
 name = "test-dmabuf"
 path = "scripts/test-dmabuf.rs"
 required-features = ["direct"]

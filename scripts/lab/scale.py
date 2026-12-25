@@ -18,8 +18,8 @@ def upright(data, port):
     rows = [data[2400 * y:2400 * (y + 1)] for y in range(600)]
     if port == 0:
         return rows
-    # The second head shows the scene turned by 90 degrees.
-    return [b"".join(rows[y][3 * x:3 * x + 3] for y in range(600)) for x in range(799, -1, -1)]
+    # Its panel receives the scene turned by 90 degrees counter-clockwise.
+    return [b"".join(rows[y][3 * x:3 * x + 3] for y in range(599, -1, -1)) for x in range(800)]
 
 
 def find(rows, expected):
@@ -95,6 +95,8 @@ def exercise(address, control, qmp, logs):
     shown(0, 120)
     reload("mixed")
     shown(0, 192)
+    for port in (0, 1):
+        heads.screenshot(control, port, lambda: capture(port))
     press("meta_l", "shift", "o")
     shown(1, 150)
     press("meta_l", "shift", "o")

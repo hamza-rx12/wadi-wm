@@ -33,6 +33,24 @@ def connector(address, port, connected):
                     str(width), str(height)], check=True, timeout=4)
 
 
+def fnv(data):
+    value = 0x811c9dc5
+    for byte in data:
+        value = (value ^ byte) * 0x01000193 & 0xffffffff
+    return f"{value:08x}"
+
+
+def screenshot(control, port, panel, cursor=False, seconds=4):
+    """A client's screenshot must hold exactly the bytes that the panel shows."""
+    deadline = time.monotonic() + seconds
+    while True:
+        report = control(f"shot-{port}" + "-cursor" * cursor)
+        if f"hash {fnv(panel())}" in report.splitlines():
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"screenshot differs from head {port}: {report}")
+
+
 def pixels_match(name, ppm):
     """Check upright and rotated clip edges, border scale and exposed background."""
     header = b"P6\n800 600\n255\n"
@@ -59,6 +77,8 @@ def pixels_match(name, ppm):
         else:
             fill = bytes.fromhex("8844dd") if name.startswith("resume-") else blue
             points.extend([(435, 300, second), (437, 300, fill), (759, 300, bg)])
+    if name in ("right", "rotated"):
+        points = [(799 - x, 599 - y, color) for x, y, color in points]
     for x, y, color in points:
         start = len(header) + 3 * (800 * y + x)
         # GLES rounds a color to the nearest level and Pixman rounds down.

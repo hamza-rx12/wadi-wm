@@ -511,6 +511,9 @@ impl Host {
             (!rects.is_empty()).then_some(rects)
         };
         let size = transform.transform_size(full.size);
+        // An output transform says how the display turns the picture. Painting
+        // has to turn it the other way first.
+        let transform = transform.invert();
         // Every direct frame passes here, so none can show a window while
         // the screen is locked.
         if let Some(screen) = &self.screen {

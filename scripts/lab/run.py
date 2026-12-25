@@ -37,6 +37,8 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
             (files / "seat").touch()
         if exercise == "scale":
             shutil.copy(REPO / "target/release/examples/test-scale", files)
+        if exercise in ("mouse", "scale"):
+            shutil.copy(REPO / "target/release/examples/test-capture", files)
         if exercise in ("lock", "scale"):
             shutil.copy(REPO / "target/release/examples/test-shell", files)
         if exercise == "buffers":

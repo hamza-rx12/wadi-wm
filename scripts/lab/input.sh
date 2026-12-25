@@ -104,6 +104,10 @@ while read -r action; do
         lock-kill) kill -KILL "$locker"; wait "$locker" || true ;;
         lock-end) echo >&10; wait "$locker" ;;
         lock-*) echo "${action#lock-}" >&10 ;;
+        shot-*)
+            # shot-1 or shot-1-cursor
+            read -ra shot <<<"${action//-/ }"
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-capture "${shot[@]:1}" ;;
         animate) echo animate >&8 ;;
         gpu)
             mkfifo /run/app4

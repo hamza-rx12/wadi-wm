@@ -14,7 +14,7 @@ def physical(port, rect):
         return rect
     # The second head is 600x800 on a panel rotated by 90 degrees.
     x -= 800
-    return 800 - y - h, x, h, w
+    return y, 600 - x - w, h, w
 
 
 def differing(before, after):
@@ -165,10 +165,19 @@ def exercise(address, mode, control, qmp, logs):
     # Pixman filters the outermost texel at 2x.
     if data[len(HEADER):].count(RED) < 38 * 38:
         raise RuntimeError("client cursor missing from the panel")
+    panel = lambda name: lambda: capture(1, name)[len(HEADER):]
+    heads.screenshot(control, 1, panel("shot-cursor"), cursor=True)
+    try:
+        heads.screenshot(control, 1, panel("shot-plain"), seconds=.5)
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("the cursor shows without being asked for")
     control("cursor-hide")
     until("hidden cursor", lambda: not look()[2])
     if capture(1, "hidden").count(RED) > 4:
         raise RuntimeError("hidden cursor still visible")
+    heads.screenshot(control, 1, panel("shot-hidden"))
     control("cursor-text")
     until("named cursor", lambda: look()[2])
 
