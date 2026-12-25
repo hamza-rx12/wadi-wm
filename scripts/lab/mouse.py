@@ -257,11 +257,13 @@ def exercise(address, mode, control, qmp, logs):
 
     goto(-300, 560)
     rel(1, 0)
+    # Do not charge that motion to the idle period.
+    time.sleep(.3)
     idle = heads.resources(control)
     time.sleep(1)
     after = heads.resources(control)
     if {p: v[:2] for p, v in idle.items()} != {p: v[:2] for p, v in after.items()}:
-        raise RuntimeError("a still mouse used CPU")
+        raise RuntimeError(f"a still mouse used CPU: {idle} {after}")
 
     if mode == "ipc":
         place = look()[1]

@@ -155,8 +155,10 @@ def exercise(address, mode, control, qmp, logs, resume=False, console=False):
     control("release-flips")
     if "drained 1" not in state(1):
         raise RuntimeError("lost completion for retired head")
-    capture("survivor", 0)
+    # Fullscreen moves with its window. Leaving it restores the policy's place.
+    capture("full", 0)
     control("normal")
+    capture("survivor", 0)
     connector(address, 1, True)
     state(3)
     connector(address, 0, False)
