@@ -96,6 +96,7 @@ def exercise(address, mode, control, qmp, logs):
     control("helper-S")
     until("an answer", lambda: "heard G" in control("helper-log"))
     control("helper-W")
+    until("the end of a sleep", lambda: "said W" in control("helper-log"))
     time.sleep(.3)
     shows(False, False)
     press("a")

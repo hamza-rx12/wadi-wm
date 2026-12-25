@@ -14,6 +14,6 @@ self=$$
 while read -r word <&9; do
     case "$word" in
         crash) echo crash >>/tmp/helper; exit 1 ;;
-        *) printf %s "$word" >&3 ;;
+        *) printf %s "$word" >&3; echo "said $word" >>/tmp/helper ;;
     esac
 done 9</run/helper-in
