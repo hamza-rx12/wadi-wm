@@ -12,6 +12,15 @@ if [[ -n ${WAYLAND_DISPLAY-}${DISPLAY-} ]]; then
     echo "This is inside a desktop. Press Ctrl+Alt+F2, log in there and try again."
     exit 1
 fi
+# A shell in tmux or over SSH can belong to another login.
+console=
+for tty in /dev/tty[1-9]*; do
+    if [[ /dev/stdin -ef $tty ]]; then console=$tty; fi
+done
+if [[ -z $console ]]; then
+    echo "This is not a text console. Press Ctrl+Alt+F2, log in there and try again."
+    exit 1
+fi
 if [[ ! -x $wadi ]]; then
     echo "Build it first: cargo build --release --locked --features direct-input --bin wadi-nested"
     exit 1
