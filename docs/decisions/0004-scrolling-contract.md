@@ -1,6 +1,9 @@
 # 4. Preserve scrolling behavior while separating policy from River
 
-**Accepted direction.** River remains the reference compositor. Its private
+**Accepted. [Decision 6](0006-own-compositor.md) later ended River's role as
+the required reference.** The rest still applies.
+
+River remains the reference compositor. Its private
 sessions already exercise real clients, input, output loss and manager
 handoff. Keeping this host fixed lets us check the [same interactions](../testing.md#scrolling-contract)
 against both the current code and each step of extraction.

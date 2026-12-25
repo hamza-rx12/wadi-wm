@@ -34,6 +34,14 @@ cargo build --release --examples --locked
 python3 -m compileall -q scripts
 ```
 
+The default build contains no Smithay code and CI does not cover it yet.
+For compositor changes also run the following.
+
+```sh
+cargo clippy --workspace --all-targets --locked --features direct-input,nested-fixture -- -D warnings
+cargo test --workspace --locked --features direct-input,nested-fixture
+```
+
 Open `target/doc/wadi/index.html` for the library API. Start with
 `cargo test --doc` to run the scrolling example without a compositor.
 Use `actionlint .github/workflows/ci.yml` to check workflow changes.

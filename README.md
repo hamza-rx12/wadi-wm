@@ -11,6 +11,10 @@ workspace to another output.
 Press Super+L twice to [reveal the right column](docs/images/scroll-right.png).
 Both captures come from the [same headless River session](docs/layout.md#try-the-layout-in-the-screenshots).
 
+**Where this is going.** Wadi is becoming [its own compositor](docs/decisions/0006-own-compositor.md)
+with [window managers as plugins](docs/decisions/0007-wm-factory.md). The default
+build still runs on River.
+
 **Development build.** Wadi has managed real Wayland applications in private
 River 0.5.2 sessions. Use a disposable session while hardware, suspend and
 long-running application tests remain open. See [current priorities](docs/status.md),

@@ -2,9 +2,32 @@
 
 See [current status](status.md) for active problems, recent evidence and the next check.
 
-Wadi is ready for experiments in an isolated River session. Development has
-reached an end-to-end scrolling desktop. Daily use on a physical machine
-remains a separate verification milestone.
+Wadi manages an end-to-end scrolling desktop on River and in its own nested
+Smithay host. The goal is now [its own compositor](decisions/0006-own-compositor.md)
+for daily use, with [window managers as plugins](decisions/0007-wm-factory.md).
+
+## Own compositor
+
+Work one row at a time. The order can change with evidence. Nothing here
+has started unless [status](status.md) says so.
+
+| Milestone | Done when |
+|---|---|
+| C01 · CI for Smithay code | CI builds, lints and tests the nested and direct features on every push |
+| C02 · Mouse and cursor | A relative mouse moves a visible cursor on every output. Client cursors show, and a paused seat leaves nothing stuck. |
+| C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. |
+| E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. |
+| C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. Compare cost with Pixman and River. |
+| C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. Requires the [hardware gates](hardware-readiness.md). |
+| C06 · Screen locking | The [lock contract](decisions/0005-backend-presentation.md) passes on every head. **Required before daily use.** |
+| C07 · Fractional scale | A 1.6 scale is sharp in supporting clients, with correct input and hotplug |
+| C08 · Everyday desktop | Client move and resize requests, fullscreen in all hosts, touchpad gestures, media keys, screenshots, idle and Xwayland. Split into separate branches. |
+| E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
+| G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together |
+| V01 · Visual effects | Rounded corners first, then transparency, shadows and blur. Each is off by default and measured. Needs C04. |
+
+`wadi-shell` stays out of scope until C06 passes and Wadi has survived
+sustained daily trials.
 
 ## What runs today
 

@@ -1,72 +1,92 @@
 # Working on Wadi
 
-Today Wadi is an independent Rust window manager for modern River. River
-composites and remains the reference while we extract a display-independent
-engine with interchangeable Rust and Lua policies. Keep native scrolling as
-the default and recovery policy. A lightweight Smithay compositor is planned
-later. Wadi must work without a shell. See docs/decisions/0004-scrolling-contract.md.
+Wadi is becoming its own Wayland compositor, written in Rust on Smithay and
+configured in Lua. Its engine is a factory for window managers. It provides
+the mechanisms and Rust or Lua plugins define the behavior. Native scrolling
+is the default and recovery policy. The default binary is still a client of
+River. Keep it working as a performance and behavior reference, but never
+limit Wadi to what River supports. See docs/decisions/0006-own-compositor.md
+and docs/decisions/0007-wm-factory.md.
 
-Aim for a minimal, reliable daily driver with low latency, power use and
-memory footprint that its owner can debug and maintain for years. Teach
-through small experiments when the owner wants to learn. Explain consequential
-choices and ask before changing the project's identity, interaction model or
-long-term direction.
+The owner will use Wadi on their main computer. Aim for very low latency,
+long battery life, a small footprint and daily reliability, in code they can
+debug and maintain for years. Teach through small experiments when the owner
+wants to learn. Explain consequential choices and ask before changing the
+project's identity, interaction model or long-term direction.
 
 ## Priorities and boundaries
 
 1. Protect correctness and stability, then input latency, idle CPU and power,
    memory, readability, extensibility and smoothness, in that order.
-2. Read docs/protocols.md and check official XML and upstream source before
-   depending on a compositor feature. Follow version, lifecycle and transaction
-   rules. Never exit the compositor as a side effect of stopping Wadi.
-3. Keep layout deterministic and usable without River, Wayland or Lua. Keep
-   reported state, policy, calculated geometry and presentation distinct.
-   Give mutable state one owner. Use stable IDs, explicit transitions and
+2. Keep the engine layout-agnostic. No scrolling, tiling or floating concept
+   belongs in it or in a host. Plugins receive no raw input, Wayland objects,
+   renderer handles, launch or session control. Keep the engine usable
+   without a display or Lua. Keep reported state, policy, calculated geometry
+   and presentation distinct.
+3. Keep plugin behavior separate from user settings. Each plugin declares the
+   settings and actions it accepts. Reject unsupported or mistyped ones before
+   swapping and keep the working configuration. Prefer compile-time checks
+   in Rust and validate Lua at load.
+4. Keep Lua first class. Use $XDG_CONFIG_HOME/wadi/init.lua, falling back to
+   ~/.config/wadi/init.lua. Supply defaults. Keep every frame path and native
+   policy free of Lua. A selected Lua WM may compute targets on relevant
+   policy events only.
+5. Visual effects are optional, off by default and configured one by one.
+   When disabled they add no passes, buffers, shaders, damage or wakeups.
+6. Give mutable state one owner. Use stable IDs, explicit transitions and
    typed actions. Prefer one blocking event loop, no periodic idle work,
    no redundant requests and timers only while needed.
-4. Use stable idiomatic Rust, small interfaces, explicit errors and safe code.
+7. Use stable idiomatic Rust, small interfaces, explicit errors and safe code.
    Document invariants for any unavoidable unsafe operation. Avoid speculative
    abstractions, shared mutability, hidden allocations and panic paths.
    Review dependencies for maintenance, advisories, license, transitive cost,
    overhead, stability and alternatives.
-5. Keep Lua first class. Use $XDG_CONFIG_HOME/wadi/init.lua, falling back to
-   ~/.config/wadi/init.lua. Supply defaults. Validate before swapping config.
-   Keep native layout and all frame paths free of Lua. Once Lua policies
-   are supported, allow Lua to compute targets only for an explicitly
-   selected Lua WM on relevant policy events. Isolate optional failures
-   and diagnose errors with context.
+8. Check official protocol XML and version-matched upstream source before
+   depending on a protocol or Smithay feature. Follow version, lifecycle and
+   transaction rules. Stopping Wadi on River must never end the session.
+9. Wadi must work without a shell. `wadi-shell` is a separate future project,
+   out of scope until Wadi is ready for daily use.
 
 ## Delegation
 
-- The Astra lead handles architecture, implementation, debugging, test
-  design and execution, integration, code review and commits directly.
-- Delegate only when it saves substantial context. Use the Luna explorer
-  for targeted read-only tracing or large log analysis and the Luna
-  documenter for documentation based on verified results. Use only these
-  two project roles, one at a time. Subagents never delegate.
-- Give helpers a focused question and relevant paths. Assign documentation
-  files exclusively. Verify critical claims. Work directly for small tasks
-  or if the requested Luna role is unavailable.
-- Request concise evidence and failure excerpts. Avoid duplicate scans and
-  test runs. The lead runs the full workflow once before handoff.
+- The lead owns architecture, integration, `Cargo.toml`, branches and
+  commits. It works directly on small tasks and anything that spans the
+  engine contract and a host.
+- Claude Code roles live in `.claude/agents/` with pinned models. Use
+  `scout` to trace code or logs, `protocol-researcher` before adopting a
+  capability, `compositor-engineer` and `policy-engineer` for bounded
+  changes, `verifier` to run checks, `reviewer` before committing risky
+  changes and `documenter` after results are verified.
+- Delegate when it saves substantial context or gives an independent view.
+  Supply the question, paths, acceptance criteria and known evidence.
+  Run read-only roles in parallel when useful, but only one role that edits
+  or builds at a time. Subagents never delegate or commit.
+- Verify critical claims before relying on them. A hook in `.claude/hooks/`
+  limits commands and paths. It catches mistakes and is not a sandbox.
 
 ## Workflow
 
 - Inspect status and existing work first. Preserve user edits. Work on
   descriptive branches. Review and make small buildable Conventional Commits.
+  Delete a branch only when its commits are contained in an accepted one.
   No history rewriting, pushing, releases or destructive cleanup without
   explicit permission.
 - For each milestone define acceptance, research constraints, implement with
-  tests, verify practically, review, document and commit. Prioritize a small
-  usable end-to-end manager. Keep docs/roadmap.md honest about gaps.
+  tests, verify practically, review, document and commit. Work one feature
+  at a time and prefer what brings daily use closer. Keep docs/roadmap.md
+  honest about gaps.
+- The owner keeps task prompts in ~/Git/wadi-prompts. When a milestone is
+  accepted or the plan changes, update its README.md and CONTEXT.md too.
 - Read docs/status.md before planning work. Update it in the same commit
   whenever work advances, a problem appears or changes, or priorities shift.
   Record evidence, remaining uncertainty and the next check. Follow the
   maintenance instructions in that file.
 - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace` and `cargo build --release`. Never hide failures.
+  `cargo test --workspace` and `cargo build --release`. The default build has
+  no Smithay code. For compositor work also run clippy and tests with
+  `--features direct-input,nested-fixture`. Never hide failures.
   Add regression tests for fixes, generated sequences for layout invariants
-  and isolated headless River tests for protocol changes. Never test input
+  and isolated private sessions for protocol changes. Never test input
   injection, session control or output changes against a personal desktop.
 - Measure before claiming performance. Record workload, environment and
   limitations. Keep docs synchronized. Report milestones, reasoning, checks,

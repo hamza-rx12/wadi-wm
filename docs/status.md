@@ -1,25 +1,33 @@
 # Wadi status
 
 **H05 assessed in the guest and private sessions. Standalone daily use is deferred.**
-River remains the default build and reference compositor. The optional
+Wadi is becoming [its own compositor](decisions/0006-own-compositor.md).
+River is still the default build and a comparison point. The optional
 direct host is restricted to the [disposable Arch guest](virtual-lab.md).
 The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — Review the [H05 assessment](daily-driver-trials.md).
-Physical work still needs
+**Next** — C01 in the [roadmap](roadmap.md#own-compositor), so CI covers the
+Smithay code. No C, E, G or V milestone has started. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
 
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
-| 1. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | For a direct backend, prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
-| 2. Direct hardware support remains unverified | Two virtual KMS heads handled unplug while inactive. The guest retained DRM across eleven seat cycles. Real seat revocation, physical displays, independent refresh, hardware input and suspend remain unverified. | Record the [preflight checks](hardware-readiness.md#before-touching-a-display) before any live run. |
-| 3. Software rendering costs much more CPU | P16 fixture medians were about 79 CPU ms/action on llvmpipe versus 2.9–3.2 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. Repeat the [paired renderer control](renderer-isolation.md) after backend changes. |
-| 4. IPC output-change cost explained | A temporary focus loss while waiting for validated placement triggered additional client updates. IPC used 15–20 swaps per five changes across P15 and P16 versus 10 embedded. | Keep these draws. Recheck if output batching or activation changes. |
-| 5. Longer-term retention remains open | All eight stacks ran over two hours with stable descriptors. Software fixture PSS ended 4–5 MiB above the first sample. | Compare longer independent runs and varied applications before attributing growth. |
+| 1. CI skips all compositor code | The nested and direct features are off by default, so CI never compiles them. A local run on 25 December 2026 at `0c21777` passed 149 tests with 2 ignored. | C01. |
+| 2. A normal mouse does not work in the own host | [Pointer input](../src/nested/pointer.rs) and the [guest input path](../src/direct/lab.rs) handle absolute motion only. No cursor is drawn. | C02. |
+| 3. `spawn` and keyboard settings are missing in the own host | The nested adapter drops `spawn` bindings. The keymap and repeat rate are fixed in [main.rs](../src/nested/main.rs). | C03. |
+| 4. Direct output draws on the CPU | Pixman repaints the full head into dumb buffers. Clients can share only CPU memory (SHM). This blocks effects and costs power. | C04. |
+| 5. No real seat or hardware support | There is no libseat. The host accepts only the QEMU virtio display. Two guest heads survived inactive unplug and eleven seat cycles. Real revocation, displays, refresh, input and suspend are unverified. | C05, after the [preflight checks](hardware-readiness.md#before-touching-a-display). |
+| 6. Lock confirmation blocks standalone use | Ordinary nested builds withhold the lock protocol. A successful swap can leave the previous frame visible. The private observer checks black pixels on a single parent framebuffer. | C06. Prove flip identity across resets and opaque coverage across all planes and heads. See [P14](decisions/0005-backend-presentation.md). |
+| 7. Everyday protocols are missing | No fractional scale, client-requested move or resize, screenshots, idle, primary selection, activation, pointer constraints or Xwayland. Fullscreen works only with `direct-input`. | C07 and C08. |
+| 8. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
+| 9. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+
+IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
+explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
