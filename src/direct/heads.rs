@@ -126,7 +126,8 @@ pub(super) struct Heads {
     pub(super) flips: RegistrationToken,
     // Since when the display refuses frames. The seat change that explains it
     // must follow shortly.
-    refused: Option<Instant>,
+    /// Since when the kernel refuses, and what it said first.
+    refused: Option<(Instant, String)>,
     /// The lid that the last scan went by.
     shut: bool,
 }
@@ -252,7 +253,8 @@ impl Heads {
         } else {
             let slot = |head: &Option<Head>| head.as_ref().filter(|h| !h.retired).map(|h| h.route);
             let used = [slot(&self.ports[0]), slot(&self.ports[1])];
-            let gone = self.ports.iter().flatten().filter(|h| h.retired);
+            let gone = self.ports.iter().flatten();
+            let gone = gone.filter(|h| h.retired && h.pending.is_some());
             let draining: Vec<_> = gone.map(|h| h.route.crtc).collect();
             self.card.displays(used, &draining, self.shut)?
         };
@@ -349,8 +351,9 @@ impl Heads {
     fn unless_refused(&mut self, result: Result<()>) -> Result<()> {
         match result {
             Err(error) if kms::refused(error.as_ref()) => {
-                if self.refused.replace(Instant::now()).is_none() {
-                    println!("display refused");
+                if self.refused.is_none() {
+                    println!("display refused, {error}");
+                    self.refused = Some((Instant::now(), error.to_string()));
                 }
                 Ok(())
             }
@@ -383,6 +386,8 @@ impl Heads {
     pub fn update(&mut self, host: &mut Host, start: Instant) -> Result<()> {
         let moved = self.shut != host.lid_shut();
         if host.active && (std::mem::take(&mut host.rescan) || host.outputs.rescale || moved) {
+            // Another set of displays deserves another try.
+            self.refused = None;
             let result = self.scan(host);
             self.unless_refused(result)?;
         }
@@ -524,12 +529,14 @@ impl Heads {
     }
 
     pub fn timeout(&self, dirty: bool, stopping: bool) -> Result<Option<Duration>> {
-        if let Some(since) = self.refused {
+        if let Some((since, error)) = &self.refused {
             // Trying again would only spin until the seat change arrives.
             return Duration::from_secs(3)
                 .checked_sub(since.elapsed())
                 .map(Some)
-                .ok_or_else(|| "lost the display without a seat change".into());
+                .ok_or_else(|| {
+                    format!("the display was refused without a seat change: {error}").into()
+                });
         }
         let mut wait = None;
         for head in self.ports.iter().flatten() {
