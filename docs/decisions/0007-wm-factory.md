@@ -91,8 +91,16 @@ The owner decided the following on 25 December 2026. None of it is built yet.
 └── local/              # Settings for this machine, such as monitors
 ```
 
-Still open: the name of the selecting setting, and whether `local/` always
-overrides the setup. Settle both when this work starts.
+The owner added the following on the same day.
+
+- **`local/` overrides the setup.** A scale or touchpad setting belongs to the
+  computer, whichever setup runs.
+- **A shortcut can switch setups.** It lives in the root file, so every setup has
+  it. Expect one or two switches a day, more while testing.
+- **Plugins and setups are meant to be shared**, and Wadi ships default ones.
+
+Still open: where shipped plugins and setups live, how long a switch by shortcut
+lasts, and what Wadi shows about a shared setup before it runs.
 
 The future `wadi-shell` is a separate project with its own configuration.
 It stays out of scope until Wadi is ready for daily use. Wadi must always
