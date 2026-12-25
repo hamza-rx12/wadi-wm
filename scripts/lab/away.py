@@ -75,6 +75,9 @@ def exercise(mode, control, qmp, logs):
         raise RuntimeError("locked too early")
     confirmed(1)
     took = time.monotonic() - start
+    time.sleep(.4)
+    if not lit():
+        raise RuntimeError("dark without its own time after the lock")
     until("dark after the lock", lambda: not lit())
     until("a program behind the lock", lambda: marks("idle") == 1)
     if not 1.8 < took < 3.5:
