@@ -2,6 +2,7 @@
 from contextlib import contextmanager, ExitStack
 import argparse
 import struct
+import shutil
 import signal
 import os
 from pathlib import Path
@@ -466,6 +467,173 @@ def damage(root, outer):
         print("PASS 24 incremental/full RGB comparisons for focus, scrolling and resize")
 
 
+def kill(pid):
+    """End a verified worker of ours, even one that is stopped."""
+    fd = os.pidfd_open(pid)
+    try:
+        assert b"--internal-worker" in Path(f"/proc/{pid}/cmdline").read_bytes()
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    finally:
+        os.close(fd)
+
+
+def restore(root, outer):
+    ipc = outer.get("TEST_MODE") != "embedded"
+    errors = root / "errors"
+    # A plugin command that fails, and a plugin that fails on every window.
+    for name, old, new in [
+        ("faulty", 'if e.name == "bring_to_front" then', 'if e.name == "bring_to_front" then error("planted")'),
+        ("hopeless", 'if kind == "open" then', 'if kind == "open" then error("planted")')]:
+        shutil.copytree("examples/wadi", root / name / "wadi")
+        policy = root / name / "wadi/wm/floating/policy.lua"
+        text = policy.read_text()
+        assert text.count(old) == 1
+        policy.write_text(text.replace(old, new))
+        shutil.copy("examples/floating.lua", root / name / "init.lua")
+
+    @contextmanager
+    def desk(config, count=3):
+        with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), \
+             ExitStack() as stack:
+            packet(host, 1, 1)
+            packet(host, 7, 1)  # Two monitors.
+
+            def add(i):
+                clients.append(stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                    "sleep", "60")))
+                until(lambda: idle() and status(root, host)[3] == len(clients))
+                until(lambda: bytes.fromhex(COLORS[i]) in screenshot(outer))
+
+            idle = lambda: status(root, host)[1:3] == (0, 0)
+            clients = []
+            for i in range(count):
+                add(i)
+            yield host, clients, add, idle
+
+    def still():
+        """The picture once two in a row agree."""
+        last = [None]
+        def same():
+            now = screenshot(outer)
+            result, last[0] = now if now == last[0] else None, now
+            return result
+        return until(same)
+
+    def replaced(host, idle, pid):
+        # The old child is unreadable while it exits, so wait for that first.
+        until(lambda: not Path(f"/proc/{pid}").exists())
+        until(lambda: status(root, host)[-1] and idle())
+        assert workers(host) != [pid]
+
+    keys = {
+        # Resize, stack, float, and move one window to another workspace.
+        "init": [(125, 35), (125, 12), (125, 26), (125, 57), (125, 38)],
+        "floating-rust": [(125, 42, 38), (125, 42, 38)],
+        "floating": [(125, 42, 38), (125, 42, 38)],
+    }
+    if ipc:
+        for name, chords in keys.items():
+            with desk(f"examples/{name}.lua") as (host, clients, add, idle):
+                plain = still()
+                for chord_ in chords:
+                    chord(host, *chord_)
+                    until(idle)
+                before = still()
+                assert before != plain
+                pid, = workers(host)
+                kill(pid)
+                replaced(host, idle, pid)
+                assert still() == before, name
+                # The user's shortcuts still work and change the layout.
+                chord(host, *chords[0])
+                until(idle)
+                if name != "init":
+                    assert still() != before
+                assert "restoring the window manager" in errors.read_text()
+                assert "fresh arrangement" not in errors.read_text()
+        print("PASS each window manager returns after SIGKILL with the same picture")
+
+        for name in keys:
+            with desk(f"examples/{name}.lua") as (host, clients, add, idle):
+                shot = still()
+                y, x = divmod(shot.index(bytes.fromhex(COLORS[2])) // 3, 1280)
+                packet(host, 2, x + 30, y + 30)
+                packet(host, 0, 125, 1)
+                packet(host, 3, 0x110, 1)
+                packet(host, 2, x + 60, y + 50)
+                until(idle)
+                moved = until(lambda: (s := still()) != shot and s)
+                pid, = workers(host)
+                kill(pid)
+                replaced(host, idle, pid)
+                packet(host, 2, x + 120, y + 90)
+                packet(host, 3, 0x110)
+                packet(host, 0, 125)
+                packet(host, 2, x + 60, y + 50)
+                until(idle)
+                assert still() == moved, name
+        print("PASS a drag ends where the crash left it, without a stuck button")
+
+        with desk("examples/floating.lua", 2) as (host, clients, add, idle):
+            before = still()
+            pid, = workers(host)
+            fd = os.pidfd_open(pid)
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            os.close(fd)
+            clients[0].terminate()
+            clients[0].wait(timeout=3)
+            until(lambda: status(root, host)[3] == 1)
+            chord(host, 125, 42, 38)  # Lost with the worker that never saw it.
+            kill(pid)
+            replaced(host, idle, pid)
+            after = still()
+            assert bytes.fromhex(COLORS[0]) not in after
+            second = bytes.fromhex(COLORS[1])
+            assert after.index(second) == before.index(second)
+            clients.pop(0)
+            add(2)
+        print("PASS windows that closed during the outage are gone, the rest stay in place")
+
+        with desk("examples/floating.lua", 1) as (host, clients, add, idle):
+            seen = set()
+            for _ in range(2):
+                pid, = workers(host)
+                seen.add(pid)
+                kill(pid)
+                replaced(host, idle, pid)
+            pid, = workers(host)
+            seen.add(pid)
+            kill(pid)
+            until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[-1] == 0)
+            time.sleep(0.5)
+            assert not workers(host) and len(seen) == 3
+            assert clients[0].poll() is None
+            text = errors.read_text()
+            assert [text.count(s) for s in ("restoring the", "using default", "stopped, press")] == [1, 1, 1], text
+            chord(host, 125, 29, 42, 1)
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+        print("PASS a crash loop ends after two restarts and waits for the shortcut")
+
+    with desk(root / "faulty/init.lua") as (host, clients, add, idle):
+        chord(host, 125, 42, 38)
+        until(idle)
+        before = still()
+        chord(host, 125, 57)
+        until(lambda: "restoring the" in errors.read_text() and idle() and status(root, host)[-1])
+        assert still() == before
+        chord(host, 125, 42, 38)
+        until(idle)
+        until(lambda: still() != before)
+    with desk(root / "hopeless/init.lua", 1) as (host, clients, add, idle):
+        until(lambda: status(root, host)[-1] and widths(outer)[0] > 200)
+        text = errors.read_text()
+        assert (text.count("restoring the"), text.count("using default"), text.count("stopped, press")) == (1, 1, 0), text
+        time.sleep(0.4)
+        assert errors.read_text() == text
+    print("PASS a failing plugin command changes nothing, a plugin that always fails ends in scrolling")
+
+
 def delayed(root, outer):
     """Stop only the verified test child. The parent display gets no input."""
     with session(root, outer) as (host, inner):
@@ -517,8 +685,12 @@ def delayed(root, outer):
                 os.close(fd)
             until(lambda: status(root, host) == (1, 0, 0, 1, 1) and
                   not Path(f"/proc/{pid}").exists())
+            # The second quick failure gives default scrolling, a third stops.
             pid, = workers(host)
-            # The fallback has no automatic retry budget left.
+            kill(pid)
+            until(lambda: status(root, host) == (1, 0, 0, 1, 1) and
+                  not Path(f"/proc/{pid}").exists())
+            pid, = workers(host)
             fd = os.pidfd_open(pid)
             try:
                 signal.pidfd_send_signal(fd, signal.SIGSTOP)
@@ -1953,6 +2125,7 @@ def main():
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--keyboard", action="store_true")
     parser.add_argument("--scale", action="store_true")
+    parser.add_argument("--restore", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -1997,6 +2170,9 @@ def main():
                 return
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.restore:
+                restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.launch:
                 launch(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
