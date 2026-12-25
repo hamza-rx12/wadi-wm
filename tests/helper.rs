@@ -57,14 +57,20 @@ fn own(bus: &Channel, name: &str) {
 }
 
 /// Hands out inhibitors like logind and can tell when they are closed.
-struct Login(Channel);
+struct Login(Channel, std::cell::RefCell<String>);
 impl Login {
     fn new(daemon: &Daemon) -> Self {
         let bus = daemon.connect();
         own(&bus, "org.freedesktop.login1");
-        Self(bus)
+        Self(bus, Default::default())
     }
     fn grant(&self) -> File {
+        self.reply(true).unwrap()
+    }
+    fn refuse(&self) {
+        assert!(self.reply(false).is_none());
+    }
+    fn reply(&self, grant: bool) -> Option<File> {
         let start = Instant::now();
         loop {
             assert!(start.elapsed() < SOON, "nobody asked for an inhibitor");
@@ -77,10 +83,16 @@ impl Login {
             assert_eq!(message.member().as_deref(), Some("Inhibit"));
             let (what, _, _, mode) = message.read4::<&str, &str, &str, &str>().unwrap();
             assert_eq!((what, mode), ("sleep", "delay"));
+            *self.1.borrow_mut() = message.sender().unwrap().to_string();
+            if !grant {
+                self.0.send(default_reply(&message).unwrap()).unwrap();
+                self.0.flush();
+                return None;
+            }
             let (read, write) = rustix::pipe::pipe().unwrap();
             self.0.send(message.method_return().append1(write)).unwrap();
             self.0.flush();
-            return File::from(read);
+            return Some(File::from(read));
         }
     }
     fn sleep(&self, start: bool) {
@@ -103,6 +115,15 @@ fn released(hold: &File) -> bool {
     };
     poll(&mut fds, Some(&wait)).unwrap();
     fds[0].revents().contains(PollFlags::HUP)
+}
+
+/// A signal that only `to` gets, whatever it listens to.
+fn forge<A: dbus::arg::AppendAll>(bus: &Channel, to: &str, signal: [&str; 3], args: A) {
+    let mut message = Message::new_signal(signal[0], signal[1], signal[2]).unwrap();
+    message.append_all(args);
+    message.set_destination(Some(to.into()));
+    bus.send(message).unwrap();
+    bus.flush();
 }
 
 struct Helper(Child, UnixStream);
@@ -211,6 +232,67 @@ fn sleep_waits_for_the_answer_every_time() {
     // The compositor is gone, and with it everything this held.
     helper.1.shutdown(std::net::Shutdown::Both).unwrap();
     assert_eq!(helper.exit(), Some(0));
+    assert!(released(&hold));
+}
+
+#[test]
+fn nobody_else_can_announce_sleep_or_end_a_request() {
+    let (system, session) = (Daemon::new(), Daemon::new());
+    let login = Login::new(&system);
+    let mut helper = Helper::new(&system.1, &session.1);
+    let hold = login.grant();
+    let stranger = system.connect();
+    let name = login.1.borrow().clone();
+    let sleep = [
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+        "PrepareForSleep",
+    ];
+    forge(&stranger, &name, sleep, (true,));
+    forge(&stranger, &name, sleep, ("not a boolean",));
+    helper.silent();
+    assert!(!released(&hold));
+    // Nor call off a real one.
+    login.sleep(true);
+    helper.hears(b'S');
+    forge(&stranger, &name, sleep, (false,));
+    helper.silent();
+    helper.go();
+    assert!(released(&hold));
+
+    let (video, stranger) = (session.connect(), session.connect());
+    let ask = saver("/ScreenSaver", "Inhibit", ("test", "a video"));
+    let reply = video.send_with_reply_and_block(ask, SOON).unwrap();
+    helper.hears(b'I');
+    let name = reply.sender().unwrap().to_string();
+    let left = [
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameOwnerChanged",
+    ];
+    let gone = video.unique_name().unwrap().to_string();
+    forge(&stranger, &name, left, (gone.clone(), gone, ""));
+    forge(&stranger, &name, left, (1u32,));
+    helper.silent();
+    drop(video);
+    helper.hears(b'R');
+}
+
+#[test]
+fn a_refusal_at_the_start_is_not_forever() {
+    let (system, session) = (Daemon::new(), Daemon::new());
+    let login = Login::new(&system);
+    let mut helper = Helper::new(&system.1, &session.1);
+    // Logind refuses while a sleep is under way.
+    login.refuse();
+    helper.silent();
+    login.sleep(false);
+    let hold = login.grant();
+    helper.hears(b'W');
+    login.sleep(true);
+    helper.hears(b'S');
+    assert!(!released(&hold));
+    helper.go();
     assert!(released(&hold));
 }
 

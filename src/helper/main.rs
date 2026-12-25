@@ -16,7 +16,7 @@ use dbus::{
 use std::{
     collections::BTreeMap,
     error::Error,
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -35,18 +35,24 @@ enum Said {
 const GO: u8 = b'G';
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+const PAUSE: Duration = Duration::from_secs(2);
 /// Far above any real use. A program could otherwise fill the memory.
 const REQUESTS: usize = 256;
 
 fn main() {
     if std::env::args_os().len() > 1 || io::stdin().is_terminal() {
-        eprintln!("wadi-helper is started by Wadi and has no use on its own");
+        say("it is started by Wadi and has no use on its own");
         std::process::exit(2);
     }
     if let Err(error) = run() {
-        eprintln!("wadi-helper: {error}");
+        say(error);
         std::process::exit(1);
     }
+}
+
+/// Unlike eprintln, this survives a terminal that is gone.
+fn say(text: impl std::fmt::Display) {
+    let _ = writeln!(io::stderr(), "wadi-helper: {text}");
 }
 
 fn tell(said: Said) -> Result<()> {
@@ -94,11 +100,21 @@ fn run() -> Result<()> {
 
 /// A failure on one bus ends the program. The compositor starts a new one.
 fn serve(mut turn: impl FnMut() -> Result<()> + Send + 'static) {
+    /// Even a panic must not leave a program that listens to half of the world.
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            std::process::exit(1);
+        }
+    }
     std::thread::spawn(move || {
+        let _end = End;
         loop {
             if let Err(error) = turn() {
-                eprintln!("wadi-helper: {error}");
-                std::process::exit(1);
+                say(error);
+                // A bus that restarts should be back before the next helper.
+                std::thread::sleep(PAUSE);
+                return;
             }
         }
     });
@@ -106,8 +122,17 @@ fn serve(mut turn: impl FnMut() -> Result<()> + Send + 'static) {
 
 fn explain<T>(lost: &str, result: Result<T>) -> Option<T> {
     result
-        .map_err(|error| eprintln!("wadi-helper: {lost}: {error}"))
+        .map_err(|error| say(format_args!("{lost}: {error}")))
         .ok()
+}
+
+/// Whether the bus passed this signal on because of a match rule. Anyone may
+/// address a signal to this program, and match rules do not filter those.
+fn broadcast(message: &Message, interface: &str, member: &str) -> bool {
+    message.msg_type() == MessageType::Signal
+        && message.destination().is_none()
+        && message.interface().as_deref() == Some(interface)
+        && message.member().as_deref() == Some(member)
 }
 
 /// Wait for the next message.
@@ -162,7 +187,9 @@ impl Login {
             bus,
             held: Default::default(),
         };
-        login.take()?;
+        // Logind refuses while the computer goes to sleep. The end of that
+        // sleep is the next chance, so keep listening.
+        explain("the next sleep cannot wait for the lock", login.take());
         Ok(login)
     }
 
@@ -185,12 +212,12 @@ impl Login {
     }
 
     fn handle(&mut self, message: &Message) -> Result<()> {
-        if message.msg_type() != MessageType::Signal
-            || message.member().as_deref() != Some("PrepareForSleep")
-        {
+        if !broadcast(message, "org.freedesktop.login1.Manager", "PrepareForSleep") {
             return Ok(());
         }
-        let sleeping = message.read1()?;
+        let Ok(sleeping) = message.read1() else {
+            return Ok(());
+        };
         self.held().sleeping = sleeping;
         if sleeping {
             return tell(Said::Sleep);
@@ -238,10 +265,9 @@ impl Saver {
                     send(&self.bus, reply)?;
                 }
             }
-            MessageType::Signal if message.member().as_deref() == Some("NameOwnerChanged") => {
-                let (name, _, new): (String, String, String) = message.read3()?;
-                if new.is_empty() {
-                    self.forget(&name)?;
+            _ if broadcast(&message, "org.freedesktop.DBus", "NameOwnerChanged") => {
+                if let Ok((name, _, "")) = message.read3::<&str, &str, &str>() {
+                    self.forget(name)?;
                 }
             }
             _ => {}
