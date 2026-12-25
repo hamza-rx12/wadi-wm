@@ -19,7 +19,7 @@ CMD ["python3", "-B", "scripts/headless.py", "--outputs", "--keyboard", "--point
 # a file capability, which a container without capabilities refuses to run.
 FROM base AS nested
 RUN dnf -y --repo=fedora --repo=updates --setopt=install_weak_deps=False install \
-        sway wayland-utils mesa-dri-drivers mesa-libEGL mesa-libGLES libwayland-egl \
+        sway wayland-utils wl-clipboard mesa-dri-drivers mesa-libEGL mesa-libGLES libwayland-egl \
     && setcap -r /usr/bin/sway \
     && rpm -q sway mesa-dri-drivers \
     && dnf clean all

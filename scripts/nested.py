@@ -834,6 +834,184 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
     print("PASS fullscreen covers every pixel at 1.6 and follows its window to a 1.25 monitor")
 
 
+def grim(env, *args):
+    """Size and pixels of a screenshot taken inside a session."""
+    ppm = subprocess.check_output(["grim", "-t", "ppm", *args, "-"], env=env, timeout=5)
+    _, size, _, data = ppm.split(b"\n", 3)
+    return tuple(map(int, size.split())), data
+
+
+def crop(data, x, y, w, h):
+    return b"".join(data[3*(1280*row+x):3*(1280*row+x+w)] for row in range(y, y + h))
+
+
+def alike(got, want):
+    # The parent rounds the background down. GLES rounds it to the nearest.
+    return len(got) == len(want) and (got == want or got.replace(
+        bytes.fromhex("0d0f14"), bytes.fromhex("0c0f14")) == want)
+
+
+def capture(root, outer):
+    config = root / "capture.lua"
+    base = "local w = require('wadi')\n"
+    colors = [bytes.fromhex(c) for c in COLORS]
+
+    def terminal(inner, i):
+        return run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                   "-o", f"colors-dark.foreground={COLORS[i]}", "sleep", "60")
+
+    for scale in ("1", "1.6"):
+        config.write_text(base + f"w.output('nested-0', {{scale={scale}}})\n")
+        with session(root, outer, "--config", config) as (host, inner), ExitStack() as stack:
+            packet(host, 1, 1)
+            for i in range(2):
+                stack.enter_context(terminal(inner, i))
+                until(lambda: status(root, host)[1:4] == (0, 0, i + 1) and colors[i] in screenshot(outer))
+            until(lambda: alike(grim(inner)[1], screenshot(outer)))
+            size, data = grim(inner, "-g", "100,50 200x100")
+            factor = float(scale)
+            x, y, w, h = (round(v * factor) for v in (100, 50, 200, 100))
+            assert size == (w, h) and alike(data, crop(screenshot(outer), x, y, w, h))
+            if scale != "1":
+                continue
+            packet(host, 7, 1)
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            chord(host, 125, 42, 24)  # One window on each monitor.
+            until(lambda: (b := bounds(screenshot(outer), colors[1])) and b[0] >= 640)
+            # The second one is rotated and has scale 2.
+            for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
+                until(lambda: (shot := grim(inner, "-o", name)) and shot[0] == area[2:]
+                      and alike(shot[1], crop(screenshot(outer), *area)))
+    print("PASS screenshots equal the screen at scale 1 and 1.6, for a region and on a rotated monitor")
+
+    with window(root, outer) as (host, inner, client, log, tell, size):
+        until(lambda: (b := bounds(screenshot(outer), BLUE)) and b[2] > 400)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        x, y, *_ = bounds(screenshot(outer), BLUE)
+        packet(host, 2, x + 100, y + 100)
+        until(lambda: "enter parent" in log.read_text())
+        shade = bytes.fromhex("f01414")
+        tell("cursor-red")
+        red = until(lambda: screenshot(outer).count(shade))
+        assert red == 400 and grim(inner, "-c")[1].count(shade) == red
+        assert grim(inner)[1].count(shade) == 0
+
+        # Copying must not open a window, so fullscreen and focus survive.
+        chord(host, 125, 33)
+        until(lambda: size() == "size 1280 720 false")
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        focus = log.read_text().count("blur")
+        image = subprocess.check_output(["grim", "-"], env=inner, timeout=5)
+        subprocess.run(["wl-copy", "-t", "image/png"], input=image, env=inner, check=True,
+                       timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        paste = lambda: subprocess.run(["wl-paste", "-n"], env=inner, capture_output=True, timeout=5)
+        assert paste().stdout == image and len(image) > 1000
+        assert status(root, host)[3] == 1 and size() == "size 1280 720 false"
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            assert paste().returncode != 0
+            assert not any(grim(inner)[1])
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        assert paste().stdout == image
+        assert log.read_text().count("blur") == focus + 1  # Only for the lock.
+        # A window can replace what a tool copied, and the tool's owner exits.
+        subprocess.run(["wl-copy", "--clear"], env=inner, check=True, timeout=5)
+        assert paste().returncode != 0
+    print("PASS the cursor on request, a copied screenshot without a window, nothing while locked")
+
+    with window(root, outer) as (host, inner, client, log, tell, size), ExitStack() as stack:
+        errors = root / "capture-errors"
+
+        def tool(name):
+            path = root / f"capture-{name}"
+            out, err = (stack.enter_context(open(p, "wb")) for p in (path, errors))
+            process = stack.enter_context(run(inner, "target/release/examples/test-capture",
+                                              stdout=out, stderr=err))
+            until(lambda: "done" in path.read_text())
+
+            def ask(command):
+                process.stdin.write((command + "\n").encode())
+                process.stdin.flush()
+            return process, path.read_text, ask
+
+        settled = lambda: status(root, host)[1:3] == (0, 0)
+        until(lambda: (b := bounds(screenshot(outer), BLUE)) and b[2] > 400)
+        until(settled)
+        process, text, ask = tool("stream")
+        last = lambda: [s for s in text().splitlines() if not s.startswith("hash")][-1]
+        ask("capture")
+        until(lambda: "ready 921600" in text())
+        # The next frame waits for a change and costs nothing until then.
+        ask("capture")
+        time.sleep(.2)
+        before = query(root, host, 6, "metrics")
+        time.sleep(.5)
+        assert query(root, host, 6, "metrics")[2:4] == before[2:4] and text().count("ready") == 1
+        packet(host, 2, 640, 360)
+        time.sleep(.2)
+        assert text().count("ready") == 1, "a cursor that is not captured woke a stream"
+        tell("repaint")
+        until(lambda: text().count("ready") == 2)
+        # A frame that waits when the screen locks shows the lock, not windows.
+        ask("capture")
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            until(lambda: last() == "ready 0")
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        ask("capture")
+        until(lambda: last() == "ready 921600")
+        ask("small")
+        until(lambda: "failed Value(BufferConstraints)" in text())
+        # A dropped frame and a dropped session leave nothing behind.
+        ask("capture")
+        ask("drop-frame")
+        ask("capture")
+        packet(host, 7, 1)
+        until(lambda: "size 640 720" in text())
+        until(lambda: "failed Value(BufferConstraints)" in text().split("size 640 720")[-1])
+        ask("capture")
+        until(lambda: "ready 460800" in text())
+        process, text, ask = tool("second")
+        ask("output-1")
+        until(lambda: "size 720 640" in text())
+        ask("capture")
+        until(lambda: last() == "ready 460800" and "transform _90" in text())
+        ask("capture")
+        packet(host, 7, 4)  # Rotate back. The old buffer no longer fits.
+        until(lambda: text().count("size 640 720") == 2)
+        ask("capture")
+        until(lambda: last().startswith("ready"))
+        ask("capture")
+        packet(host, 7, 3)
+        until(lambda: "stopped" in text())
+        until(lambda: "failed Value(Stopped)" in text())
+        packet(host, 7, 0)
+        until(settled)
+
+        for bad, message in (("empty", "no buffer"), ("damage", "invalid damage"), ("again", "already sent"),
+                             ("duplicate", "already exists"), ("bad-option", "unknown capture option"),
+                             ("truncate", "")):
+            process, text, ask = tool(bad)
+            if bad == "again":
+                ask("capture")
+                until(lambda: "ready" in text())
+            ask(bad)
+            until(lambda: process.poll() is not None)
+            assert message in errors.read_text(), (bad, errors.read_text())
+            assert host.poll() is None
+        # Leaving while a frame waits.
+        process, text, ask = tool("leaver")
+        ask("capture")
+        until(lambda: "ready" in text())
+        ask("capture")
+        ask("drop-session")
+        process.kill()
+        process.wait()
+        tell("repaint")
+        until(lambda: alike(grim(inner)[1], screenshot(outer)))
+    print("PASS waiting frames, locks, resized and removed monitors, and misuse that harms only its client")
+
+
 def client_drags(root, outer):
     picture = lambda: screenshot(outer)
     box = lambda: bounds(picture(), BLUE)
@@ -2444,6 +2622,7 @@ def main():
     parser.add_argument("--keyboard", action="store_true")
     parser.add_argument("--scale", action="store_true")
     parser.add_argument("--restore", action="store_true")
+    parser.add_argument("--capture", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
@@ -2489,6 +2668,9 @@ def main():
                 return
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.capture:
+                capture(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.fullscreen:
                 observed = dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1")
