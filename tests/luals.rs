@@ -34,11 +34,20 @@ fn exact_modules_preserve_factory_identity_and_layout_spelling() {
     ] {
         let module = types(selector);
         assert_eq!(module, types(selector));
-        assert!(module.starts_with(&format!("---@meta wadi.wm.{id}\n")));
+        let built_in = id != "floating";
+        let name = if built_in {
+            format!("wadi.wm.{id}")
+        } else {
+            "_".into()
+        };
+        assert!(module.starts_with(&format!("---@meta {name}\n")));
         assert!(module.contains(&format!("---@class (exact) Wadi.Settings.{id}\n")));
-        assert!(module.contains(&format!(
-            "---@return Wadi.Settings.{id}\nfunction factory.new()"
-        )));
+        assert_eq!(
+            module.contains(&format!(
+                "---@return Wadi.Settings.{id}\nfunction factory.new()"
+            )),
+            built_in
+        );
         for reserved in ["id", "version", "actions", "border"] {
             assert!(!module.contains(&format!("---@field {reserved}?")));
         }
