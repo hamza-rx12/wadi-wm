@@ -1,0 +1,42 @@
+# Builds the checkout this file is in. Run makepkg -si in this folder.
+pkgname=wadi-git
+pkgver=0.1.0.r295.gdc38456
+pkgrel=1
+pkgdesc="Wayland compositor and window manager factory configured in Lua"
+arch=(x86_64)
+url="https://github.com/hamza-rx12/wadi-wm"
+license=(custom)
+depends=(dbus glibc libgcc libglvnd libinput libxkbcommon mesa pixman seatd systemd-libs)
+makedepends=(cargo git pkgconf)
+optdepends=(
+    "swaylock: lock the screen"
+    "foot: terminal of the shipped setups"
+    "fuzzel: launcher of the shipped setups"
+    "wireplumber: volume keys"
+    "brightnessctl: brightness keys"
+    "grim: screenshots"
+    "slurp: choose the area of a screenshot"
+    "wl-clipboard: copy a screenshot"
+)
+provides=(wadi)
+conflicts=(wadi)
+# Link time optimization of the bundled C code breaks linking with Rust.
+options=(!lto !debug)
+
+_repo=$(git -C "$startdir" rev-parse --show-toplevel)
+
+pkgver() {
+    printf '0.1.0.r%s.g%s' "$(git -C "$_repo" rev-list --count HEAD)" \
+        "$(git -C "$_repo" rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$_repo"
+    # Its own folder, so a test build is never packaged.
+    CARGO_TARGET_DIR=target/package cargo build --release --locked \
+        --features direct-input,helper --bin wadi --bin wadi-nested --bin wadi-helper
+}
+
+package() {
+    "$_repo/packaging/install.sh" "$_repo/target/package/release" "$pkgdir"
+}
