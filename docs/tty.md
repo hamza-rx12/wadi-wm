@@ -32,7 +32,7 @@ cargo build --release --locked --features direct-input --bin wadi-nested
    and closes its windows.
 5. Press Ctrl+Alt+F1 to return to your desktop.
 
-The script uses `examples/tty.lua` and writes
+The script uses `~/.config/wadi/init.lua`, or `examples/tty.lua` without one, and writes
 `~/.local/state/wadi/tty-trial.log`. Set `WADI_CONFIG` to use another file.
 
 ## If something goes wrong

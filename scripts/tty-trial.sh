@@ -4,7 +4,9 @@
 set -u
 root=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
 wadi=${WADI_BIN:-$root/target/release/wadi-nested}
-config=${WADI_CONFIG:-$root/examples/tty.lua}
+# Your own configuration if there is one, otherwise a small example.
+config=${WADI_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/wadi/init.lua}
+if [[ -z ${WADI_CONFIG-} && ! -e $config ]]; then config=$root/examples/tty.lua; fi
 log=${WADI_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/wadi/tty-trial.log}
 time=${1:-3m}
 if [[ ! $time =~ ^[1-9][0-9]*[sm]?$ ]]; then
@@ -48,5 +50,6 @@ case $(<"$log") in
     *"direct display"*" GLES "*) echo "Drawn by the GPU." ;;
     *"direct display"*) echo "Drawn by the CPU, which is slower. The log says why." ;;
 esac
+echo "Configuration: $config"
 echo "Log: $log"
 exit "$status"
