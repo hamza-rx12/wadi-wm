@@ -33,6 +33,10 @@ explained this. Keep those draws and recheck if output batching changes.
   [`wadi-session`](tty.md#start-a-session). The guest ran that command through a
   real login with the shipped floating setup. Nobody has installed the package
   on a real computer yet. The floating WM moves and resizes with the keyboard.
+  A tiling WM that exists only in the owner's `~/.config/wadi/plugins` passed
+  100,000 random events. Private sessions in both engine modes ran it with the
+  owner's whole configuration: actions, mouse, reload, a WM crash and switches.
+  An independent review found nine points, all fixed.
 - **G01a** — [Setups](configuration.md#setups), settings for one computer and a
   shortcut to switch. Unit tests and private sessions in both engine modes
   cover order, modules, broken setups, reloads and crashes. The owner switched
