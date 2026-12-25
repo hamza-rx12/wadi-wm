@@ -75,6 +75,14 @@ Both engine modes passed with Pixman and with GLES on a 3D virtual GPU.
   returned display and unlocked after Enter. It ran from a throwaway copy of
   the lab with a dummy password module, so no real password check was tested.
   That test is not in the repository.
+- **Idle and sleep.** swayidle 1.9.1, swaylock 1.8.6 and systemd-logind ran in
+  a throwaway copy of the lab. Nothing locked while the pointer moved. The lock
+  followed after one second at rest. When asked to sleep, logind started its
+  sleep step about 70 ms later, after Wadi had confirmed the lock. Without
+  swayidle it started unlocked. All four boots agreed, two per engine mode.
+  The sleep step was replaced by a log line, so the guest never slept.
+  swayidle ran as root, because the guest has no polkit. That test is not in
+  the repository.
 
 Planted bugs checked the tests. The guest caught windows drawn after a lost
 lock program and shortcuts that ran under the lock. The unit test caught a
@@ -90,5 +98,9 @@ checks the worker, the workspace and an unlocked click.
   unit test covers it.
 - Wadi draws only on the main plane of each display. A real driver could leave
   another plane lit. Check this on hardware.
-- There is no idle lock, and nothing locks before suspend.
+- Wadi does not lock by itself. A program such as swayidle must run, see the
+  [setup](configuration.md#starting-programs-and-locking-when-idle). If it exits,
+  nothing locks on idle or before sleep.
+- logind waits for a lock only for a limited time, 5 seconds by default. A
+  lock program that takes longer lets the computer sleep unlocked.
 - A change on the lock screen repaints both displays in full.

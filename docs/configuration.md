@@ -201,6 +201,33 @@ This applies only to Wadi's own compositor when it drives the display. In a
 window, the outer desktop owns the touchpad. River ignores it too and Wadi
 says so.
 
+### Starting programs and locking when idle
+
+```lua
+wadi.autostart { "swayidle", "-w",
+    "timeout", "300", "swaylock -f",
+    "before-sleep", "swaylock -f" }
+```
+
+`wadi.autostart` starts one program per call, once per session. A reload or a
+restarted WM never starts it again. If the configuration is broken at login,
+the programs start after the first reload that works. Wadi does not restart a
+program that exits.
+
+Wadi has no idle settings of its own. It tells programs such as
+[swayidle](https://github.com/swaywm/swayidle) how long you have been away,
+and they decide what to do. The example locks after five minutes and before
+the computer sleeps. Both options matter for sleep. With `-w`, swayidle holds
+sleep back until its command ends. With `-f`, swaylock ends its command once
+Wadi has confirmed the lock.
+
+A visible video player can hold idling back. It cannot while its window is
+hidden, on another workspace or behind the lock. Time on another console
+counts as time away.
+
+`autostart` applies only to Wadi's own compositor. River ignores it and Wadi
+says so.
+
 ## Window rules
 
 ```lua
