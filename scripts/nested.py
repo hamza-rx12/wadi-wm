@@ -2274,6 +2274,139 @@ w.bind('Super+D', function() w.spawn('foot', '-d', 'error', '-o', 'colors-dark.b
         print("PASS launch arguments, display, descriptors, missing program, 120 fast exits, lock and engine loss")
 
 
+def media(root, outer):
+    config, errors = root / "media.lua", root / "errors"
+    up, down, mute, play, right = 115, 114, 113, 164, 106
+    marks = {name: root / f"mark-{name}" for name in ("up", "down", "mute", "play", "late")}
+    count = lambda name: len(marks[name].read_text()) if marks[name].exists() else 0
+    say = lambda name, after="": f"{{'sh', '-c', 'printf x >> {marks[name]}{after}'}}"
+    base = f"""
+local w = require('wadi')
+w.keyboard {{ repeat_delay = 300, repeat_rate = 20 }}
+w.bind('XF86AudioRaiseVolume', {say("up")}, {{repeating=true, locked=true}})
+w.bind('XF86AudioLowerVolume', {say("down", "; sleep .3")}, {{repeating=true, locked=true}})
+w.bind('XF86AudioMute', {say("mute")})
+w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play"]}') end)
+"""
+    config.write_text(base)
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), \
+            ExitStack() as stack:
+        packet(host, 1, 1)
+
+        def terminal(i):
+            stack.enter_context(run(inner, "foot", "-d", "error", "-o",
+                                    f"colors-dark.background={COLORS[i]}", "sleep", "60"))
+
+        def still(name):
+            """Nothing more starts, and no timer is left behind."""
+            time.sleep(.15)
+            before, waits = count(name), query(root, host, 6, "metrics")[1]
+            time.sleep(.5)
+            assert count(name) == before, name
+            assert query(root, host, 6, "metrics")[1] == waits, "a timer survived the hold"
+
+        def hold(name, code, seconds):
+            before = count(name)
+            packet(host, 0, code, 1)
+            time.sleep(seconds)
+            return before
+
+        def tap(name, code):
+            before = count(name)
+            chord(host, code)
+            until(lambda: count(name) == before + 1)
+
+        terminal(0)
+        until(lambda: widths(outer)[0] > 560)
+        for name, code in (("up", up), ("mute", mute), ("play", play)):
+            tap(name, code)
+        # 300 ms, then 20 per second. A busy machine can only skip ticks.
+        before = hold("up", up, 1.25)
+        packet(host, 0, up)
+        still("up")
+        assert 8 <= count("up") - before <= 21, count("up") - before
+        before = hold("mute", mute, .6)
+        packet(host, 0, mute)
+        assert count("mute") == before + 1
+        # A program that takes 300 ms cannot overlap itself.
+        before = hold("down", down, 1.5)
+        packet(host, 0, down)
+        still("down")
+        assert 2 <= count("down") - before <= 5, count("down") - before
+
+        def reload():
+            seen = errors.read_text().count("configuration reloaded")
+            chord(host, 125, 42, 19)
+            until(lambda: errors.read_text().count("configuration reloaded") > seen)
+
+        # Everything that ends a hold while the key itself stays down.
+        for end in (lambda: chord(host, 30), lambda: chord(host, 42), reload,
+                    lambda: (packet(host, 1, 0), packet(host, 1, 1))):
+            hold("up", up, .5)
+            end()
+            still("up")
+            packet(host, 0, up)
+        # Releasing an older key does not.
+        packet(host, 0, 30, 1)
+        before = hold("up", up, .4)
+        packet(host, 0, 30)
+        reached = count("up")
+        until(lambda: count("up") >= reached + 3)
+        packet(host, 0, up)
+
+        if outer.get("TEST_MODE") != "embedded":
+            pid, = (p for p in children(host) if p not in programs(host))
+            os.kill(pid, signal.SIGSTOP)
+            try:
+                tap("up", up)
+                tap("mute", mute)
+            finally:
+                os.kill(pid, signal.SIGCONT)
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+
+        # A hold never crosses the start or the end of a lock.
+        hold("up", up, .5)
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            still("up")
+            packet(host, 0, up)
+            tap("up", up)
+            quiet = count("mute"), count("play"), status(root, host)[3]
+            for keys in ((mute,), (play,), (125, 28), (125, 16), (125, 42, 1)):
+                chord(host, *keys)
+            before = hold("up", up, .8)
+            time.sleep(.2)
+            assert count("up") > before + 2
+            assert quiet == (count("mute"), count("play"), status(root, host)[3])
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        still("up")
+        packet(host, 0, up)
+        assert status(root, host)[1:] == (0, 0, 1, 1)
+        tap("mute", mute)
+
+        # Native resize repeats, until a new window could receive it.
+        before = widths(outer)[0]
+        packet(host, 0, 125, 1)
+        packet(host, 0, 12, 1)
+        until(lambda: 0 < widths(outer)[0] < before - 192)
+        terminal(1)
+        until(lambda: status(root, host)[3] == 2 and widths(outer)[1])
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        time.sleep(.2)
+        shape = widths(outer)
+        time.sleep(.4)
+        assert widths(outer) == shape
+        packet(host, 0, 12)
+        packet(host, 0, 125)
+
+        # A bad option keeps the working bindings.
+        config.write_text(base + "w.bind('XF86AudioMute', w.close_window, {locked=true})")
+        chord(host, 125, 42, 19)
+        until(lambda: "can be locked = true" in errors.read_text())
+        tap("mute", mute)
+    print("PASS media keys, held repeats, slow programs, a stuck worker and the lock")
+
+
 def keyboard(root, outer):
     config, log, errors = root / "keys.lua", root / "typed", root / "errors"
     compose = root / "compose"
@@ -2625,6 +2758,7 @@ def main():
     parser.add_argument("--scale", action="store_true")
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--capture", action="store_true")
+    parser.add_argument("--media", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
@@ -2670,6 +2804,9 @@ def main():
                 return
             if args.cursor:
                 cursor(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.media:
+                media(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.capture:
                 capture(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))

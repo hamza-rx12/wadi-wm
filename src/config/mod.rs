@@ -562,6 +562,58 @@ mod tests {
     }
 
     #[test]
+    fn programs_bind_as_lists_with_checked_options() {
+        let key = |name| Key::parse(name).unwrap();
+        let cfg = parse(
+            "w.bind('XF86AudioMute', {'mute'})
+             w.bind('XF86AudioRaiseVolume', {'vol', 'two words'}, {repeating=true, locked=true})
+             w.bind('Super+H', w.focus_left, {repeating=true})
+             w.bind('Super+L', w.focus_right, {locked=false})
+             w.bind('XF86AudioPlay', {'play'}, {locked=true})
+             w.bind('XF86AudioPlay', {'play'})",
+        )
+        .unwrap();
+        assert!(cfg.script.is_none(), "no Lua is needed at run time");
+        let volume = &cfg.keys[&key("XF86AudioRaiseVolume")];
+        assert_eq!(
+            *volume,
+            Action::Spawn(vec!["vol".into(), "two words".into()])
+        );
+        let press = |repeating, locked| input::Press { repeating, locked };
+        assert_eq!(
+            cfg.presses,
+            BTreeMap::from([
+                (key("XF86AudioRaiseVolume"), press(true, true)),
+                (key("Super+H"), press(true, false)),
+            ])
+        );
+        for bad in [
+            "w.focus_left, {locked=true}",
+            "w.close_window, {locked=true}",
+            "w.close_window, {repeating=true}",
+            "w.toggle_fullscreen, {repeating=true}",
+            "function() end, {locked=true}",
+            "function() end, {repeating=true}",
+            "{'a'}, {locked=1}",
+            "{'a'}, {lock=true}",
+            "{'a'}, true",
+            "{}",
+            "{''}",
+            "{'a', 1}",
+            "{'a', cwd='/'}",
+            "{'a', nil, 'b'}",
+            "{'a\\0b'}",
+            "'a'",
+            "nil",
+        ] {
+            assert!(parse(&format!("w.bind('F1', {bad})")).is_err(), "{bad}");
+        }
+        let long = |n| format!("for i=1,{n} do w.bind('F'..i, {{'a', string.rep('b', 4000)}}) end");
+        assert!(parse(&long(4)).is_ok());
+        assert!(parse(&long(5)).is_err());
+    }
+
+    #[test]
     fn key_repeat_is_opt_in_and_settings_are_atomic() {
         let defaults = Config::default().repeat;
         assert!(defaults.interval.is_none());
