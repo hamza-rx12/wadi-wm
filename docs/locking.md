@@ -46,15 +46,20 @@ one socket and one-byte messages.
 
 - **Sleep.** The helper holds a delay inhibitor from logind. When sleep is
   announced, Wadi locks. The helper lets go once the lock is confirmed and
-  takes a new inhibitor after waking. Without a lock program Wadi lets the
-  computer sleep and prints a warning. On another console or without a display
+  takes a new inhibitor after waking. Without a lock program, or if it
+  fails twice before it locks, Wadi lets the computer sleep and prints a
+  warning. An unlock before the computer slept is followed by one more lock. On another console or without a display
   nothing of Wadi is visible, so the lock request is enough.
 - **Staying awake.** It offers `org.freedesktop.ScreenSaver` on the session
   bus. A request ends with the program that made it. If another program has the
   name already, that one keeps it.
+- **Trust.** Any program on a bus can send the helper a signal. It believes
+  only what the bus itself or logind announced to everyone.
 - **Failures.** Wadi starts a crashed helper again, up to three times a minute.
+  After that it stays off until the next reload that finds it missing.
   Without the helper everything else works, but sleep does not wait. A missing
-  bus costs only what needed it.
+  bus costs only what needed it. If a bus goes away for more than about two
+  seconds, that part stays off until Wadi starts again.
 
 The helper uses the [dbus](https://crates.io/crates/dbus) crate, which binds the
 reference library libdbus. It was chosen on 25 December 2026 over zbus, which
