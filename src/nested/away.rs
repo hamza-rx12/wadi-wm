@@ -53,6 +53,11 @@ impl Away {
         self.settings.as_ref().is_some_and(|s| s.before_sleep)
     }
 
+    #[cfg_attr(not(feature = "direct-input"), allow(dead_code))]
+    pub fn lid(&self) -> bool {
+        self.settings.as_ref().is_some_and(|s| s.lid)
+    }
+
     pub fn held(&self) -> bool {
         self.held
     }

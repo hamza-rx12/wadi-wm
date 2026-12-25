@@ -172,9 +172,12 @@ impl Host {
             b'W' => {
                 self.helper.sleeping = false;
                 self.helper.relock = false;
-                // Whoever woke the computer is here.
-                self.idle.touched = true;
-                self.power.wake(&self.outputs.heads);
+                // Whoever woke the computer is here, unless it woke by itself
+                // under a closed lid. Opening that comes with its own event.
+                if !self.lid.alone {
+                    self.idle.touched = true;
+                    self.power.wake(&self.outputs.heads);
+                }
             }
             b'I' => self.helper.stay_awake = true,
             b'R' => self.helper.stay_awake = false,

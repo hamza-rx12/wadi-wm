@@ -66,6 +66,7 @@ mod lab;
 #[path = "../launch.rs"]
 mod launch;
 mod layer;
+mod lid;
 mod lock;
 mod manager;
 mod outputs;
@@ -159,6 +160,7 @@ struct Host {
     idle: idle::Idle,
     away: away::Away,
     helper: helper::Helper,
+    lid: lid::Lid,
     power: power::Power,
     autostarted: bool,
     buffers: dmabuf::Buffers,
@@ -322,6 +324,7 @@ fn main() -> Result<()> {
         idle: idle::Idle::new(&handle, event_loop.handle()),
         away: away::Away::new(virtual_input),
         helper: helper::Helper::new(event_loop.handle()),
+        lid: Default::default(),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,
         buffers: dmabuf::Buffers::new(),

@@ -126,6 +126,8 @@ pub(super) struct Heads {
     // Since when the display refuses frames. The seat change that explains it
     // must follow shortly.
     refused: Option<Instant>,
+    /// The lid that the last scan went by.
+    shut: bool,
 }
 
 fn projection(
@@ -223,11 +225,18 @@ impl Heads {
             card,
             flips,
             refused: None,
+            shut: false,
         })
     }
 
     fn scan(&mut self, host: &mut Host) -> Result<()> {
-        let routes = self.card.routes(2)?;
+        let mut routes = self.card.routes(2)?;
+        self.shut = host.lid_shut();
+        if self.shut && routes.iter().flatten().any(|r| !r.panel) {
+            for route in &mut routes {
+                route.take_if(|r| r.panel);
+            }
+        }
         let mut changed = std::mem::take(&mut host.outputs.rescale);
         for (slot, route) in self.ports.iter_mut().zip(routes) {
             if let Some(head) = slot {
@@ -338,7 +347,8 @@ impl Heads {
     }
 
     pub fn update(&mut self, host: &mut Host, start: Instant) -> Result<()> {
-        if host.active && (std::mem::take(&mut host.rescan) || host.outputs.rescale) {
+        let moved = self.shut != host.lid_shut();
+        if host.active && (std::mem::take(&mut host.rescan) || host.outputs.rescale || moved) {
             let result = self.scan(host);
             self.unless_refused(result)?;
         }
@@ -373,6 +383,10 @@ impl Heads {
         if retired && host.active {
             let result = self.scan(host);
             self.unless_refused(result)?;
+        }
+        if host.active && self.refused.is_none() {
+            let mut live = self.ports.iter().flatten().filter(|h| !h.retired);
+            host.settle_lid(live.any(|h| !h.route.panel));
         }
         self.confirm_lock(host);
         Ok(())

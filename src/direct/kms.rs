@@ -35,6 +35,8 @@ pub(super) struct Card {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Route {
     pub port: usize,
+    /// Built into the computer, under its lid.
+    pub panel: bool,
     pub crtc: crtc::Handle,
     connector: connector::Handle,
     mode: Mode,
@@ -107,6 +109,13 @@ impl Card {
                 2 if limit == 2 => 1,
                 _ => return Err("unexpected virtual port".into()),
             };
+            // All ports of the guest are virtual, and the first one plays the panel.
+            use connector::Interface::{DSI, EmbeddedDisplayPort, LVDS, Virtual};
+            let panel = match output.interface() {
+                EmbeddedDisplayPort | LVDS | DSI => true,
+                Virtual => port == 0,
+                _ => false,
+            };
             let [encoder] = output.encoders() else {
                 return Err("expected dedicated encoder".into());
             };
@@ -123,6 +132,7 @@ impl Card {
             if routes[port]
                 .replace(Route {
                     port,
+                    panel,
                     crtc,
                     connector,
                     mode,

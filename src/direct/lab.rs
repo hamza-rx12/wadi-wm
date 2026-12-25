@@ -8,13 +8,16 @@ use crate::kms::{Card, Choice, DEVICE};
 use heads::Heads;
 use smithay::{
     backend::{
-        input::{AbsolutePositionEvent, Event, InputBackend, InputEvent},
+        input::{
+            AbsolutePositionEvent, Event, InputBackend, InputEvent, Switch, SwitchState,
+            SwitchToggleEvent,
+        },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         session::{Session, libseat::LibSeatSession},
     },
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
-        input::{Libinput, LibinputInterface},
+        input::{Libinput, LibinputInterface, event::switch::Switch as Sensor},
     },
 };
 use std::{
@@ -112,7 +115,20 @@ fn connect(
     Ok(sources
         .insert_source(backend, move |event, _, host| {
             match &event {
-                InputEvent::DeviceAdded { device } => host.touchpad.added(device.clone()),
+                InputEvent::DeviceAdded { device } => {
+                    // A closed lid says so right after this. An open one is
+                    // silent, also if it was opened from another console.
+                    if device.switch_has_switch(Sensor::Lid) == Ok(true) {
+                        host.lid.closed = false;
+                    }
+                    host.touchpad.added(device.clone());
+                }
+                InputEvent::SwitchToggle { event } => {
+                    if SwitchToggleEvent::switch(event) == Some(Switch::Lid) {
+                        host.lid_moved(SwitchToggleEvent::state(event) == SwitchState::On);
+                    }
+                    return;
+                }
                 InputEvent::DeviceRemoved { device } => host.touchpad.removed(device),
                 _ => host.idle.touched = true,
             }
