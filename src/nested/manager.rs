@@ -166,6 +166,12 @@ impl Host {
                 }
                 _ => (None, None),
             };
+            if view.head != head
+                && let Some(head) = head.and_then(|id| self.outputs.get(id))
+            {
+                // Ahead of the new size, so the client paints only once.
+                super::scale::announce(view.top.wl_surface(), head.projection.scale);
+            }
             view.head = head;
             let animate = self.engine.animation.enabled && !self.pointer.dragging(id);
             if !animate {
