@@ -90,9 +90,12 @@ pub(super) struct Placement {
     pub slot: Slot,
     pub origin: (i32, i32),
     pub head: OutputId,
-    pub outer: Region,
-    pixels: Bounds,
-    pub content: Option<Region>,
+    /// Everything drawn, borders included.
+    pub pixels: Bounds,
+    /// The pixel where the surface tree starts.
+    pub start: Point<i32, Physical>,
+    /// The visible part of the client's own image.
+    pub content: Option<Bounds>,
 }
 
 fn geometry(
@@ -116,28 +119,33 @@ fn placement(
     geometry: Rectangle<i32, smithay::utils::Logical>,
 ) -> Option<Placement> {
     let f = slot.frame(geometry.size.into())?;
-    let outer = Region::new(
-        (f.x + f.clip.x, f.y + f.clip.y).into(),
-        (f.clip.width, f.clip.height).into(),
+    let origin = (
+        f.x.saturating_sub(geometry.loc.x),
+        f.y.saturating_sub(geometry.loc.y),
     );
-    let outer = outer.intersection(projection.bounds())?;
-    let content = outer.intersection(Region::new(
-        (f.x, f.y).into(),
-        (f.content_width, f.content_height).into(),
-    ));
+    let inner = Region::new(geometry.loc, (f.content_width, f.content_height).into());
+    let (start, content) = projection.surface(origin, inner);
+    // Every side gets the same whole number of pixels, whatever the position.
+    let border = projection.scale.pixels(slot.border);
+    let area = slot.area();
+    let area = Region::new((area.x, area.y).into(), (area.width, area.height).into());
+    let pixels = Bounds::new(
+        content.loc - Point::from((border, border)),
+        content.size + smithay::utils::Size::from((2 * border, 2 * border)),
+    )
+    .intersection(projection.project(area))?
+    .intersection(projection.pixels)
+    .filter(|r| !r.is_empty())?;
     Some(Placement {
         head,
-        pixels: projection.project(outer),
+        pixels,
         color: [0; 3],
         popup: None,
         anchor: (f.x, f.y),
         slot,
-        origin: (
-            f.x.saturating_sub(geometry.loc.x),
-            f.y.saturating_sub(geometry.loc.y),
-        ),
-        outer,
-        content,
+        origin,
+        start,
+        content: content.intersection(pixels).filter(|r| !r.is_empty()),
     })
 }
 
@@ -206,32 +214,32 @@ impl super::popup::Popups {
             let actual = geometry(root);
             let x = parent.anchor.0.saturating_add(rect.loc.x);
             let y = parent.anchor.1.saturating_add(rect.loc.y);
-            let Some(clip) = Region::new(
-                (x, y).into(),
-                (
-                    rect.size.w.min(actual.size.w),
-                    rect.size.h.min(actual.size.h),
-                )
-                    .into(),
-            )
-            .intersection(projection.bounds()) else {
+            let origin = (
+                x.saturating_sub(actual.loc.x),
+                y.saturating_sub(actual.loc.y),
+            );
+            let size = (
+                rect.size.w.min(actual.size.w),
+                rect.size.h.min(actual.size.h),
+            );
+            let (start, content) = projection.surface(origin, Region::new(actual.loc, size.into()));
+            let Some(pixels) = content
+                .intersection(projection.pixels)
+                .filter(|r| !r.is_empty())
+            else {
                 continue;
             };
             outputs.membership(root, Some(place.head));
-            let pixels = projection.project(clip);
             if std::mem::take(&mut popup.damaged) {
                 *changed = Some(pixels.merge(changed.unwrap_or(pixels)));
             }
             layers.push(Placement {
                 popup: Some(popup.id),
                 anchor: (x, y),
-                origin: (
-                    x.saturating_sub(actual.loc.x),
-                    y.saturating_sub(actual.loc.y),
-                ),
-                outer: clip,
+                origin,
+                start,
                 pixels,
-                content: Some(clip),
+                content: Some(pixels),
                 ..place
             });
         }
@@ -253,7 +261,7 @@ impl Host {
             for head in &self.outputs.heads {
                 if let Some(root) = screen.root(head.id) {
                     let p = head.projection;
-                    let scale = f64::from(p.scale);
+                    let scale = p.scale.factor();
                     let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
                         render_elements_from_surface_tree(
                             renderer,
@@ -501,7 +509,7 @@ impl Host {
                 if let Some(root) = screen.root(head.id)
                     && let Some(clip) = clipped(proj.pixels)
                 {
-                    let scale = f64::from(proj.scale);
+                    let scale = proj.scale.factor();
                     let elements: Vec<WaylandSurfaceRenderElement<R>> =
                         render_elements_from_surface_tree(
                             renderer,
@@ -542,18 +550,15 @@ impl Host {
                     continue;
                 };
                 let proj = head.projection;
-                let scale = f64::from(proj.scale);
-                if let Some(clip) = proj
-                    .project(p.bounds)
-                    .intersection(proj.pixels)
-                    .and_then(clipped)
-                {
+                let scale = proj.scale.factor();
+                let (start, content) =
+                    proj.surface(p.bounds.loc.into(), Region::from_size(p.bounds.size));
+                if let Some(clip) = content.intersection(proj.pixels).and_then(clipped) {
                     let elements: Vec<WaylandSurfaceRenderElement<R>> =
                         render_elements_from_surface_tree(
                             renderer,
                             p.surface.wl_surface(),
-                            Point::<i32, Physical>::from(proj.origin(p.bounds.loc.into()))
-                                - full.loc,
+                            start - full.loc,
                             scale,
                             1.,
                             Kind::Unspecified,
@@ -569,28 +574,25 @@ impl Host {
                     continue;
                 };
                 let proj = head.projection;
-                let scale = f64::from(proj.scale);
+                let scale = proj.scale.factor();
                 let Some(outer) = clipped(place.pixels) else {
                     continue;
                 };
                 let Some(root) = self.layer_surface(place) else {
                     continue;
                 };
-                let content = place
-                    .content
-                    .and_then(|r| clipped(proj.project(r)))
-                    .map(|clip| {
-                        let elements: Vec<WaylandSurfaceRenderElement<R>> =
-                            render_elements_from_surface_tree(
-                                renderer,
-                                root,
-                                Point::<i32, Physical>::from(proj.origin(place.origin)) - full.loc,
-                                scale,
-                                1.,
-                                Kind::Unspecified,
-                            );
-                        (clip, scale, elements)
-                    });
+                let content = place.content.and_then(clipped).map(|clip| {
+                    let elements: Vec<WaylandSurfaceRenderElement<R>> =
+                        render_elements_from_surface_tree(
+                            renderer,
+                            root,
+                            place.start - full.loc,
+                            scale,
+                            1.,
+                            Kind::Unspecified,
+                        );
+                    (clip, scale, elements)
+                });
                 draws.push((outer, place.popup.is_none().then_some(place.color), content));
             }
         }
@@ -652,9 +654,11 @@ impl Host {
                 return None;
             }
             let content = place.content?;
-            let mut local = content;
-            local.loc.x = local.loc.x.checked_sub(place.origin.0)?;
-            local.loc.y = local.loc.y.checked_sub(place.origin.1)?;
+            // Cover partly visible units too.
+            let scale = self.outputs.get(place.head)?.projection.scale.factor();
+            let mut local = content.to_f64();
+            local.loc -= place.start.to_f64();
+            let local = local.to_logical(scale).to_i32_up::<i32>();
             let opaque = with_renderer_surface_state(self.layer_surface(place)?, |s| {
                 s.opaque_regions()
                     .is_some_and(|rs| rs.iter().any(|r| r.contains_rect(local)))
@@ -662,8 +666,7 @@ impl Host {
             if !opaque {
                 return None;
             }
-            let inner = self.outputs.get(place.head)?.projection.project(content);
-            let strips = place.pixels.subtract_rect(inner);
+            let strips = place.pixels.subtract_rect(content);
             // Painting a border here would erase the cursor above it.
             if strips.is_empty()
                 || strips
@@ -756,7 +759,7 @@ mod tests {
                     height: 80,
                 },
                 pixels: Bounds::from_size((100, 80).into()),
-                scale: 1,
+                scale: crate::outputs::Scale::ONE,
             },
             slot,
             geometry,
@@ -803,16 +806,16 @@ mod tests {
         .unwrap();
         let big = placement(slot, Rectangle::new((3, 4).into(), (200, 150).into())).unwrap();
         assert_eq!(big.origin, (-11, 3));
-        assert_eq!(big.outer, Region::new((0, 5).into(), (54, 54).into()));
+        assert_eq!(big.pixels, Bounds::new((0, 5).into(), (54, 54).into()));
         assert_eq!(
             big.content,
-            Some(Region::new((0, 7).into(), (52, 50).into()))
+            Some(Bounds::new((0, 7).into(), (52, 50).into()))
         );
         let small = placement(slot, Rectangle::from_size((20, 10).into())).unwrap();
         assert_eq!(small.origin, (12, 27));
         assert_eq!(
             small.content,
-            Some(Region::new((12, 27).into(), (20, 10).into()))
+            Some(Bounds::new((12, 27).into(), (20, 10).into()))
         );
     }
 

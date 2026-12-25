@@ -69,6 +69,19 @@ impl Pointer {
     }
 }
 
+/// The surface drawn under a position, with the origin that gives the client
+/// its own coordinates.
+fn surface_at(
+    root: &WlSurface,
+    projection: super::outputs::Projection,
+    at: Position,
+    start: smithay::utils::Point<i32, smithay::utils::Physical>,
+) -> Option<(WlSurface, Position)> {
+    let local = projection.local(at, start);
+    let (surface, offset) = under_from_surface_tree(root, local, (0, 0), WindowSurfaceType::ALL)?;
+    Some((surface, at - (local - offset.to_f64())))
+}
+
 impl Host {
     pub(super) fn input<B: smithay::backend::input::InputBackend>(&mut self, input: InputEvent<B>) {
         match input {
@@ -136,30 +149,32 @@ impl Host {
             .filter(|p| p.visible() && p.above() == above)
         {
             let root = p.surface.wl_surface();
-            if p.bounds.to_f64().contains(at)
-                && self
-                    .outputs
-                    .get(p.head)
-                    .is_some_and(|head| head.projection.bounds().to_f64().contains(at))
+            let Some(head) = self.outputs.get(p.head) else {
+                continue;
+            };
+            let (start, content) = head.projection.surface(
+                p.bounds.loc.into(),
+                smithay::utils::Rectangle::from_size(p.bounds.size),
+            );
+            let pixel = head.projection.pixel(at);
+            if content.contains(pixel)
+                && head.projection.pixels.contains(pixel)
                 && self.popups.allows(root)
-                && let Some((surface, origin)) = under_from_surface_tree(
-                    root,
-                    at,
-                    (p.bounds.loc.x, p.bounds.loc.y),
-                    WindowSurfaceType::ALL,
-                )
+                && let focus @ Some(_) = surface_at(root, head.projection, at, start)
             {
-                return Some(Hit {
-                    slot: None,
-                    focus: Some((surface, origin.to_f64())),
-                });
+                return Some(Hit { slot: None, focus });
             }
         }
         None
     }
     fn window_hit(&self, at: Position) -> Option<Hit> {
         for place in self.presented.iter().rev() {
-            if !place.outer.to_f64().contains(at) {
+            // Compare pixels, so a click lands on what is drawn there.
+            let Some(head) = self.outputs.get(place.head) else {
+                continue;
+            };
+            let pixel = head.projection.pixel(at);
+            if !place.pixels.contains(pixel) {
                 continue;
             }
             let Some(view) = self.mapped.get(&place.slot.id) else {
@@ -174,13 +189,11 @@ impl Host {
             if !self.popups.allows(root) {
                 return None;
             }
-            let focus = if place.content.is_some_and(|clip| clip.to_f64().contains(at)) {
-                let Some((surface, origin)) =
-                    under_from_surface_tree(root, at, place.origin, WindowSurfaceType::ALL)
-                else {
+            let focus = if place.content.is_some_and(|clip| clip.contains(pixel)) {
+                let focus @ Some(_) = surface_at(root, head.projection, at, place.start) else {
                     continue;
                 };
-                Some((surface, origin.to_f64()))
+                focus
             } else {
                 None
             }; // Host border, never pass a click through to a covered client.

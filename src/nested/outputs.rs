@@ -2,7 +2,7 @@
 //! framebuffer. KMS subtracts each head's pixel origin before painting.
 use super::{Host, render::Bounds, wm::Input};
 use smithay::{
-    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    output::{Mode, Output, PhysicalProperties, Scale as Advertised, Subpixel},
     reexports::wayland_server::{
         DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
     },
@@ -14,50 +14,154 @@ use wadi::{
     wm::{Change, Output as Facts},
 };
 
+/// Device pixels per logical unit, in the 120ths that fractional-scale-v1 uses.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Scale(i32);
+impl From<Scale> for Advertised {
+    // Clients without the fractional protocol get the next whole scale.
+    fn from(scale: Scale) -> Self {
+        if scale.0 % 120 == 0 {
+            Self::Integer(scale.0 / 120)
+        } else {
+            Self::Fractional(scale.factor())
+        }
+    }
+}
+impl Scale {
+    pub const ONE: Self = Self::whole(1);
+
+    pub const fn whole(scale: i32) -> Self {
+        Self(scale * 120)
+    }
+    pub fn factor(self) -> f64 {
+        f64::from(self.0) / 120.
+    }
+    /// A length in pixels, half away from zero. Clients size their buffers
+    /// with the same rule.
+    pub fn pixels(self, length: i32) -> i32 {
+        let twice = i64::from(length) * i64::from(self.0) * 2;
+        let rounded = (twice + 120 * twice.signum()) / 240;
+        rounded.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    }
+    /// The logical length that fills these pixels best.
+    pub fn logical(self, pixels: i32) -> i32 {
+        ((i64::from(pixels) * 240 + i64::from(self.0)) / (2 * i64::from(self.0))) as i32
+    }
+}
+
+type Region = smithay::utils::Rectangle<i32, Logical>;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Projection {
     pub area: Rect,
     pub pixels: Bounds,
-    pub scale: i32,
+    pub scale: Scale,
 }
 impl Projection {
-    pub fn origin(self, (x, y): (i32, i32)) -> (i32, i32) {
-        (
-            self.pixels.loc.x + (x - self.area.x) * self.scale,
-            self.pixels.loc.y + (y - self.area.y) * self.scale,
-        )
+    /// An output that shows these pixels, placed left or right of x = 0.
+    pub fn new(pixels: Bounds, scale: Scale, left: bool) -> Self {
+        let width = scale.logical(pixels.size.w);
+        Self {
+            area: Rect {
+                x: if left { -width } else { 0 },
+                y: 0,
+                width,
+                height: scale.logical(pixels.size.h),
+            },
+            pixels,
+            scale,
+        }
     }
-    pub fn project(self, r: smithay::utils::Rectangle<i32, Logical>) -> Bounds {
-        Bounds::new(
-            self.origin(r.loc.into()).into(),
-            r.size.to_physical(self.scale),
+    pub fn origin(self, (x, y): (i32, i32)) -> Point<i32, Physical> {
+        let far = |a: i32, b: i32| self.scale.pixels(a.saturating_sub(b));
+        (
+            self.pixels.loc.x.saturating_add(far(x, self.area.x)),
+            self.pixels.loc.y.saturating_add(far(y, self.area.y)),
         )
+            .into()
+    }
+    /// The pixels between the rounded edges of a region. Regions that touch
+    /// stay touching, and the output's far edge is its last pixel.
+    pub fn project(self, r: Region) -> Bounds {
+        let near = self.origin(r.loc.into());
+        let mut far = self.origin((r.loc.x + r.size.w, r.loc.y + r.size.h));
+        let end = self.pixels.loc + self.pixels.size;
+        if r.loc.x + r.size.w == self.area.x + self.area.width {
+            far.x = end.x;
+        }
+        if r.loc.y + r.size.h == self.area.y + self.area.height {
+            far.y = end.y;
+        }
+        Bounds::new(near, (far.x - near.x, far.y - near.y).into())
+    }
+    /// Where a surface starts, and the pixels of a region inside it. The start
+    /// is a whole pixel and sizes ignore the position, so a buffer made for
+    /// this scale is copied without resampling.
+    pub fn surface(self, origin: (i32, i32), inner: Region) -> (Point<i32, Physical>, Bounds) {
+        let start = self.origin(origin);
+        let near = (
+            self.scale.pixels(inner.loc.x),
+            self.scale.pixels(inner.loc.y),
+        );
+        let far = (
+            self.scale.pixels(inner.loc.x.saturating_add(inner.size.w)),
+            self.scale.pixels(inner.loc.y.saturating_add(inner.size.h)),
+        );
+        let loc = (
+            start.x.saturating_add(near.0),
+            start.y.saturating_add(near.1),
+        );
+        let size = (far.0 - near.0, far.1 - near.1);
+        (start, Bounds::new(loc.into(), size.into()))
     }
     pub fn logical(self, p: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
         if !self.pixels.to_f64().to_logical(1.).contains(p) {
             return None;
         }
+        let scale = self.scale.factor();
+        let axis = |p: f64, pixel: i32, start: i32, length: i32| {
+            // A rounded area can end inside the last pixel.
+            let far = f64::from(length) - 1. / 256.;
+            f64::from(start) + ((p - f64::from(pixel)) / scale).min(far)
+        };
         Some(
             (
-                f64::from(self.area.x)
-                    + (p.x - f64::from(self.pixels.loc.x)) / f64::from(self.scale),
-                f64::from(self.area.y)
-                    + (p.y - f64::from(self.pixels.loc.y)) / f64::from(self.scale),
+                axis(p.x, self.pixels.loc.x, self.area.x, self.area.width),
+                axis(p.y, self.pixels.loc.y, self.area.y, self.area.height),
             )
                 .into(),
         )
     }
-    /// The pixel under a desktop position, which may lie on another head.
-    pub fn pixel(self, at: Point<f64, Logical>) -> Point<i32, Physical> {
-        let scale = f64::from(self.scale);
+    /// A desktop position in pixels, which may lie on another head.
+    fn precise(self, at: Point<f64, Logical>) -> (f64, f64) {
+        let scale = self.scale.factor();
         (
-            self.pixels.loc.x + ((at.x - f64::from(self.area.x)) * scale).floor() as i32,
-            self.pixels.loc.y + ((at.y - f64::from(self.area.y)) * scale).floor() as i32,
+            f64::from(self.pixels.loc.x) + (at.x - f64::from(self.area.x)) * scale,
+            f64::from(self.pixels.loc.y) + (at.y - f64::from(self.area.y)) * scale,
+        )
+    }
+    /// The pixel under a desktop position.
+    pub fn pixel(self, at: Point<f64, Logical>) -> Point<i32, Physical> {
+        // Dividing by 1.6 and multiplying again can fall just short.
+        let (x, y) = self.precise(at);
+        ((x + 1e-6).floor() as i32, (y + 1e-6).floor() as i32).into()
+    }
+    /// The same position inside a surface that was drawn from this pixel.
+    pub fn local(
+        self,
+        at: Point<f64, Logical>,
+        start: Point<i32, Physical>,
+    ) -> Point<f64, Logical> {
+        let (x, y) = self.precise(at);
+        let scale = self.scale.factor();
+        (
+            (x - f64::from(start.x)) / scale,
+            (y - f64::from(start.y)) / scale,
         )
             .into()
     }
-    pub fn bounds(self) -> smithay::utils::Rectangle<i32, Logical> {
-        smithay::utils::Rectangle::new(
+    pub fn bounds(self) -> Region {
+        Region::new(
             (self.area.x, self.area.y).into(),
             (self.area.width, self.area.height).into(),
         )
@@ -116,10 +220,16 @@ pub(super) fn confine(
             return Some(at);
         }
         // The far edge is exclusive. Stop on the last device pixel.
-        let last = 1. / f64::from(head.scale);
+        let last = |pixels: i32, length: f64| {
+            (f64::from(pixels - 1) / head.scale.factor()).min(length - 1. / 256.)
+        };
+        let far = (
+            bounds.loc.x + last(head.pixels.size.w, bounds.size.w),
+            bounds.loc.y + last(head.pixels.size.h, bounds.size.h),
+        );
         let near = Point::<f64, Logical>::from((
-            at.x.clamp(bounds.loc.x, bounds.loc.x + bounds.size.w - last),
-            at.y.clamp(bounds.loc.y, bounds.loc.y + bounds.size.h - last),
+            at.x.clamp(bounds.loc.x, far.0),
+            at.y.clamp(bounds.loc.y, far.1),
         ));
         let distance = (near.x - at.x).powi(2) + (near.y - at.y).powi(2);
         if best.is_none_or(|(d, _)| distance < d) {
@@ -131,48 +241,24 @@ pub(super) fn confine(
 
 fn layout(size: Size<i32, Physical>, preset: u16) -> Vec<(u8, Projection, Transform)> {
     let (w, h) = (size.w, size.h);
-    let single = Projection {
-        area: Rect {
-            x: 0,
-            y: 0,
-            width: w,
-            height: h,
-        },
-        pixels: Bounds::from_size(size),
-        scale: 1,
-    };
     if preset == 0 || w < 4 || h < 2 {
+        let single = Projection::new(Bounds::from_size(size), Scale::ONE, false);
         return vec![(0, single, Transform::Normal)];
     }
     let mut heads = Vec::new();
     if preset == 1 || preset == 4 {
+        let pixels = Bounds::from_size((w / 2, h).into());
         heads.push((
             0,
-            Projection {
-                area: Rect {
-                    x: -w / 2,
-                    width: w / 2,
-                    ..single.area
-                },
-                pixels: Bounds::from_size((w / 2, h).into()),
-                scale: 1,
-            },
+            Projection::new(pixels, Scale::ONE, true),
             Transform::Normal,
         ));
     }
     if preset != 3 {
+        let pixels = Bounds::new((w / 2, 0).into(), (w / 4 * 2, h / 2 * 2).into());
         heads.push((
             1,
-            Projection {
-                area: Rect {
-                    x: 0,
-                    y: 0,
-                    width: w / 4,
-                    height: h / 2,
-                },
-                pixels: Bounds::new((w / 2, 0).into(), (w / 4 * 2, h / 2 * 2).into()),
-                scale: 2,
-            },
+            Projection::new(pixels, Scale::whole(2), false),
             if preset == 4 {
                 Transform::Normal
             } else {
@@ -282,7 +368,7 @@ impl Host {
             head.output.change_current_state(
                 Some(mode),
                 Some(transform),
-                Some(Scale::Integer(projection.scale)),
+                Some(projection.scale.into()),
                 Some((area.x, area.y).into()),
             );
             head.output.set_preferred(mode);
@@ -328,7 +414,7 @@ mod tests {
             for (_, p, t) in layout((width, 720).into(), 1) {
                 let a = p.area;
                 let point = (a.x + a.width - 1, a.y + a.height - 1);
-                let (x, y) = p.origin(point);
+                let Point { x, y, .. } = p.origin(point);
                 assert_eq!(
                     p.logical((x as f64, y as f64).into()),
                     Some((point.0 as f64, point.1 as f64).into())
@@ -350,7 +436,7 @@ mod tests {
                 height,
             },
             pixels: Bounds::from_size((width * scale, height * scale).into()),
-            scale,
+            scale: Scale::whole(scale),
         }
     }
 
@@ -409,6 +495,88 @@ mod tests {
                     local -= on.pixels.loc;
                     assert!(Bounds::from_size(on.pixels.size).contains(local));
                 }
+            }
+        }
+    }
+
+    fn fractional(size: (i32, i32), scale: i32) -> Projection {
+        let scale = Scale(scale);
+        Projection {
+            area: Rect {
+                x: -300,
+                y: 40,
+                width: scale.logical(size.0),
+                height: scale.logical(size.1),
+            },
+            pixels: Bounds::new((700, 0).into(), size.into()),
+            scale,
+        }
+    }
+
+    #[test]
+    fn fractional_edges_meet_and_fill_the_output() {
+        // Scales 1, 1.25, 1.33, 1.5, 1.6, 1.75, 2 and 2.4 on awkward modes.
+        for scale in [120, 150, 160, 180, 192, 210, 240, 288] {
+            for size in [(2560, 1600), (1366, 769), (1000, 767), (801, 599)] {
+                let p = fractional(size, scale);
+                assert_eq!(p.project(p.bounds()), p.pixels, "{scale} {size:?}");
+                let end = p.pixels.loc.x + p.pixels.size.w;
+                let mut last = p.pixels.loc.x;
+                for x in 0..p.area.width {
+                    let at = (p.area.x + x, p.area.y).into();
+                    let column = p.project(Region::new(at, (1, 1).into()));
+                    assert_eq!(column.loc.x, last, "a gap or overlap at {x}");
+                    last = column.loc.x + column.size.w;
+                }
+                assert_eq!(last, end);
+            }
+        }
+    }
+
+    #[test]
+    fn surfaces_keep_the_size_of_their_buffer_wherever_they_are() {
+        for scale in [120, 150, 180, 192, 210] {
+            let p = fractional((2560, 1600), scale);
+            for x in -20..400 {
+                for width in [1, 2, 331, 632] {
+                    let inner = Region::new((13, 7).into(), (width, 5).into());
+                    let (start, content) = p.surface((x, 50), inner);
+                    let expected = Scale(scale).pixels(13 + width) - Scale(scale).pixels(13);
+                    assert_eq!(content.size.w, expected);
+                    assert_eq!(content.loc.x - start.x, Scale(scale).pixels(13));
+                }
+            }
+        }
+        // The protocol rounds half away from zero.
+        assert_eq!(Scale(180).pixels(331), 497);
+        assert_eq!(Scale(180).pixels(-331), -497);
+        assert_eq!(Scale(192).pixels(632), 1011);
+    }
+
+    #[test]
+    fn every_pixel_has_a_position_that_leads_back_to_it() {
+        for scale in [120, 150, 160, 180, 192, 210, 240] {
+            for size in [(1366, 769), (1000, 767)] {
+                let p = fractional(size, scale);
+                for x in 0..size.0 {
+                    let pixel = (p.pixels.loc.x + x, p.pixels.loc.y + size.1 - 1);
+                    let at = p
+                        .logical((f64::from(pixel.0), f64::from(pixel.1)).into())
+                        .unwrap();
+                    assert!(p.bounds().to_f64().contains(at), "{scale} {x} {at:?}");
+                    let found = p.pixel(at);
+                    // An area that ends early hides at most its last pixel.
+                    assert!(
+                        (0..=1).contains(&(pixel.0 - found.x))
+                            && (0..=1).contains(&(pixel.1 - found.y))
+                            && (x == size.0 - 1 || pixel.0 == found.x),
+                        "{scale} {pixel:?} {found:?}"
+                    );
+                    let near = p.local(at, found);
+                    assert!(near.x > -1e-6 && near.x * p.scale.factor() < 1.);
+                }
+                let corner = confine((1e6, 1e6).into(), [p].into_iter()).unwrap();
+                assert!(p.pixels.contains(p.pixel(corner)));
             }
         }
     }

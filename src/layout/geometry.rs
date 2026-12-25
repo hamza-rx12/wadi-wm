@@ -235,6 +235,11 @@ impl Slot {
         }
     }
 
+    /// The work area that clips this slot.
+    pub fn area(self) -> Rect {
+        self.area
+    }
+
     /// Border-inclusive rectangle relative to the work area.
     pub fn local_rect(self) -> Option<Rect> {
         if !self.valid() {

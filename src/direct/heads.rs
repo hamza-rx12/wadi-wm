@@ -4,7 +4,7 @@ use crate::{
     Host, Result,
     cursor::Shot,
     kms::{self, Card, Choice, Paint, Route, Scanout},
-    outputs::Projection,
+    outputs::{Projection, Scale},
     render::{Bounds, Placement, Regions, damage},
 };
 use smithay::{
@@ -26,7 +26,6 @@ use std::{
     os::fd::{AsFd, OwnedFd},
     time::{Duration, Instant},
 };
-use wadi::layout::Rect;
 
 type Callbacks = Vec<(WlSurface, Vec<WlCallback>)>;
 
@@ -128,25 +127,17 @@ pub(super) struct Heads {
 }
 
 fn projection(port: usize, left: bool) -> (Projection, Transform) {
-    let (x, width, height, scale, transform) = if port == 0 {
-        (-800, 800, 600, 1, Transform::Normal)
+    let (scale, transform) = if port == 0 {
+        (Scale::ONE, Transform::Normal)
     } else {
-        (0, 300, 400, 2, Transform::_90)
+        (Scale::whole(2), Transform::_90)
     };
     let offset = if port == 1 && left { 800 } else { 0 };
-    (
-        Projection {
-            area: Rect {
-                x,
-                y: 0,
-                width,
-                height,
-            },
-            pixels: Bounds::new((offset, 0).into(), (width * scale, height * scale).into()),
-            scale,
-        },
-        transform,
-    )
+    let pixels = Bounds::new(
+        (offset, 0).into(),
+        transform.transform_size((800, 600).into()),
+    );
+    (Projection::new(pixels, scale, port == 0), transform)
 }
 
 /// The shared scene as seen by one head.
@@ -651,7 +642,7 @@ mod tests {
             assert_eq!(p.project(p.bounds()), p.pixels);
             for x in [p.area.x, p.area.x + p.area.width - 1] {
                 for y in [0, p.area.height - 1] {
-                    let (px, py) = p.origin((x, y));
+                    let (px, py) = p.origin((x, y)).into();
                     assert_eq!(
                         p.logical((px as f64, py as f64).into()),
                         Some((x as f64, y as f64).into())

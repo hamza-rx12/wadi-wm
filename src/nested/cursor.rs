@@ -2,6 +2,7 @@
 //! compositor, and only surfaces supplied by clients are composited there.
 use super::{
     Host, Result,
+    outputs::Scale,
     render::{Bounds, Regions, draw_client},
 };
 use smithay::{
@@ -118,7 +119,7 @@ pub(super) struct Shot {
     pub head: OutputId,
     pub rect: Bounds,
     origin: Point<i32, Physical>,
-    scale: i32,
+    scale: Scale,
     // Distinguishes images and commits that keep the same geometry.
     version: u64,
 }
@@ -133,7 +134,7 @@ pub(super) struct Cursor {
     pub presented: Vec<Shot>,
     theme: Option<CursorTheme>,
     size: u32,
-    sprites: HashMap<(CursorIcon, i32), Sprite>,
+    sprites: HashMap<(CursorIcon, Scale), Sprite>,
     // What the outer window was last told. None means hidden.
     outer: Option<CursorIcon>,
 }
@@ -177,15 +178,15 @@ impl Cursor {
         }
     }
 
-    fn sprite(&mut self, icon: CursorIcon, scale: i32) -> &Sprite {
-        let wanted = self.size * scale.max(1) as u32;
+    fn sprite(&mut self, icon: CursorIcon, scale: Scale) -> &Sprite {
+        let wanted = scale.pixels(self.size as i32).max(1) as u32;
         let theme = &mut self.theme;
         self.sprites.entry((icon, scale)).or_insert_with(|| {
             let theme = theme.get_or_insert_with(|| {
                 CursorTheme::load(&std::env::var("XCURSOR_THEME").unwrap_or("default".into()))
             });
             Sprite::themed(theme, icon, wanted)
-                .unwrap_or_else(|| Sprite::fallback((wanted as i32 / 24).max(1)))
+                .unwrap_or_else(|| Sprite::fallback(((wanted as i32 + 12) / 24).max(1)))
         })
     }
 
@@ -232,11 +233,11 @@ impl Cursor {
                     renderer,
                     surface,
                     origin,
-                    f64::from(shot.scale),
+                    shot.scale.factor(),
                     1.,
                     Kind::Cursor,
                 ),
-                f64::from(shot.scale),
+                shot.scale.factor(),
             ),
             Image::Named(icon) => match self.sprites.get(&(*icon, shot.scale)) {
                 Some(sprite) => {
@@ -363,7 +364,7 @@ impl Host {
             let tip = projection.pixel(at);
             // Skip far heads before loading a shape at their scale. Themes
             // draw within a few nominal sizes of the hotspot.
-            let near = self.cursor.size as i32 * projection.scale * 4;
+            let near = projection.scale.pixels(self.cursor.size as i32 * 4);
             let mut reach = projection.pixels;
             reach.loc -= (near, near).into();
             reach.size += (2 * near, 2 * near).into();
@@ -378,9 +379,11 @@ impl Host {
                     (origin, Bounds::new(origin, sprite.size))
                 }
                 (_, Some(surface), Some(hotspot)) => {
-                    let origin = tip - hotspot.to_physical(projection.scale);
-                    let mut area =
-                        bbox_from_surface_tree(surface, (0, 0)).to_physical(projection.scale);
+                    let origin = tip - hotspot.to_physical_precise_round(projection.scale.factor());
+                    let mut area = bbox_from_surface_tree(surface, (0, 0))
+                        .to_f64()
+                        .to_physical(projection.scale.factor())
+                        .to_i32_up::<i32>();
                     area.loc += origin;
                     (origin, area)
                 }
@@ -435,7 +438,7 @@ mod tests {
             let sprite = Sprite::fallback(scale);
             assert_eq!(sprite.size, (11 * scale, 16 * scale).into());
             assert_eq!(sprite.hotspot, (0, 0).into());
-            let _ = cursor.sprite(CursorIcon::Text, scale);
+            let _ = cursor.sprite(CursorIcon::Text, Scale::whole(scale));
         }
         assert_eq!(cursor.sprites.len(), 3);
         assert!(ARROW.iter().all(|row| row.len() == ARROW[0].len()));
@@ -448,7 +451,7 @@ mod tests {
             head: OutputId(1),
             rect: Bounds::new((x, 0).into(), (10, 10).into()),
             origin: (x, 0).into(),
-            scale: 1,
+            scale: Scale::ONE,
             version,
         };
         let damage = |cursor: &Cursor, shots: &[Shot]| {
