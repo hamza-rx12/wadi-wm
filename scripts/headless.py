@@ -1225,7 +1225,7 @@ def floating_clients(env, root, profile):
         keyboard = Keyboard(session)
         session.check_view([2, 3])
         recipient(3)
-        shutil.copytree(examples / "wadi", session.config.parent / "wadi")
+        shutil.copytree(examples / "plugins", session.config.parent / "plugins")
         source = small(examples / profile).replace("= 12", "= 0")
         reload(source)
         outputs = json.loads(subprocess.check_output(["wlr-randr", "--json"], env=env, timeout=3))
@@ -1293,7 +1293,7 @@ def policy_selection(env, root):
         clients = session.children[-3:]
         examples = Path(__file__).resolve().parents[1] / "examples"
         profile = small(examples / "floating-rust.lua")
-        shutil.copytree(examples / "wadi", session.config.parent / "wadi")
+        shutil.copytree(examples / "plugins", session.config.parent / "plugins")
 
         def reload(source):
             session.config.write_text(source)
@@ -1333,16 +1333,18 @@ def policy_selection(env, root):
             session.expect(f"{name}.snap_distnace unknown setting", start)
             position(content_offset + 32, session.key("l", shift=True))
 
-        # Edit only the implementation, then only the local factory module.
-        module = session.config.parent / "wadi/wm/floating.lua"
-        policy = module.with_suffix("") / "policy.lua"
+        # Edit only the implementation, then only the name of the plugin.
+        policy = session.config.parent / "plugins/floating/init.lua"
         original = policy.read_text()
-        changed = original.replace("and 32 or -32", "and 48 or -48")
+        changed = original.replace("move_right = {32, 0}", "move_right = {48, 0}")
+        assert changed != original
         policy.write_text(changed)
         position(content_offset + 120, reload(snapped))
         position(content_offset + 168, session.key("l", shift=True))
-        module.write_text(module.read_text().replace("policy.lua", "alternate.lua"))
-        alternate = policy.with_name("alternate.lua")
+        assert 'plugin("floating")' in snapped
+        snapped = snapped.replace('plugin("floating")', 'plugin("alternate")')
+        alternate = policy.parent.with_name("alternate") / "init.lua"
+        alternate.parent.mkdir()
         alternate.write_text(original)
         position(content_offset + 120, reload(snapped))
         position(content_offset + 152, session.key("l", shift=True))

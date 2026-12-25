@@ -14,6 +14,8 @@ use wadi::{
 pub enum Command {
     BringToFront,
     MoveBy(i32, i32),
+    /// Move the right and bottom edges.
+    ResizeBy(i32, i32),
 }
 
 pub fn definition() -> Result<Definition<Command>, String> {
@@ -35,6 +37,12 @@ pub fn definition() -> Result<Definition<Command>, String> {
             ("bring_to_front".into(), Command::BringToFront),
             ("move_right".into(), Command::MoveBy(32, 0)),
             ("move_left".into(), Command::MoveBy(-32, 0)),
+            ("move_up".into(), Command::MoveBy(0, -32)),
+            ("move_down".into(), Command::MoveBy(0, 32)),
+            ("widen".into(), Command::ResizeBy(64, 0)),
+            ("narrow".into(), Command::ResizeBy(-64, 0)),
+            ("grow".into(), Command::ResizeBy(0, 64)),
+            ("shrink".into(), Command::ResizeBy(0, -64)),
         ],
     )
 }
@@ -226,17 +234,21 @@ impl Floating {
         std::mem::replace(place, next) != next
     }
 
-    fn drag_to(&mut self, view: &View<'_, Settings>, area: Rect, delta: (i32, i32)) -> bool {
-        let Some(Drag { id, start, edges }) = self.drag else {
-            return false;
-        };
+    fn drag_to(
+        &mut self,
+        view: &View<'_, Settings>,
+        area: Rect,
+        Drag { id, start, edges }: Drag,
+        delta: (i32, i32),
+        snap: i32,
+    ) -> bool {
         let Some(edges) = edges else {
             return self.move_to(id, start.x, start.y, delta);
         };
         let Some(w) = view.live.window(id) else {
             return false;
         };
-        let Settings { snap, border, .. } = *view.settings;
+        let border = view.settings.border;
         let dx = stop(delta.0, start.x, start.width, area.width, edges.left, snap);
         let dy = stop(delta.1, start.y, start.height, area.height, edges.top, snap);
         let next = resize_rect(start, edges, dx, dy, Some((area, w.hints, border)));
@@ -305,6 +317,22 @@ impl Policy for Floating {
                 let rect = self.rect(w, area, view.settings);
                 self.move_to(w.id, rect.x, rect.y, (dx, dy))
             }
+            Event::Command(Command::ResizeBy(dx, dy)) => {
+                let Some((w, area)) = self.focus(live).and_then(|id| live.window(id)).zip(area)
+                else {
+                    return Ok(false);
+                };
+                let corner = Drag {
+                    id: w.id,
+                    start: self.rect(w, area, view.settings),
+                    edges: Some(Edges {
+                        right: dx != 0,
+                        bottom: dy != 0,
+                        ..Edges::default()
+                    }),
+                };
+                self.drag_to(&view, area, corner, (dx, dy), 0)
+            }
             Event::BeginDrag { sample, kind, .. } => {
                 if !live.window(sample.id).is_some_and(|w| w.focusable)
                     || Some(sample.work_area()) != area
@@ -325,7 +353,10 @@ impl Policy for Floating {
                 self.raise(live, sample.id)
             }
             Event::Drag { id, delta } => {
-                self.dragging(id) && area.is_some_and(|area| self.drag_to(&view, area, delta))
+                let drag = self.drag.filter(|drag| drag.id == id);
+                drag.zip(area).is_some_and(|(drag, area)| {
+                    self.drag_to(&view, area, drag, delta, view.settings.snap)
+                })
             }
             Event::EndDrag(id) => {
                 if self.dragging(id) {

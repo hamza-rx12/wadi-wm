@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICIES = {
     "scrolling": "scrolling",
     "floating_rust": "floating_rust",
-    "floating": ROOT / "examples/wadi/wm/floating/policy.lua",
+    "floating": ROOT / "share/wadi/plugins/floating/init.lua",
 }
 
 

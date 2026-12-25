@@ -75,6 +75,12 @@ impl Pair {
                         BringToFront => "bring_to_front",
                         MoveBy(32, 0) => "move_right",
                         MoveBy(-32, 0) => "move_left",
+                        MoveBy(0, -32) => "move_up",
+                        MoveBy(0, 32) => "move_down",
+                        ResizeBy(64, 0) => "widen",
+                        ResizeBy(-64, 0) => "narrow",
+                        ResizeBy(0, 64) => "grow",
+                        ResizeBy(0, -64) => "shrink",
                         _ => panic!("use a drag for arbitrary displacements"),
                     };
                     let Some(Binding::Command(index)) = self
@@ -379,7 +385,7 @@ fn generated_moves_and_focus_changes() {
     for _ in 0..1024 {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let id = W(1 + u64::from(seed >> 16) % 10);
-        let event = match seed % 13 {
+        let event = match seed % 15 {
             0 => Focus(id),
             1 => Command(BringToFront),
             2 => Command(MoveBy(-32, 0)),
@@ -394,6 +400,12 @@ fn generated_moves_and_focus_changes() {
                 w.hints.max_width = (seed >> 18) as i32 % 330;
                 Change(Update(w))
             }
+            12 => {
+                Command([MoveBy(0, -32), MoveBy(0, 32), ResizeBy(64, 0)][(seed >> 20) as usize % 3])
+            }
+            13 => Command(
+                [ResizeBy(-64, 0), ResizeBy(0, 64), ResizeBy(0, -64)][(seed >> 20) as usize % 3],
+            ),
             10 | 11 => {
                 let bit = |n: u32| seed >> n & 1 == 1;
                 let Some(Target::Placed(_, sample)) = pair.decisions().target(id) else {
@@ -542,6 +554,16 @@ fn every_edge_resizes_and_the_window_keeps_its_size() {
     assert_eq!(placed(&wm, 1).2, 200);
     wm.dispatch([Change(wadi::wm::Change::Output(output(1, -800)))]);
     wm.dispatch([Command(MoveBy(32, 0))]);
+    assert_eq!(placed(&wm, 1), (32, 50, 500, 250));
+    // The same from the keyboard.
+    wm.dispatch([Command(ResizeBy(64, 0)), Command(ResizeBy(0, -64))]);
+    assert_eq!(placed(&wm, 1), (32, 50, 564, 186));
+    wm.dispatch([
+        Command(ResizeBy(-64, 0)),
+        Command(ResizeBy(0, 64)),
+        Command(MoveBy(0, 32)),
+        Command(MoveBy(0, -32)),
+    ]);
     assert_eq!(placed(&wm, 1), (32, 50, 500, 250));
     // Limits of the app hold during a resize.
     let mut w = Window::new(W(2));

@@ -30,7 +30,7 @@ fn exact_modules_preserve_factory_identity_and_layout_spelling() {
     for (selector, id) in [
         ("scrolling", "scrolling"),
         ("floating_rust", "floating_rust"),
-        ("examples/wadi/wm/floating/policy.lua", "floating"),
+        ("share/wadi/plugins/floating/init.lua", "floating"),
     ] {
         let module = types(selector);
         assert_eq!(module, types(selector));

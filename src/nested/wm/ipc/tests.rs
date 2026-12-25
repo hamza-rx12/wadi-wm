@@ -376,14 +376,9 @@ fn reload_keeps_history_and_rejects_bad_trials_in_both_modes() {
     use std::fs;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("init.lua");
-    let lua = dir.path().join("wadi/wm/floating/policy.lua");
+    let lua = dir.path().join("plugins/floating/init.lua");
     fs::create_dir_all(lua.parent().unwrap()).unwrap();
-    fs::copy(
-        "examples/wadi/wm/floating.lua",
-        dir.path().join("wadi/wm/floating.lua"),
-    )
-    .unwrap();
-    let source = fs::read_to_string("examples/wadi/wm/floating/policy.lua").unwrap();
+    let source = fs::read_to_string("share/wadi/plugins/floating/init.lua").unwrap();
     fs::write(&lua, &source).unwrap();
     fs::write(&path, "require('wadi')").unwrap();
     let mut p = Pair::new(&path);
@@ -671,11 +666,9 @@ fn a_plugin_without_state_clears_the_state_of_another() {
     use std::fs;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("init.lua");
-    let policy = dir.path().join("wadi/wm/floating/policy.lua");
+    let policy = dir.path().join("plugins/floating/init.lua");
     fs::create_dir_all(policy.parent().unwrap()).unwrap();
-    let wrapper = dir.path().join("wadi/wm/floating.lua");
-    fs::copy("examples/wadi/wm/floating.lua", wrapper).unwrap();
-    let source = fs::read_to_string("examples/wadi/wm/floating/policy.lua").unwrap();
+    let source = fs::read_to_string("share/wadi/plugins/floating/init.lua").unwrap();
     let forgetful = source.replace(
         "descriptor = descriptor, state = state,",
         "descriptor = descriptor,",

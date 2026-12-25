@@ -114,7 +114,7 @@ fn each_part_loads_its_own_modules_and_can_share_those_of_the_root() {
 
 #[test]
 fn a_setup_finds_its_own_window_manager_before_that_of_the_root() {
-    let policy = fs::read_to_string("examples/wadi/wm/floating/policy.lua").unwrap();
+    let policy = fs::read_to_string("share/wadi/plugins/floating/init.lua").unwrap();
     let folder = Folder::new(&[
         ("init.lua", "w.setup('one')"),
         ("setups/one/init.lua", "w.use(w.lua('policy.lua'))"),

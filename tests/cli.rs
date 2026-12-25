@@ -238,21 +238,15 @@ fn policy_selection_validates_evaluated_config() {
     let dir = std::env::temp_dir().join(format!("wadi-policies-{}", std::process::id()));
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let file = dir.join("init.lua");
-    let module = dir.join("wadi/wm/floating");
+    let module = dir.join("plugins/floating");
     fs::create_dir_all(&module).unwrap();
     fs::write(
-        dir.join("wadi/wm/floating.lua"),
-        include_str!("../examples/wadi/wm/floating.lua"),
-    )
-    .unwrap();
-    fs::write(
-        module.join("policy.lua"),
-        include_str!("../examples/wadi/wm/floating/policy.lua"),
+        module.join("init.lua"),
+        include_str!("../share/wadi/plugins/floating/init.lua"),
     )
     .unwrap();
     for id in ["floating_rust", "floating"] {
-        let prefix =
-            format!("local w=require('wadi'); local wm=require('wadi.wm.{id}').new(); w.use(wm); ");
+        let prefix = format!("local w=require('wadi'); local wm=w.plugin('{id}'); w.use(wm); ");
         for (source, error) in [
             ("wm.snap_distance=12", None),
             ("wm.columns=3", Some(".columns unknown")),
@@ -295,7 +289,7 @@ fn policy_selection_validates_evaluated_config() {
         check_config(
             &file,
             &format!(
-                "local f=require('wadi.wm.{id}'); local a,b=f.new(),f.new(); a.snap_distance=-1; assert(b.snap_distance==nil); require('wadi').use(b)"
+                "local f=require('wadi').plugin; local a,b=f('{id}'),f('{id}'); a.snap_distance=-1; assert(b.snap_distance==nil); require('wadi').use(b)"
             ),
             None,
         );
@@ -306,6 +300,125 @@ fn policy_selection_validates_evaluated_config() {
         "local f=require('wadi.wm.scrolling'); local t=f.new(); t.gaps=20; require('wadi').use(t)",
         None,
     );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Runs with a home and an installed folder of its own.
+fn installed(dir: &Path, args: &[&str]) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_wadi"))
+        .env_clear()
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env(
+            "XDG_DATA_DIRS",
+            format!("relative:{}", dir.join("data").display()),
+        )
+        .args(args)
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.success(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn shipped_files_are_found_listed_and_copied_without_replacing_yours() {
+    let dir = std::env::temp_dir().join(format!("wadi-shipped-{}", std::process::id()));
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let plugin = include_str!("../share/wadi/plugins/floating/init.lua");
+    write("data/wadi/plugins/floating/init.lua", plugin);
+    write(
+        "data/wadi/setups/one/init.lua",
+        "local w = require('wadi') w.use(w.plugin('floating')) require('keys')",
+    );
+    write("data/wadi/setups/one/keys.lua", "");
+    write("config/wadi/init.lua", "require('wadi').setup('one')");
+    let run = |args: &[&str]| installed(&dir, args);
+    let check = || run(&["--check-config"]);
+    let (ok, said) = check();
+    assert!(ok, "{said}");
+
+    let (ok, said) = run(&["--copy-setup", "one", "mine"]);
+    assert!(ok, "{said}");
+    assert!(dir.join("config/wadi/setups/mine/keys.lua").is_file());
+    let (ok, said) = run(&["--copy-setup", "one", "mine"]);
+    assert!(!ok && said.contains("exists"), "{said}");
+    let (ok, said) = run(&["--copy-plugin", "floating", "mine"]);
+    assert!(ok, "{said}");
+    for (args, message) in [
+        (["--copy-setup", "none", "new"], "not found"),
+        (["--copy-setup", "one", "../new"], "invalid setup name"),
+        (["--copy-plugin", "scrolling", "new"], "part of the program"),
+        (["--copy-plugin", "floating", "scrolling"], "built-in"),
+        (["--copy-plugin", "floating", ""], "invalid plugin name"),
+    ] {
+        let (ok, said) = run(&args);
+        assert!(!ok && said.contains(message), "{args:?}: {said}");
+    }
+    write("config/wadi/init.lua", "require('wadi').setup('mine')");
+    assert!(check().0);
+
+    // Yours wins over a shipped one, so an update cannot take its place.
+    write("config/wadi/setups/one/init.lua", "error('yours')");
+    write("config/wadi/init.lua", "require('wadi').setup('one')");
+    assert!(check().1.contains("yours"));
+    let (ok, said) = run(&["--list"]);
+    assert!(
+        ok && said.contains("config/wadi/setups/one, used instead"),
+        "{said}"
+    );
+    assert!(said.contains("data/wadi/plugins/floating\n"), "{said}");
+    assert!(said.contains("scrolling        built in"), "{said}");
+
+    // A plugin next to a setup beats both. A built-in name is an error.
+    write(
+        "config/wadi/setups/one/init.lua",
+        "local w = require('wadi') w.use(w.plugin('floating'))",
+    );
+    write(
+        "config/wadi/setups/one/plugins/floating/init.lua",
+        "error('nearest')",
+    );
+    assert!(check().1.contains("nearest"));
+    write(
+        "config/wadi/init.lua",
+        "local w=require('wadi') w.use(w.plugin('scrolling'))",
+    );
+    assert!(check().0);
+    write("config/wadi/plugins/scrolling/init.lua", plugin);
+    assert!(check().1.contains("rename its folder"));
+    write("config/wadi/init.lua", "require('wadi').plugin('missing')");
+    assert!(check().1.contains("plugin \"missing\" not found"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn every_shipped_setup_loads() {
+    let share = Path::new(env!("CARGO_MANIFEST_DIR")).join("share");
+    let dir = std::env::temp_dir().join(format!("wadi-ship-{}", std::process::id()));
+    let mut count = 0;
+    for entry in fs::read_dir(share.join("wadi/setups")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let file = dir.join("config/wadi/init.lua");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, format!("require('wadi').setup('{name}')")).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_wadi"))
+            .env_clear()
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("XDG_DATA_DIRS", &share)
+            .arg("--check-config")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        count += 1;
+    }
+    assert!(count >= 2);
     fs::remove_dir_all(dir).unwrap();
 }
 

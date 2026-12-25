@@ -1,7 +1,12 @@
+-- Windows that overlap freely. Super with a mouse button moves or resizes one.
+-- Wadi runs this file in a Lua VM of its own, without access to files or programs.
 local min, max = math.min, math.max
 local descriptor = {
     id = "floating", version = 1,
-    actions = {"bring_to_front", "move_right", "move_left"},
+    actions = {
+        "bring_to_front", "move_left", "move_right", "move_up", "move_down",
+        "widen", "narrow", "grow", "shrink",
+    },
     fields = {{
         name = "default_width", kind = "size", default = 0.6,
         description = "Width of a new window: a share of the screen, or pixels.",
@@ -12,6 +17,14 @@ local descriptor = {
         name = "snap_distance", kind = "integer", min = 0, max = 4096, default = 12,
         description = "Distance in logical pixels for snapping to a usable edge. Zero disables snapping.",
     }},
+}
+
+-- Logical pixels that one action moves a window or its right or bottom edge.
+local moves = {
+    move_left = {-32, 0}, move_right = {32, 0}, move_up = {0, -32}, move_down = {0, 32},
+}
+local resizes = {
+    widen = {64, 0}, narrow = {-64, 0}, grow = {0, 64}, shrink = {0, -64},
 }
 
 -- Numeric keys store stacking order. String IDs index requested positions and
@@ -161,10 +174,10 @@ local function stretch(start, length, delta, leading, trailing, limit, distance)
     return length, limit - start
 end
 
-local function resize(view, area, dx, dy)
-    local d, e, w, s = drag, drag.edges, windows[drag.id], view.settings
-    local width, wide = stretch(d.x, d.width, dx, e.left, e.right, area.width, s.snap_distance)
-    local height, high = stretch(d.y, d.height, dy, e.top, e.bottom, area.height, s.snap_distance)
+local function resize(view, area, d, dx, dy, distance)
+    local e, w, s = d.edges, windows[d.id], view.settings
+    local width, wide = stretch(d.x, d.width, dx, e.left, e.right, area.width, distance)
+    local height, high = stretch(d.y, d.height, dy, e.top, e.bottom, area.height, distance)
     width, height = fit_size(w, width, height, {width=wide, height=high}, s.border)
     local x = e.left and d.x + d.width - width or d.x
     local y = e.top and d.y + d.height - height or d.y
@@ -196,8 +209,13 @@ local function update(view, e)
         id = focus()
         if e.name == "bring_to_front" then return raise(id), id end
         if not area or not id then return false end
-        local x, y = rect(windows[id], area, view.settings)
-        return move(id, x + (e.name == "move_right" and 32 or -32), y), id
+        local x, y, width, height = rect(windows[id], area, view.settings)
+        local by = moves[e.name]
+        if by then return move(id, x + by[1], y + by[2]), id end
+        by = resizes[e.name]
+        local corner = {right = by[1] ~= 0, bottom = by[2] ~= 0}
+        local from = {id=id, x=x, y=y, width=width, height=height, edges=corner}
+        return resize(view, area, from, by[1], by[2], 0), id
     elseif kind == "begin_drag" then
         local s = e.sample
         if not area or not windows[s.id] or not windows[s.id].focusable
@@ -209,7 +227,7 @@ local function update(view, e)
         return raise(s.id), s.id, true
     elseif kind == "drag" then
         if not drag or drag.id ~= id then return false end
-        if drag.edges then return area ~= nil and resize(view, area, e.dx, e.dy), focus() end
+        if drag.edges then return area ~= nil and resize(view, area, drag, e.dx, e.dy, view.settings.snap_distance), focus() end
         return move(id, drag.x + e.dx, drag.y + e.dy), focus()
     elseif kind == "end_drag" then
         if drag and drag.id == id then drag = nil end

@@ -8,6 +8,7 @@ macro_rules! diagnostic {
 }
 
 mod active;
+mod catalog;
 mod config;
 #[path = "../examples/floating_rust/mod.rs"]
 mod floating_rust;
@@ -33,11 +34,14 @@ fn main() -> ExitCode {
     }
 }
 
-const HELP: &str =
-    "Usage: wadi [--config FILE | --check-config [FILE] | --luals POLICY | --probe | --version | --help]
+const HELP: &str = "Usage: wadi [--list | --copy-setup NAME NEW | --copy-plugin NAME NEW]
+       wadi [--config FILE | --check-config [FILE] | --luals POLICY | --probe | --version | --help]
   --config FILE          Use this Lua script for startup and reload
   --check-config [FILE]  Validate a script without a Wayland connection
   --luals POLICY         Print LuaLS types for scrolling, floating_rust or a Lua policy file
+  --list                 Show every setup and plugin, yours and the shipped ones
+  --copy-setup NAME NEW  Copy a setup to ~/.config/wadi/setups/NEW
+  --copy-plugin NAME NEW Copy a plugin to ~/.config/wadi/plugins/NEW
   --probe                Check River protocols without taking control";
 
 fn run() -> Result<(), Box<dyn Error>> {
@@ -46,6 +50,22 @@ fn run() -> Result<(), Box<dyn Error>> {
         return river::run(None);
     };
     let file = args.next();
+    let kind = match arg.to_str() {
+        Some("--copy-setup") => Some(catalog::Kind::Setup),
+        Some("--copy-plugin") => Some(catalog::Kind::Plugin),
+        _ => None,
+    };
+    if let Some(kind) = kind {
+        let name = args.next();
+        let names = file
+            .as_ref()
+            .and_then(|f| f.to_str())
+            .zip(name.as_ref().and_then(|n| n.to_str()));
+        let (Some((from, name)), None) = (names, args.next()) else {
+            return Err("expected the name to copy and a new name".into());
+        };
+        return catalog::copy(kind, from, name);
+    }
     if args.next().is_some() {
         return Err("too many arguments, see wadi --help".into());
     }
@@ -93,6 +113,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             writeln!(io::stdout().lock(), "wadi {}", env!("CARGO_PKG_VERSION"))?
         }
         (Some("--help" | "-h"), None) => writeln!(io::stdout().lock(), "{HELP}")?,
+        (Some("--list"), None) => catalog::list()?,
         (Some("--probe"), None) => river::probe()?,
         _ => return Err("invalid arguments, see wadi --help".into()),
     }

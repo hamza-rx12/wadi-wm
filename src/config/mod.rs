@@ -15,6 +15,7 @@ pub use rules::WindowInfo;
 pub use touchpad::Touchpad;
 
 use crate::input::{self, Action, Key};
+pub use script::BUILT_IN;
 #[cfg(test)]
 pub(crate) use script::LUA_ENTRIES;
 use script::Script;
@@ -147,11 +148,33 @@ fn user_path(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
         .map(|p| p.join("wadi/init.lua"))
 }
 
-fn path() -> Option<PathBuf> {
+/// Folders with plugins and setups that programs have installed, the first
+/// one wins. See the XDG Base Directory Specification.
+pub fn shared_dirs() -> Vec<PathBuf> {
+    let dirs = env::var_os("XDG_DATA_DIRS").filter(|dirs| !dirs.is_empty());
+    let dirs = dirs.unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    env::split_paths(&dirs)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("wadi"))
+        .collect()
+}
+
+pub fn path() -> Option<PathBuf> {
     user_path(
         env::var_os("XDG_CONFIG_HOME").map(Into::into),
         env::var_os("HOME").map(Into::into),
     )
+}
+
+/// DIR/KIND/NAME/init.lua in the first folder that has it.
+pub fn find<'a>(
+    dirs: impl IntoIterator<Item = &'a PathBuf>,
+    kind: &str,
+    name: &str,
+) -> Option<PathBuf> {
+    dirs.into_iter()
+        .map(|dir| dir.join(kind).join(name).join("init.lua"))
+        .find(|path| path.is_file())
 }
 
 // The main script and every module use the same open file for validation

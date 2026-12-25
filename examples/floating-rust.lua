@@ -1,5 +1,5 @@
 local wadi = require("wadi")
-local wm = require("wadi.wm.floating_rust").new()
+local wm = wadi.plugin("floating_rust")
 wm.snap_distance = 12
 wadi.use(wm)
 

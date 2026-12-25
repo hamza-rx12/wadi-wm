@@ -390,7 +390,7 @@ def small(root, name):
     assert source.count(line) == 1
     folder = root / "small"
     if not folder.exists():
-        shutil.copytree("examples/wadi", folder / "wadi")
+        shutil.copytree("share/wadi/plugins", folder / "plugins")
     path = folder / f"{name}.lua"
     path.write_text(source.replace(line, line + """
 wm.default_width = { pixels = 320 }
@@ -498,8 +498,8 @@ def restore(root, outer):
     for name, old, new in [
         ("faulty", 'if e.name == "bring_to_front" then', 'if e.name == "bring_to_front" then error("planted")'),
         ("hopeless", 'if kind == "open" then', 'if kind == "open" then error("planted")')]:
-        shutil.copytree("examples/wadi", root / name / "wadi")
-        policy = root / name / "wadi/wm/floating/policy.lua"
+        shutil.copytree("share/wadi/plugins", root / name / "plugins")
+        policy = root / name / "plugins/floating/init.lua"
         text = policy.read_text()
         assert text.count(old) == 1
         policy.write_text(text.replace(old, new))
@@ -957,7 +957,7 @@ def setups(root, outer):
     F1, F2, F3, RELOAD = (125, 59), (125, 60), (125, 61), (125, 42, 19)
     border("one", "ff0000", "wadi.layout { border = 1 }")
     border("two", "00ff00")
-    border("floating", "0000ff", "wadi.use(require('wadi.wm.floating_rust').new())")
+    border("floating", "0000ff", "wadi.use(wadi.plugin('floating_rust'))")
     write("local/init.lua", "wadi.layout { border = 6 }")
     write("init.lua", "wadi.setup('one')\n" + shortcuts)
     errors = root / "setups-errors"
@@ -1509,9 +1509,9 @@ def reload_profiles(root, outer):
 
     config = root / "wadi"
     config.mkdir()
-    copytree("examples/wadi", config / "wadi")
+    copytree("share/wadi/plugins", config / "plugins")
     init = config / "init.lua"
-    lua = config / "wadi/wm/floating/policy.lua"
+    lua = config / "plugins/floating/init.lua"
     init.write_text("require('wadi')")
     with trio(root, outer) as (host, logs, clients):
         initial = workers(host)

@@ -35,6 +35,8 @@ struct Builder {
     selected_in: PathBuf,
     /// Folders for wadi.lua, the nearest first and the root last.
     dirs: Vec<PathBuf>,
+    /// Installed plugins.
+    shared: Vec<PathBuf>,
     choice: Option<super::Choice>,
     /// A setup that failed halfway, even if the script caught the error.
     broken: Option<String>,
@@ -218,6 +220,7 @@ impl Script {
         let api = lua.create_table()?;
         let mut builder = Builder {
             dirs: vec![root.clone()],
+            shared: super::shared_dirs(),
             choice: choice.cloned(),
             ..Builder::default()
         };
@@ -351,20 +354,23 @@ fn run_part(lua: &Lua, scoped: &Function, dir: PathBuf) -> Result<bool> {
 }
 
 fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Result<()> {
-    let setups = root.join("setups");
-    let check = |name: &str| {
-        if super::setup::valid(name) {
-            return Ok(());
-        }
-        Err(Error::runtime(format!(
-            "invalid setup name {name:?} (use letters, digits, - and _)"
-        )))
+    // Yours come first, so an update cannot replace one by adding its name.
+    let mut dirs = vec![root.to_owned()];
+    dirs.extend(super::shared_dirs());
+    let find = move |name: &str| super::find(&dirs, "setups", name);
+    let mine = root.join("setups");
+    let missing = move |name: &str| {
+        Error::runtime(format!(
+            "setup {name:?} not found, expected {} or a shipped one from wadi --list",
+            mine.join(name).join("init.lua").display()
+        ))
     };
-    let (dir, scoped) = (setups.clone(), scoped.clone());
+    let scoped = scoped.clone();
+    let (locate, absent) = (find.clone(), missing.clone());
     api.set(
         "setup",
         lua.create_function(move |lua, name: String| {
-            check(&name)?;
+            check_name("setup", &name)?;
             let running = {
                 let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
                 if builder.dirs.len() > 1 {
@@ -376,17 +382,15 @@ fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Re
                     return Err(Error::runtime("choose one setup"));
                 }
                 let setup = super::Choice::pick(builder.choice.as_ref(), name, |name| {
-                    dir.join(name).join("init.lua").is_file()
+                    locate(name).is_some()
                 });
                 builder.broken = Some(format!("setup {:?} did not load", setup.running));
                 builder.config.setup.insert(setup).running.clone()
             };
-            let result = run_part(lua, &scoped, dir.join(&running)).and_then(|found| {
-                if found {
-                    return Ok(());
-                }
-                Err(Error::runtime(missing(&dir, &running)))
-            });
+            let result = locate(&running)
+                .and_then(|path| path.parent().map(Path::to_owned))
+                .ok_or_else(|| absent(&running))
+                .and_then(|dir| run_part(lua, &scoped, dir).map(drop));
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
             builder.broken = result.as_ref().err().map(ToString::to_string);
             result
@@ -395,11 +399,11 @@ fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Re
     api.set(
         "switch_setup",
         lua.create_function(move |lua, name: String| {
-            check(&name)?;
+            check_name("setup", &name)?;
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
             // Better now than when the key does nothing.
-            if !setups.join(&name).join("init.lua").is_file() {
-                return Err(Error::runtime(missing(&setups, &name)));
+            if find(&name).is_none() {
+                return Err(missing(&name));
             }
             let action = Action::Setup(name.clone());
             let command = action.clone();
@@ -410,13 +414,6 @@ fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Re
         })?,
     )?;
     Ok(())
-}
-
-fn missing(setups: &Path, name: &str) -> String {
-    format!(
-        "setup {name:?} not found, expected {}",
-        setups.join(name).join("init.lua").display()
-    )
 }
 
 // Keep each function identity so bind() can compile a direct reference to
@@ -573,42 +570,89 @@ fn resolve<C: Copy>(
     }
 }
 
+/// Plugins that are part of the program.
+pub const BUILT_IN: [&str; 2] = ["scrolling", "floating_rust"];
+
+fn check_name(kind: &str, name: &str) -> Result<()> {
+    if super::setup::valid(name) {
+        return Ok(());
+    }
+    Err(Error::runtime(format!(
+        "invalid {kind} name {name:?} (use letters, digits, - and _)"
+    )))
+}
+
+/// A settings table for the policy in this file.
+fn policy(lua: &Lua, path: PathBuf) -> Result<Table> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    if let Some(policy) = &builder.policy
+        && policy.path == path
+    {
+        let id = policy.definition.schema().id().to_owned();
+        return builder.instance(lua, &id);
+    }
+    // A caught load error must not buy another VM and fresh budget.
+    if std::mem::replace(&mut builder.attempted_policy, true) {
+        return Err(Error::runtime(
+            "only one Lua policy load attempt per configuration",
+        ));
+    }
+    let policy = super::policy::LuaPolicy::load(&path).map_err(|error| {
+        Error::runtime(format!(
+            "{:.256}: {}",
+            path.to_string_lossy(),
+            super::policy::diagnostic_text(error)
+        ))
+    })?;
+    let table = builder.instance(lua, policy.definition.schema().id())?;
+    builder.policy = Some(policy);
+    Ok(table)
+}
+
 fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
     api.set(
         "lua",
-        lua.create_function(move |lua, file: String| {
-            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+        lua.create_function(|lua, file: String| {
             // A setup may bring its own policy or use one next to the main file.
-            let places = || builder.dirs.iter().map(|dir| dir.join(&file));
-            let path = places()
-                .find(|path| path.exists())
-                .or_else(|| places().next())
-                .ok_or_else(load_only)?;
-            if let Some(policy) = &builder.policy
-                && policy.path == path
-            {
-                let id = policy.definition.schema().id().to_owned();
-                return builder.instance(lua, &id);
-            }
-            // A caught load error must not buy another VM and fresh budget.
-            if std::mem::replace(&mut builder.attempted_policy, true) {
-                return Err(Error::runtime(
-                    "only one Lua policy load attempt per configuration",
-                ));
-            }
-            let policy = super::policy::LuaPolicy::load(&path).map_err(|error| {
-                Error::runtime(format!(
-                    "{:.256}: {}",
-                    path.to_string_lossy(),
-                    super::policy::diagnostic_text(error)
-                ))
-            })?;
-            let table = builder.instance(lua, policy.definition.schema().id())?;
-            builder.policy = Some(policy);
-            Ok(table)
+            let path = {
+                let builder = lua.app_data_ref::<Builder>().ok_or_else(load_only)?;
+                let places = || builder.dirs.iter().map(|dir| dir.join(&file));
+                places()
+                    .find(|path| path.exists())
+                    .or_else(|| places().next())
+                    .ok_or_else(load_only)?
+            };
+            policy(lua, path)
         })?,
     )?;
-    for id in ["scrolling", "floating_rust"] {
+    api.set(
+        "plugin",
+        lua.create_function(|lua, name: String| {
+            check_name("plugin", &name)?;
+            let found = {
+                let builder = lua.app_data_ref::<Builder>().ok_or_else(load_only)?;
+                let dirs = builder.dirs.iter().chain(&builder.shared);
+                super::find(dirs, "plugins", &name)
+            };
+            if BUILT_IN.contains(&name.as_str()) {
+                if let Some(path) = found {
+                    return Err(Error::runtime(format!(
+                        "{} has the name of a built-in plugin, rename its folder",
+                        path.display()
+                    )));
+                }
+                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+                return builder.instance(lua, &name);
+            }
+            let path = found.ok_or_else(|| {
+                Error::runtime(format!(
+                    "plugin {name:?} not found, wadi --list shows all of them"
+                ))
+            })?;
+            policy(lua, path)
+        })?,
+    )?;
+    for id in BUILT_IN {
         let module = lua.create_table()?;
         module.set(
             "new",
