@@ -36,7 +36,9 @@ explained this. Keep those draws and recheck if output batching changes.
   both engine modes. Client GPU buffers showed exact pixels. An invalid
   buffer affected only its own client. A full-screen GPU buffer frame cost
   0.6–1.1 ms of host CPU in the guest, against 1.1–1.8 for shared memory with
-  Pixman. The new Ubuntu dependency has not run on GitHub yet.
+  Pixman. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51726243077)
+  at `d3a9bd6`, without a GPU.
 - **C03** — [Launching](nested.md#launching-programs) and
   [keyboard settings](configuration.md#keyboard-layout-and-typing) passed in
   both engine modes, also pinned to one CPU and in the CI container. Real
