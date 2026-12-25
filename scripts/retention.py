@@ -36,7 +36,7 @@ def trial(mode, gpu, cycles, writer):
         root, host = lab.root, lab.host
         renderer = identity(root, mode, parent)[1]["GL Renderer"]
         config = root / "wadi"
-        copytree("examples/wadi", config / "wadi", dirs_exist_ok=True)
+        copytree("share/wadi/plugins", config / "plugins", dirs_exist_ok=True)
         init = config / "init.lua"
 
         def settled(n):

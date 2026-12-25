@@ -98,7 +98,7 @@ def persistent(mode, software, ordinary, **options):
                        ordinary=ordinary, lock_probe=not ordinary, **options) as lab:
         lab.ordinary = ordinary
         if not river and not ordinary:
-            shutil.copytree("examples/wadi", lab.root / "wadi" / "wadi", dirs_exist_ok=True)
+            shutil.copytree("share/wadi/plugins", lab.root / "wadi" / "plugins", dirs_exist_ok=True)
         lab.software = software
         lab.parent_renderer = parent
         yield lab

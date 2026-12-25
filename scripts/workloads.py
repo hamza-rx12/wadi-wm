@@ -237,7 +237,7 @@ def trial(mode, reverse, repeat):
     if mode != "river":
         with tempfile.TemporaryDirectory(prefix="wadi-motion-", dir="/tmp") as tmp:
             config = Path(tmp) / "init.lua"
-            shutil.copytree("examples/wadi", config.parent / "wadi")
+            shutil.copytree("share/wadi/plugins", config.parent / "plugins")
             config.write_text(Path("examples/floating.lua").read_text()
                               + '\nwadi.animation{enabled=true,duration=180,easing="linear"}\n')
             with private_stack(mode, "--config", str(config)) as lab:

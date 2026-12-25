@@ -120,7 +120,7 @@ def trial(mode, policy, sample):
         if policy != "scrolling":
             import shutil
             config = Path(tmp) / "init.lua"
-            shutil.copytree("examples/wadi", config.parent / "wadi")
+            shutil.copytree("share/wadi/plugins", config.parent / "plugins")
             config.write_text(Path(f"examples/{policy}.lua").read_text()
                               + '\nwadi.animation{enabled=true,duration=180,easing="linear"}\n')
             flags = ["--config", str(config)]
