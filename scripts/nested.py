@@ -383,14 +383,27 @@ def measure(root, host, name, *, idle=False, actions=0):
         assert swaps > 0
 
 
-def pacing(root, outer):
-    from shutil import copytree
+def small(root, name):
+    """An example configuration with windows of 320 x 200, whatever the screen."""
+    source = Path(f"examples/{name}.lua").read_text()
+    line = "wm.snap_distance = 12\n"
+    assert source.count(line) == 1
+    folder = root / "small"
+    if not folder.exists():
+        shutil.copytree("examples/wadi", folder / "wadi")
+    path = folder / f"{name}.lua"
+    path.write_text(source.replace(line, line + """
+wm.default_width = { pixels = 320 }
+wm.default_height = { pixels = 200 }
+"""))
+    return path
 
+
+def pacing(root, outer):
     print("phase seconds wakes timed_waits redraws swaps events updates proposals lua ticks",
           os.sysconf("SC_CLK_TCK"), "Hz")
-    copytree("examples/wadi", root / "wadi")
-    config = root / "motion.lua"
-    config.write_text(Path("examples/floating.lua").read_text()
+    config = small(root, "floating")
+    config.write_text(config.read_text()
                       + '\nwadi.animation{enabled=true,duration=400,easing="linear"}\n')
     trace = root / "frames"
     with session(root, outer, "--config", config) as (host, inner), trace.open("wb") as out, run(
@@ -1571,7 +1584,7 @@ def reload_profiles(root, outer):
 
 def xdg(root, outer, policy):
     trace = root / "menus"
-    flags = [] if policy == "scrolling" else ["--config", f"examples/{policy}.lua"]
+    flags = [] if policy == "scrolling" else ["--config", small(root, policy)]
     with session(root, outer, *flags) as (host, inner), trace.open("wb") as events, run(
         inner, "target/release/examples/test-xdg", "--menu", stdout=events
     ) as client:
@@ -1876,7 +1889,7 @@ def probe(root, inner, role, *, observer=None, exercise=False, stderr=None):
 
 def panels(root, outer):
     for policy in ("scrolling", "floating-rust", "floating"):
-        flags = [] if policy == "scrolling" else ["--config", f"examples/{policy}.lua"]
+        flags = [] if policy == "scrolling" else ["--config", small(root, policy)]
         trace = root / "xdg"
         with session(root, outer, *flags) as (host, inner), trace.open("wb") as events, run(
             inner, "target/release/examples/test-xdg", "--menu", stdout=events
@@ -2082,7 +2095,7 @@ def outputs(root, outer):
     blue = bytes.fromhex("2266aa")
     trace = root / "xdg"
     for policy in ("scrolling", "floating-rust", "floating"):
-        flags = [] if policy == "scrolling" else ["--config", f"examples/{policy}.lua"]
+        flags = [] if policy == "scrolling" else ["--config", small(root, policy)]
         with session(root, outer, *flags) as (host, inner), ExitStack() as stack:
             packet(host, 1, 1)
 

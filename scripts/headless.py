@@ -1175,6 +1175,17 @@ def exercise(env, root, options):
     Session(env, root).run(options)
 
 
+def small(example):
+    """An example with windows of 320 x 200, so that all of them overlap."""
+    line = "wm.snap_distance = 12\n"
+    source = example.read_text()
+    assert source.count(line) == 1
+    return source.replace(line, line + """
+wm.default_width = { pixels = 320 }
+wm.default_height = { pixels = 200 }
+""")
+
+
 def floating_clients(env, root, profile):
     """Check actual overlap, input delivery and survival on two private outputs."""
     session = Session(env, root)
@@ -1215,7 +1226,7 @@ def floating_clients(env, root, profile):
         session.check_view([2, 3])
         recipient(3)
         shutil.copytree(examples / "wadi", session.config.parent / "wadi")
-        source = (examples / profile).read_text().replace("= 12", "= 0")
+        source = small(examples / profile).replace("= 12", "= 0")
         reload(source)
         outputs = json.loads(subprocess.check_output(["wlr-randr", "--json"], env=env, timeout=3))
         names = [o["name"] for o in outputs]
@@ -1281,7 +1292,7 @@ def policy_selection(env, root):
         session.start_clients()
         clients = session.children[-3:]
         examples = Path(__file__).resolve().parents[1] / "examples"
-        profile = (examples / "floating-rust.lua").read_text()
+        profile = small(examples / "floating-rust.lua")
         shutil.copytree(examples / "wadi", session.config.parent / "wadi")
 
         def reload(source):
@@ -1295,7 +1306,7 @@ def policy_selection(env, root):
 
         for name, source in [
             ("floating_rust", profile),
-            ("floating", (examples / "floating.lua").read_text()),
+            ("floating", small(examples / "floating.lua")),
         ]:
             initial = source.replace("= 12", "= 0")
             start = reload(initial)
