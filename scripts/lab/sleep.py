@@ -51,6 +51,12 @@ def exercise(address, mode, control, qmp, logs):
     def go(count):
         until(f"answer {count}", lambda: helper("heard G") == count)
 
+    def woke():
+        """Only once the host was told. An unlock before that locks again."""
+        told = helper("said W")
+        control("helper-W")
+        until("the end of a sleep", lambda: helper("said W") == told + 1)
+
     def confirmed(count):
         until(f"lock {count}", lambda: said("lock confirmed") == count)
         if windows():
@@ -68,7 +74,7 @@ def exercise(address, mode, control, qmp, logs):
     go(1)
     if said("sleeps without a lock") != 1:
         raise RuntimeError("no warning about an unlocked sleep")
-    control("helper-W")
+    woke()
 
     # The answer has to wait for the proof that nothing is visible.
     control("away-false-false-sh")
@@ -86,7 +92,7 @@ def exercise(address, mode, control, qmp, logs):
     # Waking up is activity. It lights the display and leaves the lock.
     press("f2")
     until("dark", lambda: not lit())
-    control("helper-W")
+    woke()
     until("light after waking", lit)
     # Already locked, so the next sleep has nothing to wait for.
     control("helper-S")
@@ -100,14 +106,14 @@ def exercise(address, mode, control, qmp, logs):
     time.sleep(.5)
     if said("lock requested") != 2 or not windows():
         raise RuntimeError("nobody can unlock while a sleep is announced")
-    control("helper-W")
+    woke()
 
     # A sleep that was called off gets no answer.
     control("hold-flips")
     time.sleep(.1)
     control("helper-S")
     until("a lock request", lambda: said("lock requested") == 3)
-    control("helper-W")
+    woke()
     time.sleep(.1)
     control("release-flips")
     confirmed(3)
@@ -129,7 +135,7 @@ def exercise(address, mode, control, qmp, logs):
     time.sleep(.3)
     if said("lock confirmed") != 3 or windows():
         raise RuntimeError("a dead lock program confirmed or uncovered the screen")
-    control("helper-W")
+    woke()
     control("away-repair")
     press("a")
     until("a new lock program", lambda: said("lock requested") == 5)
@@ -144,7 +150,7 @@ def exercise(address, mode, control, qmp, logs):
     go(5)
     if said("lock requested") != 6 or said("lock confirmed") != 4:
         raise RuntimeError("no lock behind another console")
-    control("helper-W")
+    woke()
     console.chord(qmp, 1)
     until("return", lambda: said("seat active") == active + 1)
     confirmed(5)
@@ -157,7 +163,7 @@ def exercise(address, mode, control, qmp, logs):
     go(6)
     if said("lock requested") != 7:
         raise RuntimeError("no lock without a display")
-    control("helper-W")
+    woke()
     heads.connector(address, 0, True)
     confirmed(6)
     unlock()
@@ -166,11 +172,11 @@ def exercise(address, mode, control, qmp, logs):
     reload("absent")
     control("helper-S")
     go(7)
-    control("helper-W")
+    woke()
     reload("off")
     control("helper-S")
     go(8)
-    control("helper-W")
+    woke()
     if said("lock requested") != 7 or said("sleeps without a lock") != 2:
         raise RuntimeError("wrong word about sleeping without a lock")
     # Nothing to do for the helper ends it. A later wish starts a new one, and
@@ -229,7 +235,7 @@ def exercise(address, mode, control, qmp, logs):
     control("helper-S")
     confirmed(10)
     go(9)
-    control("helper-W")
+    woke()
     unlock()
     for count in (7, 8):
         control("helper-crash")
