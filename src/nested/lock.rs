@@ -201,7 +201,10 @@ impl SessionLockHandler for Host {
         &mut self.lock_manager
     }
     fn lock(&mut self, confirmation: SessionLocker) {
-        if self.screen.is_some() {
+        // Dropping the request tells its client that it failed. A dead owner
+        // can never unlock, so another program may take over. The screen stays
+        // locked and black, and the new owner has to be confirmed again.
+        if self.screen.as_ref().is_some_and(|s| s.owner.is_alive()) {
             return;
         }
         self.screen = Some(Screen {

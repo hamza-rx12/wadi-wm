@@ -1110,7 +1110,21 @@ def locking(root, outer):
             chord(host, 46)
             time.sleep(0.2)
             assert screenshot(outer) == black and "key 46" not in trace.read_text()
-        print("PASS blank before locker, lock across reactivation, lock-only input, recovery isolation, unlock and fail-closed exit")
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            assert screenshot(outer) == black
+            request("show")
+            until(lambda: screenshot(outer) == cover)
+            # A living owner keeps the lock.
+            with run(inner, "target/release/examples/test-shell", "lock",
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as rival:
+                assert rival.wait(timeout=3) != 0
+            assert screenshot(outer) == cover
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: bytes.fromhex("e08723") in screenshot(outer))
+        chord(host, 46)
+        until(lambda: "key 46 dialog" in trace.read_text())
+        print("PASS blank before locker, lock across reactivation, lock-only input, recovery isolation, unlock, fail-closed exit and takeover")
 
 
 def covers(root, outer):
