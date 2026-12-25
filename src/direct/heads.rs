@@ -256,6 +256,10 @@ impl Heads {
                 if head.pending.is_some() {
                     continue;
                 }
+                // This display is still connected and may show windows.
+                if self.shut && head.route.panel && !head.off {
+                    head.scanout.clear()?;
+                }
                 *slot = None;
             }
             if let Some(route) = route {
@@ -405,12 +409,19 @@ impl Heads {
         let Some(lock) = screen.waiting() else {
             return;
         };
-        let live = self.ports.iter().flatten().filter(|h| !h.retired);
+        // A panel that leaves under a closed lid still shows its last frame.
+        let live = (self.ports.iter().flatten()).filter(|h| !h.retired || h.route.panel);
         // A disabled display cannot show a window, and its next frame is drawn
         // under the lock.
         if !proven(
             lock,
-            live.map(|h| if h.off { Some(lock) } else { h.dark.as_ref() }),
+            live.map(|h| {
+                if h.off {
+                    Some(lock)
+                } else {
+                    h.dark.as_ref().filter(|_| !h.retired)
+                }
+            }),
         ) {
             return;
         }

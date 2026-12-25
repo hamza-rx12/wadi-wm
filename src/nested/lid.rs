@@ -21,6 +21,8 @@ impl Host {
     pub(super) fn lid_moved(&mut self, closed: bool) {
         self.lid.closed = closed;
         if !closed {
+            // Closed again before the next turn, it still has to go dark.
+            self.lid.alone = false;
             // Someone is here. Closing it says the opposite.
             self.idle.touched = true;
             self.away.retry();

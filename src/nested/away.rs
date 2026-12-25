@@ -131,7 +131,11 @@ impl Host {
         }
         let timed = [new.lock, new.displays_off, new.displays_off_locked];
         self.want_helper(
-            new.before_sleep || !new.programs.is_empty() || timed.iter().any(Option::is_some),
+            // A closing lid can mean sleep, which must wait for the lock.
+            new.before_sleep
+                || new.lid
+                || !new.programs.is_empty()
+                || timed.iter().any(Option::is_some),
         );
         self.away.settings = Some(new);
     }

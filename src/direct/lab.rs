@@ -17,7 +17,13 @@ use smithay::{
     },
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
-        input::{Libinput, LibinputInterface, event::switch::Switch as Sensor},
+        input::{
+            Device, Event as Queued, Libinput, LibinputInterface,
+            event::{
+                DeviceEvent, EventTrait, SwitchEvent,
+                switch::{Switch as Sensor, SwitchState as Position},
+            },
+        },
     },
 };
 use std::{
@@ -84,16 +90,26 @@ fn devices() -> Result<Vec<PathBuf>> {
     Ok(found.into_iter().flatten().collect())
 }
 
+// A closed lid says so right after this. An open one is silent, also if it was
+// opened from another console.
+fn added(host: &mut Host, device: Device) {
+    if device.switch_has_switch(Sensor::Lid) == Ok(true) {
+        host.lid.closed = false;
+    }
+    host.touchpad.added(device);
+}
+
 // A fresh path context per activation closes both event descriptors on
 // removal. Never resume an old queue or forward a release without its press.
 fn connect(
+    host: &mut Host,
     sources: &LoopHandle<'_, Host>,
     session: Option<&LibSeatSession>,
 ) -> Result<RegistrationToken> {
     // A seat follows its devices as they come and go. The fixed lab devices
     // pause everything instead, so tests can see the loss.
     let seated = session.is_some();
-    let context = if let Some(session) = session {
+    let mut context = if let Some(session) = session {
         let access = LibinputSessionInterface::from(session.clone());
         let mut context = Libinput::new_with_udev(access);
         context
@@ -110,18 +126,24 @@ fn connect(
         }
         context
     };
+    // The devices found just now wait in a queue that wakes nobody. Without
+    // this, a lid that is already closed is noticed with the first key press.
+    for event in &mut context {
+        match event {
+            Queued::Device(DeviceEvent::Added(event)) => added(host, event.device()),
+            Queued::Switch(SwitchEvent::Toggle(event)) if event.switch() == Some(Sensor::Lid) => {
+                host.lid.closed = event.switch_state() == Position::On;
+            }
+            _ => {}
+        }
+    }
     let backend = LibinputInputBackend::new(context);
     let mut keys = Vec::new();
     Ok(sources
         .insert_source(backend, move |event, _, host| {
             match &event {
                 InputEvent::DeviceAdded { device } => {
-                    // A closed lid says so right after this. An open one is
-                    // silent, also if it was opened from another console.
-                    if device.switch_has_switch(Sensor::Lid) == Ok(true) {
-                        host.lid.closed = false;
-                    }
-                    host.touchpad.added(device.clone());
+                    added(host, device.clone());
                 }
                 InputEvent::SwitchToggle { event } => {
                     if SwitchToggleEvent::switch(event) == Some(Switch::Lid) {
@@ -129,7 +151,12 @@ fn connect(
                     }
                     return;
                 }
-                InputEvent::DeviceRemoved { device } => host.touchpad.removed(device),
+                InputEvent::DeviceRemoved { device } => {
+                    if device.switch_has_switch(Sensor::Lid) == Ok(true) {
+                        host.lid.closed = false;
+                    }
+                    host.touchpad.removed(device);
+                }
                 _ => host.idle.touched = true,
             }
             if wakes(&event) {
@@ -225,7 +252,7 @@ impl Lab {
             return Ok(());
         }
         self.heads.resume(host)?;
-        self.input = Some(connect(sources, self.session.as_ref())?);
+        self.input = Some(connect(host, sources, self.session.as_ref())?);
         host.activate(true);
         println!("seat active");
         Ok(())
