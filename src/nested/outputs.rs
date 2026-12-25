@@ -231,6 +231,10 @@ impl Outputs {
             rescale: false,
         }
     }
+    /// Another display can take over a slot. It is not the same output then.
+    fn same(&self, head: &Head, port: u8) -> bool {
+        head.port == port && head.output.name() == self.name(port)
+    }
     pub fn get(&self, id: OutputId) -> Option<&Head> {
         self.heads.iter().find(|h| h.id == id)
     }
@@ -364,7 +368,7 @@ impl Host {
         for i in (0..self.outputs.heads.len()).rev() {
             if layout
                 .iter()
-                .any(|(port, _, _)| *port == self.outputs.heads[i].port)
+                .any(|(port, _, _)| self.outputs.same(&self.outputs.heads[i], *port))
             {
                 continue;
             }
@@ -395,7 +399,12 @@ impl Host {
             self.dispatch(Input::Change(Change::Disconnect(old.id)));
         }
         for (port, projection, transform) in layout {
-            let head = if let Some(i) = self.outputs.heads.iter().position(|h| h.port == port) {
+            let head = if let Some(i) = self
+                .outputs
+                .heads
+                .iter()
+                .position(|h| self.outputs.same(h, port))
+            {
                 &mut self.outputs.heads[i]
             } else {
                 self.outputs.next += 1;
