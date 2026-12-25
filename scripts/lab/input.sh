@@ -84,6 +84,15 @@ while read -r action; do
         # Only the hovered client holds a serial that may set the cursor.
         cursor-red|cursor-hide|cursor-text|cursor-dense)
             for fd in 6 7 8; do echo "$action" >&"$fd"; done ;;
+        lock)
+            [[ -e /run/lock-in ]] || mkfifo /run/lock-in
+            exec 10<>/run/lock-in
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" \
+                ./test-shell lock probe <&10 >/run/locker 2>&1 &
+            locker=$! ;;
+        lock-kill) kill -KILL "$locker"; wait "$locker" || true ;;
+        lock-end) echo >&10; wait "$locker" ;;
+        lock-*) echo "${action#lock-}" >&10 ;;
         animate) echo animate >&8 ;;
         gpu)
             mkfifo /run/app4
@@ -123,7 +132,8 @@ while read -r action; do
             for id in "${!apps[@]}"; do
                 echo "APP $id"
                 echo "$(<"/run/log$id")"
-            done ;;
+            done
+            if [[ -e /run/locker ]]; then echo LOCKER; echo "$(</run/locker)"; fi ;;
         pause) printf p >&5 ;;
         resume) printf r >&5 ;;
         detach-keyboard|detach-tablet|detach-mouse)

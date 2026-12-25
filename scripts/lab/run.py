@@ -13,6 +13,7 @@ import tomllib
 import console
 import gpu as gpu_probe
 import heads
+import lock
 import mouse
 import seat
 import vnc
@@ -31,8 +32,10 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
         shutil.copy(REPO / "target/release/wadi-nested", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "input.sh", files)
-        if exercise in ("seat", "loss"):
+        if exercise in ("seat", "loss", "lock"):
             (files / "seat").touch()
+        if exercise == "lock":
+            shutil.copy(REPO / "target/release/examples/test-shell", files)
         if exercise == "buffers":
             shutil.copy(REPO / "target/release/examples/test-dmabuf", files)
         if profile in ("ipc", "embedded"):
@@ -126,10 +129,12 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
     def qmp(name, **args):
         return command(stream, name, **args)
 
-    if profile in ("seat", "loss") and b"LAB UNPRIVILEGED" not in boot:
+    if profile in ("seat", "loss", "lock") and b"LAB UNPRIVILEGED" not in boot:
         raise RuntimeError("Wadi did not run as an ordinary user")
     if profile == "seat":
         console.exercise(address, mode, control, qmp, logs)
+    elif profile == "lock":
+        lock.exercise(address, mode, control, qmp, logs)
     elif profile == "loss":
         console.lose(mode, control, qmp)
     elif profile == "buffers":
@@ -281,7 +286,7 @@ def run(base, logs, profile=None, renderer=None, gpu=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss") else profile
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock") else profile
         boot(base, manifest, logs / str(index), mode, profile, renderer, gpu)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
@@ -294,7 +299,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss"):
+    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     parser.add_argument("--renderer", choices=("auto", "gles", "pixman"))
     parser.add_argument("--gpu", metavar="RENDER_NODE",
