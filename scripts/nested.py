@@ -2360,8 +2360,16 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
             try:
                 tap("up", up)
                 tap("mute", mute)
+                # The configuration that arrives later ends the hold.
+                seen = errors.read_text().count("configuration reloaded")
+                chord(host, 125, 42, 19)
+                before = hold("up", up, .5)
+                assert count("up") > before + 1
             finally:
                 os.kill(pid, signal.SIGCONT)
+            until(lambda: errors.read_text().count("configuration reloaded") > seen)
+            still("up")
+            packet(host, 0, up)
             until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
 
         # A hold never crosses the start or the end of a lock.
@@ -2389,6 +2397,15 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
         packet(host, 0, 125, 1)
         packet(host, 0, 12, 1)
         until(lambda: 0 < widths(outer)[0] < before - 192)
+        packet(host, 0, 125)  # Without Super this is an ordinary key.
+        time.sleep(.2)
+        shape = widths(outer)
+        time.sleep(.3)
+        assert widths(outer) == shape
+        packet(host, 0, 12)
+        packet(host, 0, 125, 1)
+        packet(host, 0, 12, 1)
+        until(lambda: 0 < widths(outer)[0] < shape[0] - 64)
         terminal(1)
         until(lambda: status(root, host)[3] == 2 and widths(outer)[1])
         until(lambda: status(root, host)[1:3] == (0, 0))

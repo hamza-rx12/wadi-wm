@@ -508,8 +508,10 @@ fn both_modes_hand_launches_and_keyboard_settings_to_the_host() {
             m.receive().unwrap();
         }
         assert!(m.keyboard.is_none());
-        press(&mut m, "Super+Return");
-        assert_eq!(m.launches, [["foot"]]);
+        // The host starts bound programs itself, without asking the engine.
+        let terminal = &m.keys[&Key::parse("Super+Return").unwrap()];
+        assert_eq!(terminal.shortcut, Shortcut::Program(vec!["foot".into()]));
+        assert!(!terminal.locked && !terminal.repeating);
     }
 }
 

@@ -250,7 +250,6 @@ impl SessionLockHandler for Host {
         });
         self.clipboard.focus(None, SERIAL_COUNTER.next_serial());
         self.clipboard.lock(true);
-        self.held = None;
         let active = self.active;
         self.activate(false);
         self.popup_focus(None);
@@ -271,7 +270,6 @@ impl SessionLockHandler for Host {
         self.activate(false);
         self.screen = None;
         self.clipboard.lock(false);
-        self.held = None;
         self.frames.full = true;
         self.activate(active);
     }
