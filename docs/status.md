@@ -40,7 +40,9 @@ explained this. Keep those draws and recheck if output batching changes.
   after a reload. Bad settings changed nothing. A configuration with two
   layouts loads in about 7 ms instead of 2 on this machine. The five guest
   profiles still pass, but keyboard settings were not tried in the guest
-  or on a physical keyboard.
+  or on a physical keyboard. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51722111767)
+  at `d6a9386`.
 - **C02** — A [relative mouse and visible cursor](cursor.md) passed private
   tests and guest boots in both engine modes. Captured pixels matched the
   reported cursor on two heads, one rotated at scale 2. Unplug, pause, mouse
