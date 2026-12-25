@@ -34,8 +34,8 @@ explained this. Keep those draws and recheck if output batching changes.
   console switch, in both engine modes and with both renderers. Real swaylock
   passed in a throwaway guest and exposed a bug in `master` since C06: a lock
   program that drew before the confirmation never got the keyboard. It is
-  [fixed](locking.md#results) and tested. Hosted CI has not run yet and only
-  builds this.
+  [fixed](locking.md#results) and tested. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51802145515)
+  passed all four jobs at `3b9e88d` and only builds this.
 - **C08h** — Programs such as wlopm [switch displays off](seats.md#switching-displays-off)
   and any input brings them back, even without the program. The guest checked
   two displays in both engine modes and with both renderers, including locks
