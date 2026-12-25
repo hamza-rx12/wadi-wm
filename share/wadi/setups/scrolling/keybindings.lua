@@ -52,4 +52,4 @@ wadi.bind("XF86AudioLowerVolume", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@
 wadi.bind("XF86AudioMute", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" }, { locked = true })
 wadi.bind("XF86MonBrightnessUp", { "brightnessctl", "set", "5%+" }, hold)
 wadi.bind("XF86MonBrightnessDown", { "brightnessctl", "set", "5%-" }, hold)
-wadi.bind("Print", { "sh", "-c", 'grim -g "$(slurp)" - | wl-copy' })
+wadi.bind("Print", { "sh", "-c", 'area=$(slurp) && grim -g "$area" - | wl-copy' })
