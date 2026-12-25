@@ -957,6 +957,13 @@ mod tests {
     }
 
     #[test]
+    fn a_metatable_cannot_reenter_the_settings_being_changed() {
+        let script = "w.appearance(setmetatable({title_bars=true},
+            {__index=function() w.layout {border=1} end}))";
+        assert!(parse(script).unwrap().title_bars);
+    }
+
+    #[test]
     fn border_colors_are_opaque_and_override_independently() {
         let cfg = parse(
             "w.appearance { focused_border='#FF0000' }

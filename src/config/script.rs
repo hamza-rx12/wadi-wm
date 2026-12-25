@@ -31,6 +31,8 @@ struct Builder {
     policy: Option<super::policy::LuaPolicy>,
     attempted_policy: bool,
     selected: Option<(Table, String)>,
+    /// The folder of the file that called wadi.use.
+    selected_in: PathBuf,
     /// Folders for wadi.lua, the nearest first and the root last.
     dirs: Vec<PathBuf>,
     choice: Option<super::Choice>,
@@ -261,8 +263,26 @@ impl Script {
                 "wadi.switch_setup({name:?}) needs wadi.setup in the main file"
             )));
         }
-        builder.select()?;
-        builder.config.keyboard.validate().map_err(Error::runtime)?;
+        // These need every part, so Lua no longer knows the line. A main file
+        // has any name, and the caller adds that one.
+        let place = match builder.selected_in.strip_prefix(&root) {
+            Ok(part) if part != Path::new("") => {
+                format!("{}: ", builder.selected_in.join("init.lua").display())
+            }
+            _ => String::new(),
+        };
+        builder.select().map_err(|e| {
+            let text = match &e {
+                Error::RuntimeError(text) => text.clone(),
+                other => other.to_string(),
+            };
+            Error::runtime(format!("{place}{text}"))
+        })?;
+        builder
+            .config
+            .keyboard
+            .validate()
+            .map_err(|e| Error::runtime(format!("keyboard{}: {e}", builder.config.setup_note())))?;
         Ok(builder.finish(lua))
     }
 
@@ -370,7 +390,9 @@ fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Re
                 if builder.config.setup.is_some() {
                     return Err(Error::runtime("choose one setup"));
                 }
-                let setup = super::Choice::pick(builder.choice.as_ref(), name);
+                let setup = super::Choice::pick(builder.choice.as_ref(), name, |name| {
+                    dir.join(name).join("init.lua").is_file()
+                });
                 builder.broken = Some(format!("setup {:?} did not load", setup.running));
                 builder.config.setup.insert(setup).running.clone()
             };
@@ -627,6 +649,7 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
                 .ok_or_else(|| Error::runtime("wadi.use expects a policy factory result"))?
                 .clone();
             b.selected = Some(item);
+            b.selected_in = b.dirs.first().cloned().unwrap_or_default();
             Ok(())
         })?,
     )?;
@@ -847,7 +870,8 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
         "shadow",
         "corner_radius",
     ] {
-        if table.contains_key(key)? {
+        // A raw read, since a metatable could call back into this builder.
+        if table.raw_get::<Value>(key)? != Value::Nil {
             return Err(Error::runtime(format!(
                 "appearance.{key} unsupported on River"
             )));
