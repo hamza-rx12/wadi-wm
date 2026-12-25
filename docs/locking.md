@@ -89,6 +89,16 @@ Both engine modes passed with Pixman and with GLES on a 3D virtual GPU.
   swayidle ran as root, because the guest has no polkit. That test is not in
   the repository.
 
+- **Built-in locking.** The guest profile `--away` locks by time and by
+  shortcut and switches the display off, with a test program as the lock
+  screen. swaylock 1.8.6 also ran through Wadi's defaults in a throwaway copy
+  of the lab. It locked by itself and unlocked with a typed password in eight
+  of eight rounds. The password module accepts anything. Without one, swaylock
+  exits after locking. Wadi started it three more times and stayed black.
+- That trial found a bug from the first version. A lock program that drew
+  before the confirmation never got the keyboard, so nobody could type a
+  password. The `--lock` profile now covers this order.
+
 Planted bugs checked the tests. The guest caught windows drawn after a lost
 lock program and shortcuts that ran under the lock. The unit test caught a
 stale frame and a single display counting as proof. Clicks are

@@ -31,8 +31,10 @@ explained this. Keep those draws and recheck if output batching changes.
   without swayidle or wlopm. The password screen stays a separate program,
   which Wadi starts again if it dies. The guest checked times, shortcuts,
   inhibitors, a missing, killed and broken lock program, a WM crash and a
-  console switch, in both engine modes and with both renderers. It used a test
-  program as the lock screen, not swaylock. Hosted CI has not run yet and only
+  console switch, in both engine modes and with both renderers. Real swaylock
+  passed in a throwaway guest and exposed a bug in `master` since C06: a lock
+  program that drew before the confirmation never got the keyboard. It is
+  [fixed](locking.md#results) and tested. Hosted CI has not run yet and only
   builds this.
 - **C08h** — Programs such as wlopm [switch displays off](seats.md#switching-displays-off)
   and any input brings them back, even without the program. The guest checked
