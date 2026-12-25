@@ -8,7 +8,7 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — C08 or E03 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
+**Next** — E03 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
@@ -34,7 +34,9 @@ explained this. Keep those draws and recheck if output batching changes.
   private sessions and in the guest with both renderers. At six scales every
   pixel of a test client reached the screen unchanged, with even borders and
   exact clicks. Mixed scales passed moves, rotation, unplugging and locking.
-  foot and kitty drew at 1.6. GTK 3 fell back to 2. Hosted CI has not run on it yet.
+  foot and kitty drew at 1.6. GTK 3 fell back to 2. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51741007113)
+  at `0c7f9d0`, without the guest tests.
 - **C06** — [Screen locking](locking.md) passed in the guest in both engine
   modes and with both renderers. A lock is confirmed only after every display
   finished a black frame drawn for it. No window pixel, key or click leaked
