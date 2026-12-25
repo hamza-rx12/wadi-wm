@@ -50,6 +50,7 @@ mod cursor;
 mod dmabuf;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
+mod fullscreen;
 mod keyboard;
 #[cfg(feature = "direct-input")]
 #[path = "../direct/kms.rs"]
@@ -166,8 +167,7 @@ struct Host {
     console: Option<i32>,
     #[cfg(feature = "direct-input")]
     display_probe: Option<lab::Probe>,
-    #[cfg(feature = "direct-input")]
-    fullscreen: Option<(wadi::desktop::OutputId, wadi::layout::Slot)>,
+    covers: Vec<(wadi::desktop::OutputId, wadi::layout::WindowId)>,
 }
 
 impl Host {
@@ -264,7 +264,10 @@ fn main() -> Result<()> {
             move |_| can_lock,
         ),
         panels: Default::default(),
-        shell: XdgShellState::new::<Host>(&handle),
+        shell: XdgShellState::new_with_capabilities::<Host>(
+            &handle,
+            [smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities::Fullscreen],
+        ),
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(
             Default::default(),
@@ -313,8 +316,7 @@ fn main() -> Result<()> {
         console: None,
         #[cfg(feature = "direct-input")]
         display_probe: None,
-        #[cfg(feature = "direct-input")]
-        fullscreen: None,
+        covers: Vec::new(),
     };
     match &mut backend {
         Backend::Window(window) => state.resize(window.window_size()),

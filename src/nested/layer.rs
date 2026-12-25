@@ -28,6 +28,9 @@ impl Panel {
     pub fn above(&self) -> bool {
         matches!(self.state.layer, Layer::Overlay | Layer::Top)
     }
+    pub fn overlay(&self) -> bool {
+        self.state.layer == Layer::Overlay
+    }
     pub fn visible(&self) -> bool {
         self.mapped && self.surface.alive()
     }

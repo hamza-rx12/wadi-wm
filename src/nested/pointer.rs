@@ -146,7 +146,7 @@ impl Host {
             .items
             .iter()
             .rev()
-            .filter(|p| p.visible() && p.above() == above)
+            .filter(|p| self.panel_shown(p) && p.above() == above)
         {
             let root = p.surface.wl_surface();
             let Some(head) = self.outputs.get(p.head) else {
@@ -366,11 +366,8 @@ impl Host {
                     alt: mods.alt,
                     ctrl: mods.ctrl,
                 };
-                #[cfg(feature = "direct-input")]
-                let can_drag = self.fullscreen.is_none_or(|(_, full)| full.id != slot.id);
-                #[cfg(not(feature = "direct-input"))]
-                let can_drag = true;
-                if can_drag
+                let covering = self.covers.iter().any(|&(_, id)| id == slot.id);
+                if !covering
                     && self.popups.grabbed().is_none()
                     && !mods.iso_level3_shift
                     && !mods.iso_level5_shift

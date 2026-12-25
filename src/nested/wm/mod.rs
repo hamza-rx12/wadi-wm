@@ -94,6 +94,8 @@ struct Runner {
     drag: Option<WindowId>,
     // The host starts these. No engine process ever launches a program.
     launches: Vec<Vec<String>>,
+    // Windows to toggle. Only the host knows which ones are fullscreen.
+    fullscreen: Vec<WindowId>,
     state: State,
     // The last reported state and a buffer for the next one.
     reported: Option<Vec<u8>>,
@@ -129,6 +131,7 @@ impl Runner {
             stop: false,
             drag: None,
             launches: Vec::new(),
+            fullscreen: Vec::new(),
             state: State::Same,
             reported: None,
             scratch: Vec::new(),
@@ -145,7 +148,6 @@ impl Runner {
             let shortcut = match action {
                 Action::Close => Shortcut::Close,
                 Action::Stop => Shortcut::Stop,
-                Action::Fullscreen => continue,
                 _ => {
                     // Keep compatible typed commands across a swap. VM-local
                     // indices never identify an action in a different script.
@@ -221,6 +223,10 @@ impl Runner {
             }
             Action::Stop => {
                 self.stop = true;
+                return Ok(());
+            }
+            Action::Fullscreen => {
+                self.fullscreen.extend(self.active.focus_before_actions());
                 return Ok(());
             }
             Action::Spawn(argv) => {
@@ -337,6 +343,7 @@ pub struct Manager {
     pub keyboard: Option<Keyboard>,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
+    pub fullscreen: Vec<WindowId>,
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
     drag: Option<WindowId>,
@@ -361,6 +368,7 @@ impl Manager {
             keyboard: None,
             outputs: None,
             launches: Vec::new(),
+            fullscreen: Vec::new(),
             move_window: None,
             resize: None,
             drag: None,
@@ -480,6 +488,7 @@ impl Manager {
             Backend::Embedded(runner) => {
                 let result = runner.apply(&[event]).map(|_| ());
                 self.launches.append(&mut runner.launches);
+                self.fullscreen.append(&mut runner.fullscreen);
                 result?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
                 let d = runner.active.decisions();
@@ -518,6 +527,8 @@ impl Manager {
         self.stop_requested = reply.stop;
         // Independent of the layout, so an obsolete reply still launches.
         self.launches.extend(reply.launches);
+        self.fullscreen
+            .extend(reply.fullscreen.into_iter().map(WindowId));
         let snapshot = reply.result?;
         self.checkpoint.report(reply.state);
         self.completed = Some((reply.stamp.sequence, obsolete));

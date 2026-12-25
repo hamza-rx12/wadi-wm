@@ -31,6 +31,7 @@ pub struct Reply {
     pub calls: [u64; 3],
     pub stop: bool,
     pub launches: Vec<Vec<String>>,
+    pub fullscreen: Vec<u64>,
     pub state: State,
     pub stamp: Stamp,
     pub result: Result<Snapshot, String>,

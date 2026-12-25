@@ -110,6 +110,7 @@ pub fn serve(path: Option<&Path>, defaults: bool) -> crate::Result<()> {
             stop: runner.stop,
             launches: std::mem::take(&mut runner.launches),
             state: std::mem::take(&mut runner.state),
+            fullscreen: runner.fullscreen.drain(..).map(|id| id.0).collect(),
             stamp: expected,
             result,
             profile: runner.profile.take().or_else(|| profile.take()),

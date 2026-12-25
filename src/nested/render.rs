@@ -386,7 +386,7 @@ impl Host {
             };
             visit(root, &head.output);
         }
-        for p in self.panels.items.iter().filter(|p| p.visible()) {
+        for p in self.panels.items.iter().filter(|p| self.panel_shown(p)) {
             let Some(head) = self.outputs.get(p.head) else {
                 continue;
             };
@@ -418,27 +418,26 @@ impl Host {
         let mut layers = std::mem::take(&mut self.scratch);
         layers.clear();
         for id in &self.stack {
+            let head = self.mapped.get(id).and_then(|v| v.head);
+            let cover = head.and_then(|head| self.cover(head));
+            // Only the fullscreen window and its dialogs are drawn there.
+            let hidden = cover.is_some_and(|cover| !self.belongs(*id, cover));
             let Some(view) = self.mapped.get_mut(id) else {
                 continue;
             };
             let root = view.top.wl_surface();
-            let Some(head) = view.head.and_then(|id| self.outputs.get(id)) else {
+            let Some(head) = head.filter(|_| !hidden).and_then(|id| self.outputs.get(id)) else {
                 self.outputs.membership(root, None);
                 continue;
             };
-            #[cfg(feature = "direct-input")]
-            let mut target = view.slot;
-            #[cfg(not(feature = "direct-input"))]
-            let target = view.slot;
-            #[cfg(feature = "direct-input")]
-            if let Some((_, slot)) = self.fullscreen.filter(|(output, _)| *output == head.id) {
-                if slot.id != *id {
-                    self.outputs.membership(root, None);
-                    continue;
-                }
-                target = Some(slot);
+            let covering = cover == Some(*id);
+            let target = if covering {
                 view.motion = None;
-            }
+                let size = geometry(root).size;
+                super::fullscreen::covering(*id, head.projection.area, (size.w, size.h))
+            } else {
+                view.slot
+            };
             let Some(mut place) = target.and_then(|mut slot| {
                 if let Some(motion) = view.motion {
                     let (sample, active) = motion.sample(slot, now);
@@ -460,7 +459,13 @@ impl Host {
                     .popups
                     .grabbed()
                     .is_some_and(|p| p.owner == *id && p.mapped());
-            place.color = self.engine.colors[usize::from(focused)];
+            place.color = if covering {
+                // Whatever the window leaves open is black.
+                place.pixels = head.projection.pixels;
+                [0; 3]
+            } else {
+                self.engine.colors[usize::from(focused)]
+            };
             if std::mem::take(&mut view.damaged) {
                 changed = Some(place.pixels.merge(changed.unwrap_or(place.pixels)));
             }
@@ -544,7 +549,7 @@ impl Host {
                 .panels
                 .items
                 .iter()
-                .filter(|p| p.visible() && p.above() == above)
+                .filter(|p| self.panel_shown(p) && p.above() == above)
             {
                 let Some(head) = self.outputs.get(p.head) else {
                     continue;
