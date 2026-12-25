@@ -1,0 +1,191 @@
+"""Tell the guest that it is about to sleep, and when it must not be idle."""
+import time
+
+import console
+import heads
+import lock
+import seat
+
+WINDOW = lock.WINDOW
+
+
+def exercise(address, mode, control, qmp, logs):
+    def host():
+        return control("snapshot").split("APP ")[0]
+
+    def said(text):
+        return host().count(text)
+
+    def helper(line):
+        return control("helper-log").replace("LAB ACK", "").splitlines().count(line)
+
+    def until(label, ready, seconds=5):
+        try:
+            console.until(label, ready, seconds)
+        except RuntimeError:
+            print(host()[-1500:], control("helper-log"), flush=True)
+            raise
+
+    def lit():
+        rows = [line.split() for line in control("lit").splitlines() if line.startswith("LIT ")]
+        return any(row[2:] == ["enabled", "On"] for row in rows)
+
+    def windows():
+        path = logs / "head-0.ppm"
+        qmp("screendump", device="lab", head=0, filename=str(path))
+        return WINDOW * 4 in path.read_bytes()
+
+    def press(*keys):
+        for down in (True, False):
+            for code in keys if down else reversed(keys):
+                qmp("input-send-event", events=[dict(type="key", data=dict(
+                    key=dict(type="qcode", data=code), down=down))])
+                time.sleep(.02)
+
+    def reload(kind):
+        control(f"sleep-{kind}")
+        seen = said("configuration reloaded")
+        press("meta_l", "shift", "r")
+        until("reload", lambda: said("configuration reloaded") > seen)
+
+    def go(count):
+        until(f"answer {count}", lambda: helper("heard G") == count)
+
+    def confirmed(count):
+        until(f"lock {count}", lambda: said("lock confirmed") == count)
+        if windows():
+            raise RuntimeError("a window shows on the locked screen")
+
+    def unlock():
+        control("away-end")
+        until("windows after unlock", windows)
+        time.sleep(.2)
+
+    until("windows", windows)
+    until("the helper", lambda: helper("start") == 1)
+    # The defaults find no lock program here. Sleep goes on, with a warning.
+    control("helper-S")
+    go(1)
+    if said("sleeps without a lock") != 1:
+        raise RuntimeError("no warning about an unlocked sleep")
+    control("helper-W")
+
+    # The answer has to wait for the proof that nothing is visible.
+    control("away-false-false-sh")
+    reload("on")
+    control("hold-flips")
+    time.sleep(.1)
+    control("helper-S")
+    until("a lock request", lambda: said("lock requested") == 1)
+    time.sleep(.5)
+    if helper("heard G") != 1 or said("lock confirmed"):
+        raise RuntimeError("let the computer sleep before the lock")
+    control("release-flips")
+    confirmed(1)
+    go(2)
+    # Waking up is activity. It lights the display and leaves the lock.
+    press("f2")
+    control("helper-W")
+    time.sleep(.2)
+    # Already locked, so the next sleep has nothing to wait for.
+    control("helper-S")
+    go(3)
+    control("helper-W")
+    if said("lock requested") != 1:
+        raise RuntimeError("locked a locked screen")
+    unlock()
+
+    # From another console nothing can be proven, and nothing shows either.
+    active = said("seat active")
+    console.chord(qmp, 2)
+    until("release", lambda: said("seat inactive") == active)
+    control("helper-S")
+    go(4)
+    if said("lock requested") != 2 or said("lock confirmed") != 1:
+        raise RuntimeError("no lock behind another console")
+    control("helper-W")
+    console.chord(qmp, 1)
+    until("return", lambda: said("seat active") == active + 1)
+    confirmed(2)
+    unlock()
+
+    # A closed lid can take the only display away first.
+    heads.connector(address, 0, False)
+    until("no display", lambda: "outputs 0x0" in host())
+    control("helper-S")
+    go(5)
+    if said("lock requested") != 3:
+        raise RuntimeError("no lock without a display")
+    control("helper-W")
+    heads.connector(address, 0, True)
+    confirmed(3)
+    unlock()
+
+    # A broken lock program cannot keep the computer awake forever.
+    reload("absent")
+    control("helper-S")
+    go(6)
+    control("helper-W")
+    reload("off")
+    control("helper-S")
+    go(7)
+    control("helper-W")
+    if said("lock requested") != 3 or said("sleeps without a lock") != 2:
+        raise RuntimeError("wrong word about sleeping without a lock")
+    # Nothing to do for the helper ends it. A later wish starts a new one, and
+    # reloads never count as failures.
+    for count in (2, 3, 4, 5):
+        reload("none")
+        until("the end of the helper", lambda: helper("end") == count - 1)
+        reload("on")
+        until("a helper on demand", lambda: helper("start") == count)
+
+    # Programs on the bus hold idle time back, but not behind a lock.
+    control("helper-I")
+    time.sleep(.2)
+    reload("idle")
+    time.sleep(2)
+    if said("lock requested") != 3:
+        raise RuntimeError("locked although a program asked to stay awake")
+    control("helper-R")
+    released = time.monotonic()
+    confirmed(4)
+    if time.monotonic() - released < .8:
+        raise RuntimeError("time under a request counted as idle")
+    press("a")
+    control("helper-I")
+    unlock()
+
+    # What a dead helper said ends with it. A new one starts, up to a limit.
+    time.sleep(1.5)
+    if said("lock requested") != 4:
+        raise RuntimeError("locked under a request after unlock")
+    control("helper-crash")
+    until("a new helper", lambda: helper("start") == 6)
+    confirmed(5)
+    press("a")
+    unlock()
+    reload("on")
+    idle = heads.resources(control)
+    time.sleep(1.5)
+    heads.check_idle(idle, idle, heads.resources(control))
+    if mode == "ipc":
+        control("fail-worker")
+        until("worker replacement", lambda: "restoring the window manager" in host())
+    control("helper-S")
+    confirmed(6)
+    go(8)
+    control("helper-W")
+    unlock()
+    for count in (7, 8):
+        control("helper-crash")
+        until("another helper", lambda: helper("start") == count)
+    control("helper-crash")
+    until("an end to it", lambda: said("keeps failing") == 1)
+    time.sleep(.3)
+    if helper("start") != 8:
+        raise RuntimeError("the helper starts without a limit")
+    if not lit() or not windows():
+        raise RuntimeError("a failing helper disturbed the session")
+
+    print("sleep:", helper("heard G"), "answers", flush=True)

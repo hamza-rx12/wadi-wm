@@ -12,6 +12,10 @@ if [[ -f renderer ]]; then read -r renderer <renderer; fi
 lost=
 # A link in the read-only payload. Without its target, defaults apply.
 export XDG_CONFIG_HOME=/payload/config
+if [[ -e wadi-helper ]]; then
+    mkfifo -m 666 /run/helper-in
+    exec 16<>/run/helper-in
+fi
 seated() {
     HOME=/tmp exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
         ./wadi-nested --seat --renderer="$renderer" --wm-mode="$mode"
@@ -145,6 +149,20 @@ while read -r action; do
                 w.bind('F1', w.lock)
                 w.bind('F2', w.displays_off, {locked=true})
                 w.bind('F3', function() w.lock() end)" >/run/init.lua ;;
+        helper-log) if [[ -e /tmp/helper ]]; then echo "$(</tmp/helper)"; fi ;;
+        # One letter for the host, or an order for the stand-in.
+        helper-*) echo "${action#helper-}" >&16 ;;
+        sleep-*)
+            # The action away has written the lock program before.
+            echo "local w = require('wadi')
+                w.idle { lock=false, displays_off=false, displays_off_locked=false }" >/run/init.lua
+            case "$action" in
+                sleep-on) echo "w.lock_screen { program={'sh', '/run/away-lock'} }" >>/run/init.lua ;;
+                sleep-idle) echo "w.lock_screen { program={'sh', '/run/away-lock'} } w.idle { lock=1 }" >>/run/init.lua ;;
+                sleep-absent) echo "w.lock_screen { program={'/run/absent'} }" >>/run/init.lua ;;
+                sleep-off) echo "w.lock_screen { before_sleep=false } w.idle { lock=500 }" >>/run/init.lua ;;
+                sleep-none) echo "w.lock_screen { before_sleep=false }" >>/run/init.lua ;;
+            esac ;;
         media-marks) if [[ -e /tmp/media ]]; then echo "$(</tmp/media)"; fi ;;
         lock|lock-early)
             [[ -e /run/lock-in ]] || mkfifo /run/lock-in
@@ -246,8 +264,14 @@ while read -r action; do
             echo "$device" >/sys/bus/virtio/drivers/virtio_input/bind
             udevadm settle --timeout=5 ;;
         fail-worker|hold-worker|release-worker)
-            read -r worker extra < <(echo "$(<"/proc/$host/task/$host/children")")
-            [[ -z $extra && $worker =~ ^[1-9][0-9]*$ && $(<"/proc/$worker/comm") == wadi-nested ]]
+            worker=
+            for pid in $(<"/proc/$host/task/$host/children"); do
+                if [[ $(<"/proc/$pid/comm") == wadi-nested ]]; then
+                    [[ -z $worker ]]
+                    worker=$pid
+                fi
+            done
+            [[ $worker =~ ^[1-9][0-9]*$ && $(<"/proc/$worker/comm") == wadi-nested ]]
             case "$action" in
                 hold-worker) kill -STOP "$worker" ;;
                 release-worker) kill -CONT "$worker" ;;
