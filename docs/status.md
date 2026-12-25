@@ -31,7 +31,8 @@ explained this. Keep those draws and recheck if output batching changes.
 - **C08g** — Apps leave out their [title bars](nested.md#fullscreen-and-title-bars)
   unless they or `title_bars = true` want them. Private sessions checked it in
   both engine modes with a test client and foot. GTK apps and browsers were not
-  tried. Hosted CI has not run.
+  tried. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51842473193)
+  passed at `b0824e3`, together with H06.
 - **H06** — `wadi-nested --tty` runs in a [real console](tty.md)
   with a time limit. The guest checked it with seatd and in a login session of
   the real logind, in both engine modes and with both renderers. An independent
@@ -40,7 +41,7 @@ explained this. Keep those draws and recheck if output batching changes.
   owner's first run showed windows on the real panel, but drew on the CPU. The
   GPU check used a layout that the display refuses. After the
   fix it drew on the GPU in two more runs. It felt smooth, and console switches
-  and swipes worked. Hosted CI has not run.
+  and swipes worked. Hosted CI only builds it.
 - **C08k** — Closing the [laptop lid](locking.md#the-lid-and-sleep) locks and
   switches the panel off, or moves its windows if another display is on. The
   guest checked it with a virtual switch, in both engine modes and with both
