@@ -93,10 +93,14 @@ def busy(control, qmp):
 
 def away(control, qmp):
     """Real keys, pointer motion and a returned console end an idle time."""
+    def report():
+        # Serial replies can split anywhere, so compare whole lines.
+        return [line.split() for line in control("idle-log").splitlines()
+                if line.startswith(("user ", "input "))]
+
     def state(want):
         def ready():
-            last = {line.split()[0]: line.split()[1] for line in control("idle-log").splitlines()
-                    if line.startswith(("user ", "input "))}
+            last = {name: what for name, what, _ in report()}
             return last == dict(user=want, input=want)
         until(f"{want} timers", ready)
 
@@ -118,10 +122,10 @@ def away(control, qmp):
     chord(qmp, 2)
     time.sleep(.3)
     state("idled")
-    before = control("idle-log")
+    before = report()
     key()
     time.sleep(.2)
-    if control("idle-log") != before:
+    if report() != before:
         raise RuntimeError("input on another console reached the idle timers")
     chord(qmp, 1)
     state("resumed")
