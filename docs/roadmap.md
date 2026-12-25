@@ -120,9 +120,11 @@ in both modes. Direct locking and physical refresh remain unverified.
 
 [H04](virtual-resume.md) verified guest seat reactivation, delayed
 completion handling, inactive unplug and client recovery in both modes.
-Lock coverage remains confined to the private nested fixture. Review
-the guest results before the H05 trial rehearsal.
-Physical H01–H05 acceptance remains separate.
+Lock coverage remains confined to the private nested fixture.
+
+[H05](daily-driver-trials.md) rehearsed recovery in the guest and compared
+private workloads. It defers standalone daily use. Physical H01–H05
+acceptance remains separate.
 
 ## River milestone review
 

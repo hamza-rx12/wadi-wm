@@ -1,13 +1,13 @@
 # Wadi status
 
-**H04 guest pause and resume verified. Physical sleep remains untested.**
+**H05 assessed in the guest and private sessions. Standalone daily use is deferred.**
 River remains the default build and reference compositor. The optional
 direct host is restricted to the [disposable Arch guest](virtual-lab.md).
 The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. A physical
 TTY launch remains unverified.
 
-**Next** — Review [H04](virtual-resume.md) before the H05 guest rehearsal.
+**Next** — Review the [H05 assessment](daily-driver-trials.md).
 Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
@@ -23,6 +23,10 @@ Physical work still needs
 
 ## Verified progress
 
+- **H05** — [Daily-driver assessment](daily-driver-trials.md) defers standalone
+  use. Six guest boots, matched private workloads and application trials
+  passed except one Foot stress run, which hit the known intermittent
+  Foot termination error. No physical, energy or full-day evidence exists.
 - **H04 guest** — [Six IPC and five embedded pauses](virtual-resume.md)
   retained clients across interrupted resize and unplug. A delayed flip
   drained before the new frame appeared and the client got its callback.

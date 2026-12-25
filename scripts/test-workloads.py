@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import sustained
 import workloads
-from sustained_report import report
+from sustained_report import observations, report
 from soak_report import timeline
 from frames import reasons
 from latency import actions, stages
@@ -44,6 +45,47 @@ class Sampler(unittest.TestCase):
             list(report(map(json.dumps, rows + [rows[0], idle])))
         with self.assertRaisesRegex(ValueError, "mixed"):
             list(report(map(json.dumps, rows + [dict(idle, forced=True)])))
+
+    def test_settled_excludes_only_the_metrics_query_wake(self):
+        lab = SimpleNamespace(mode="ipc", ordinary=False, pids=[os.getpid()],
+                              observer=SimpleNamespace(info={}))
+        output = StringIO()
+        with patch.object(sustained.time, "sleep"), redirect_stdout(output), \
+                patch.object(sustained, "counters", side_effect=[(8, 0, 1, 2), (11, 0, 2, 2)]):
+            sustained.settled(lab)
+        row = json.loads(output.getvalue())
+        self.assertEqual((row["idle_wakes"], row["idle_redraws"], row["swaps"]), (2, 1, 0))
+
+    def test_screenshot_percentiles_separate_phases_and_renderers(self):
+        def records(index, renderer):
+            tags = dict(mode="ipc", forced=False, ordinary=False, round=index,
+                        actual_parent="parent", renderer={"GL Renderer": renderer})
+            for phase in ("empty", "static", "updates", "focus", "scroll", "resize",
+                          "churn", "drag", "outputs", "interrupt"):
+                for capture in (False, True):
+                    samples = [] if phase == "resize" else list(range(1, 51))
+                    yield dict(tags, phase=phase, capture=capture, count=50,
+                               counters=[100, 0, 90, 80] if capture else [4, 0, 3, 2],
+                               cpu_ms=[0], missed=50-len(samples) if capture else None,
+                               observed_ms=samples if capture else [])
+            yield dict(tags, phase="settled", pss=10, fds=[30, 4], idle_ticks=0, swaps=0)
+
+        rows = [*records(0, "A"), *records(1, "A"), *records(2, "B")]
+        common = next(report(map(json.dumps, rows)))
+        self.assertEqual((common.wakes, common.redraws, common.swaps), (24, 18, 12))
+        result = list(observations(map(json.dumps, rows)))
+        self.assertEqual(len(result), 6)
+        self.assertEqual(result[0][3:], ("A", "focus", 100, 0, 25.5, 48, 50))
+        self.assertEqual(result[2][3:], ("A", "resize", 0, 100, "", "", ""))
+        self.assertEqual(result[3][3:6], ("B", "focus", 50))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            list(observations(map(json.dumps, rows[:-1])))
+        # Aggregate totals would hide offsetting errors in individual phases.
+        focus, resize = [r for r in rows if r.get("capture") and
+                         r["phase"] in ("focus", "resize")][:2]
+        resize["observed_ms"].append(focus["observed_ms"].pop())
+        with self.assertRaisesRegex(ValueError, "unmatched observations"):
+            list(observations(map(json.dumps, rows)))
 
     def test_ordinary_does_not_request_fixture_counters(self):
         self.assertEqual(workloads.counters(SimpleNamespace(ordinary=True, mode="ipc")), ())

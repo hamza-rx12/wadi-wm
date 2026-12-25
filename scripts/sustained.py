@@ -67,9 +67,13 @@ def settled(lab):
     after = counters(lab)
     pss, rss = memory(lab.pids)
     fds = [len(list(Path(f"/proc/{pid}/fd").iterdir())) for pid in lab.pids[1:]]
+    # As in workloads.measure, exclude the wake caused by the metrics query.
+    wakes = after[0] - before[0] - 1 if after else None
+    redraws = after[2] - before[2] if after else None
     print(json.dumps(dict(lab.observer.info, mode=lab.mode, phase="settled",
                           ordinary=lab.ordinary, seconds=elapsed, pss=pss,
                           excluded_rss=rss, fds=fds, idle_ticks=delta,
+                          idle_wakes=wakes, idle_redraws=redraws,
                           swaps=after[3]-before[3] if after else None)), flush=True)
     if after and after[3] != before[3]:
         raise RuntimeError("idle submissions")
