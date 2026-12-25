@@ -216,7 +216,7 @@ impl Host {
                     self.close_focused()
                 }
             }
-            Shortcut::Stop => self.stop_manager(),
+            Shortcut::Stop => self.stop_asked(),
             Shortcut::Lock => self.lock_screen(),
             Shortcut::DisplaysOff => self.displays_off(),
         }

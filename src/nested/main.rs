@@ -180,6 +180,8 @@ struct Host {
     /// Whether this host switches consoles, and to which one it should now.
     #[cfg(feature = "direct-input")]
     seated: bool,
+    /// Runs in the console of a real computer, not in a window or the guest.
+    owns_console: bool,
     #[cfg(feature = "direct-input")]
     console: Option<i32>,
     #[cfg(feature = "direct-input")]
@@ -348,6 +350,7 @@ fn main() -> Result<()> {
         rescan: true,
         #[cfg(feature = "direct-input")]
         seat_returned: false,
+        owns_console: virtual_input && !guest,
         #[cfg(feature = "direct-input")]
         seated: place.is_some_and(|p| p != lab::Place::Guest),
         #[cfg(feature = "direct-input")]

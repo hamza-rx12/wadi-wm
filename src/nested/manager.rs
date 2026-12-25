@@ -160,7 +160,7 @@ impl Host {
         self.answer();
         self.toggle_fullscreen();
         if self.engine.stop_requested {
-            self.stop_manager();
+            self.stop_asked();
             return;
         }
         match result {
@@ -300,6 +300,13 @@ impl Host {
         self.stop_manager();
         self.management = Management::Replacing(restart);
     }
+    /// Someone asked for the end. In a console of its own that is the end of the
+    /// session, because nothing else could close it. A window can be closed.
+    pub(super) fn stop_asked(&mut self) {
+        self.stop |= self.owns_console;
+        self.stop_manager();
+    }
+
     pub(super) fn stop_manager(&mut self) {
         self.management = Management::Stopped;
         self.held = None;
