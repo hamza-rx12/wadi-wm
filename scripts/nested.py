@@ -1475,12 +1475,15 @@ def cursor(root, outer):
     with session(root, dict(env, XCURSOR_THEME="missing", XCURSOR_PATH="/nonexistent")) as (host, _):
         packet(host, 1, 1)
         packet(host, 17, 1)
-        rel_x, rel_y = 100, -50
-        packet(host, 16, rel_x, rel_y & 0xffff)
+        packet(host, 16, 100, -50 & 0xffff)
 
         def tip():
+            # The start depends on when the outer window reached its size.
+            shot = query(root, host, 18, "cursor")
+            if len(shot) != 6:
+                return False
             data = screenshot(outer)
-            i = 3 * (1280 * 310 + 740)
+            i = 3 * (1280 * shot[1] + shot[0])
             return data[i:i+3] == bytes(3) and data[i+3*1280*3+3:i+3*1280*3+6] == b"\xff" * 3
         until(tip)
         check_repaint(root, outer, host)
