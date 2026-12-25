@@ -58,9 +58,10 @@ the kernel refuses a picture for three seconds, Wadi ends and logs the reason.
 ## Evidence
 
 The owner ran it on 25 December 2026 on a Radeon laptop with a 2880x1800 panel at
-120 Hz. Both runs showed windows on the real display. The kept log shows Pixman,
-because the GPU check used a buffer layout that the display cannot show. That is
-fixed and passes in the guest, but has not run on the laptop yet.
+120 Hz. The first log shows Pixman, because the GPU check used a buffer layout that
+the display cannot show. After the fix two more runs used GLES on the Radeon.
+The owner found the picture and three-finger swipes smooth, and console switches
+worked. Power, latency, long sessions, suspend and external displays are untested.
 
 The guest profile `--tty` uses seatd. `--login` starts Wadi through PAM in a
 session of the real logind, with D-Bus and polkit from the installed packages.

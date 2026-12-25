@@ -17,7 +17,7 @@ owner ran one short [physical trial](tty.md#evidence).
 | Problem | Current evidence and impact | Next check |
 |---|---|---|
 | 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
-| 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. [H06](tty.md) adds logind and real display selection, also only in the guest. A first run on the owner's laptop showed windows, drawn on the CPU. | A second [trial](tty.md) with the GPU, then refresh, power and suspend. |
+| 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. [H06](tty.md) adds logind and real display selection, also only in the guest. Short [trials](tty.md) on the owner's laptop drew on the GPU and felt smooth. | Longer runs, then latency, power, suspend and an external display. |
 | 3. A lock ends with Wadi | [C06](locking.md) locks every display in the guest. If Wadi itself dies, the console that started it is open. Extra planes on real displays are unchecked. Locking before sleep was never tried with a real suspend. | Define a launch that logs out on exit, then check planes on hardware. |
 | 4. Everyday protocols are missing | No primary selection, activation, pointer constraints or Xwayland. Apps such as foot draw their own title bars, since xdg-decoration is missing. | C08. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
@@ -28,14 +28,15 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
-- **H06, first trial** — `wadi-nested --tty` runs in a [real console](tty.md)
+- **H06** — `wadi-nested --tty` runs in a [real console](tty.md)
   with a time limit. The guest checked it with seatd and in a login session of
   the real logind, in both engine modes and with both renderers. An independent
   review found nine points. All that matter for the trial are fixed with tests.
   A refused external display still ends the session instead of staying dark. The
   owner's first run showed windows on the real panel, but drew on the CPU. The
-  GPU check used a layout that the display refuses. This is fixed and waits for a
-  second run. Hosted CI has not run.
+  GPU check used a layout that the display refuses. After the
+  fix it drew on the GPU in two more runs. It felt smooth, and console switches
+  and swipes worked. Hosted CI has not run.
 - **C08k** — Closing the [laptop lid](locking.md#the-lid-and-sleep) locks and
   switches the panel off, or moves its windows if another display is on. The
   guest checked it with a virtual switch, in both engine modes and with both
