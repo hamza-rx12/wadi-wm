@@ -1464,9 +1464,31 @@ def floating(root, outer, profile):
             until(lambda: left() == start + 32)
             chord(host, 125, 42, 35)
             until(lambda: left() == start)
+            # A new window takes 60 x 70 percent of the screen. Super and the
+            # right button drag its corner.
+            def size():
+                box = bounds(screenshot(outer), bytes.fromhex(COLORS[0]))
+                return box and box[2:]
+            near = lambda *want: (s := size()) and all(abs(a - b) < 24 for a, b in zip(s, want))
+            until(lambda: near(768, 504))
+            packet(host, 2, 400, 300)
+            packet(host, 0, 125, 1)
+            packet(host, 3, 0x111, 1)
+            packet(host, 2, 500, 350)
+            packet(host, 2, 200, 200)
+            packet(host, 3, 0x111, 0)
+            packet(host, 0, 125, 0)
+            until(lambda: near(568, 404))
+            # Foot resizes in whole cells, and Wadi centers it in its frame.
+            assert abs(left() - start) < 10
+            # The size stays through a move.
+            start = left()
+            chord(host, 125, 42, 38)
+            until(lambda: left() == start + 32)
+            assert near(568, 404), size()
             end = status(root, host)
             assert (end[0] == 0) == (outer.get("TEST_MODE") == "embedded")
-            print(f"PASS {profile} terminal configured action x={start} -> {start+32} -> {start}")
+            print(f"PASS {profile} terminal configured actions and mouse resize")
 
 
 def reload_profiles(root, outer):
