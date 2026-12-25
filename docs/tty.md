@@ -9,7 +9,11 @@ QEMU guest so far, never on a physical display.
 - Save your work. A hanging graphics driver can need a restart.
 - Leave the lid open and do not suspend during the trial. The trial
   configuration turns off locking, displays off and lid handling.
-- Stay at the computer. The trial cannot lock the screen.
+- Stay at the computer. The trial does not lock the screen, and the console
+  stays logged in after it ends.
+- Disconnect external monitors. If one refuses its picture, the whole trial ends.
+- If you can, log in from another device over SSH. `sudo chvt 1` there returns
+  to your desktop when the keyboard does not.
 
 Build it once:
 
@@ -21,10 +25,11 @@ cargo build --release --locked --features direct-input --bin wadi-nested
 
 1. Press Ctrl+Alt+F2 and log in. Your desktop keeps running on its console.
 2. Run `scripts/tty-trial.sh` in the checkout. It ends after three minutes.
-   Another time can follow, such as `scripts/tty-trial.sh 10m`.
+   Another time can follow, such as `scripts/tty-trial.sh 90s`. Your desktop sees
+   no input meanwhile, so its own idle rules can lock or suspend.
 3. Try [the default shortcuts](../README.md#defaults). Super+Return opens Foot.
 4. Leave with Super+Shift+Escape. Unlike in a window, this ends the compositor
-   and every program started in it.
+   and closes its windows.
 5. Press Ctrl+Alt+F1 to return to your desktop.
 
 The script uses `examples/tty.lua` and writes
@@ -37,7 +42,7 @@ The script uses `examples/tty.lua` and writes
 | Wadi does not react | Wait. After the time limit it gets five seconds to end, then it is killed. |
 | The screen stays black | Press Ctrl+Alt+F1 for your desktop, or wait for the time limit. |
 | Consoles do not switch either | Wait for the time limit. After that, restart the computer. |
-| The script reports a failure | Keep the log. It is replaced by the next trial. |
+| The script reports a failure | Keep a copy of the log. The next trial replaces it. |
 
 ## What `--tty` does
 
@@ -45,3 +50,23 @@ It takes the graphics card of the current seat through libseat, and uses up to
 two connected displays with their preferred modes. It refuses to start inside a
 desktop, as root or without a seat. The virtual machine profiles use `--seat` or
 `--virtual-input` and keep their own guest check.
+
+It clears what another desktop left on the displays and uses one of them after
+the other, the laptop panel first. A color tint from a night mode can remain. If
+the kernel refuses a picture for three seconds, Wadi ends and logs the reason.
+
+## Evidence
+
+The guest profile `--tty` uses seatd. `--login` starts Wadi through PAM in a
+session of the real logind, with D-Bus and polkit from the installed packages.
+Both check one and two displays, a display that leaves and returns, the
+configured scale, console switches, the shortcut and the time limit. With the IPC
+engine they also send a late stop request to a locked screen. `--login` also kills a running Wadi, after
+which the consoles and the keyboard work. This passed in both engine modes, with
+Pixman and with GLES.
+
+The guest cannot show how amdgpu, a real panel, its refresh or its power saving
+behave. The first trial does not meet every row of the
+[hardware gates](hardware-readiness.md#before-touching-a-display): it shares the
+computer with a running desktop. The time limit replaces the rehearsed way to
+stop it from outside.

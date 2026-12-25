@@ -103,8 +103,8 @@ This passed in both engine modes, with Pixman and with GLES on the 3D guest.
 
 ## Limits
 
-- Only `seatd` was tested. Most desktops, including the owner's, use logind,
-  which libseat also supports.
+- The profiles here use `seatd`. The [console profile](tty.md#evidence) repeats
+  switches and a killed host with logind, which most desktops use.
 - The guest has no suspend, real graphics driver or monitor timing.
 - Taking the display back always resets it. Reusing the picture that is
   already there could avoid the black flash later.
