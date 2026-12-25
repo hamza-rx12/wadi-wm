@@ -35,7 +35,9 @@ explained this. Keep those draws and recheck if output batching changes.
   finished a black frame drawn for it. No window pixel, key or click leaked
   through a killed worker, a killed lock program, unplugging or a console
   switch. A new lock program can take over from a dead one. swaylock worked
-  with a dummy password module. Hosted CI has not run on it yet.
+  with a dummy password module. All four jobs
+  [passed on GitHub](https://github.com/hamza-rx12/wadi-wm/actions/runs/51735991025)
+  at `0d1a90e`, without the guest tests.
 - **C05** — [Real seats](seats.md) passed in the guest in both engine modes and
   with both renderers. Wadi ran without privileges and kept every client
   through console switches, also during a drag, an animation, a pending flip
