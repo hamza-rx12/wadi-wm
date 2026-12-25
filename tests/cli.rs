@@ -46,6 +46,38 @@ fn an_explicit_config_is_checked_before_claiming_the_session() {
 }
 
 #[test]
+fn checking_a_config_also_loads_every_setup_a_shortcut_can_reach() {
+    let dir = std::env::temp_dir().join(format!("wadi-reach-{}", std::process::id()));
+    for name in ["one", "two"] {
+        fs::create_dir_all(dir.join("setups").join(name)).unwrap();
+        fs::write(dir.join("setups").join(name).join("init.lua"), "").unwrap();
+    }
+    fs::write(
+        dir.join("init.lua"),
+        "local w = require('wadi') w.setup('one') w.bind('F2', w.switch_setup('two'))",
+    )
+    .unwrap();
+    let check = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_wadi"))
+            .env_clear()
+            .args(["--check-config".as_ref(), dir.join("init.lua").as_os_str()])
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (ok, said, _) = check();
+    assert!(ok && said.contains("setup two valid"), "{said}");
+    fs::write(dir.join("setups/two/init.lua"), "broken(").unwrap();
+    let (ok, _, error) = check();
+    assert!(!ok && error.contains("setups/two/init.lua:1"), "{error}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn unwritable_streams_report_failure_without_panicking() {
     let full = || {
         fs::OpenOptions::new()

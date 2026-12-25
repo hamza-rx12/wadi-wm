@@ -923,6 +923,103 @@ def titles(root, outer):
     print("Title bars passed")
 
 
+def setups(root, outer):
+    """A shortcut switches the whole configuration and keeps every window."""
+    folder = root / "setups-test"
+    started = root / "setup-programs"
+
+    def write(name, text):
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"local wadi = require('wadi')\n{text}\n")
+
+    def border(name, color, more=""):
+        write(f"setups/{name}/init.lua",
+              f"wadi.appearance {{ focused_border = '#{color}' }}\n{more}\n"
+              f"wadi.autostart {{ 'sh', '-c', 'echo {name} >>{started}' }}")
+
+    shortcuts = "".join(
+        f"wadi.bind('Super+F{i}', wadi.switch_setup('{name}'))\n"
+        for i, name in enumerate(("one", "two", "floating"), 1))
+    F1, F2, F3, RELOAD = (125, 59), (125, 60), (125, 61), (125, 42, 19)
+    border("one", "ff0000", "wadi.layout { border = 1 }")
+    border("two", "00ff00")
+    border("floating", "0000ff", "wadi.use(require('wadi.wm.floating_rust').new())")
+    write("local/init.lua", "wadi.layout { border = 6 }")
+    write("init.lua", "wadi.setup('one')\n" + shortcuts)
+    errors = root / "setups-errors"
+    with errors.open("wb") as err, session(
+            root, outer, "--config", folder / "init.lua", stderr=err) as (host, inner), run(
+            inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[0]}",
+            "sleep", "60") as client:
+        packet(host, 1, 1)
+        count = lambda color: screenshot(outer).count(bytes.fromhex(color))
+        text = errors.read_text
+
+        def press(keys, *said):
+            # Wadi writes one message in several pieces.
+            start = len(text())
+            chord(host, *keys)
+            until(lambda: all(words in text()[start:] for words in said))
+            assert client.poll() is None
+
+        def shows(color):
+            # Six pixels from local/, not the one of the first setup.
+            until(lambda: count(color) > 5000)
+
+        shows("ff0000")
+        press(F2, "reloaded, setup two")
+        shows("00ff00")
+        press(RELOAD, "reloaded, setup two")
+        shows("00ff00")
+        # Another window manager takes over the same window, and gives it back.
+        press(F3, "reloaded, setup floating")
+        shows("0000ff")
+        press(F2, "reloaded, setup two")
+        shows("00ff00")
+
+        # A broken setup changes nothing.
+        border("one", "ff0000", "wadi.layout { gap = 1 }")
+        press(F1, "keeping previous configuration", "setups/one/init.lua:3")
+        shows("00ff00")
+        press(RELOAD, "reloaded, setup two")
+        border("one", "ff0000", "wadi.layout { border = 1 }")
+
+        if outer.get("TEST_MODE") != "embedded":
+            def crash():
+                old = workers(host)
+                kill(old[0])
+                until(lambda: any(b"--internal-worker" in line and pid not in old
+                                  for pid, line in children(host).items()))
+
+            crash()
+            time.sleep(.4)
+            shows("00ff00")
+            press(RELOAD, "reloaded, setup two")
+            # The defaults forget a switch, since the setup may be to blame.
+            for _ in range(8):
+                crash()
+                time.sleep(.3)
+                if not count("00ff00"):
+                    break
+            shows("70cac0")
+            # They reload with Super+Shift+R as well.
+            press(RELOAD, "reloaded, setup one")
+            shows("ff0000")
+            press(F2, "reloaded, setup two")
+            shows("00ff00")
+
+        # Naming another setup in the file ends the switch.
+        write("init.lua", "wadi.setup('floating')\n" + shortcuts)
+        press(RELOAD, "reloaded, setup floating")
+        shows("0000ff")
+        press(F1, "reloaded, setup one")
+        shows("ff0000")
+        # Only the login starts programs.
+        assert started.read_text() == "one\n"
+    print("Setups passed")
+
+
 def grim(env, *args):
     """Size and pixels of a screenshot taken inside a session."""
     ppm = subprocess.check_output(["grim", "-t", "ppm", *args, "-"], env=env, timeout=5)
@@ -3130,6 +3227,7 @@ def main():
     parser.add_argument("--gestures", action="store_true")
     parser.add_argument("--idle", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
+    parser.add_argument("--setups", action="store_true")
     parser.add_argument("--titles", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
@@ -3192,6 +3290,9 @@ def main():
                 observed = dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1")
                 fullscreen(root, observed)
                 client_drags(root, observed)
+                return
+            if args.setups:
+                setups(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.titles:
                 titles(root, dict(outer, WADI_NESTED_FIXTURE="1"))
