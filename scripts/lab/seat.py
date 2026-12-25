@@ -115,6 +115,16 @@ def exercise(control, command, logs):
         control("resume")
         wait("device reconnect", lambda h, a: h.count("seat active") == count + 1 and focused(a[0], fresh=True))
         verify_key(0)
+    # Focus and the resized column return with the replacement.
+    def width(app):
+        return [s.split()[1] for s in app if s.startswith("size ")][-1]
+
+    widths = list(map(width, wait("focus before failure", lambda _, a: focused(a[0]))))
+    if len(set(widths)) < 2:
+        raise RuntimeError(f"no resized column to restore: {widths}")
     control("fail-worker")
-    wait("worker replacement", lambda h, a: "management failed" in h and focused(a[2]))
-    verify_key(2)
+    after = wait("worker replacement", lambda h, a: "management failed" in h and
+                 focused(a[0], fresh=True))
+    if list(map(width, after)) != widths:
+        raise RuntimeError(f"arrangement lost: {widths}, {list(map(width, after))}")
+    verify_key(0)
