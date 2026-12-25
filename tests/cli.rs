@@ -48,7 +48,7 @@ fn an_explicit_config_is_checked_before_claiming_the_session() {
 #[test]
 fn checking_a_config_also_loads_every_setup_a_shortcut_can_reach() {
     let dir = std::env::temp_dir().join(format!("wadi-reach-{}", std::process::id()));
-    for name in ["one", "two"] {
+    for name in ["one", "two", "three"] {
         fs::create_dir_all(dir.join("setups").join(name)).unwrap();
         fs::write(dir.join("setups").join(name).join("init.lua"), "").unwrap();
     }
@@ -71,9 +71,15 @@ fn checking_a_config_also_loads_every_setup_a_shortcut_can_reach() {
     };
     let (ok, said, _) = check();
     assert!(ok && said.contains("setup two valid"), "{said}");
-    fs::write(dir.join("setups/two/init.lua"), "broken(").unwrap();
+    // Only the second setup leads to the third.
+    fs::write(
+        dir.join("setups/two/init.lua"),
+        "require('wadi').switch_setup('three')",
+    )
+    .unwrap();
+    fs::write(dir.join("setups/three/init.lua"), "broken(").unwrap();
     let (ok, _, error) = check();
-    assert!(!ok && error.contains("setups/two/init.lua:1"), "{error}");
+    assert!(!ok && error.contains("setups/three/init.lua:1"), "{error}");
     fs::remove_dir_all(dir).unwrap();
 }
 
