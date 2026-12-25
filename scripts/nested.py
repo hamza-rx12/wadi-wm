@@ -835,6 +835,94 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
     print("PASS fullscreen covers every pixel at 1.6 and follows its window to a 1.25 monitor")
 
 
+def titles(root, outer):
+    """Apps leave their title bar out unless they or the user want it."""
+    config, log = root / "titles.lua", root / "titles"
+    setting = lambda on: config.write_text(
+        f"require('wadi').appearance {{ title_bars = {str(on).lower()} }}\n")
+    config.write_text("")
+    errors = root / "titles-errors"
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
+        packet(host, 1, 1)
+
+        def swap(on):
+            done = errors.read_text().count("configuration reloaded")
+            setting(on)
+            chord(host, 125, 42, 19)
+            until(lambda: errors.read_text().count("configuration reloaded") > done)
+
+        with log.open("wb") as out, run(
+                inner, "target/release/examples/test-decoration", stdout=out) as client:
+            words = lambda: log.read_text().splitlines()
+            modes = lambda: [w.split()[1] for w in words() if w.startswith("mode ")]
+
+            def tell(command, *expected):
+                before, seen = len(modes()), len(words())
+                client.stdin.write((command + "\n").encode())
+                client.stdin.flush()
+                # The protocol promises an answer even if nothing changed.
+                until(lambda: any(w.startswith("configure") for w in words()[seen:]))
+                time.sleep(.1)
+                assert modes()[before:] == list(expected), (command, words())
+
+            def reload(on, *expected):
+                before = len(modes())
+                swap(on)
+                time.sleep(.1)
+                assert modes()[before:] == list(expected), (on, words())
+
+            until(lambda: "painted" in words())
+            # The answer comes with the first configure, ahead of any frame.
+            assert modes() == ["ServerSide"] and words().index("mode ServerSide") < words().index("configure 1")
+            assert "kde 2" in words(), words()
+            tell("server")
+            tell("client", "ClientSide")
+            reload(True)
+            tell("server")
+            reload(False, "ServerSide")
+            reload(True, "ClientSide")
+            reload(False, "ServerSide")
+            tell("client", "ClientSide")
+            tell("unset", "ServerSide")
+            # A new object needs an answer of its own.
+            tell("again", "ClientSide", "ServerSide")
+            client.stdin.write(b"unmap\n")
+            client.stdin.flush()
+            time.sleep(.2)
+            tell("map", "ServerSide")
+            if outer.get("TEST_MODE") != "embedded":
+                # The defaults of a replacement do not touch the setting.
+                reload(True, "ClientSide")
+                for _ in range(2):
+                    old = workers(host)
+                    kill(old[0])
+                    # A new child runs its own program only after a moment.
+                    until(lambda: any(b"--internal-worker" in line and pid not in old
+                                      for pid, line in children(host).items()))
+                    time.sleep(.3)
+                assert modes()[-1] == "ClientSide", words()
+        swap(True)
+        with log.open("wb") as out, run(
+                inner, "target/release/examples/test-decoration", stdout=out):
+            until(lambda: "painted" in words())
+            assert modes() == ["ClientSide"] and "kde 1" in words(), words()
+
+    # foot draws a title bar only where it has to.
+    for on in (False, True):
+        setting(on)
+        errors = root / "foot"
+        with session(root, outer, "--config", config) as (host, inner), errors.open("wb") as err, run(
+                inner, "foot", "--config=/dev/null", "-o", "colors-dark.background=2266aa",
+                "-o", "csd.color=ff00ff00", "-o", "csd.size=26", "sleep", "60", stderr=err):
+            packet(host, 1, 1)
+            until(lambda: screenshot(outer).count(BLUE) > 100_000)
+            time.sleep(.2)
+            bar = screenshot(outer).count(bytes.fromhex("00ff00"))
+            assert (bar > 5000) == on, (on, bar)
+            assert "no decoration manager" not in errors.read_text()
+    print("Title bars passed")
+
+
 def grim(env, *args):
     """Size and pixels of a screenshot taken inside a session."""
     ppm = subprocess.check_output(["grim", "-t", "ppm", *args, "-"], env=env, timeout=5)
@@ -3042,6 +3130,7 @@ def main():
     parser.add_argument("--gestures", action="store_true")
     parser.add_argument("--idle", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
+    parser.add_argument("--titles", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -3103,6 +3192,9 @@ def main():
                 observed = dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1")
                 fullscreen(root, observed)
                 client_drags(root, observed)
+                return
+            if args.titles:
+                titles(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.restore:
                 restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))

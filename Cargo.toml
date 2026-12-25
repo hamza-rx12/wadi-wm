@@ -58,6 +58,7 @@ unsafe_code = "deny"
 # Already part of the drm crate. Only it can make a display mode for a test.
 drm-ffi = "0.9.1"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
 [[example]]
@@ -91,6 +92,10 @@ path = "scripts/test-scale.rs"
 [[example]]
 name = "test-capture"
 path = "scripts/test-capture.rs"
+
+[[example]]
+name = "test-decoration"
+path = "scripts/test-decoration.rs"
 
 [[example]]
 name = "test-power"
