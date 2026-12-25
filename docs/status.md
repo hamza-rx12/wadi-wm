@@ -34,7 +34,9 @@ explained this. Keep those draws and recheck if output batching changes.
   The guest repeated activity with real input and console switches. A
   throwaway guest with swayidle, swaylock and logind showed that sleep
   [waits for the confirmed lock](locking.md#results). No machine really slept.
-  Displays stay on when idle. Hosted CI has not run yet.
+  Displays stay on when idle.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51788873785)
+  passed all four jobs at `bfc44f4`, after a race in the test was fixed.
 - **C08d** — [Touchpad settings and swipes](configuration.md#touchpad-and-swipes)
   come from Lua, and apps receive every gesture that is not bound. A virtual
   touchpad in the guest passed through the kernel and libinput in both engine
