@@ -114,7 +114,7 @@ fn connect(
             match &event {
                 InputEvent::DeviceAdded { device } => host.touchpad.added(device.clone()),
                 InputEvent::DeviceRemoved { device } => host.touchpad.removed(device),
-                _ => {}
+                _ => host.idle.touched = true,
             }
             if !host.active {
                 return;

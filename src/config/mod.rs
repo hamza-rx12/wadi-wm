@@ -39,6 +39,8 @@ pub struct Config {
     pub repeat: KeyRepeat,
     pub keyboard: Keyboard,
     pub touchpad: Touchpad,
+    /// Programs that Wadi's own compositor starts once per session.
+    pub autostart: Vec<Vec<String>>,
     /// Scales in 120ths by output name, for Wadi's own compositor.
     pub outputs: BTreeMap<String, u32>,
     pub mouse: Mouse,
@@ -87,12 +89,14 @@ impl Default for Mouse {
 
 impl Config {
     fn program_bytes(&self) -> usize {
-        self.keys
-            .values()
-            .map(|action| match action {
-                Action::Spawn(argv) => argv.iter().map(|a| a.len() + 8).sum(),
-                _ => 0,
-            })
+        let bound = self.keys.values().filter_map(|action| match action {
+            Action::Spawn(argv) => Some(argv),
+            _ => None,
+        });
+        bound
+            .chain(&self.autostart)
+            .flatten()
+            .map(|arg| arg.len() + 8)
             .sum()
     }
 }
@@ -112,6 +116,7 @@ impl Default for Config {
             repeat: KeyRepeat::default(),
             keyboard: Keyboard::default(),
             touchpad: Touchpad::default(),
+            autostart: Vec::new(),
             outputs: BTreeMap::new(),
             mouse: Mouse::default(),
             rules: Vec::new(),
@@ -661,6 +666,27 @@ mod tests {
             "w.swipe(3, 'up')",
             "w.swipe(3, 'up', {'a'}, {locked=true})",
             "w.swipe(3, 'up', w.close_window, {repeating=true})",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn autostart_keeps_every_program_in_order() {
+        let cfg = parse("w.autostart {'a', 'b c'} w.autostart {'a', 'b c'} w.autostart {'d'}");
+        assert_eq!(
+            cfg.unwrap().autostart,
+            [vec!["a", "b c"], vec!["a", "b c"], vec!["d"]]
+        );
+        for bad in [
+            "w.autostart()",
+            "w.autostart('a')",
+            "w.autostart {}",
+            "w.autostart({'a'}, {'b'})",
+            "w.autostart {'a', 1}",
+            "w.autostart(function() end)",
+            "w.bind('F1', function() w.autostart {'a'} end) w.autostart {'', 'a'}",
+            "for i=1,5 do w.autostart {'a', string.rep('b', 4000)} end",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

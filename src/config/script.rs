@@ -573,6 +573,7 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set("keyboard", lua.create_function(keyboard)?)?;
     api.set("mouse", lua.create_function(mouse)?)?;
     api.set("touchpad", lua.create_function(touchpad)?)?;
+    api.set("autostart", lua.create_function(autostart)?)?;
     api.set("swipe", lua.create_function(swipe)?)?;
     api.set("output", lua.create_function(output)?)?;
     api.set(
@@ -771,6 +772,25 @@ fn touchpad(lua: &Lua, table: Table) -> Result<()> {
         settings.set(&field, &value).map_err(Error::runtime)?;
     }
     builder.config.touchpad = settings;
+    Ok(())
+}
+
+/// One program per call, written as in a binding.
+fn autostart(lua: &Lua, args: Variadic<Value>) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let argv = match <[Value; 1]>::try_from(Vec::from(args)) {
+        Ok([Value::Table(list)]) => target(Value::Table(list))?,
+        _ => return Err(Error::runtime("autostart expects one program as a list")),
+    };
+    if let Target::Program(argv) = argv {
+        builder.config.autostart.push(argv);
+    }
+    if builder.config.program_bytes() > MAX_PROGRAM_BYTES {
+        builder.config.autostart.pop();
+        return Err(Error::runtime(
+            "programs in bindings and autostart exceed 16 KiB in total. Put long commands in a script",
+        ));
+    }
     Ok(())
 }
 

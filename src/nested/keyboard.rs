@@ -48,6 +48,8 @@ fn chord(mods: &ModifiersState, handle: &KeysymHandle<'_>) -> Option<Key> {
 impl Host {
     pub(super) fn activate(&mut self, active: bool) {
         self.active = active;
+        // Coming back to this console counts as being here.
+        self.idle.touched |= active;
         self.sync_focus();
         if !active {
             self.deferred.clear();

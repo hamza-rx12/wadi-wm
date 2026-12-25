@@ -91,6 +91,7 @@ struct Profile {
     keyboard: Option<Keyboard>,
     touchpad: Option<Touchpad>,
     outputs: Option<BTreeMap<String, u32>>,
+    autostart: Option<Vec<Vec<String>>>,
 }
 
 /// Bytes of program names and arguments that one transaction may request.
@@ -129,6 +130,7 @@ impl Runner {
             profile.keyboard = None;
             profile.touchpad = None;
             profile.outputs = None;
+            profile.autostart = None;
         }
         Ok((runner, profile))
     }
@@ -216,6 +218,7 @@ impl Runner {
             keyboard: Some(self.config.keyboard.clone()),
             touchpad: Some(self.config.touchpad),
             outputs: Some(self.config.outputs.clone()),
+            autostart: Some(self.config.autostart.clone()),
         }
     }
 
@@ -376,6 +379,7 @@ pub struct Manager {
     pub repeat: (std::time::Duration, std::time::Duration),
     pub keyboard: Option<Keyboard>,
     pub touchpad: Option<Touchpad>,
+    pub autostart: Option<Vec<Vec<String>>>,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
     pub fullscreen: Vec<WindowId>,
@@ -404,6 +408,7 @@ impl Manager {
             keyboard: None,
             touchpad: None,
             outputs: None,
+            autostart: None,
             launches: Vec::new(),
             fullscreen: Vec::new(),
             move_window: None,
@@ -438,6 +443,9 @@ impl Manager {
         }
         if profile.outputs.is_some() {
             self.outputs = profile.outputs;
+        }
+        if profile.autostart.is_some() {
+            self.autostart = profile.autostart;
         }
         self.keys = profile
             .keys

@@ -1,0 +1,82 @@
+//! Tell programs when the user is away. Locking and sleeping are their job.
+use super::Host;
+use smithay::{
+    input::Seat,
+    reexports::{
+        calloop::LoopHandle,
+        wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
+    },
+    wayland::{
+        compositor::get_parent,
+        idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState},
+        idle_notify::{IdleNotifierHandler, IdleNotifierState},
+    },
+};
+
+pub(super) struct Idle {
+    notifier: IdleNotifierState<Host>,
+    /// One entry per inhibitor, visible or not.
+    inhibitors: Vec<WlSurface>,
+    /// Input arrived in this turn of the loop. A fast mouse then restarts the
+    /// timers once per turn and not once per event.
+    pub touched: bool,
+}
+
+impl Idle {
+    pub fn new(display: &DisplayHandle, sources: LoopHandle<'static, Host>) -> Self {
+        IdleInhibitManagerState::new::<Host>(display);
+        Self {
+            notifier: IdleNotifierState::new(display, sources),
+            inhibitors: Vec::new(),
+            touched: false,
+        }
+    }
+}
+
+impl Host {
+    /// Call after drawing, because only what is on screen can hold idling back.
+    pub(super) fn update_idle(&mut self) {
+        if std::mem::take(&mut self.idle.touched) {
+            let seat: Seat<Self> = self.seat.clone();
+            self.idle.notifier.notify_activity(&seat);
+        }
+        let inhibited = self.inhibitor_shown();
+        self.idle.notifier.set_is_inhibited(inhibited);
+    }
+
+    fn inhibitor_shown(&mut self) -> bool {
+        self.idle.inhibitors.retain(Resource::is_alive);
+        // A locked screen may go dark, and so may another console's.
+        if self.idle.inhibitors.is_empty() || self.screen.is_some() || !self.active {
+            return false;
+        }
+        let mut roots = self.idle.inhibitors.clone();
+        for surface in &mut roots {
+            while let Some(parent) = get_parent(surface) {
+                *surface = parent;
+            }
+        }
+        let mut shown = false;
+        self.presented_roots(|root, _| shown |= roots.contains(root));
+        shown
+    }
+}
+
+impl IdleNotifierHandler for Host {
+    fn idle_notifier_state(&mut self) -> &mut IdleNotifierState<Self> {
+        &mut self.idle.notifier
+    }
+}
+impl IdleInhibitHandler for Host {
+    fn inhibit(&mut self, surface: WlSurface) {
+        self.idle.inhibitors.push(surface);
+    }
+    fn uninhibit(&mut self, surface: WlSurface) {
+        let list = &mut self.idle.inhibitors;
+        if let Some(i) = list.iter().position(|s| *s == surface) {
+            list.swap_remove(i);
+        }
+    }
+}
+smithay::delegate_idle_notify!(Host);
+smithay::delegate_idle_inhibit!(Host);

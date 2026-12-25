@@ -53,6 +53,7 @@ mod dmabuf;
 mod fixture;
 mod fullscreen;
 mod gesture;
+mod idle;
 mod keyboard;
 #[cfg(feature = "direct-input")]
 #[path = "../direct/kms.rs"]
@@ -152,6 +153,8 @@ struct Host {
     held: Option<keyboard::Held>,
     swipe: Option<gesture::Swipe>,
     touchpad: gesture::Touchpads,
+    idle: idle::Idle,
+    autostarted: bool,
     buffers: dmabuf::Buffers,
     handle: smithay::reexports::wayland_server::DisplayHandle,
     outputs: outputs::Outputs,
@@ -186,7 +189,10 @@ impl Host {
                 self.frames.ready();
             }
             WinitEvent::Focus(active) => self.activate(active),
-            WinitEvent::Input(event) => self.input(event),
+            WinitEvent::Input(event) => {
+                self.idle.touched = true;
+                self.input(event);
+            }
         }
     }
 }
@@ -307,6 +313,8 @@ fn main() -> Result<()> {
         held: None,
         swipe: None,
         touchpad: Default::default(),
+        idle: idle::Idle::new(&handle, event_loop.handle()),
+        autostarted: false,
         buffers: dmabuf::Buffers::new(),
         handle: handle.clone(),
         outputs: outputs::Outputs::new(handle.clone()),
@@ -458,6 +466,7 @@ fn main() -> Result<()> {
             state.apply_result(result);
             state.deliver_keys();
         }
+        state.autostart();
         // After input and replies, so a release always comes first.
         state.repeat_held();
         if state.engine.timeout().is_some_and(|time| time.is_zero()) {
@@ -511,6 +520,8 @@ fn main() -> Result<()> {
             }
             display.flush_clients()?;
         }
+        state.update_idle();
+        display.flush_clients()?;
     }
     if let Some(mut child) = state.retired.take() {
         let _ = child.wait();

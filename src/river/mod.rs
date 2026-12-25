@@ -517,6 +517,11 @@ fn explain_host_settings(config: &Config) {
             "wadi: touchpad settings and swipes apply only to Wadi's own compositor. Configure touchpads in River"
         );
     }
+    if !config.autostart.is_empty() {
+        diagnostic!(
+            "wadi: autostart applies only to Wadi's own compositor. Start programs from River's init file"
+        );
+    }
     if !config.presses.is_empty() {
         diagnostic!(
             "wadi: the binding options repeating and locked apply only to Wadi's own compositor"

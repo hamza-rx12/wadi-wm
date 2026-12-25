@@ -64,6 +64,7 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
             if op <= 3 {
                 trace_frame!(host, "input {op} {x} {y}");
             }
+            host.idle.touched |= matches!(op, 0 | 2 | 3 | 16 | 19 | 20);
             match op {
                 13 => println!("blank {}", host.screen.as_ref().map_or(0, |s| s.ticket())),
                 14 | 15 => {

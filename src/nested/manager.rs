@@ -323,6 +323,18 @@ impl Host {
         }
     }
 
+    /// Once per session, from the first configuration that loads.
+    pub(super) fn autostart(&mut self) {
+        let Some(programs) = self.engine.autostart.take() else {
+            return;
+        };
+        if !std::mem::replace(&mut self.autostarted, true) {
+            for argv in &programs {
+                self.start(argv);
+            }
+        }
+    }
+
     pub(super) fn start(&mut self, argv: &[String]) -> Option<u32> {
         // Drivers can leave inheritable descriptors open. See ipc.rs.
         close_fds::set_fds_cloexec_threadsafe(3, &[]);
