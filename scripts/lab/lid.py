@@ -66,10 +66,12 @@ def exercise(address, mode, control, qmp, logs):
         console.chord(qmp, number)
         until(word, lambda: said(word) == seen + 1)
 
+    # The lid was closed before Wadi started, and nobody has touched anything.
+    shows(False, False)
+    control("lid-open")
     until("windows", lambda: windows(0))
     control("away-false-false-sh")
     reload("on")
-    control("lid-on")
     shows(True, False)
 
     # Alone. The screen locks and goes dark at once, and costs nothing then.
@@ -87,6 +89,10 @@ def exercise(address, mode, control, qmp, logs):
     # The computer can wake up closed. A key still leads out of the dark.
     control("lid-close")
     locked(2)
+    # Opened and closed at once, it goes dark again.
+    control("lid-blink")
+    time.sleep(.5)
+    shows(False, False)
     control("helper-S")
     until("an answer", lambda: "heard G" in control("helper-log"))
     control("helper-W")
@@ -147,6 +153,10 @@ def exercise(address, mode, control, qmp, logs):
     count += 1
     locked(count)
     shows(False, False)
+    lines = host().splitlines()
+    last = max(i for i, line in enumerate(lines) if line == "outputs 800x600")
+    if lines[last:].index("display 0 off") > lines[last:].index("lock requested"):
+        raise RuntimeError("the panel came back lit under a closed lid")
     heads.connector(address, 1, True)
     until("the other display", lambda: layout("600x800"))
     shows(False, True)

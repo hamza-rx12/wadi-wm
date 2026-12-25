@@ -16,6 +16,16 @@ if [[ -e wadi-helper ]]; then
     mkfifo -m 666 /run/helper-in
     exec 16<>/run/helper-in
 fi
+if [[ -e lid ]]; then
+    # Closed before the host starts.
+    insmod uinput.ko.zst
+    mkfifo /run/lid-in
+    exec 17<>/run/lid-in
+    ./lid <&17 >/run/lid 2>&1 &
+    while [[ $(</run/lid) != *ready* ]]; do sleep .02; done
+    echo 1 >&17
+    udevadm settle --timeout=5
+fi
 seated() {
     HOME=/tmp exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
         ./wadi-nested --seat --renderer="$renderer" --wm-mode="$mode"
@@ -161,7 +171,7 @@ while read -r action; do
                 sleep-idle) echo "w.lock_screen { program={'sh', '/run/away-lock'} } w.idle { lock=1, displays_off_locked=1 }" >>/run/init.lua ;;
                 sleep-absent) echo "w.lock_screen { program={'/run/absent'} }" >>/run/init.lua ;;
                 sleep-off) echo "w.lock_screen { before_sleep=false } w.idle { lock=500 }" >>/run/init.lua ;;
-                sleep-none) echo "w.lock_screen { before_sleep=false }" >>/run/init.lua ;;
+                sleep-none) echo "w.lock_screen { before_sleep=false } w.lid(false)" >>/run/init.lua ;;
                 sleep-nolid) echo "w.lock_screen { program={'sh', '/run/away-lock'} } w.lid(false)" >>/run/init.lua ;;
             esac ;;
         media-marks) if [[ -e /tmp/media ]]; then echo "$(</tmp/media)"; fi ;;
@@ -181,16 +191,10 @@ while read -r action; do
             pad=$!
             wait_log /run/pad ready
             udevadm settle --timeout=5 ;;
-        lid-on)
-            [[ -e /dev/uinput ]] || insmod uinput.ko.zst
-            mkfifo /run/lid-in
-            exec 17<>/run/lid-in
-            ./lid <&17 >/run/lid 2>&1 &
-            wait_log /run/lid ready
-            udevadm settle --timeout=5 ;;
         lid-close) echo 1 >&17 ;;
         lid-open) echo 0 >&17 ;;
         lid-quick) printf '1\n0\n1\n0\n' >&17 ;;
+        lid-blink) printf '0\n1\n' >&17 ;;
         # Ends the program and removes its device.
         pad-off) echo end >&11; wait "$pad" ;;
         pad-config)
