@@ -162,6 +162,7 @@ while read -r action; do
                 sleep-absent) echo "w.lock_screen { program={'/run/absent'} }" >>/run/init.lua ;;
                 sleep-off) echo "w.lock_screen { before_sleep=false } w.idle { lock=500 }" >>/run/init.lua ;;
                 sleep-none) echo "w.lock_screen { before_sleep=false }" >>/run/init.lua ;;
+                sleep-nolid) echo "w.lock_screen { program={'sh', '/run/away-lock'} } w.lid(false)" >>/run/init.lua ;;
             esac ;;
         media-marks) if [[ -e /tmp/media ]]; then echo "$(</tmp/media)"; fi ;;
         lock|lock-early)
@@ -180,6 +181,16 @@ while read -r action; do
             pad=$!
             wait_log /run/pad ready
             udevadm settle --timeout=5 ;;
+        lid-on)
+            [[ -e /dev/uinput ]] || insmod uinput.ko.zst
+            mkfifo /run/lid-in
+            exec 17<>/run/lid-in
+            ./lid <&17 >/run/lid 2>&1 &
+            wait_log /run/lid ready
+            udevadm settle --timeout=5 ;;
+        lid-close) echo 1 >&17 ;;
+        lid-open) echo 0 >&17 ;;
+        lid-quick) printf '1\n0\n1\n0\n' >&17 ;;
         # Ends the program and removes its device.
         pad-off) echo end >&11; wait "$pad" ;;
         pad-config)
