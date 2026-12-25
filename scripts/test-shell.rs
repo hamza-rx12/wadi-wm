@@ -196,6 +196,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             if !client.interactive {
                 covers.extend(outputs().iter().map(|output| add(&object, output, 0)));
             }
+            // Some programs draw before they hear that the screen is locked.
+            if std::env::args().nth(3).as_deref() == Some("early") {
+                covers.extend(
+                    outputs()
+                        .iter()
+                        .map(|output| add(&object, output, 0x8721ad)),
+                );
+            }
             lock = Some(object);
         }
         Some("panel") => {

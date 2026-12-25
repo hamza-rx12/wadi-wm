@@ -146,11 +146,11 @@ while read -r action; do
                 w.bind('F2', w.displays_off, {locked=true})
                 w.bind('F3', function() w.lock() end)" >/run/init.lua ;;
         media-marks) if [[ -e /tmp/media ]]; then echo "$(</tmp/media)"; fi ;;
-        lock)
+        lock|lock-early)
             [[ -e /run/lock-in ]] || mkfifo /run/lock-in
             exec 10<>/run/lock-in
             WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" \
-                ./test-shell lock probe <&10 >/run/locker 2>&1 &
+                ./test-shell lock probe "${action#lock-}" <&10 >/run/locker 2>&1 &
             locker=$! ;;
         lock-kill) kill -KILL "$locker"; wait "$locker" || true ;;
         pad-on)

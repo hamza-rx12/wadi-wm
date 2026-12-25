@@ -401,6 +401,8 @@ impl Heads {
             return;
         }
         screen.confirm();
+        // The program may have drawn already and then has nothing left to do.
+        host.lock_focus();
         host.dirty = true;
         println!("lock confirmed");
     }

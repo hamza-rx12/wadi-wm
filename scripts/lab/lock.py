@@ -235,3 +235,20 @@ def exercise(address, mode, control, qmp, logs):
         raise RuntimeError("new head shows more than the lock")
     control("lock-end")
     until("windows on the new head", lambda: WINDOW * 4 in screen(0))
+
+    # A program may draw before the confirmation, like swaylock. It is shown
+    # and gets the keyboard once the lock is proven, without another event.
+    control("hold-flips")
+    time.sleep(.1)
+    control("lock-early")
+    time.sleep(.4)
+    if confirmed() != 4:
+        raise RuntimeError("confirmed without a finished frame")
+    control("release-flips")
+    until("an early lock", lambda: confirmed() == 5)
+    until("early surfaces", lambda: solid(0, PURPLE))
+    press("a")
+    control("lock-pump")
+    until("a key for the early program", lambda: "key 30" in locker())
+    control("lock-end")
+    until("windows at last", lambda: WINDOW * 4 in screen(0))
