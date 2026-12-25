@@ -32,8 +32,8 @@ explained this. Keep those draws and recheck if output batching changes.
   touchpad in the guest passed through the kernel and libinput in both engine
   modes and with both renderers: natural and faster scrolling, tapping,
   swipes, pinch, reload, hotplug, a console switch and a lock. No physical
-  touchpad was used, so the distances still need a feel test. Hosted CI has
-  not run yet.
+  touchpad was used, so the distances still need a feel test. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51778681964)
+  passed all four jobs at `8576144`.
 - **C08c** — [Media keys](configuration.md#media-keys) start programs without
   the WM worker or Lua, repeat while held and can work under a lock. Direct
   shortcuts repeat in the own host too. Private sessions in both engine modes
