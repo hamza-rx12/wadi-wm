@@ -65,7 +65,7 @@ def session(root, outer, *extra, stderr=None, binary="target/release/wadi-nested
         inner = dict(outer, WAYLAND_DISPLAY=str(socket), WADI_TEST_SOCKET=str(socket),
                      XDG_RUNTIME_DIR=str(socket.parent))
         # The configuration may have started programs already.
-        engines = [pid for pid in children(host) if pid not in programs(host)]
+        engines = [pid for pid, line in children(host).items() if b"--internal-worker" in line]
         assert len(engines) == (0 if mode == "embedded" else 1)
         yield host, inner
         stat = Path(f"/proc/{host.pid}/stat")
