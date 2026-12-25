@@ -18,9 +18,13 @@ def events(apps):
 
 
 def check_tap(before, after, recipient):
-    expected = events(before)
+    # A window that moves under a still pointer may report "enter" meanwhile.
+    def input_events(apps):
+        return [[s for s in app if not s.startswith("enter ")] for app in events(apps)]
+
+    expected = input_events(before)
     expected[recipient].extend(["key Pressed", "key Released"])
-    if events(after) != expected:
+    if input_events(after) != expected:
         raise RuntimeError("unexpected keyboard recipient, release or repeat")
 
 
