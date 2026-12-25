@@ -1,6 +1,7 @@
 """Run bounded, offline cold boots of a private Wadi lab guest."""
 from contextlib import nullcontext
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -27,6 +28,28 @@ import vnc
 from build import HERE, MODULES, REPO, digest, image, verify
 
 
+def login(files):
+    """The programs behind a login, with every library they need."""
+    extra = files / "login"
+    (extra / "lib").mkdir(parents=True)
+    programs = [Path("/usr") / name for name in (
+        "bin/dbus-daemon", "bin/systemctl", "bin/mkdir", "lib/systemd/systemd-logind",
+        "lib/polkit-1/polkitd", "lib/security/pam_permit.so", "lib/security/pam_systemd.so")]
+    texts = [Path("/usr/share/polkit-1/actions/org.freedesktop.login1.policy"),
+             Path("/usr/lib/udev/rules.d/71-seat.rules")]
+    libraries = {}
+    for program in programs:
+        for line in subprocess.check_output(["ldd", program], text=True).splitlines():
+            if found := re.search(r"=> (/\S+) \(0x", line):
+                libraries[Path(found[1]).name] = Path(found[1])
+    verify({*programs, *texts, *libraries.values()})
+    for source in (*programs, *texts):
+        shutil.copy(source, extra)
+    for name, source in libraries.items():
+        shutil.copy(source, extra / "lib" / name)
+    shutil.copy(HERE / "login.sh", files)
+
+
 def payload(tmp, profile=None, renderer=None, exercise=None):
     files = tmp / "artifacts"
     files.mkdir()
@@ -39,7 +62,7 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
         shutil.copy(REPO / "target/release/wadi-nested", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "input.sh", files)
-        if exercise in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty"):
+        if exercise in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login"):
             (files / "seat").touch()
         if exercise in ("touchpad", "lid"):
             module = MODULES / "kernel/drivers/input/misc/uinput.ko.zst"
@@ -53,17 +76,19 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
             shutil.copy(REPO / "target/release/examples/test-capture", files)
         if exercise == "power":
             shutil.copy(REPO / "target/release/examples/test-power", files)
-        if exercise in ("lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty"):
+        if exercise in ("lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login"):
             shutil.copy(REPO / "target/release/examples/test-shell", files)
-        if exercise in ("sleep", "lid", "tty"):
+        if exercise in ("sleep", "lid", "tty", "login"):
             shutil.copy(HERE / "helper.sh", files / "wadi-helper")
             (files / "wadi-helper").chmod(0o755)
-        if exercise == "tty":
+        if exercise in ("tty", "login"):
             shutil.copy(REPO / "scripts/tty-trial.sh", files)
             shutil.copy("/usr/bin/timeout", files)
             # Ignores a normal end. The profile loss kills the real host.
             (files / "hung").write_text("#!/bin/bash\ntrap '' TERM\nwhile :; do read -rt 1 <><(:); done\n")
             (files / "hung").chmod(0o755)
+        if exercise == "login":
+            login(files)
         if exercise == "buffers":
             shutil.copy(REPO / "target/release/examples/test-dmabuf", files)
         if profile in ("ipc", "embedded"):
@@ -72,12 +97,12 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
         shutil.copy(REPO / "target/release/wadi-direct", files)
         shutil.copy(REPO / "target/release/examples/test-xdg", files)
         shutil.copy(HERE / "direct.sh", files)
-    names = sorted(p.name for p in files.iterdir())
+    names = sorted(p.name for p in files.iterdir() if p.is_file())
     (files / "config/wadi").mkdir(parents=True)
     (files / "config/wadi/init.lua").symlink_to("/run/init.lua")
     (files / "SHA256SUMS").write_text("".join(
         f"{digest(files / name)}  {name}\n" for name in names))
-    image(tmp / "artifacts.raw", files, 32 << 20)
+    image(tmp / "artifacts.raw", files, 160 << 20 if exercise == "login" else 32 << 20)
     version = tomllib.loads((REPO / "Cargo.toml").read_text())["package"]["version"]
     return digest(files / "wadi"), version
 
@@ -159,7 +184,7 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
     def qmp(name, **args):
         return command(stream, name, **args)
 
-    if profile in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty") and b"LAB UNPRIVILEGED" not in boot:
+    if profile in ("seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login") and b"LAB UNPRIVILEGED" not in boot:
         raise RuntimeError("Wadi did not run as an ordinary user")
     if profile == "seat":
         console.exercise(address, mode, control, qmp, logs)
@@ -177,7 +202,7 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
         sleep.exercise(address, mode, control, qmp, logs)
     elif profile == "lid":
         lid.exercise(address, mode, control, qmp, logs)
-    elif profile == "tty":
+    elif profile in ("tty", "login"):
         tty.exercise(address, control, qmp, logs)
     elif profile == "loss":
         console.lose(mode, control, qmp)
@@ -330,7 +355,7 @@ def run(base, logs, profile=None, renderer=None, gpu=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty") else profile
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login") else profile
         boot(base, manifest, logs / str(index), mode, profile, renderer, gpu)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
@@ -343,7 +368,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty"):
+    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     parser.add_argument("--renderer", choices=("auto", "gles", "pixman"))
     parser.add_argument("--gpu", metavar="RENDER_NODE",

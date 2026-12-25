@@ -33,9 +33,17 @@ if [[ -e tty-trial.sh ]]; then
 fi
 # Run the trial script as an ordinary user, with the time and the program.
 trial() {
+    if [[ -d login ]]; then
+        login "WADI_LOG=/tmp/trial WADI_CONFIG=/run/tty.lua WADI_BIN=$2 PATH=/payload:/usr/bin exec bash ./tty-trial.sh $1 --renderer=$renderer --wm-mode=$mode"
+        login_over
+        log=$(</run/host)
+        echo "${log##*LOGIN }"
+        echo "$(</tmp/trial)"
+        return
+    fi
     HOME=/tmp WADI_LOG=/tmp/trial WADI_CONFIG=/run/tty.lua WADI_BIN=$2 PATH=/payload:$PATH \
         setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
-        bash ./tty-trial.sh "$1" --renderer="$renderer" --wm-mode="$mode" || true
+        bash ./tty-trial.sh "$1" --renderer="$renderer" --wm-mode="$mode" </dev/tty1 || true
     echo "$(</tmp/trial)"
 }
 seated() {
@@ -53,12 +61,19 @@ if [[ -f seat ]]; then
     # would, but this guest has none.
     exec 12<>/dev/tty2 13<>/dev/tty3
     # The seat manager is root. Wadi is an ordinary user without capabilities.
-    start_manager
-    seated <&5 >/run/host 2>&1 &
+    if [[ -d login ]]; then
+        source ./login.sh
+        start_login
+        login "exec ./wadi-nested ${place[*]} --renderer=$renderer --wm-mode=$mode"
+    else
+        start_manager
+        seated <&5 >/run/host 2>&1 &
+        host=$!
+    fi
 else
     ./wadi-nested --virtual-input --renderer="$renderer" --wm-mode="$mode" <&5 >/run/host 2>&1 &
+    host=$!
 fi
-host=$!
 wait_log() {
     local file=$1 marker=$2 attempt
     for ((attempt=0; attempt<250; attempt++)); do
@@ -80,8 +95,11 @@ for id in 1 2 3; do
     wait_log "/run/log$id" configured
 done
 if [[ -f seat ]]; then
+    # An ordinary login may set an alarm that wakes the computer, CAP_WAKE_ALARM.
+    capability=0000000000000000
+    if [[ -d login ]]; then capability=0000000800000000; fi
     status=$(<"/proc/$host/status")
-    [[ $status == *$'Uid:\t1000\t1000\t1000\t1000'* && $status == *$'CapEff:\t0000000000000000'* ]]
+    [[ $status == *$'Uid:\t1000\t1000\t1000\t1000'* && $status == *$'CapEff:\t'"$capability"* ]]
     echo "LAB UNPRIVILEGED"
 fi
 echo "LAB INPUT READY"
@@ -310,9 +328,20 @@ while read -r action; do
             done ;;
         console) echo "CONSOLE $(</sys/class/tty/tty0/active) " ;;
         tty-scale) echo "require('wadi').output('Virtual-1', { scale = 2 })" >/run/tty.lua ;;
-        tty-gone) lost=0; wait "$host" ;;
+        tty-gone) lost=0; if [[ -d login ]]; then login_over; else wait "$host"; fi ;;
         tty-time) trial 2 /payload/wadi-nested ;;
         tty-hung) trial 2 /payload/hung ;;
+        tty-killed)
+            # Dies while it owns the display and the keyboard. The profile
+            # loss does the same with seatd.
+            if [[ -d login ]]; then
+                : >/run/host
+                login "exec ./wadi-nested ${place[*]} --renderer=$renderer --wm-mode=$mode"
+                wait_log /run/host "seat active"
+                sleep .3
+                kill -KILL "$host"
+                login_over
+            fi ;;
         kill-host)
             kill -KILL "$host"
             wait "$host" || lost=$? ;;
@@ -345,7 +374,7 @@ else
     wait "$host"
     [[ ! -e ${socket%/*} ]]
 fi
-if [[ -f seat ]]; then
+if [[ -f seat && ! -d login ]]; then
     kill "$manager" 2>/dev/null || true
     wait "$manager" || true
 fi

@@ -75,6 +75,7 @@ def exercise(address, control, qmp, logs):
         report = control(f"tty-{kind}")
         if word not in report:
             raise RuntimeError(f"wrong end of a trial: {report}")
+    control("tty-killed")
     for number in (2, 1):
         for _ in range(4):
             console.chord(qmp, number)
