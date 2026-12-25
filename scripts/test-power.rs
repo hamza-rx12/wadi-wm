@@ -6,7 +6,9 @@ mod connection;
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{error::Error, io};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
+    Connection, Dispatch, QueueHandle, WEnum,
+    backend::WaylandError,
+    delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{wl_output::WlOutput, wl_registry},
 };
@@ -102,7 +104,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         if fds[0].revents().is_empty() {
             drop(guard);
         } else {
-            guard.read()?;
+            // A wake can contain only backend events such as wl_display.delete_id.
+            match guard.read() {
+                Err(WaylandError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {}
+                result => {
+                    result?;
+                }
+            }
         }
         if input {
             let mut bytes = [0; 256];
