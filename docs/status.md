@@ -32,8 +32,10 @@ explained this. Keep those draws and recheck if output batching changes.
   The helper passed on a private bus and the compositor in the guest, in both
   engine modes and with both renderers. With real logind and swaylock in a
   throwaway guest, sleep always started after the confirmed lock. No computer
-  really slept. Hosted CI has not run yet. It tests the helper and only builds
-  the rest.
+  really slept. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51810725375) passed at
+  `c1fdc34`. It tests the helper and only builds the rest. An independent review
+  found nine points. Forged bus signals and a refused inhibitor, which could
+  end the protection silently, are fixed with tests.
 - **C08i** — Wadi [locks and switches displays off](configuration.md#locking-when-idle)
   without swayidle or wlopm. The password screen stays a separate program,
   which Wadi starts again if it dies. The guest checked times, shortcuts,
