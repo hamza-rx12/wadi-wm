@@ -107,6 +107,35 @@ while read -r action; do
                 ./test-shell lock probe <&10 >/run/locker 2>&1 &
             locker=$! ;;
         lock-kill) kill -KILL "$locker"; wait "$locker" || true ;;
+        pad-on)
+            [[ -e /dev/uinput ]] || insmod uinput.ko.zst
+            [[ -e /run/pad-in ]] || mkfifo /run/pad-in
+            exec 11<>/run/pad-in
+            : >/run/pad
+            ./touchpad <&11 >/run/pad 2>&1 &
+            pad=$!
+            wait_log /run/pad ready
+            udevadm settle --timeout=5 ;;
+        # Ends the program and removes its device.
+        pad-off) echo end >&11; wait "$pad" ;;
+        pad-config)
+            echo "local w = require('wadi')
+                w.touchpad { natural_scroll = true, scroll_speed = 2, tap = true }
+                w.swipe(3, 'up', {'sh', '-c', 'echo up >>/tmp/media'})
+                w.swipe(3, 'down', {'sh', '-c', 'echo down >>/tmp/media'})
+                w.swipe(3, 'left', w.focus_right, {repeating=true})
+                w.swipe(3, 'right', w.focus_left, {repeating=true})" >/run/init.lua ;;
+        pad-default) : >/run/init.lua ;;
+        pad-*)
+            # pad-move_3_0_-20_200
+            action=${action#pad-}
+            before=$(</run/pad)
+            echo "${action//_/ }" >&11
+            for ((attempt=0; attempt<200; attempt++)); do
+                if [[ $(</run/pad) != "$before" ]]; then break; fi
+                sleep .02
+            done
+            [[ $(</run/pad) != "$before" ]] ;;
         lock-end) echo >&10; wait "$locker" ;;
         lock-*) echo "${action#lock-}" >&10 ;;
         shot-*)
