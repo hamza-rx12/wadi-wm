@@ -584,8 +584,15 @@ mod tests {
     #[test]
     fn every_pixel_has_a_position_that_leads_back_to_it() {
         for scale in [120, 150, 160, 180, 192, 210, 240] {
-            for size in [(1366, 769), (1000, 767)] {
-                let p = fractional(size, scale);
+            // Division errors show only at some offsets.
+            let places = [(0, 0), (960, 0), (-1600, 0), (2133, 700)];
+            for (size, (area, start)) in [(1366, 769), (1000, 767)]
+                .into_iter()
+                .flat_map(|size| places.map(|place| (size, place)))
+            {
+                let mut p = fractional(size, scale);
+                p.area.x = area;
+                p.pixels.loc.x = start;
                 for x in 0..size.0 {
                     let pixel = (p.pixels.loc.x + x, p.pixels.loc.y + size.1 - 1);
                     let at = p
