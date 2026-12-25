@@ -85,14 +85,55 @@ def exercise(address, mode, control, qmp, logs):
     go(2)
     # Waking up is activity. It lights the display and leaves the lock.
     press("f2")
+    until("dark", lambda: not lit())
     control("helper-W")
-    time.sleep(.2)
+    until("light after waking", lit)
     # Already locked, so the next sleep has nothing to wait for.
     control("helper-S")
     go(3)
-    control("helper-W")
     if said("lock requested") != 1:
         raise RuntimeError("locked a locked screen")
+    # An unlock before the computer slept is followed by one more lock.
+    control("away-end")
+    confirmed(2)
+    unlock()
+    time.sleep(.5)
+    if said("lock requested") != 2 or not windows():
+        raise RuntimeError("nobody can unlock while a sleep is announced")
+    control("helper-W")
+
+    # A sleep that was called off gets no answer.
+    control("hold-flips")
+    time.sleep(.1)
+    control("helper-S")
+    until("a lock request", lambda: said("lock requested") == 3)
+    control("helper-W")
+    time.sleep(.1)
+    control("release-flips")
+    confirmed(3)
+    time.sleep(.3)
+    if helper("heard G") != 3:
+        raise RuntimeError("answered a sleep that was called off")
+    unlock()
+
+    # The program dies before the proof and cannot start again. The screen is
+    # black, and nobody is left to wait for.
+    control("hold-flips")
+    time.sleep(.1)
+    control("helper-S")
+    until("a lock request", lambda: said("lock requested") == 4)
+    control("away-break")
+    control("away-kill")
+    go(4)
+    control("release-flips")
+    time.sleep(.3)
+    if said("lock confirmed") != 3 or windows():
+        raise RuntimeError("a dead lock program confirmed or uncovered the screen")
+    control("helper-W")
+    control("away-repair")
+    press("a")
+    until("a new lock program", lambda: said("lock requested") == 5)
+    confirmed(4)
     unlock()
 
     # From another console nothing can be proven, and nothing shows either.
@@ -100,37 +141,37 @@ def exercise(address, mode, control, qmp, logs):
     console.chord(qmp, 2)
     until("release", lambda: said("seat inactive") == active)
     control("helper-S")
-    go(4)
-    if said("lock requested") != 2 or said("lock confirmed") != 1:
+    go(5)
+    if said("lock requested") != 6 or said("lock confirmed") != 4:
         raise RuntimeError("no lock behind another console")
     control("helper-W")
     console.chord(qmp, 1)
     until("return", lambda: said("seat active") == active + 1)
-    confirmed(2)
+    confirmed(5)
     unlock()
 
     # A closed lid can take the only display away first.
     heads.connector(address, 0, False)
     until("no display", lambda: "outputs 0x0" in host())
     control("helper-S")
-    go(5)
-    if said("lock requested") != 3:
+    go(6)
+    if said("lock requested") != 7:
         raise RuntimeError("no lock without a display")
     control("helper-W")
     heads.connector(address, 0, True)
-    confirmed(3)
+    confirmed(6)
     unlock()
 
     # A broken lock program cannot keep the computer awake forever.
     reload("absent")
     control("helper-S")
-    go(6)
+    go(7)
     control("helper-W")
     reload("off")
     control("helper-S")
-    go(7)
+    go(8)
     control("helper-W")
-    if said("lock requested") != 3 or said("sleeps without a lock") != 2:
+    if said("lock requested") != 7 or said("sleeps without a lock") != 2:
         raise RuntimeError("wrong word about sleeping without a lock")
     # Nothing to do for the helper ends it. A later wish starts a new one, and
     # reloads never count as failures.
@@ -147,11 +188,11 @@ def exercise(address, mode, control, qmp, logs):
     time.sleep(.2)
     reload("idle")
     time.sleep(2)
-    if said("lock requested") != 3:
+    if said("lock requested") != 7:
         raise RuntimeError("locked although a program asked to stay awake")
     control("helper-R")
     released = time.monotonic()
-    confirmed(4)
+    confirmed(7)
     if time.monotonic() - released < .8:
         raise RuntimeError("time under a request counted as idle")
     # A request does not keep the lock screen lit.
@@ -162,11 +203,20 @@ def exercise(address, mode, control, qmp, logs):
 
     # What a dead helper said ends with it. A new one starts, up to a limit.
     time.sleep(1.5)
-    if said("lock requested") != 4:
+    if said("lock requested") != 8:
         raise RuntimeError("locked under a request after unlock")
+    # From another console, a request does not count.
+    active = said("seat active")
+    console.chord(qmp, 2)
+    until("a lock from another console", lambda: said("lock requested") == 9)
+    console.chord(qmp, 1)
+    until("return", lambda: said("seat active") == active + 1)
+    confirmed(8)
+    press("a")
+    unlock()
     control("helper-crash")
     until("a new helper", lambda: helper("start") == 6)
-    confirmed(5)
+    confirmed(9)
     press("a")
     unlock()
     reload("on")
@@ -177,8 +227,8 @@ def exercise(address, mode, control, qmp, logs):
         control("fail-worker")
         until("worker replacement", lambda: "restoring the window manager" in host())
     control("helper-S")
-    confirmed(6)
-    go(8)
+    confirmed(10)
+    go(9)
     control("helper-W")
     unlock()
     for count in (7, 8):
