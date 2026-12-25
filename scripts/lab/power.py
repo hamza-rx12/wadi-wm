@@ -168,6 +168,18 @@ def exercise(address, mode, control, qmp, logs):
     control("lock-end")
     until("windows again", lambda: WINDOW * 4 in screen(0))
 
+    # The program that locks may ask once and then only wait for the answer.
+    dark()
+    time.sleep(.3)
+    switch((0, "lock"))
+    until("an answer in the dark", lambda: "Locked" in control("power-log"))
+    if confirmed() != 3:
+        raise RuntimeError("answered without a confirmation")
+    switch((0, "unlock"))
+    move(4850)
+    shows(True, True)
+    until("windows once more", lambda: WINDOW * 4 in screen(0))
+
     # Coming back from another console is input like any other.
     dark()
     active = host().count("seat active")

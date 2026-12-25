@@ -1,5 +1,6 @@
 //! Switch displays of the private compositor off and on. Each stdin line is
-//! an output number and a mode, such as "0 off". Every event is printed.
+//! an output number and a mode, such as "0 off". "0 lock" asks for a lock and
+//! then stays silent, "0 unlock" ends it. Every event is printed.
 #[path = "test-connection.rs"]
 mod connection;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -9,6 +10,10 @@ use wayland_client::{
     globals::{GlobalListContents, registry_queue_init},
     protocol::{wl_output::WlOutput, wl_registry},
 };
+use wayland_protocols::ext::session_lock::v1::client::{
+    ext_session_lock_manager_v1::ExtSessionLockManagerV1 as Locks,
+    ext_session_lock_v1::{self as lock, ExtSessionLockV1 as Lock},
+};
 use wayland_protocols_wlr::output_power_management::v1::client::{
     zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1 as Manager,
     zwlr_output_power_v1::{Event, Mode, ZwlrOutputPowerV1 as Control},
@@ -17,6 +22,20 @@ use wayland_protocols_wlr::output_power_management::v1::client::{
 struct Client;
 delegate_noop!(Client: Manager);
 delegate_noop!(Client: ignore WlOutput);
+delegate_noop!(Client: Locks);
+
+impl Dispatch<Lock, ()> for Client {
+    fn event(
+        _: &mut Self,
+        _: &Lock,
+        event: lock::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        println!("{event:?}");
+    }
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Client {
     fn event(
@@ -63,6 +82,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .enumerate()
         .map(|(i, output): (usize, WlOutput)| manager.get_output_power(&output, &qh, i))
         .collect();
+    let locks: Locks = globals.bind(&qh, 1..=1, ())?;
+    let mut lock = None;
     queue.roundtrip(&mut Client)?;
     println!("ready");
     let stdin = io::stdin();
@@ -91,11 +112,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             for line in std::str::from_utf8(&bytes[..count])?.lines() {
                 let (index, mode) = line.split_once(' ').ok_or("expected INDEX MODE")?;
-                controls[index.parse::<usize>()?].set_mode(match mode {
-                    "on" => Mode::On,
-                    "off" => Mode::Off,
-                    _ => return Err("mode is on or off".into()),
-                });
+                let control = &controls[index.parse::<usize>()?];
+                match mode {
+                    "on" => control.set_mode(Mode::On),
+                    "off" => control.set_mode(Mode::Off),
+                    "lock" => lock = Some(locks.lock(&qh, ())),
+                    "unlock" => lock.take().ok_or("not locked")?.unlock_and_destroy(),
+                    _ => return Err("unknown mode".into()),
+                }
             }
         }
     }
