@@ -114,7 +114,7 @@ wadi --copy-setup scrolling my-scrolling
 wadi --copy-plugin floating my-floating
 ```
 
-Copying never overwrites anything. Wadi ships the setups `scrolling` and
+Copying takes the one that `wadi --list` shows and never overwrites anything. Wadi ships the setups `scrolling` and
 `floating`, and the plugin [`floating`](floating.md).
 
 ## During load

@@ -253,11 +253,10 @@ impl Script {
         }
         // These need every part, so Lua no longer knows the line. A main file
         // has any name, and the caller adds that one.
-        let place = match builder.selected_in.strip_prefix(&root) {
-            Ok(part) if part != Path::new("") => {
-                format!("{}: ", builder.selected_in.join("init.lua").display())
-            }
-            _ => String::new(),
+        let place = if builder.selected_in == root {
+            String::new()
+        } else {
+            format!("{}: ", builder.selected_in.join("init.lua").display())
         };
         builder.select().map_err(|e| {
             let text = match &e {

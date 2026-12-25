@@ -360,6 +360,26 @@ fn shipped_files_are_found_listed_and_copied_without_replacing_yours() {
     write("config/wadi/init.lua", "require('wadi').setup('mine')");
     assert!(check().0);
 
+    // A copy that fails leaves nothing behind and names the bad file.
+    let bad = dir.join("config/wadi/setups/mine/broken");
+    for to in ["nowhere", "..", "/dev/null"] {
+        std::os::unix::fs::symlink(to, &bad).unwrap();
+        let (ok, said) = run(&["--copy-setup", "mine", "third"]);
+        assert!(!ok && said.contains("mine/broken"), "{said}");
+        let left = fs::read_dir(dir.join("config/wadi/setups"))
+            .unwrap()
+            .count();
+        assert_eq!(left, 1);
+        fs::remove_file(&bad).unwrap();
+    }
+    // A mistake that only shows at the end still names the shipped file.
+    write(
+        "config/wadi/init.lua",
+        "local w = require('wadi') w.setup('one') w.rule { app_id = 'x', floating = true }",
+    );
+    let said = check().1;
+    assert!(said.contains("data/wadi/setups/one/init.lua: "), "{said}");
+
     // Yours wins over a shipped one, so an update cannot take its place.
     write("config/wadi/setups/one/init.lua", "error('yours')");
     write("config/wadi/init.lua", "require('wadi').setup('one')");
@@ -371,6 +391,10 @@ fn shipped_files_are_found_listed_and_copied_without_replacing_yours() {
     );
     assert!(said.contains("data/wadi/plugins/floating\n"), "{said}");
     assert!(said.contains("scrolling        built in"), "{said}");
+
+    assert!(run(&["--copy-setup", "one", "copy"]).0);
+    let copied = fs::read_to_string(dir.join("config/wadi/setups/copy/init.lua")).unwrap();
+    assert_eq!(copied, "error('yours')");
 
     // A plugin next to a setup beats both. A built-in name is an error.
     write(

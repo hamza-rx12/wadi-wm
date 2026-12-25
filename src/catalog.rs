@@ -86,20 +86,26 @@ pub fn list() -> Result<()> {
     Ok(())
 }
 
-fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
-    // Fails for an existing folder, so nothing is ever overwritten.
-    fs::create_dir(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        // Follows links, since the copy must stand on its own.
-        if entry.path().is_dir() {
-            copy_folder(&entry.path(), &target)?;
-        } else {
-            let mut source = fs::File::open(entry.path())?;
-            // A new file is yours to edit, even if the shipped one is not.
-            io::copy(&mut source, &mut fs::File::create_new(&target)?)?;
+/// Copy regular files and folders. A link to a file becomes a file, since the
+/// copy must stand on its own. A link to a folder could lead back here.
+fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+    let at = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    fs::create_dir(to).map_err(|e| at(to, e))?;
+    for entry in fs::read_dir(from).map_err(|e| at(from, e))? {
+        let entry = entry.map_err(|e| at(from, e))?;
+        let (path, target) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type().map_err(|e| at(&path, e))?.is_dir() {
+            copy_folder(&path, &target)?;
+            continue;
         }
+        if !fs::metadata(&path).map_err(|e| at(&path, e))?.is_file() {
+            return Err(format!("{}: not a file or folder", path.display()).into());
+        }
+        let mut source = fs::File::open(&path).map_err(|e| at(&path, e))?;
+        // A new file is yours to edit, even if the shipped one is not.
+        fs::File::create_new(&target)
+            .and_then(|mut file| io::copy(&mut source, &mut file))
+            .map_err(|e| at(&target, e))?;
     }
     Ok(())
 }
@@ -118,15 +124,26 @@ pub fn copy(kind: Kind, from: &str, name: &str) -> Result<()> {
         }
     }
     let mine = mine()?;
-    let mut dirs = config::shared_dirs();
-    dirs.push(mine.clone());
+    // The same one that wadi --list shows.
+    let mut dirs = vec![mine.clone()];
+    dirs.extend(config::shared_dirs());
     let source = config::find(&dirs, kind.folder(), from)
         .ok_or_else(|| format!("{what} {from:?} not found, wadi --list shows all of them"))?;
     let source = source.parent().ok_or("missing folder")?;
     let folder = mine.join(kind.folder());
     fs::create_dir_all(&folder)?;
     let target = folder.join(name);
-    copy_folder(source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+    if target.symlink_metadata().is_ok() {
+        return Err(format!("{} already exists", target.display()).into());
+    }
+    // Complete or not there at all. No plugin or setup can have this name.
+    let part = folder.join(format!(".{name}.{}", std::process::id()));
+    let done = copy_folder(source, &part)
+        .and_then(|()| fs::rename(&part, &target).map_err(|e| e.to_string().into()));
+    if let Err(e) = done {
+        let _ = fs::remove_dir_all(&part);
+        return Err(e);
+    }
     writeln!(
         io::stdout().lock(),
         "copied {} to {}",
