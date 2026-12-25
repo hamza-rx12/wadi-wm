@@ -7,12 +7,14 @@ use smithay::{
         PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     desktop::{WindowSurfaceType, utils::under_from_surface_tree},
-    input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle},
+    input::pointer::{
+        AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, MotionEvent, PointerHandle,
+    },
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Logical, Point, SERIAL_COUNTER},
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 use wadi::{
     desktop::{DragKind, Edges},
@@ -66,6 +68,22 @@ impl Pointer {
             drag: None,
             time: 0,
         }
+    }
+}
+
+fn shape(kind: DragKind) -> CursorIcon {
+    let DragKind::Resize(e) = kind else {
+        return CursorIcon::Grabbing;
+    };
+    match (e.left, e.right, e.top, e.bottom) {
+        (true, _, true, _) => CursorIcon::NwResize,
+        (_, true, true, _) => CursorIcon::NeResize,
+        (true, _, _, true) => CursorIcon::SwResize,
+        (_, true, _, true) => CursorIcon::SeResize,
+        (true, ..) => CursorIcon::WResize,
+        (_, true, ..) => CursorIcon::EResize,
+        (_, _, true, _) => CursorIcon::NResize,
+        _ => CursorIcon::SResize,
     }
 }
 
@@ -373,7 +391,16 @@ impl Host {
                     && !mods.iso_level5_shift
                     && (self.engine.move_window == Some(key) || self.engine.resize == Some(key))
                 {
-                    self.begin_drag(slot, at, button, self.engine.resize == Some(key));
+                    let kind = if self.engine.resize == Some(key) {
+                        DragKind::Resize(Edges {
+                            bottom: true,
+                            right: true,
+                            ..Edges::default()
+                        })
+                    } else {
+                        DragKind::Move
+                    };
+                    self.begin_drag(slot, at, button, kind);
                     return;
                 }
                 // Another click may still be in flight, even when this
@@ -425,16 +452,35 @@ impl Host {
         pointer.frame(self);
     }
 
-    fn begin_drag(&mut self, sample: Slot, start: Position, button: u32, resize: bool) {
-        let kind = if !resize {
-            DragKind::Move
-        } else {
-            DragKind::Resize(Edges {
-                bottom: true,
-                right: true,
-                ..Edges::default()
-            })
+    /// An app asks to continue its current press as a move or resize. Only
+    /// the single press that it still holds on this window can do that.
+    pub(super) fn client_drag(&mut self, root: &WlSurface, serial: Serial, kind: DragKind) {
+        let pointer = self.pointer.handle.clone();
+        let Some(id) = self.id(root) else {
+            return;
         };
+        let &[button] = self.pointer.forwarded.as_slice() else {
+            return;
+        };
+        if self.screen.is_some()
+            || !self.active
+            || !self.managed()
+            || self.pointer.owner != Some(id)
+            || self.popups.grabbed().is_some()
+            || self.covers.iter().any(|&(_, cover)| cover == id)
+            || !pointer.has_grab(serial)
+        {
+            return;
+        }
+        let window = |p: &&super::render::Placement| p.slot.id == id && p.popup.is_none();
+        if let Some(sample) = self.presented.iter().find(window).map(|p| p.slot)
+            && let Some(press) = pointer.grab_start_data()
+        {
+            self.begin_drag(sample, press.location, button, kind);
+        }
+    }
+
+    fn begin_drag(&mut self, sample: Slot, start: Position, button: u32, kind: DragKind) {
         let moving = self
             .mapped
             .get(&sample.id)
@@ -449,10 +495,20 @@ impl Host {
                 id: sample.id,
                 start,
                 button,
-                resize,
+                resize: kind != DragKind::Move,
             });
-            self.point(start, None);
-            if resize {
+            // The app loses the pointer, and with it a press of its own.
+            self.point(self.pointer.position.unwrap_or(start), None);
+            if !self.pointer.forwarded.is_empty() {
+                let pointer = self.pointer.handle.clone();
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.unset_grab(self, serial, self.pointer.time);
+                pointer.frame(self);
+                self.pointer.forwarded.clear();
+                self.pointer.owner = None;
+            }
+            self.set_cursor(CursorImageStatus::Named(shape(kind)));
+            if kind != DragKind::Move {
                 self.resizing(sample.id, true);
             }
         }
@@ -478,6 +534,7 @@ impl Host {
             if drag.resize {
                 self.resizing(drag.id, false);
             }
+            self.set_cursor(CursorImageStatus::default_named());
             self.dispatch(Event::EndDrag(drag.id));
         }
     }

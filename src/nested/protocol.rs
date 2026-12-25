@@ -3,11 +3,14 @@ use smithay::{
     backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state},
     delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
     input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
-    reexports::wayland_server::{
-        Client,
-        backend::ClientData,
-        protocol::{
-            wl_buffer::WlBuffer, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            Client,
+            backend::ClientData,
+            protocol::{
+                wl_buffer::WlBuffer, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
+            },
         },
     },
     utils::Serial,
@@ -21,6 +24,8 @@ use smithay::{
         shm::{ShmHandler, ShmState},
     },
 };
+
+use wadi::desktop::{DragKind, Edges};
 
 #[derive(Default)]
 pub(super) struct ClientState(CompositorClientState);
@@ -153,6 +158,29 @@ impl CompositorHandler for Host {
 }
 
 impl XdgShellHandler for Host {
+    // Both ask for what Super+drag does. The WM decides what that means.
+    fn move_request(&mut self, top: ToplevelSurface, _: WlSeat, serial: Serial) {
+        self.client_drag(top.wl_surface(), serial, DragKind::Move);
+    }
+    fn resize_request(
+        &mut self,
+        top: ToplevelSurface,
+        _: WlSeat,
+        serial: Serial,
+        edge: xdg_toplevel::ResizeEdge,
+    ) {
+        use xdg_toplevel::ResizeEdge as E;
+        let edges = Edges {
+            left: matches!(edge, E::Left | E::TopLeft | E::BottomLeft),
+            right: matches!(edge, E::Right | E::TopRight | E::BottomRight),
+            top: matches!(edge, E::Top | E::TopLeft | E::TopRight),
+            bottom: matches!(edge, E::Bottom | E::BottomLeft | E::BottomRight),
+        };
+        if edges != Edges::default() {
+            self.client_drag(top.wl_surface(), serial, DragKind::Resize(edges));
+        }
+    }
+
     // The output is a wish. Which output shows a window is up to the WM.
     fn fullscreen_request(&mut self, top: ToplevelSurface, _: Option<WlOutput>) {
         self.request_fullscreen(&top, true);
