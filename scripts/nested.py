@@ -1684,6 +1684,199 @@ def keyboard(root, outer):
         print("PASS layouts, Compose, typing repeat, held keys across reload, rejected settings and recovery")
 
 
+def pattern(width, height, pane=0):
+    """The pixels test-scale.rs draws. Each one stores its own position."""
+    return [b"".join(bytes((x & 255, y & 255, x >> 8 | (y >> 8) << 3 | pane << 6))
+                     for x in range(width)) for y in range(height)]
+
+
+def exact(data, rows, near=(0, 0), far=(None, None)):
+    """Find part of a drawn buffer and require every pixel. Return its rectangle."""
+    seen = [row[3 * near[0]:far[0] and 3 * far[0]] for row in rows[near[1]:far[1]]]
+    width = len(seen[0]) // 3
+    at = -1
+    while (at := data.find(seen[0], at + 1)) >= 0 and at % 3:
+        pass
+    if at < 0:
+        return None
+    y, x = divmod(at // 3, 1280)
+    for i, row in enumerate(seen):
+        start = 3 * (1280 * (y + i) + x)
+        if data[start:start + 3 * width] != row:
+            return None
+    return x, y, width, len(seen)
+
+
+def border(data, rect):
+    """The width of the uniform frame around a rectangle."""
+    x, y, w, h = rect
+    def pixel(px, py):
+        return data[3 * (1280 * py + px):][:3]
+    color = pixel(x - 1, y - 1)
+    assert color in (bytes.fromhex("70cac0"), bytes.fromhex("404650")), color.hex()
+    sides = []
+    for px, py, dx, dy in ((x - 1, y + h // 2, -1, 0), (x + w, y + h // 2, 1, 0),
+                           (x + w // 2, y - 1, 0, -1), (x + w // 2, y + h, 0, 1)):
+        n = 0
+        while pixel(px + n * dx, py + n * dy) == color:
+            n += 1
+        sides.append(n)
+    assert len(set(sides)) == 1, f"uneven border {sides}"
+    return sides[0]
+
+
+def scale(root, outer):
+    config, errors = root / "scale.lua", root / "errors"
+    base = "local w = require('wadi')\n"
+    config.write_text(base + "w.output('nested-0', {scale=1.6})\n")
+    client = "target/release/examples/test-scale"
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (
+        host, inner
+    ), ExitStack() as stack:
+        packet(host, 1, 1)
+        logs = [root / f"scale-{i}" for i in range(2)]
+        for log, flags in zip(logs, (["popup"], ["shadow"])):
+            stack.enter_context(run(inner, client, *flags, stdout=stack.enter_context(log.open("wb"))))
+            until(lambda: "ready" in log.read_text())
+            # The first frame must already have the right scale.
+            assert log.read_text().startswith("window scale 192\n"), log.read_text()
+
+        def painted(index, name):
+            lines = [s.split() for s in logs[index].read_text().splitlines()]
+            last = [s for s in lines if s[:2] == [name, "painted"]][-1]
+            return int(last[5]), tuple(map(int, last[2:4])), tuple(map(int, last[7:9]))
+
+        def drawn(expected, side=None, names=("window", "popup")):
+            """Both windows and the popup, pixel for pixel."""
+            data = screenshot(outer)
+            found = []
+            for index, name, inset, pane in ((0, "window", (0, 0), 0), (1, "window", (7, 5), 0),
+                                             (0, "popup", (0, 0), 1)):
+                if name not in names:
+                    continue
+                told, size, logical = painted(index, name)
+                if told != expected:
+                    return None
+                far = tuple((2 * (v + n) * told + 120) // 240 for v, n in zip(inset, logical))
+                inset = tuple((2 * v * told + 120) // 240 for v in inset)
+                rect = exact(data, pattern(*size, pane), inset, far) if name == "popup" or inset[0] else None
+                if name == "window" and not inset[0]:
+                    # The popup covers part of its own window. Check the rest.
+                    rows = pattern(*size)
+                    rect = exact(data, rows[:20])
+                    if rect:
+                        x, y, w, _ = rect
+                        for i, row in enumerate(rows):
+                            start = 3 * (1280 * (y + i) + x)
+                            if data[start:start + 60] != row[:60] or \
+                                    data[start + 3 * w - 60:start + 3 * w] != row[-60:]:
+                                return None
+                        rect = x, y, w, len(rows)
+                if not rect or (side is not None and (rect[0] >= 640) != side):
+                    return None
+                found.append(rect)
+            return data, found
+
+        def apply(text, expected, side=None):
+            config.write_text(base + text)
+            before = errors.read_text().count("configuration reloaded")
+            chord(host, 125, 42, 19)
+            until(lambda: errors.read_text().count("configuration reloaded") > before)
+            return until(lambda: drawn(expected, side))
+
+        def at(index, x, y):
+            """Where a client thinks the pointer is, in its own pixels."""
+            before = len(logs[index].read_text())
+            packet(host, 2, x, y)
+            line = until(lambda: next((s for s in reversed(logs[index].read_text()[before:].splitlines())
+                                       if " at " in s or s == "leave"), None))
+            if line == "leave":
+                return None
+            name, _, sx, sy = line.split()
+            told = painted(index, name)[0]
+            return name, *(int(float(v) * told / 120 + 0.02) for v in (sx, sy))
+
+        until(lambda: drawn(192))
+        for text, expected in ((1.6, 192), (1.25, 150), (1.5, 180), (1.75, 210), (2, 240), (1, 120)):
+            data, (first, second, popup) = apply(f"w.output('nested-0', {{scale={text}}})\n", expected)
+            thick = (2 * 2 * expected + 120) // 240
+            assert [border(data, r) for r in (first, second)] == [thick] * 2, (text, thick)
+            inset = (14 * expected + 120) // 240, (10 * expected + 120) // 240
+            for index, (x, y, w, h), name, (dx, dy) in (
+                (0, first, "window", (0, 0)), (1, second, "window", inset), (0, popup, "popup", (0, 0))
+            ):
+                packet(host, 2, 1, 1)
+                for px, py in ((0, 0), (w - 1, h - 1), (w - 1, 0)):
+                    got = at(index, x + px, y + py)
+                    assert got == (name, px + dx, py + dy), (text, got, (name, px + dx, py + dy))
+            # One pixel further is the border, which belongs to the host.
+            x, y, w, h = second
+            for px, py in ((x - 1, y), (x + w, y + h - 1)):
+                at(1, x + 5, y + 5)
+                assert at(1, px, py) is None, text
+            check_repaint(root, outer, host)
+        print("PASS exact pixels, even borders and pixel-true clicks at six scales")
+
+        info = subprocess.check_output(["wayland-info", "-i", "wl_output"], env=inner, text=True, timeout=3)
+        assert "scale: 1," in info
+        apply("w.output('nested-0', {scale=1.6})\n", 192)
+        info = subprocess.check_output(["wayland-info", "-i", "wl_output"], env=inner, text=True, timeout=3)
+        assert "scale: 2," in info and "width: 1280 px, height: 720 px" in info
+        good = screenshot(outer)
+        config.write_text(base + "w.output('nested-0', {scale=7})\n")
+        chord(host, 125, 42, 19)
+        until(lambda: "invalid output" in errors.read_text())
+        time.sleep(0.2)
+        assert screenshot(outer) == good
+        if workers(host):
+            os.kill(workers(host)[0], signal.SIGKILL)
+            until(lambda: "management failed" in errors.read_text())
+            # Recovery closes popups and arranges the windows again.
+            until(lambda: "popup dismissed" in logs[0].read_text())
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: drawn(192, names=("window",)))
+        print("PASS whole scale for older clients, rejected setting and kept scale after a crash")
+
+    config.write_text(base + "w.output('nested-0', {scale=1.6}) w.output('nested-1', {scale=1.25})\n")
+    log = root / "moved"
+    with session(root, outer, "--config", config, stderr=subprocess.DEVNULL) as (host, inner), \
+            ExitStack() as stack:
+        packet(host, 1, 1)
+        packet(host, 7, 1)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        info = subprocess.check_output(["wayland-info", "-i", "wl_output"], env=inner, text=True, timeout=3)
+        assert info.count("scale: 2,") == 2 and "x: -400, y: 0" in info, info
+        stack.enter_context(run(inner, client, stdout=stack.enter_context(log.open("wb"))))
+
+        def shown(expected, side):
+            lines = [s.split() for s in log.read_text().splitlines() if " painted " in s]
+            if not lines or int(lines[-1][5]) != expected:
+                return None
+            rect = exact(screenshot(outer), pattern(*map(int, lines[-1][2:4])))
+            return rect if rect and (rect[0] >= 640) == side else None
+
+        until(lambda: shown(192, False))
+        for expected, side in ((150, True), (192, False)):
+            chord(host, 125, 42, 24)  # Carry the window to the other output.
+            x, y, w, h = until(lambda: shown(expected, side))
+            assert border(screenshot(outer), (x, y, w, h)) == 3
+            for px, py in ((x, y), (x + w - 1, y + h - 1)):
+                packet(host, 2, 1, 1)
+                before = len(log.read_text())
+                packet(host, 2, px, py)
+                line = until(lambda: next((s for s in log.read_text()[before:].splitlines() if " at " in s), None))
+                got = [int(float(v) * expected / 120 + .02) for v in line.split()[2:]]
+                assert got == [px - x, py - y], (got, px - x, py - y)
+            check_repaint(root, outer, host)
+        packet(host, 7, 2)  # Unplug the output that shows it.
+        until(lambda: shown(150, True))
+        with probe(root, inner, "panel") as (panel, request):
+            # 48 units high and as wide as the output.
+            until(lambda: screenshot(outer).count(bytes.fromhex("ca5e18")) == 640 * 60)
+            until(lambda: shown(150, True))
+        print("PASS a window changes scale with its output, also when one is unplugged")
+
+
 def handles(host):
     return len(list(Path(f"/proc/{host.pid}/fd").iterdir()))
 
@@ -1759,6 +1952,7 @@ def main():
     parser.add_argument("--cursor", action="store_true")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--keyboard", action="store_true")
+    parser.add_argument("--scale", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -1809,6 +2003,9 @@ def main():
                 return
             if args.dmabuf:
                 dmabuf(root, dict(outer, WADI_NESTED_FIXTURE="1"), args.dmabuf)
+                return
+            if args.scale:
+                scale(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.keyboard:
                 keyboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))

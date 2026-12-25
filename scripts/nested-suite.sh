@@ -3,7 +3,7 @@
 # Needs a release wadi-nested built with nested-fixture, and the examples.
 mode=${1:?usage: nested-suite.sh ipc|embedded}
 failed=
-for profile in input pacing damage xdg clipboard panels covers locking outputs cursor launch keyboard; do
+for profile in input pacing damage xdg clipboard panels covers locking outputs cursor launch keyboard scale; do
     echo "== $mode $profile"
     timeout -k 5 90 python3 -B scripts/nested.py --mode "$mode" "--$profile" ||
         failed="$failed $profile"
