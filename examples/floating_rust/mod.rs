@@ -6,6 +6,7 @@ use wadi::{
     wm::{
         Change, Event, Live, Policy, Proposal, Target, View, Window,
         descriptor::{Definition, Field, Kind, Value},
+        state,
     },
 };
 
@@ -260,5 +261,34 @@ impl Policy for Floating {
             out.target(Target::Placed(output, slot));
         }
         Ok(())
+    }
+
+    fn save(&self, out: &mut Vec<u8>) -> bool {
+        for id in &self.order {
+            let (x, y) = self.positions[id];
+            state::put(out, id.0);
+            state::put_signed(out, x.into());
+            state::put_signed(out, y.into());
+        }
+        true
+    }
+
+    fn restore(&mut self, saved: &[u8], live: &Live, _: &Settings) -> Result<(), &'static str> {
+        let mut from = state::Reader::new(saved);
+        let mut read = || {
+            let id = WindowId(from.number()?);
+            let (x, y) = (from.signed()?, from.signed()?);
+            Some((id, (x.try_into().ok()?, y.try_into().ok()?)))
+        };
+        for _ in live.windows() {
+            let (id, position) = read().ok_or("invalid saved position")?;
+            if live.window(id).is_none() || self.positions.insert(id, position).is_some() {
+                return Err("saved position without a window");
+            }
+            self.order.push(id);
+        }
+        from.finished()
+            .then_some(())
+            .ok_or("saved position without a window")
     }
 }

@@ -1,5 +1,9 @@
 //! Workspace ownership and focus across logical outputs.
 use crate::layout::{Direction, Options, Rect, Size, SizeHints, Slot, WindowId, Workspace};
+use crate::wm::{
+    Live,
+    state::{Reader, put},
+};
 use std::collections::BTreeMap;
 mod actions;
 mod descriptor;
@@ -149,6 +153,62 @@ impl Default for Desktop {
 }
 
 impl Desktop {
+    fn save(&self, out: &mut Vec<u8>) {
+        put(out, self.screens.len() as u64);
+        for s in &self.screens {
+            put(out, s.output.is_some().into());
+            put(out, s.output.map_or(0, |o| o.0));
+            put(out, s.number.into());
+            s.current.save(out);
+            put(out, s.hidden.len() as u64);
+            for (&number, space) in &s.hidden {
+                put(out, number.into());
+                space.save(out);
+            }
+        }
+        put(out, self.active as u64);
+    }
+
+    /// Accept only a desktop that holds exactly these windows and outputs.
+    fn read(from: &mut Reader, live: &Live) -> Option<Self> {
+        let mut screens = Vec::new();
+        for _ in 0..from.count()? {
+            let connected = from.flag()?;
+            let id = OutputId(from.number()?);
+            let mut screen = Screen::new(connected.then_some(id));
+            screen.number = from.number()?.try_into().ok()?;
+            screen.current = Space::read(from)?;
+            for _ in 0..from.count()? {
+                let number = from.number()?.try_into().ok()?;
+                let space = Space::read(from)?;
+                if number == 0
+                    || number == screen.number
+                    || space.focused().is_none()
+                    || screen.hidden.insert(number, space).is_some()
+                {
+                    return None;
+                }
+            }
+            if screen.number == 0 {
+                return None;
+            }
+            screens.push(screen);
+        }
+        let active = from.number()? as usize;
+        if active >= screens.len() || !from.finished() {
+            return None;
+        }
+        let desktop = Self { screens, active };
+        let mut windows: Vec<_> = desktop.windows().collect();
+        windows.sort_unstable();
+        let mut outputs: Vec<_> = desktop.screens.iter().filter_map(|s| s.output).collect();
+        outputs.sort_unstable_by_key(|o| o.0);
+        let same = windows.iter().eq(live.windows().iter().map(|w| &w.id))
+            && outputs.iter().eq(live.outputs().iter().map(|o| &o.id))
+            && desktop.screens.len() == outputs.len().max(1);
+        same.then_some(desktop)
+    }
+
     pub fn active_output(&self) -> Option<OutputId> {
         self.screens[self.active].output
     }

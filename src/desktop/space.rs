@@ -1,6 +1,9 @@
 //! A workspace spans the scrolling strip and an ordered floating layer.
 use super::*;
-use crate::layout::DetachedTile;
+use crate::{
+    layout::{DetachedTile, read_size, save_size},
+    wm::state::{Reader, put, put_signed},
+};
 
 pub(super) enum Transfer {
     Tiled(DetachedTile),
@@ -23,6 +26,48 @@ pub(super) struct Space {
 }
 
 impl Space {
+    pub fn save(&self, out: &mut Vec<u8>) {
+        self.tiles.save(out);
+        put(out, self.floats.len() as u64);
+        for f in &self.floats {
+            put(out, f.id.0);
+            put(out, f.position.is_some().into());
+            if let Some((x, y)) = f.position {
+                put_signed(out, x.into());
+                put_signed(out, y.into());
+            }
+            save_size(f.width, out);
+            save_size(f.height, out);
+        }
+        put(out, self.float_focus.into());
+    }
+
+    pub fn read(from: &mut Reader) -> Option<Self> {
+        let tiles = Workspace::read(from)?;
+        let mut floats = Vec::new();
+        for _ in 0..from.count()? {
+            floats.push(Floating {
+                id: WindowId(from.number()?),
+                position: if from.flag()? {
+                    let (x, y) = (from.signed()?, from.signed()?);
+                    Some((x.try_into().ok()?, y.try_into().ok()?))
+                } else {
+                    None
+                },
+                width: read_size(from)?,
+                height: read_size(from)?,
+            });
+        }
+        let space = Self {
+            tiles,
+            floats,
+            float_focus: from.flag()?,
+        };
+        // A space with windows always has a selected one.
+        let empty = space.windows().next().is_none();
+        (space.focused().is_none() == empty).then_some(space)
+    }
+
     pub fn focused(&self) -> Option<WindowId> {
         if self.float_focus {
             self.floats.last().map(|f| f.id)

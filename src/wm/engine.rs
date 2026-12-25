@@ -60,6 +60,25 @@ pub trait Policy {
         view: View<'_, Self::Settings>,
         out: &mut Proposal,
     ) -> Result<(), &'static str>;
+
+    /// Append everything a fresh policy needs to continue from here. Leave
+    /// out active grabs, which end with the process. Called after each
+    /// accepted batch, so keep it cheap. Return false to start over instead.
+    fn save(&self, _out: &mut Vec<u8>) -> bool {
+        false
+    }
+
+    /// Replaces `initialize` on a fresh policy. `live` holds the facts from
+    /// the moment of saving. Refuse state that does not match them exactly.
+    /// Later changes arrive through `update`.
+    fn restore(
+        &mut self,
+        _state: &[u8],
+        _live: &Live,
+        _settings: &Self::Settings,
+    ) -> Result<(), &'static str> {
+        Err("policy does not restore state")
+    }
 }
 
 /// Reused, bounded output for a single proposal. By default omitted targets
@@ -170,6 +189,34 @@ impl<P: Policy> Engine<P> {
         self.initialized = true;
         self.failed = false;
         Ok(())
+    }
+
+    /// Continue from state saved by the same kind of policy. The inventory
+    /// holds the facts and decisions accepted with it. Discard this engine
+    /// on failure, since its policy may be half filled.
+    pub fn restore(&mut self, inventory: Inventory, state: &[u8]) -> Result<&Decisions, Error> {
+        if self.initialized || self.failed {
+            return Err(Error::Failed);
+        }
+        self.failed = true;
+        self.inventory = inventory;
+        self.policy
+            .restore(state, self.inventory.live(), &self.settings)
+            .map_err(Error::Policy)?;
+        self.initialized = true;
+        self.dirty = true;
+        self.failed = false;
+        self.finish()
+    }
+
+    /// Append the state behind the last decision. False if there is none,
+    /// or if it is larger than a host keeps.
+    pub fn save(&self, out: &mut Vec<u8>) -> bool {
+        self.initialized
+            && !self.failed
+            && !self.dirty
+            && self.policy.save(out)
+            && out.len() <= super::state::LIMIT
     }
 
     pub fn live(&self) -> &Live {

@@ -186,7 +186,7 @@ impl Active {
                     w,
                     current,
                     |old, live, settings| {
-                        policy.restore(old).map_err(Error::Policy)?;
+                        policy.adopt(old).map_err(Error::Policy)?;
                         policy.initialize(live, settings).map_err(Error::Policy)?;
                         Ok(policy)
                     },

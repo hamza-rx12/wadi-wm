@@ -1,6 +1,7 @@
 //! Logical inventory and atomic window decisions. No display handles or wire IDs.
 pub mod descriptor;
 mod engine;
+pub mod state;
 
 #[cfg(feature = "nested-fixture")]
 thread_local! {

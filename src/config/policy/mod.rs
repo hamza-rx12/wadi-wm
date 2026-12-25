@@ -20,6 +20,7 @@ use wadi::{
     wm::{
         Event, Live, Policy, Proposal, View,
         descriptor::{Definition, Options},
+        state::{LIMIT, Reader, put, put_bytes, put_signed},
     },
 };
 
@@ -166,8 +167,8 @@ impl LuaPolicy {
 
     // Never execute the running VM to prepare a rejectable candidate.
     // Copy only flat data, without invoking table metamethods or sharing handles.
-    pub fn restore(&mut self, old: &Self) -> std::result::Result<(), &'static str> {
-        self.run("restore", |p| {
+    pub fn adopt(&mut self, old: &Self) -> std::result::Result<(), &'static str> {
+        self.run("adopt", |p| {
             let (Some(from), Some(to)) = (&old.state, &p.state) else {
                 return Err(Error::runtime("missing policy state"));
             };
@@ -291,5 +292,72 @@ impl Policy for LuaPolicy {
             p.selected = out.focus;
             Ok(())
         })
+    }
+
+    // Raw reads only. No plugin code runs while saving.
+    fn save(&self, out: &mut Vec<u8>) -> bool {
+        let Some(state) = &self.state else {
+            return false;
+        };
+        let schema = self.definition.schema();
+        put_bytes(out, schema.id().as_bytes());
+        put(out, schema.version().into());
+        let scalar = |value, out: &mut Vec<u8>| {
+            match value {
+                Value::Boolean(b) => put(out, b.into()),
+                Value::Integer(n) => {
+                    put(out, 2);
+                    put_signed(out, n);
+                }
+                Value::String(s) if s.as_bytes().len() <= 256 => {
+                    put(out, 3);
+                    put_bytes(out, &s.as_bytes());
+                }
+                _ => return false,
+            }
+            true
+        };
+        state.pairs::<Value, Value>().all(|pair| {
+            pair.is_ok_and(|(k, v)| scalar(k, out) && scalar(v, out)) && out.len() <= LIMIT
+        })
+    }
+
+    fn restore(
+        &mut self,
+        saved: &[u8],
+        live: &Live,
+        settings: &Settings,
+    ) -> std::result::Result<(), &'static str> {
+        self.run("restore", |p| {
+            let mut from = Reader::new(saved);
+            let schema = p.definition.schema();
+            if from.bytes() != Some(schema.id().as_bytes())
+                || from.number() != Some(schema.version().into())
+            {
+                return Err(Error::runtime("saved state is from another plugin"));
+            }
+            let state = p
+                .state
+                .as_ref()
+                .ok_or_else(|| Error::runtime("missing policy state"))?;
+            state.clear()?;
+            let damaged = || Error::runtime("damaged saved policy state");
+            let scalar = |from: &mut Reader| {
+                let value = match from.number()? {
+                    b @ 0..=1 => Value::Boolean(b == 1),
+                    2 => Value::Integer(from.signed()?),
+                    3 => return Some(p.lua.create_string(from.bytes()?).map(Value::String)),
+                    _ => return None,
+                };
+                Some(Ok(value))
+            };
+            while !from.finished() {
+                let key = scalar(&mut from).ok_or_else(damaged)??;
+                let value = scalar(&mut from).ok_or_else(damaged)??;
+                state.raw_set(key, value)?;
+            }
+            Ok(())
+        })?;
+        self.initialize(live, settings)
     }
 }

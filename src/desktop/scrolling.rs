@@ -1,6 +1,6 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
-use crate::wm::{Change, Event, Live, Policy, Proposal, Target, View};
+use crate::wm::{Change, Event, Live, Policy, Proposal, Target, View, state::Reader};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -202,6 +202,16 @@ impl Policy for Scrolling {
                 );
             }
         }
+        Ok(())
+    }
+
+    fn save(&self, out: &mut Vec<u8>) -> bool {
+        self.desktop.save(out);
+        true
+    }
+
+    fn restore(&mut self, state: &[u8], live: &Live, _: &Settings) -> Result<(), &'static str> {
+        self.desktop = Desktop::read(&mut Reader::new(state), live).ok_or("invalid saved state")?;
         Ok(())
     }
 }

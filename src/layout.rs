@@ -1,6 +1,7 @@
 //! Ordered columns with remembered row focus and an independent viewport.
 mod geometry;
 pub mod motion;
+use crate::wm::state::{Reader, put, put_signed};
 pub use geometry::{Frame, Options, Rect, Size, SizeHints, Slot};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -50,6 +51,29 @@ fn neighbor(index: usize, len: usize, direction: Direction) -> Option<usize> {
     }
 }
 
+pub(crate) fn save_size(size: Option<Size>, out: &mut Vec<u8>) {
+    match size {
+        None => put(out, 0),
+        Some(Size::Ratio(n)) => {
+            put(out, 1);
+            put(out, n.into());
+        }
+        Some(Size::Pixels(n)) => {
+            put(out, 2);
+            put_signed(out, n.into());
+        }
+    }
+}
+
+pub(crate) fn read_size(from: &mut Reader) -> Option<Option<Size>> {
+    Some(match from.number()? {
+        0 => None,
+        1 => Some(Size::Ratio(from.number()?.try_into().ok()?)),
+        2 => Some(Size::Pixels(from.signed()?.try_into().ok()?)),
+        _ => return None,
+    })
+}
+
 fn after_removal(active: usize, removed: usize, len: usize) -> usize {
     if removed < active {
         active - 1
@@ -59,6 +83,57 @@ fn after_removal(active: usize, removed: usize, len: usize) -> usize {
 }
 
 impl Workspace {
+    pub(crate) fn save(&self, out: &mut Vec<u8>) {
+        put(out, self.columns.len() as u64);
+        for col in &self.columns {
+            put(out, col.rows.len() as u64);
+            put(out, col.active as u64);
+            save_size(col.width, out);
+            for row in &col.rows {
+                put(out, row.id.0);
+                save_size(row.height, out);
+            }
+        }
+        put(out, self.active as u64);
+        put_signed(out, self.offset);
+    }
+
+    /// The caller still has to compare the windows with the live ones.
+    pub(crate) fn read(from: &mut Reader) -> Option<Self> {
+        let mut columns = Vec::new();
+        for _ in 0..from.count()? {
+            let count = from.count()?;
+            let active = from.number()? as usize;
+            let width = read_size(from)?;
+            let mut rows = Vec::new();
+            for _ in 0..count {
+                rows.push(Row {
+                    id: WindowId(from.number()?),
+                    height: read_size(from)?,
+                });
+            }
+            if active >= count {
+                return None;
+            }
+            columns.push(Column {
+                rows,
+                active,
+                width,
+            });
+        }
+        let active = from.number()? as usize;
+        let offset = from.signed()?;
+        // Far beyond any strip, yet safe to add widths to.
+        if active >= columns.len().max(1) || offset.unsigned_abs() > 1 << 48 {
+            return None;
+        }
+        Some(Self {
+            columns,
+            active,
+            offset,
+        })
+    }
+
     pub fn focused(&self) -> Option<WindowId> {
         let column = self.columns.get(self.active)?;
         Some(column.rows[column.active].id)
