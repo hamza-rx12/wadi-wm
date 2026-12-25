@@ -126,6 +126,19 @@ def exercise(address, mode, control, qmp, logs):
     if said("lock requested") != count:
         raise RuntimeError("locked although another display was on")
 
+    # Closing the lid is no reason to light a dark display.
+    press("f2")
+    shows(False, False)
+    control("lid-close")
+    until("one display", lambda: layout("600x800"))
+    time.sleep(.3)
+    shows(False, False)
+    press("a")
+    shows(False, True)
+    control("lid-open")
+    until("both displays", lambda: layout("1400x800"))
+    shows(True, True)
+
     # The other display leaves a closed computer, and returns.
     control("lid-close")
     shows(False, True)
