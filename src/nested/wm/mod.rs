@@ -405,6 +405,7 @@ pub struct Manager {
     pub touchpad: Option<Touchpad>,
     pub autostart: Option<Vec<Vec<String>>>,
     pub idle: Option<Idle>,
+    idle_known: bool,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
     pub asks: Vec<Ask>,
@@ -436,6 +437,7 @@ impl Manager {
             outputs: None,
             autostart: None,
             idle: None,
+            idle_known: false,
             launches: Vec::new(),
             asks: Vec::new(),
             fullscreen: Vec::new(),
@@ -474,6 +476,10 @@ impl Manager {
         }
         if profile.idle.is_some() {
             self.idle = profile.idle;
+            self.idle_known = true;
+        } else if !std::mem::replace(&mut self.idle_known, true) {
+            // The configuration never worked. Locking still has to.
+            self.idle = Some(Idle::default());
         }
         if profile.autostart.is_some() {
             self.autostart = profile.autostart;
@@ -679,5 +685,19 @@ mod tests {
         assert!(manager.recover(true, Restart::Defaults).unwrap());
         assert!(manager.socket().is_none());
         assert!(matches!(manager.backend, Backend::Embedded(_)));
+    }
+
+    #[test]
+    fn locking_survives_a_configuration_that_never_worked() {
+        let mut manager =
+            Manager::new(true, Some(Path::new("examples/floating-rust.lua"))).unwrap();
+        assert!(manager.idle.take().is_some());
+        // After a crash, the settings of the host stay as they are.
+        assert!(manager.recover(true, Restart::Defaults).unwrap());
+        assert!(manager.idle.is_none());
+        // Before any configuration worked, there are none to keep.
+        manager.idle_known = false;
+        assert!(manager.recover(true, Restart::Defaults).unwrap());
+        assert_eq!(manager.idle, Some(Idle::default()));
     }
 }
