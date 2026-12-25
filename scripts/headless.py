@@ -282,6 +282,20 @@ class Session:
         keyboard.press("release")
         keyboard.close()
         self.expect("propose WindowId(1) 621x696", self.key("0"))
+
+        # A shortcut switches the setup, and a reload keeps it.
+        for name in ("one", "two"):
+            folder = self.config.parent / "setups" / name
+            folder.mkdir(parents=True)
+            (folder / "init.lua").write_text("")
+        self.config.write_text(
+            "local w = require('wadi') w.setup('one') w.bind('Super+0', w.switch_setup('two'))"
+        )
+        self.expect("reloaded, setup one", self.key("r", shift=True))
+        self.expect("reloaded, setup two", self.key("0"))
+        offset = self.offset()
+        self.wm.send_signal(signal.SIGHUP)
+        self.expect("reloaded, setup two", offset)
         self.config.unlink()
         self.expect("configuration reloaded", self.key("r", shift=True))
         self.expect("focus=Some(WindowId(2))", self.key("l"))
