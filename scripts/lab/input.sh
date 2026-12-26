@@ -159,6 +159,10 @@ while read -r action; do
         scale-mixed)
             echo "local w = require('wadi')
                 w.output('Virtual-1', {scale=1.6}) w.output('Virtual-2', {scale=1.25})" >/run/init.lua ;;
+        scale-round)
+            echo "local w = require('wadi')
+                w.appearance { corner_radius = 20 }
+                w.output('Virtual-1', {scale=1.6}) w.output('Virtual-2', {scale=1.25})" >/run/init.lua ;;
         scale-default) : >/run/init.lua ;;
         media-keys)
             echo "local w = require('wadi')

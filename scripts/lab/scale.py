@@ -88,6 +88,35 @@ def exercise(address, control, qmp, logs):
         for edge in (middle[3 * (x - thick):3 * x], middle[3 * (x + w):3 * (x + w + thick)]):
             if not close(edge, FOCUSED * thick):
                 raise RuntimeError(f"wrong border at {scale} on head {port}: {edge.hex()}")
+        return rows, (x - thick, y - thick, w + 2 * thick, h + 2 * thick)
+
+    def rounded(port, scale):
+        """Round corners change only the corners, or nothing without a GPU."""
+        plain, (x, y, w, h) = shown(port, scale)
+        reload("round")
+        radius = 20 * scale // 120
+        square = "visual effects need a GPU" in host()
+
+        def drawn():
+            rows = upright(capture(port), port)
+            changed = [(i, j) for j in range(len(rows)) if rows[j] != plain[j]
+                       for i in range(len(rows[j]) // 3)
+                       if rows[j][3 * i:3 * i + 3] != plain[j][3 * i:3 * i + 3]]
+            return (rows, changed) if bool(changed) != square else None
+        if square:
+            time.sleep(.3)
+        rows, changed = until(f"round corners on head {port}", drawn)
+        # The other window beside it is round too.
+        for i, j in (c for c in changed if x <= c[0] < x + w):
+            if min(i - x, x + w - 1 - i) not in range(radius) or min(j - y, y + h - 1 - j) not in range(radius):
+                raise RuntimeError(f"changed outside a corner on head {port}: {i} {j}")
+        behind = plain[1][3:6]
+        for i, j in ((x, y), (x + w - 1, y), (x, y + h - 1), (x + w - 1, y + h - 1)):
+            if (rows[j][3 * i:3 * i + 3] == behind) == square:
+                raise RuntimeError(f"wrong corner on head {port}: {i} {j}")
+        heads.screenshot(control, port, lambda: capture(port))
+        reload("mixed")
+        until("square corners again", lambda: upright(capture(port), port) == plain)
 
     heads.connector(address, 1, True)
     until("two heads", lambda: "outputs 1400x800" in host())
@@ -99,8 +128,9 @@ def exercise(address, control, qmp, logs):
         heads.screenshot(control, port, lambda: capture(port))
     press("meta_l", "shift", "o")
     shown(1, 150)
+    rounded(1, 150)
     press("meta_l", "shift", "o")
-    shown(0, 192)
+    rounded(0, 192)
     before = len(client())
     press("meta_l", "shift", "o")
     shown(1, 150)
