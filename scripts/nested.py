@@ -4,6 +4,7 @@ import argparse
 import struct
 import shutil
 import signal
+import socket as socketlib
 import os
 from pathlib import Path
 import subprocess
@@ -881,8 +882,23 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
     setting = lambda on: config.write_text(f"local w = require('wadi')\nw.x11({str(on).lower()})\n" + body)
     setting(True)
 
+    def xservers():
+        # Nothing in the container collects orphans, so ignore zombies.
+        stats = (f.read_text() for f in Path("/proc").glob("[0-9]*/stat"))
+        return [s for s in stats if "(xwayland" in s.lower() and s.rsplit(") ", 1)[1][0] != "Z"]
+
     def servers(host):
         return [pid for pid, line in children(host).items() if b"satellite" in line[0]]
+
+    # Without the program, only someone who wants X11 apps hears about it.
+    for on in (True, False):
+        setting(on)
+        with errors.open("wb") as err, session(
+                root, dict(outer, PATH="/nonexistent"), "--config", config, stderr=err) as (host, _):
+            packet(host, 1, 1)
+            time.sleep(.2)
+            assert ("is not installed, so X11" in errors.read_text()) == on and not lock.exists()
+    setting(True)
 
     with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
         packet(host, 1, 1)
@@ -981,7 +997,25 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         chord(host, 125, 30)
         until(lambda: widths(outer)[0] > 0)
         server, = servers(host)
-    assert not lock.exists() and not socket.exists() and not Path(f"/proc/{server}").exists()
+    assert not lock.exists() and not socket.exists()
+    until(lambda: not xservers())
+
+    # Nothing outlives a Wadi that is killed, and the next one takes its number.
+    try:
+        with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, _):
+            packet(host, 1, 1)
+            until(socket.exists)
+            chord(host, 125, 30)
+            until(lambda: widths(outer)[0] > 560)
+            assert len(xservers()) == 2
+            host.kill()
+            host.wait()
+            until(lambda: not xservers())
+            raise InterruptedError
+    except InterruptedError:
+        assert lock.exists()
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, _):
+        until(lambda: lock.exists() and int(lock.read_text()) == host.pid)
     print("PASS X11 on demand, typing, mouse, resize, clipboard both ways, menu, crashes, off and on")
 
 
@@ -2228,7 +2262,59 @@ def covers(root, outer):
         print("PASS rejected", bad, "and blanked after locker disconnect")
 
 
+def late_question(root, host, inner):
+    """An app may ask about a display that was just unplugged."""
+    with socketlib.socket(socketlib.AF_UNIX) as wire:
+        wire.settimeout(3)
+        wire.connect(inner["WAYLAND_DISPLAY"])
+
+        def send(target, op, *words):
+            body = b"".join(w if isinstance(w, bytes) else struct.pack("<I", w) for w in words)
+            wire.sendall(struct.pack("<II", target, (8 + len(body)) << 16 | op) + body)
+
+        def sync(new):
+            """Return every event up to the answer."""
+            send(1, 0, new)
+            data, found = b"", []
+            while not found or found[-1][0] != new:
+                more = wire.recv(65536)
+                assert more, "disconnected"
+                data += more
+                while len(data) >= 8 and len(data) >= (size := struct.unpack_from("<I", data, 4)[0] >> 16):
+                    target, word = struct.unpack_from("<II", data)
+                    # The display object also confirms deleted IDs.
+                    if (target, word & 65535) != (1, 1):
+                        found.append((target, word & 65535, data[8:size]))
+                    data = data[size:]
+            return found
+
+        def bind(name, interface, version, new):
+            text = interface.encode() + b"\0"
+            send(2, 0, name, len(text), text + bytes(-len(text) % 4), version, new)
+
+        send(1, 1, 2)
+        names = {}
+        for target, _, body in sync(3):
+            if target == 2:
+                name, size = struct.unpack_from("<II", body)
+                names.setdefault(body[8:7 + size].decode(), []).append(name)
+        assert len(names["wl_output"]) == 2, names
+        # The last one is the display that goes away.
+        bind(max(names["wl_output"]), "wl_output", 4, 4)
+        bind(names["zxdg_output_manager_v1"][0], "zxdg_output_manager_v1", 3, 5)
+        sync(6)
+        packet(host, 7, 0)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        send(5, 1, 7, 4)
+        assert all(target != 1 for target, _, _ in sync(8))
+
+
 def outputs(root, outer):
+    with session(root, outer) as (host, inner):
+        packet(host, 1, 1)
+        packet(host, 7, 1)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        late_question(root, host, inner)
     blue = bytes.fromhex("2266aa")
     trace = root / "xdg"
     for policy in ("scrolling", "floating-rust", "floating"):
