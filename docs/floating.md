@@ -66,14 +66,17 @@ validate the Rust catalog without constructing the policies.
 
 All windows use the first connected output with a usable area. Positions
 are local to its usable origin. An open starts at 40 × (1 + live count
-before open modulo 8) on both axes, at the top of the stack. The preferred
-outer size is a share of the usable area, `default_width` 0.6 and
-`default_height` 0.7. Each also accepts `{ pixels = 800 }`. Fit content hints
+before open modulo 8) on both axes, at the top of the stack. A window opens in
+the size that its app chose, also when another setup resized it before. With
+`natural_size = false`, or on River, it takes a share of the usable area
+instead, `default_width` 0.6 and `default_height` 0.7. Each also accepts
+`{ pixels = 800 }`. Fit content hints
 with the shared border and clamp to the usable rectangle, shrinking the border
 to leave one content pixel.
 
-Super and the right mouse button drag the bottom right corner. An app can start
-a resize from any of its edges. The opposite edges stay in place, down to 32
+Super and the right mouse button drag the bottom right corner. In Wadi's own
+compositor any edge or corner can be dragged with the left button, on the border
+or up to 8 pixels outside it. An app can also start a resize from its edges. The opposite edges stay in place, down to 32
 pixels or the limits of the app. A dragged edge stops at the border of the
 usable area once it is within `snap_distance`. The window then keeps that size,
 also through a smaller output, until it closes or another setup or window

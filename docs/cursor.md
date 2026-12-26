@@ -26,7 +26,8 @@ same tests. The engine sees only drags, never motion or cursor images.
   client that exits takes its image with it.
 - Named shapes come from the XCursor theme in `XCURSOR_THEME` and
   `XCURSOR_SIZE`, loaded once when first used. Without a theme, every shape
-  is a built-in arrow. Animated themes show their first frame, because
+  is a built-in arrow. Programs get `XCURSOR_SIZE` too, because X11 apps would
+  otherwise derive a larger size from a high display. Animated themes show their first frame, because
   animation would need a timer.
 - An image the renderer cannot represent is skipped and reported once. An
   extreme buffer scale used to end the guest session for every client. The

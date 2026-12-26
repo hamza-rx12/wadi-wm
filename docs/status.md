@@ -28,6 +28,11 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F01** — The owner's first trial with VLC and the floating setup found four
+  problems. Tapping now clicks by default. Programs get the cursor size of
+  Wadi. [Floating windows](floating.md) open in the size of their app and resize
+  by any edge. Private sessions test all but tapping in both engine modes. The
+  cursor over VLC itself and a real touchpad are for the owner to confirm.
 - **C08f, step 3** — Games can [capture the
   mouse](nested.md#games-that-capture-the-mouse) in private sessions, as Wayland
   and X11 apps and in both engine modes. No real game or physical mouse was

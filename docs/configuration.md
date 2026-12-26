@@ -517,6 +517,9 @@ and other callbacks remain available.
 
 Super+left drag detaches a tile and moves it as a floating window. Super+right
 drag adjusts the bottom-right corner or the tile's column and row sizes.
+In Wadi's own compositor a plain left drag also resizes a floating window by its
+edges and corners. They can be grabbed on the border and up to 8 pixels outside
+it, where the cursor changes.
 Grabbing a moving tile starts from its last rendered position. Detaching a
 partly visible tile brings it inside the work area. A terminal may also
 adjust its dimensions to fit whole cells.
@@ -688,7 +691,9 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 
 - `initialize(live, settings)` receives all current facts. `live.windows`
   contains `id`, optional `parent`, `focusable` and `hints` with
-  `min_width`, `min_height`, `max_width` and `max_height`.
+  `min_width`, `min_height`, `max_width` and `max_height`. Its `width` and
+  `height` are the size that the app chose for its first frame. Zero means
+  unknown, as always on River.
   `live.outputs` contains `id`, full `area` and optional `usable` rectangles.
 - `update(view, event)` runs in delivery order. The view contains `live`,
   `settings`, `dirty`, lifecycle-adjusted `previous` decisions and, for
