@@ -53,7 +53,8 @@ def main():
     mounts = [part for name in ("scripts", "examples", "share", "target/release")
               for part in ("-v", f"{REPO / name}:/wadi/{name}:ro")]
     cargo, desktops, guests = [], [], []
-    test = ["cargo", "test", "--locked"]
+    # Without the files of an installed Wadi, as on a clean computer.
+    test = ["env", "XDG_DATA_DIRS=/nonexistent", "cargo", "test", "--locked"]
     cargo.append(("unit-default", [*test, "--workspace"], 400))
     cargo.append(("unit-compositor", [*test, "--workspace", "--features", "direct-input,nested-fixture"], 400))
     cargo.append(("unit-helper", [*test, "--features", "helper", "--test", "helper"], 400))
