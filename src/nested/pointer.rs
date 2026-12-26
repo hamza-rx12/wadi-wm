@@ -21,6 +21,9 @@ use wadi::{
     layout::{Slot, WindowId},
 };
 
+/// The kernel's number for a middle click, which pastes the primary selection.
+const BTN_MIDDLE: u32 = 0x112;
+
 type Position = Point<f64, Logical>;
 type Focus = (WlSurface, Position);
 
@@ -450,6 +453,13 @@ impl Host {
         let serial = SERIAL_COUNTER.next_serial();
         if self.screen.is_none() && pointer.current_focus() == self.keyboard.current_focus() {
             self.clipboard.event(serial);
+        }
+        if button == BTN_MIDDLE
+            && state == ButtonState::Pressed
+            && self.screen.is_none()
+            && let Some(target) = pointer.current_focus()
+        {
+            self.clipboard.paste(&target);
         }
         if state == ButtonState::Pressed
             && let Some(id) = self.pointer.owner

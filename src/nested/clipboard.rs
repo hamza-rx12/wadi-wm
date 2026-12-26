@@ -1,4 +1,5 @@
-//! Single-seat core selection. Payload bytes flow directly between clients.
+//! Single-seat clipboard and primary selection, which is what a middle click
+//! pastes. Payload bytes flow directly between clients.
 //! Smithay 0.7.1's default SetSelection ignores the serial, and its offer
 //! object doesn't recheck focus on Receive. Keep both checks together here.
 use super::Host;
@@ -24,19 +25,53 @@ use smithay::{
 };
 use std::{collections::VecDeque, os::fd::AsFd, sync::Mutex};
 
+mod primary;
+use primary::{Device as PrimaryDevice, Source as PrimarySource};
+
 #[derive(Default)]
 pub(super) struct Types {
     names: Vec<String>,
     used: bool,
 }
+impl Types {
+    /// A source serves one selection, once.
+    fn take(this: &Mutex<Self>) -> Option<Vec<String>> {
+        let mut this = this.lock().ok()?;
+        (!std::mem::replace(&mut this.used, true)).then(|| std::mem::take(&mut this.names))
+    }
+    fn add(this: &Mutex<Self>, name: String) {
+        if let Ok(mut this) = this.lock()
+            && !this.used
+            && !this.names.contains(&name)
+        {
+            this.names.push(name);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kind {
+    Clipboard,
+    /// The text selected last.
+    Primary,
+}
+
+#[derive(Default)]
+struct Slot {
+    selection: Option<(Owner, Vec<String>)>,
+    /// Offers of an earlier selection are worthless.
+    generation: u64,
+}
 
 pub(super) struct Clipboard {
     display: DisplayHandle,
     devices: Vec<Device>,
+    primaries: Vec<PrimaryDevice>,
     focus: Option<Client>,
+    /// Got a middle click before the window manager could focus it.
+    pasting: Option<Client>,
     serials: VecDeque<u32>,
-    selection: Option<(Owner, Vec<String>)>,
-    generation: u64,
+    slots: [Slot; 2],
     controls: Vec<Control>,
     locked: bool,
 }
@@ -45,18 +80,21 @@ pub(super) struct Clipboard {
 #[derive(PartialEq)]
 enum Owner {
     Window(Source),
+    Primary(PrimarySource),
     Tool(ToolSource),
 }
 impl Owner {
     fn cancelled(&self) {
         match self {
             Self::Window(source) => source.cancelled(),
+            Self::Primary(source) => source.cancelled(),
             Self::Tool(source) => source.cancelled(),
         }
     }
     fn send(&self, name: String, fd: std::os::fd::BorrowedFd<'_>) {
         match self {
             Self::Window(source) => source.send(name, fd),
+            Self::Primary(source) => source.send(name, fd),
             Self::Tool(source) => source.send(name, fd),
         }
     }
@@ -66,13 +104,15 @@ impl Clipboard {
     pub fn new(display: &DisplayHandle) -> Self {
         display.create_global::<Host, Manager, _>(3, ());
         display.create_global::<Host, ToolManager, _>(1, ());
+        primary::create(display);
         Self {
             display: display.clone(),
             devices: vec![],
+            primaries: vec![],
             focus: None,
+            pasting: None,
             serials: VecDeque::new(),
-            selection: None,
-            generation: 0,
+            slots: Default::default(),
             controls: vec![],
             locked: false,
         }
@@ -86,50 +126,86 @@ impl Clipboard {
     pub fn focus(&mut self, root: Option<&WlSurface>, serial: Serial) {
         let client = root.and_then(Resource::client);
         if client != self.focus {
-            self.focus = client;
             self.serials.clear();
-            self.refresh();
+            // New offers would replace the one that it is just pasting from.
+            let ready = client.is_some() && self.pasting == client;
+            self.focus = client;
+            self.pasting = None;
+            self.refresh(Kind::Clipboard);
+            if !ready {
+                self.refresh(Kind::Primary);
+            }
         }
         self.event(serial);
     }
-    fn refresh(&mut self) {
-        self.generation += 1;
-        for device in &self.devices {
-            self.advertise(device);
+    /// Call before a middle click arrives. The answer of the window manager may
+    /// come after the app already looked for something to paste.
+    pub fn paste(&mut self, target: &WlSurface) {
+        let client = target.client();
+        if client != self.focus && client != self.pasting {
+            self.pasting = client;
+            self.refresh(Kind::Primary);
+        }
+    }
+    /// Whether this is recent input to the focused app.
+    pub fn recent(&self, client: &Client, serial: u32) -> bool {
+        self.focus.as_ref() == Some(client) && self.serials.contains(&serial)
+    }
+    fn refresh_all(&mut self) {
+        self.refresh(Kind::Clipboard);
+        self.refresh(Kind::Primary);
+    }
+    fn refresh(&mut self, kind: Kind) {
+        self.slots[kind as usize].generation += 1;
+        match kind {
+            Kind::Clipboard => self.devices.iter().for_each(|d| self.advertise(d)),
+            Kind::Primary => self
+                .primaries
+                .iter()
+                .for_each(|d| self.advertise_primary(d)),
         }
         for device in &self.controls {
-            self.report(device);
+            self.report(device, kind);
         }
     }
-    fn lost(&mut self, owner: &Owner) {
-        if self.selection.as_ref().is_some_and(|(s, _)| s == owner) {
-            self.selection = None;
-            self.refresh();
+    fn lost(&mut self, kind: Kind, owner: &Owner) {
+        let slot = &mut self.slots[kind as usize];
+        if slot.selection.as_ref().is_some_and(|(s, _)| s == owner) {
+            slot.selection = None;
+            self.refresh(kind);
         }
     }
-    fn replace(&mut self, next: Option<(Owner, Vec<String>)>) {
-        if let Some((old, _)) = self.selection.take() {
+    fn replace(&mut self, kind: Kind, next: Option<(Owner, Vec<String>)>) {
+        let slot = &mut self.slots[kind as usize];
+        if let Some((old, _)) = std::mem::replace(&mut slot.selection, next) {
             old.cancelled();
         }
-        self.selection = next;
-        self.refresh();
+        self.refresh(kind);
+    }
+    /// The owner, if this offer is still current and has the type.
+    fn find(&self, kind: Kind, generation: u64, name: &String) -> Option<&Owner> {
+        let slot = &self.slots[kind as usize];
+        let (owner, types) = slot.selection.as_ref()?;
+        (slot.generation == generation && types.contains(name)).then_some(owner)
     }
     /// Clipboard tools need no focus, so a lock has to close them off.
     pub fn lock(&mut self, locked: bool) {
         if self.locked != locked {
             self.locked = locked;
-            self.refresh();
+            self.pasting = None;
+            self.refresh_all();
         }
     }
-    fn report(&self, device: &Control) {
-        let types = self.selection.as_ref().filter(|_| !self.locked);
+    fn report(&self, device: &Control, kind: Kind) {
+        let slot = &self.slots[kind as usize];
+        let types = slot.selection.as_ref().filter(|_| !self.locked);
         let offer = types.and_then(|(_, types)| {
             let offer = device
                 .client()?
                 .create_resource::<ToolOffer, _, Host>(
                     &self.display,
                     device.version(),
-                    self.generation,
+                    (kind, slot.generation),
                 )
                 .ok()?;
             device.data_offer(&offer);
@@ -138,7 +214,10 @@ impl Clipboard {
             }
             Some(offer)
         });
-        device.selection(offer.as_ref());
+        match kind {
+            Kind::Clipboard => device.selection(offer.as_ref()),
+            Kind::Primary => device.primary_selection(offer.as_ref()),
+        }
     }
     fn advertise(&self, device: &Device) {
         let Some(client) = self
@@ -148,11 +227,12 @@ impl Clipboard {
         else {
             return;
         };
-        if let Some((_, types)) = &self.selection {
+        let slot = &self.slots[Kind::Clipboard as usize];
+        if let Some((_, types)) = &slot.selection {
             if let Ok(offer) = client.create_resource::<Offer, _, Host>(
                 &self.display,
                 device.version(),
-                self.generation,
+                slot.generation,
             ) {
                 device.data_offer(&offer);
                 for name in types {
@@ -217,28 +297,19 @@ impl Dispatch<Device, ()> for Host {
             return;
         };
         let c = &mut host.clipboard;
-        if c.focus.as_ref() != Some(client)
-            || !c.devices.contains(device)
-            || !c.serials.contains(&serial)
-        {
+        if !c.recent(client, serial) || !c.devices.contains(device) {
             return;
         }
-        let next = if let Some(source) = source {
-            let Some(mut types) = source.data::<Mutex<Types>>().and_then(|t| t.lock().ok()) else {
-                return;
-            };
-            if types.used {
-                return;
+        let next = match source {
+            Some(source) => {
+                let Some(names) = source.data().and_then(Types::take) else {
+                    return;
+                };
+                Some((Owner::Window(source), names))
             }
-            types.used = true;
-            Some((
-                Owner::Window(source.clone()),
-                std::mem::take(&mut types.names),
-            ))
-        } else {
-            None
+            None => None,
         };
-        c.replace(next);
+        c.replace(Kind::Clipboard, next);
     }
     fn destroyed(host: &mut Self, _: ClientId, d: &Device, _: &()) {
         host.clipboard.devices.retain(|v| v != d);
@@ -254,16 +325,13 @@ impl Dispatch<Source, Mutex<Types>> for Host {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let source::Request::Offer { mime_type } = request
-            && let Ok(mut types) = types.lock()
-            && !types.used
-            && !types.names.contains(&mime_type)
-        {
-            types.names.push(mime_type);
+        if let source::Request::Offer { mime_type } = request {
+            Types::add(types, mime_type);
         }
     }
     fn destroyed(host: &mut Self, _: ClientId, source: &Source, _: &Mutex<Types>) {
-        host.clipboard.lost(&Owner::Window(source.clone()));
+        host.clipboard
+            .lost(Kind::Clipboard, &Owner::Window(source.clone()));
     }
 }
 impl Dispatch<Offer, u64> for Host {
@@ -278,18 +346,16 @@ impl Dispatch<Offer, u64> for Host {
     ) {
         let c = &host.clipboard;
         if let offer::Request::Receive { mime_type, fd } = request
-            && *generation == c.generation
             && c.focus.as_ref() == Some(client)
-            && let Some((s, types)) = &c.selection
-            && types.contains(&mime_type)
+            && let Some(owner) = c.find(Kind::Clipboard, *generation, &mime_type)
         {
-            s.send(mime_type, fd.as_fd());
+            owner.send(mime_type, fd.as_fd());
         }
     }
 }
 
 // ext-data-control-v1 lets tools such as wl-copy and clipboard managers work
-// without a window. There is no primary selection to control.
+// without a window.
 impl GlobalDispatch<ToolManager, ()> for Host {
     fn bind(
         _: &mut Self,
@@ -319,7 +385,8 @@ impl Dispatch<ToolManager, ()> for Host {
             tools::Request::GetDataDevice { id, seat } => {
                 let device = init.init(id, ());
                 if host.seat.owns(&seat) {
-                    host.clipboard.report(&device);
+                    host.clipboard.report(&device, Kind::Clipboard);
+                    host.clipboard.report(&device, Kind::Primary);
                     host.clipboard.controls.push(device);
                 }
             }
@@ -337,28 +404,23 @@ impl Dispatch<Control, ()> for Host {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let (source, primary) = match request {
-            control::Request::SetSelection { source } => (source, false),
-            control::Request::SetPrimarySelection { source } => (source, true),
+        let (source, kind) = match request {
+            control::Request::SetSelection { source } => (source, Kind::Clipboard),
+            control::Request::SetPrimarySelection { source } => (source, Kind::Primary),
             _ => return,
         };
         let next = match source {
             Some(source) => {
-                let Some(mut types) = source.data::<Mutex<Types>>().and_then(|t| t.lock().ok())
-                else {
-                    return;
-                };
-                if std::mem::replace(&mut types.used, true) {
+                let Some(names) = source.data().and_then(Types::take) else {
                     device.post_error(control::Error::UsedSource, "source was already used");
                     return;
-                }
-                let names = std::mem::take(&mut types.names);
-                Some((Owner::Tool(source.clone()), names))
+                };
+                Some((Owner::Tool(source), names))
             }
             None => None,
         };
-        if !primary && host.clipboard.controls.contains(device) {
-            host.clipboard.replace(next);
+        if host.clipboard.controls.contains(device) {
+            host.clipboard.replace(kind, next);
         }
     }
     fn destroyed(host: &mut Self, _: ClientId, device: &Control, _: &()) {
@@ -386,25 +448,26 @@ impl Dispatch<ToolSource, Mutex<Types>> for Host {
         }
     }
     fn destroyed(host: &mut Self, _: ClientId, source: &ToolSource, _: &Mutex<Types>) {
-        host.clipboard.lost(&Owner::Tool(source.clone()));
+        // It can own either.
+        let owner = Owner::Tool(source.clone());
+        host.clipboard.lost(Kind::Clipboard, &owner);
+        host.clipboard.lost(Kind::Primary, &owner);
     }
 }
-impl Dispatch<ToolOffer, u64> for Host {
+impl Dispatch<ToolOffer, (Kind, u64)> for Host {
     fn request(
         host: &mut Self,
         _: &Client,
         _: &ToolOffer,
         request: tool_offer::Request,
-        generation: &u64,
+        (kind, generation): &(Kind, u64),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
         let c = &host.clipboard;
         if let tool_offer::Request::Receive { mime_type, fd } = request
             && !c.locked
-            && *generation == c.generation
-            && let Some((owner, types)) = &c.selection
-            && types.contains(&mime_type)
+            && let Some(owner) = c.find(*kind, *generation, &mime_type)
         {
             owner.send(mime_type, fd.as_fd());
         }
