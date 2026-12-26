@@ -266,17 +266,32 @@ impl Slot {
         })
     }
 
+    fn fit(self, actual: (i32, i32)) -> Option<(i64, i64, i32, i32)> {
+        let w = self.width.min(actual.0);
+        let h = self.height.min(actual.1);
+        (w > 0 && h > 0).then(|| {
+            let x = self.x + i64::from((self.width - w) / 2);
+            let y = self.y + i64::from((self.height - h) / 2);
+            (x, y, w, h)
+        })
+    }
+
+    /// The content of [Slot::frame] without a clip, also outside the area.
+    pub fn content(self, actual: (i32, i32)) -> Option<Rect> {
+        let (x, y, width, height) = self.fit(actual)?;
+        Some(Rect {
+            x: x.try_into().ok()?,
+            y: y.try_into().ok()?,
+            width,
+            height,
+        })
+    }
+
     /// Fit the client's actual content into a stable slot. The outer clip
     /// includes borders and is relative to the content origin. An empty
     /// intersection must be hidden, since a zero clip would disable clipping.
     pub fn frame(self, actual: (i32, i32)) -> Option<Frame> {
-        let w = self.width.min(actual.0);
-        let h = self.height.min(actual.1);
-        if w <= 0 || h <= 0 {
-            return None;
-        }
-        let x = self.x + i64::from((self.width - w) / 2);
-        let y = self.y + i64::from((self.height - h) / 2);
+        let (x, y, w, h) = self.fit(actual)?;
         let border = i64::from(self.border);
         let dx = i64::from(self.area.x) - x;
         let dy = i64::from(self.area.y) - y;
