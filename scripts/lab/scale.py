@@ -116,6 +116,29 @@ def exercise(address, control, qmp, logs):
         reload("mixed")
         until("square corners again", lambda: upright(capture(port), port) == plain)
 
+    def faded(port, scale):
+        """The window beside this one has no focus. Nothing fades without a GPU."""
+        plain, (x, y, w, h) = shown(port, scale)
+        reload("faded")
+        behind = plain[1][3:6]
+        spots = [(x + w // 2, y + h // 2, .8)]
+        if port == 0:
+            spots.append((x // 2, 300, .5))
+
+        def drawn():
+            rows = upright(capture(port), port)
+            if "visual effects need a GPU" in host():
+                return rows == plain
+            for i, j, part in spots:
+                old, new = plain[j][3 * i:3 * i + 3], rows[j][3 * i:3 * i + 3]
+                if any(abs(n - part * o - (1 - part) * b) > 2 for n, o, b in zip(new, old, behind)):
+                    return False
+            return True
+        until(f"faded windows on head {port}", drawn)
+        heads.screenshot(control, port, lambda: capture(port))
+        reload("mixed")
+        until("opaque windows again", lambda: upright(capture(port), port) == plain)
+
     heads.connector(address, 1, True)
     until("two heads", lambda: "outputs 1400x800" in host())
     control("scale-client")
@@ -127,8 +150,10 @@ def exercise(address, control, qmp, logs):
     press("meta_l", "shift", "o")
     shown(1, 150)
     rounded(1, 150)
+    faded(1, 150)
     press("meta_l", "shift", "o")
     rounded(0, 192)
+    faded(0, 192)
     before = len(client())
     press("meta_l", "shift", "o")
     shown(1, 150)
