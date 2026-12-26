@@ -35,6 +35,8 @@ explained this. Keep those draws and recheck if output batching changes.
   save. An independent review found letters cut off at some scales, no panel for a
   plugin that fails after its file loaded, and a path that ended the worker. All
   are fixed and tested. The owner has not tried it yet.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/52006726491)
+  passed at `67d4cea`.
 - **V01d** — [Blur](effects.md#blur) shows behind transparent windows and is off by
   default. Private sessions in both engine modes compared it with a Gaussian curve
   and counted the pictures it makes. They also covered a rotated display. An
