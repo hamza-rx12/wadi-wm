@@ -337,6 +337,10 @@ while read -r action; do
         session-log) session_log ;;
         session-end) login_over; session_log ;;
         session-broken) session /missing; echo started ;;
+        session-beside) : >/run/other; session /payload; echo started ;;
+        session-private) session /payload --private; echo started ;;
+        session-screen) session /payload --from-login-screen "</dev/null"; echo started ;;
+        session-screen-broken) session /missing --from-login-screen "</dev/null"; echo started ;;
         session-said)
             log=$(</run/host)
             echo "${log##*LOGIN }" ;;

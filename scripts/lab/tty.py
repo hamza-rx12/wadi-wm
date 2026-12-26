@@ -121,4 +121,51 @@ def exercise(address, mode, control, qmp, logs, installed=False):
             raise RuntimeError(f"a failed start was not explained: {report}")
         if "OPEN SHELL" in report:
             raise RuntimeError("a failed session left an open shell")
+        beside(control, until, press)
     print("tty: displays, scale, consoles, exit and both time limits", flush=True)
+
+
+def beside(control, until, press):
+    """Another desktop runs, or a login screen starts the session."""
+    def started():
+        until("a session", lambda: "WAYLAND_DISPLAY=" in control("session-log")
+              and "seat active" in control("session-log"))
+
+    def stopped(private):
+        press("meta_l", "shift", "esc")
+        report = control("session-end")
+        if ("PRIVATE BUS" in report) != private:
+            raise RuntimeError(f"expected private={private}: {report}")
+
+    said = lambda word, times=1: control("session-said").count(word) >= times
+    # It asks until it gets an answer it knows.
+    control("session-beside")
+    until("a question", lambda: said("Your choice"))
+    press("x")
+    press("ret")
+    until("the question again", lambda: said("Your choice", 2))
+    press("p")
+    press("ret")
+    started()
+    stopped(private=True)
+    control("session-beside")
+    until("a question", lambda: said("Your choice"))
+    press("ret")
+    started()
+    stopped(private=False)
+    control("session-beside")
+    until("a question", lambda: said("Your choice"))
+    press("q")
+    press("ret")
+    control("session-over")
+    # Neither of these asks.
+    for how, private in (("private", True), ("screen", False)):
+        control(f"session-{how}")
+        started()
+        stopped(private)
+        if said("Your choice"):
+            raise RuntimeError(f"session-{how} asked a question")
+    control("session-screen-broken")
+    control("session-over")
+    if not said("Wadi ended with status 127") or said("Press Enter"):
+        raise RuntimeError(f"a login screen would hang: {control('session-said')}")

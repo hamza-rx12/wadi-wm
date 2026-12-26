@@ -57,6 +57,13 @@ def login(files):
         command.write_text("#!/bin/bash\nLD_LIBRARY_PATH=/payload/login/lib "
                            f'exec /payload/login/{name} "$@"\n')
         command.chmod(0o755)
+    # Stand-ins for D-Bus tools. /run/other plays the other desktop.
+    for name, text in (
+            ("dbus-send", 'if [[ -e /run/other ]]; then echo "   boolean true"; fi'),
+            ("dbus-run-session", '[[ $1 == -- ]] && shift && echo PRIVATE BUS && exec "$@"')):
+        command = extra / "bin" / name
+        command.write_text(f"#!/bin/bash\n{text}\n")
+        command.chmod(0o755)
 
 
 def payload(tmp, profile=None, renderer=None, exercise=None):
