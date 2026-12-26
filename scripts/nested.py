@@ -1919,6 +1919,145 @@ w.bind('Super+B', w.toggle_fullscreen)
     print("PASS opacity by focus at scale 1 and 1.6, over other windows, with round corners and stacked surfaces")
 
 
+def shadows(root, outer):
+    """Every pixel beside a window has the darkness of its shadow, and no window changes."""
+    folder, errors = root / "shadows", root / "shadows-errors"
+    shutil.copytree("share/wadi/plugins", folder / "plugins")
+    config = folder / "init.lua"
+    colors = [bytes.fromhex(c) for c in COLORS]
+    red, yellow, paper = b"\xff\0\0", b"\xff\xff\0", bytes.fromhex("ca5e18")
+
+    def pixel(data, x, y):
+        return data[3 * (1280 * y + x):][:3]
+
+    def near(got, want, off=2):
+        return len(got) == len(want) and (got == want or all(abs(a - b) <= off for a, b in zip(got, want)))
+
+    def shade(at, rect, soft, radius, opacity):
+        """The formula of the shader, for one pixel and one window."""
+        x, y, w, h = rect
+        radius = min(radius + soft, w // 2, h // 2)
+        qx = abs(at[0] + .5 - x - w / 2) - w / 2 + radius
+        qy = abs(at[1] + .5 - y - soft // 4 - h / 2) - h / 2 + radius
+        d = (max(qx, 0) ** 2 + max(qy, 0) ** 2) ** .5 + min(max(qx, qy), 0) - radius
+        t = min(max((d + soft) / (2 * soft), 0), 1)
+        return opacity * (1 - t * t * (3 - 2 * t))
+
+    def setting(size, radius=0, border=4, scale="1", floating=False, alpha=1):
+        config.write_text(f"""
+local w = require('wadi')
+{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 20, margin = 20 }"}
+w.layout {{ border = {border} }}
+w.output('nested-0', {{ scale = {scale} }})
+w.appearance {{ shadow_size = {size}, shadow_opacity = 0.8, corner_radius = {radius}, focused_opacity = {alpha},
+    inactive_opacity = {alpha}, focused_border = '#ff0000', inactive_border = '#ffff00' }}
+w.bind('Super+B', w.toggle_fullscreen)
+""")
+
+    @contextmanager
+    def desk(**options):
+        setting(0, **options)
+        with errors.open("wb") as err, session(
+                root, outer, "--config", config, stderr=err) as (host, inner), probe(
+                root, inner, "wallpaper"), ExitStack() as stack:
+            packet(host, 1, 1)
+
+            def settled():
+                until(lambda: status(root, host)[1:3] == (0, 0))
+                last = [None]
+
+                def still():
+                    old, last[0] = last[0], screenshot(outer)
+                    return old == last[0]
+                until(still)
+                # Painted in parts or at once, the picture is the same.
+                until(lambda: near(grim(inner)[1], screenshot(outer)))
+                return last[0]
+
+            def reload(size, **extra):
+                done = errors.read_text().count("configuration reloaded")
+                setting(size, **{**options, **extra})
+                chord(host, 125, 42, 19)
+                until(lambda: errors.read_text().count("configuration reloaded") > done)
+                return settled()
+
+            def terminal(i):
+                stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                    "-o", f"colors-dark.foreground={COLORS[i]}", "--window-size-pixels", "384x400", "sleep", "60"))
+                until(lambda: status(root, host)[3] == i + 1 and colors[i] in screenshot(outer))
+                return settled()
+            yield host, inner, stack, terminal, reload, settled
+
+    for scale in ("1", "1.6"):
+        with desk(scale=scale) as (host, inner, stack, terminal, reload, settled):
+            terminal(0)
+            soft, edge = (round(v * float(scale)) for v in (24, 4))
+            plain = terminal(1)
+            # Side by side, only the wallpaper gets darker, by both shadows.
+            for radius in (0, 24):
+                plain = reload(0, radius=radius)
+                frames = []
+                for color in colors[:2]:
+                    x, y, w, h = bounds(plain, color)
+                    frames.append((x - edge, y - edge, w + 2 * edge, h + 2 * edge))
+                dark = reload(24, radius=radius)
+                darkest = 255
+                for i in range(1280 * 720):
+                    old, got = plain[3 * i:3 * i + 3], dark[3 * i:3 * i + 3]
+                    if old == paper:
+                        part = 1
+                        for frame in frames:
+                            part *= 1 - shade((i % 1280, i // 1280), frame, soft, round(radius * float(scale)), .8)
+                        assert near(got, [v * part for v in paper]), (
+                            scale, radius, i % 1280, i // 1280, got.hex(), part)
+                        darkest = min(darkest, got[0])
+                    elif old in (red, yellow, *colors):
+                        assert near(got, old), (scale, radius, i % 1280, i // 1280, got.hex())
+                assert darkest < 130, darkest
+            assert reload(0, radius=24) == plain
+            # The first window leaves the screen, and its shadow stays at the edge.
+            terminal(2)
+            lone = reload(0)
+            dark = reload(24)
+            assert colors[0] not in lone, "the first window is still visible"
+            x, y, w, h = bounds(lone, colors[1])
+            got = pixel(dark, 0, y + h // 2)
+            one = 1 - shade((0, y + h // 2), (x - edge, y - edge, w + 2 * edge, h + 2 * edge), soft, 0, .8)
+            assert got[0] < paper[0] * one - 20, (got.hex(), one)
+            chord(host, 125, 48)  # A fullscreen window has none.
+            # Its text cursor has another color.
+            until(lambda: (shot := screenshot(outer)).count(colors[2]) > 1280 * 720 - 1000 and {
+                pixel(shot, *at) for at in ((1279, 0), (0, 719), (1279, 719))} == {colors[2]})
+            chord(host, 125, 48)
+            until(lambda: near(screenshot(outer), dark))
+            assert "visual effects" not in errors.read_text(), errors.read_text()
+
+    # A window above another one darkens it, but never what shows through itself.
+    with desk(floating=True) as (host, inner, stack, terminal, reload, settled):
+        bx, by, bw, bh = bounds(terminal(0), colors[0])
+        plain = terminal(1)
+        x, y, w, h = (v + o for v, o in zip(bounds(plain, colors[1]), (-4, -4, 8, 8)))
+        dark = reload(24)
+        spot = next((px, y + h // 2) for px in (x - 3, x + w + 2) if pixel(plain, px, y + h // 2) == colors[0])
+        want = [v * (1 - shade(spot, (x, y, w, h), 24, 0, .8)) for v in colors[0]]
+        assert near(pixel(dark, *spot), want), (spot, pixel(dark, *spot).hex(), want)
+        # Beside the lower window its own shadow may show through.
+        for border, radius in ((4, 0), (4, 24), (0, 24)):
+            bare = reload(0, alpha=.5, border=border, radius=radius)
+            dark = reload(24, alpha=.5, border=border, radius=radius)
+            assert bare != dark
+            seen = 0
+            # Without a border the windows lie a little differently.
+            for py in range(max(y, by) + 12, min(y + h, by + bh) - 12):
+                for px in range(max(x, bx) + 12, min(x + w, bx + bw) - 12):
+                    seen += 1
+                    edges_ = min(px - x, x + w - 1 - px) < 28 and min(py - y, y + h - 1 - py) < 28
+                    assert edges_ or near(pixel(bare, px, py), pixel(dark, px, py)), (border, radius, px, py)
+            assert seen > 20_000, seen
+    print("PASS shadows beside, below and through windows at scale 1 and 1.6")
+
+
 def setups(root, outer):
     """A shortcut switches the whole configuration and keeps every window."""
     folder = root / "setups-test"
@@ -4363,6 +4502,7 @@ def main():
     parser.add_argument("--edges", action="store_true")
     parser.add_argument("--corners", action="store_true")
     parser.add_argument("--opacity", action="store_true")
+    parser.add_argument("--shadows", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -4431,6 +4571,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.shadows:
+                shadows(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.opacity:
                 opacity(root, dict(outer, WADI_NESTED_FIXTURE="1"))

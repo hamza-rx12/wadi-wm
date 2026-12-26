@@ -206,25 +206,35 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             lock = Some(object);
         }
-        Some("panel") => {
+        Some(role @ ("panel" | "wallpaper")) => {
+            let wallpaper = role == "wallpaper";
             let shell: Shell = globals.bind(&qh, 1..=4, ())?;
             let surface = compositor.create_surface(&qh, ());
             let object = shell.get_layer_surface(
                 &surface,
                 None,
-                Layer::Top,
+                if wallpaper {
+                    Layer::Background
+                } else {
+                    Layer::Top
+                },
                 "wadi-test".into(),
                 &qh,
                 surface.clone(),
             );
-            object.set_size(0, 48);
-            object.set_anchor(Anchor::Left | Anchor::Right | Anchor::Top);
-            object.set_exclusive_zone(48);
-            object.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+            if wallpaper {
+                object.set_anchor(Anchor::all());
+                object.set_exclusive_zone(-1);
+            } else {
+                object.set_size(0, 48);
+                object.set_anchor(Anchor::Left | Anchor::Right | Anchor::Top);
+                object.set_exclusive_zone(48);
+                object.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+            }
             surface.commit();
             panel = Some((object, surface));
         }
-        _ => return Err("expected lock or panel".into()),
+        _ => return Err("expected lock, panel or wallpaper".into()),
     }
     while !client.ready {
         queue.blocking_dispatch(&mut client)?;
