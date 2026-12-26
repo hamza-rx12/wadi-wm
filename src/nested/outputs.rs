@@ -1,6 +1,11 @@
 //! Heads share oriented desktop coordinates. Winit draws one parent
 //! framebuffer. KMS subtracts each head's pixel origin before painting.
-use super::{Host, cursor::Shot, render::Bounds, wm::Input};
+use super::{
+    Host,
+    cursor::{Shot, on_head},
+    render::Bounds,
+    wm::Input,
+};
 use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale as Advertised, Subpixel},
     reexports::wayland_server::{
@@ -247,8 +252,7 @@ impl Outputs {
     /// Every output was submitted together.
     pub fn submitted(&mut self, old: &[Shot], new: &[Shot]) {
         for head in &mut self.heads {
-            let on = |shots: &[Shot]| shots.iter().find(|s| s.head == head.id).copied();
-            head.submitted(on(old) != on(new));
+            head.submitted(!on_head(old, head.id).eq(on_head(new, head.id)));
         }
     }
     pub fn membership(&self, root: &WlSurface, id: Option<OutputId>) {

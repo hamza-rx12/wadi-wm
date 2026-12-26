@@ -133,6 +133,11 @@ struct Icon {
     offset: Point<i32, Logical>,
 }
 
+/// All that one head shows. A drag adds its picture to the cursor.
+pub(super) fn on_head(shots: &[Shot], id: OutputId) -> impl Iterator<Item = &Shot> {
+    shots.iter().filter(move |s| s.head == id)
+}
+
 pub(super) struct Cursor {
     pub image: Image,
     icon: Option<Icon>,

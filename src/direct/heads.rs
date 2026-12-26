@@ -2,7 +2,7 @@
 //! controller while a completion belonging to its previous owner is due.
 use crate::{
     Host, Result,
-    cursor::Shot,
+    cursor::on_head,
     kms::{self, Card, Choice, Paint, Route, Scanout},
     outputs::{Projection, Scale},
     render::{Bounds, Regions, Scene, Shadow, damage},
@@ -610,7 +610,6 @@ impl Heads {
         } else {
             Vec::new()
         };
-        let on = |shots: &[Shot], id| shots.iter().find(|s| s.head == id).copied();
         for head in self.ports.iter_mut().flatten().filter(|h| !h.retired) {
             head.dirty |= dirty;
             if moved
@@ -620,7 +619,8 @@ impl Heads {
                     .iter()
                     .find(|o| usize::from(o.port) == head.route.port)
             {
-                head.dirty |= on(&shots, output.id) != on(&host.cursor.presented, output.id);
+                let old = on_head(&host.cursor.presented, output.id);
+                head.dirty |= !on_head(&shots, output.id).eq(old);
             }
             ready[head.route.port] = head.dirty && !head.off && head.pending.is_none();
         }
@@ -655,9 +655,11 @@ impl Heads {
             }
             let head = self.ports[port].as_mut().ok_or("missing scanout")?;
             let full = output.projection.pixels;
-            let (old, new) = (on(&host.cursor.presented, output.id), on(&shots, output.id));
-            if old != new {
-                for shot in old.into_iter().chain(new) {
+            let old = || on_head(&host.cursor.presented, output.id);
+            let new = || on_head(&shots, output.id);
+            let changed = !old().eq(new());
+            if changed {
+                for shot in old().chain(new()) {
                     head.damage(shot.rect);
                 }
             }
@@ -671,7 +673,7 @@ impl Heads {
             head.scanout.submit(&mut self.card.painter, view)?;
             head.pending = Some(Flip::new(Instant::now(), waiting.clone()));
             head.dirty = false;
-            submitted[port] = Some((output.id, output.output.clone(), old != new));
+            submitted[port] = Some((output.id, output.output.clone(), changed));
         }
         for (id, _, cursor) in submitted.iter().flatten() {
             if let Some(head) = host.outputs.heads.iter_mut().find(|h| h.id == *id) {
