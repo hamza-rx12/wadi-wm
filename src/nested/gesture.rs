@@ -102,7 +102,7 @@ impl Touchpads {
     }
 }
 
-/// An absent setting returns to the default of the device. A touchpad that
+/// An absent setting returns to the default of the device, except tapping. A touchpad that
 /// lacks a feature refuses it, which leaves that feature as it is.
 #[cfg(feature = "direct-input")]
 fn configure(device: &mut smithay::reexports::input::Device, new: &config::Touchpad) {
@@ -110,9 +110,8 @@ fn configure(device: &mut smithay::reexports::input::Device, new: &config::Touch
     let natural = new
         .natural_scroll
         .unwrap_or_else(|| device.config_scroll_default_natural_scroll_enabled());
-    let tap = new
-        .tap
-        .unwrap_or_else(|| device.config_tap_default_enabled());
+    // Libinput leaves this off, but people expect it on a touchpad.
+    let tap = new.tap.unwrap_or(true);
     let typing = new
         .disable_while_typing
         .unwrap_or_else(|| device.config_dwt_default_enabled());
