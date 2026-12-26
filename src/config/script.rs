@@ -914,9 +914,11 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut inactive = builder.config.inactive_border;
     let mut title_bars = builder.config.title_bars;
     let mut corner_radius = builder.config.corner_radius;
+    let mut shadow_size = builder.config.shadow_size;
     let mut opacity = [
         builder.config.focused_opacity,
         builder.config.inactive_opacity,
+        builder.config.shadow_opacity,
     ];
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
@@ -926,7 +928,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
                 .ok_or_else(|| Error::runtime("appearance.title_bars must be true or false"))?;
             continue;
         }
-        if let Some(index) = ["focused_opacity", "inactive_opacity"]
+        if let Some(index) = ["focused_opacity", "inactive_opacity", "shadow_opacity"]
             .iter()
             .position(|name| *name == field)
         {
@@ -940,13 +942,20 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
                 })?;
             continue;
         }
-        if field == "corner_radius" {
-            corner_radius = value
+        let length = match field.as_str() {
+            "corner_radius" => Some(&mut corner_radius),
+            "shadow_size" => Some(&mut shadow_size),
+            _ => None,
+        };
+        if let Some(length) = length {
+            *length = value
                 .as_integer()
                 .and_then(|v| u8::try_from(v).ok())
                 .filter(|v| *v <= 64)
                 .ok_or_else(|| {
-                    Error::runtime("appearance.corner_radius must be a whole number from 0 to 64")
+                    Error::runtime(format!(
+                        "appearance.{field} must be a whole number from 0 to 64"
+                    ))
                 })?;
             continue;
         }
@@ -975,9 +984,11 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     builder.config.inactive_border = inactive;
     builder.config.title_bars = title_bars;
     builder.config.corner_radius = corner_radius;
+    builder.config.shadow_size = shadow_size;
     [
         builder.config.focused_opacity,
         builder.config.inactive_opacity,
+        builder.config.shadow_opacity,
     ] = opacity;
     Ok(())
 }

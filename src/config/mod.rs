@@ -42,6 +42,10 @@ pub struct Config {
     /// Thousandths, for Wadi's own compositor. 1000 is opaque.
     pub focused_opacity: u16,
     pub inactive_opacity: u16,
+    /// How far shadows reach in logical pixels, for Wadi's own compositor.
+    pub shadow_size: u8,
+    /// In thousandths.
+    pub shadow_opacity: u16,
     /// Apps draw their own title bars, for Wadi's own compositor.
     pub title_bars: bool,
     /// Whether X11 apps can open, for Wadi's own compositor.
@@ -133,6 +137,8 @@ impl Default for Config {
             corner_radius: 0,
             focused_opacity: 1000,
             inactive_opacity: 1000,
+            shadow_size: 0,
+            shadow_opacity: 500,
             title_bars: false,
             x11: true,
             animation: Default::default(),
@@ -1014,6 +1020,9 @@ mod tests {
             parse("w.appearance { inactive_opacity=0.85 } w.appearance { focused_opacity=1 }")
                 .unwrap();
         assert_eq!((faded.focused_opacity, faded.inactive_opacity), (1000, 850));
+        assert_eq!((cfg.shadow_size, cfg.shadow_opacity), (0, 500));
+        let raised = parse("w.appearance { shadow_size=24, shadow_opacity=0.35 }").unwrap();
+        assert_eq!((raised.shadow_size, raised.shadow_opacity), (24, 350));
         assert!(cfg.x11 && !parse("w.x11(false)").unwrap().x11);
         assert!(
             parse("w.appearance { title_bars=true }")
@@ -1036,6 +1045,11 @@ mod tests {
             "w.appearance{focused_opacity='0.9'}",
             "w.appearance{opacity=0.9}",
             "w.appearance{corner_radius=65}",
+            "w.appearance{shadow_size=65}",
+            "w.appearance{shadow_size=2.5}",
+            "w.appearance{shadow_opacity=0}",
+            "w.appearance{shadow_opacity=1.1}",
+            "w.appearance{shadow=true}",
             "w.appearance{corner_radius=1.5}",
             "w.appearance{corner_radius='12'}",
             "w.appearance{corner_radius=true}",
