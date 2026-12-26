@@ -280,6 +280,7 @@ impl Host {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .env("WAYLAND_DISPLAY", &self.display)
+                    .env("RUST_LOG", "warn")
                     .env_remove("WAYLAND_SOCKET")
                     .env_remove("DISPLAY")
                     .spawn()
