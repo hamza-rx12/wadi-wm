@@ -33,6 +33,8 @@ explained this. Keep those draws and recheck if output batching changes.
   the formula, and the guest checked a normal and a rotated head, with GLES and
   Pixman. No cost was measurable on the owner's GPU in the nested host, also not
   while windows move. The owner has not tried it yet. Next is blur.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51980684269)
+  passed at `e100424`.
 - **V01b** — [Transparent windows](effects.md#transparency) have one opacity with
   the focus and one without, both off by default. Private sessions in both engine
   modes and the guest compared pixels. No cost was measurable on the owner's GPU
