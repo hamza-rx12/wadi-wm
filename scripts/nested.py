@@ -2105,10 +2105,10 @@ def blur(root, outer):
         """The colors around an edge, blurred, in the middle of a pixel."""
         return mix(right, left, (1 + erf((at + .5 - edge) * 2.5 / reach / 2 ** .5)) / 2)
 
-    def setting(size, alpha=.5, radius=0, border=4, scale="1", floating=False):
+    def setting(size, alpha=.5, radius=0, border=4, scale="1", floating=False, margin=20):
         config.write_text(f"""
 local w = require('wadi')
-{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 20, margin = 20 }"}
+{"w.use(w.plugin('floating'))" if floating else f"w.layout {{ gaps = 20, margin = {margin} }}"}
 w.layout {{ border = {border} }}
 w.output('nested-0', {{ scale = {scale} }})
 w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = {alpha}, inactive_opacity = {alpha},
@@ -2180,6 +2180,13 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
                 for i in range(1280 * 720):
                     if clear[3 * i:3 * i + 3] in (left, right, b"\xff\0\0"):
                         assert near(soft[3 * i:3 * i + 3], clear[3 * i:3 * i + 3]), (border, i % 1280, i // 1280)
+            # At the edge of the screen no color comes from the other side.
+            solid = reload(24, border=0, margin=0, alpha=1)
+            first = bounds(solid, colors[0])[0]
+            assert first == 0 or scale != "1" and first < 4, first
+            soft = reload(24, border=0, margin=0)
+            for px in range(first, first + 3):
+                assert near(pixel(soft, px, row), mix(colors[0], left, .5)), (px, pixel(soft, px, row).hex())
             # New windows, scrolling, focus and typing reuse the picture.
             reload(24)
             before = made()
@@ -2188,6 +2195,10 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
             for key in (35, 35, 38, 38):
                 chord(host, 125, key)
                 time.sleep(.1)
+            with run(inner, "foot", "-d", "error", "sleep", "60"):
+                until(lambda: status(root, host)[3] == 4)
+            until(lambda: status(root, host)[3] == 3)
+            settled()
             assert made() == before, (made(), before)
             request("demand")  # The wallpaper commits again.
             until(lambda: made() == before + 1)
@@ -2197,8 +2208,7 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
             for keys in ((125, 42, 24), (125, 24), (125, 42, 24), (125, 42, 57)):
                 chord(host, *keys)
                 until(lambda: status(root, host)[1:3] == (0, 0))
-            time.sleep(.3)
-            assert len(set(pixel(screenshot(outer), px, 360) for px in range(640, 1280))) > 8
+            until(lambda: (shot := screenshot(outer)) and len({pixel(shot, px, 360) for px in range(640, 1280)}) > 8)
             for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
                 until(lambda: (shot := grim(inner, "-o", name)) and shot[0] == area[2:]
                       and near(shot[1], crop(screenshot(outer), *area)))
@@ -2206,7 +2216,10 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
 
     # A floating window blurs the window below it, and again when that changes.
     with desk(floating=True) as (host, inner, terminal, reload, settled, made, request):
-        x, y, w, h = bounds(reload(0, alpha=1) and terminal(0), colors[0])
+        change = root / "blur-change"
+        lower = (r'while [ ! -e "$1" ]; do sleep .05; done; printf "\033]11;#ffffff\a"; exec sleep 60', "x", str(change))
+        reload(0, alpha=1)
+        x, y, w, h = bounds(terminal(0, "sh", "-c", *lower), colors[0])
         solid = terminal(1)
         ux, uy, uw, uh = bounds(solid, colors[1])
         assert x < ux < x + w < ux + uw, "the upper window must cover an edge of the lower one"
@@ -2225,6 +2238,14 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
         chord(host, 30)
         settled()
         assert made() == before
+        # The lower window changes, and what is kept equals a fresh picture.
+        old = spot(settled(), x + w - 60)
+        change.touch()
+        until(lambda: made() > before)
+        until(lambda: spot(screenshot(outer), x + w - 60) != old)
+        kept = settled()
+        reload(0)
+        assert near(reload(24), kept)
         # Moving it needs new pictures, and leaves no trace of the old place.
         packet(host, 2, ux + uw // 2, uy + uh // 2)
         packet(host, 0, 125, 1)
