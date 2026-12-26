@@ -98,6 +98,10 @@ name = "test-activation"
 path = "scripts/test-activation.rs"
 
 [[example]]
+name = "test-mouse"
+path = "scripts/test-mouse.rs"
+
+[[example]]
 name = "test-decoration"
 path = "scripts/test-decoration.rs"
 

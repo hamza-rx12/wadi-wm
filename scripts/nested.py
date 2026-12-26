@@ -1151,6 +1151,153 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XDG_ACTIVATION_TOKEN" >
         print("PASS activation by an app, a launch and from another workspace, not by stale, forged, used or locked tokens")
 
 
+def mouse(root, outer):
+    """A game may hold the pointer, but only while its window is in use."""
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        packet(host, 17, 1)  # Keep a pointer of its own, as on a real display.
+        logs = [root / f"mouse-{i}" for i in range(2)]
+        apps = []
+        lines = lambda i: logs[i].read_text().splitlines()
+        last = lambda i, *words: next((w for w in reversed(lines(i)) if w.split()[0] in words), None)
+        focused = lambda i: last(i, "focus", "blur") == "focus"
+        held = lambda i: last(i, "held", "freed") == "held"
+        for i, log in enumerate(logs):
+            apps.append(stack.enter_context(run(
+                inner, "target/release/examples/test-mouse", stdout=stack.enter_context(log.open("wb")))))
+            until(lambda: focused(i))
+        settle = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+
+        def tell(i, line):
+            before = lines(i).count("done")
+            apps[i].stdin.write((line + "\n").encode())
+            apps[i].stdin.flush()
+            until(lambda: lines(i).count("done") > before)
+
+        def at():
+            path = root / "host"
+            before = len(path.read_text().splitlines())
+            packet(host, 18, 0)
+            until(lambda: len(path.read_text().splitlines()) > before)
+            return tuple(map(float, path.read_text().splitlines()[-1].split()[1:3]))
+
+        def local(i):
+            return tuple(map(float, last(i, "enter", "motion").split()[1:]))
+
+        def moves(i, x, y):
+            """Move and return whether the app also heard of a new position."""
+            count = lambda word: sum(w.split()[0] == word for w in lines(i))
+            raw, moved = count("raw"), count("motion")
+            packet(host, 16, x & 0xffff, y & 0xffff)
+            until(lambda: count("raw") > raw)
+            assert last(i, "raw") == f"raw {x} {y} {2*x} {2*y}", last(i, "raw")
+            at()  # The host is done with the movement.
+            return count("motion") > moved
+
+        # The second window has the focus. Put the pointer on it.
+        settle()
+        packet(host, 2, 300, 350)
+        until(lambda: any(last(i, "enter", "leave") not in (None, "leave") for i in (0, 1)))
+        game = next(i for i in (0, 1) if last(i, "enter", "leave") not in (None, "leave"))
+        other = 1 - game
+        packet(host, 3, 0x110, 1)
+        packet(host, 3, 0x110, 0)
+        until(lambda: focused(game))
+        settle()
+        inside = lambda i: last(i, "enter", "leave").startswith("enter")
+        assert inside(game) and moves(game, 3, 2)
+
+        # A lock keeps the pointer in place, and raw movement goes on.
+        tell(game, "lock")
+        until(lambda: held(game))
+        start = at()
+        assert not moves(game, 500, -7) and not moves(game, -40, 9)
+        packet(host, 2, 5, 5)  # An absolute position does not move it either.
+        assert at() == start and inside(game)
+        # The pointer continues from where the game drew its own.
+        tell(game, "hint 100 50")
+        tell(game, "free")
+        moves(game, 1, 1)
+        until(lambda: local(game) == (101, 51))
+
+        # A window that is not in use cannot take the pointer.
+        tell(other, "lock")
+        assert not held(other)
+        assert moves(game, 1, 1)
+        tell(other, "free")
+
+        # A shortcut moves the focus away, and that frees the pointer.
+        def leaves_by(leave, back):
+            until(lambda: held(game))
+            leave()
+            until(lambda: not held(game))
+            back()
+
+        def switch(key):
+            chord(host, 125, key)
+
+        tell(game, "lock")
+        leaves_by(lambda: switch(3), lambda: switch(2))
+        # It comes back with the window, as the app asked for that.
+        until(lambda: focused(game) or focused(other))
+        settle()
+        if not focused(game):
+            chord(host, 125, 36 if game else 37)
+        until(lambda: held(game))
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, _):
+            until(lambda: not held(game))
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: held(game))
+        tell(game, "free")
+
+        # Once is once.
+        tell(game, "lock-once")
+        until(lambda: held(game))
+        switch(3)
+        until(lambda: not held(game))
+        switch(2)
+        until(lambda: focused(game))
+        settle()
+        time.sleep(.1)
+        assert not held(game)
+        tell(game, "free")
+
+        # A confined pointer reaches every edge and slides along it.
+        tell(game, "confine")
+        until(lambda: held(game))
+        for x, y in ((-3000, 0), (0, -3000), (3000, 0), (0, 3000)):
+            moves(game, x, y)
+            assert inside(game), (x, y, lines(game)[-6:])
+        x, y = local(game)
+        assert 318 < x < 320 and 238 < y < 240, (x, y)
+        moves(game, -3000, 0)
+        assert local(game)[0] < 1 and abs(local(game)[1] - y) < 1
+        # A new region without the pointer lets go until it gets there.
+        tell(game, "region 100 80 50 40")
+        until(lambda: not held(game))
+        moves(game, 120, 100 - int(y))
+        until(lambda: held(game))
+        moves(game, 300, 300)
+        x, y = local(game)
+        assert 149 < x < 150 and 119 < y < 120, (x, y)
+        tell(game, "free")
+        assert moves(game, 20, 0) and local(game)[0] > 160
+
+        # A crash ends it too.
+        packet(host, 2, 300, 350)
+        until(lambda: inside(game))
+        tell(game, "lock")
+        until(lambda: held(game))
+        apps[game].kill()
+        apps[game].wait()
+        settle()
+        before = at()
+        packet(host, 16, 30, 0)
+        assert at()[0] == before[0] + 30
+        print("PASS pointer lock, confinement, raw movement and every way out")
+
+
 def titles(root, outer):
     """Apps leave their title bar out unless they or the user want it."""
     config, log = root / "titles.lua", root / "titles"
@@ -3671,6 +3818,7 @@ def main():
     parser.add_argument("--titles", action="store_true")
     parser.add_argument("--x11", action="store_true")
     parser.add_argument("--activation", action="store_true")
+    parser.add_argument("--mouse", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -3739,6 +3887,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.mouse:
+                mouse(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.activation:
                 activation(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
