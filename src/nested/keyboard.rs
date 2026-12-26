@@ -228,7 +228,7 @@ impl Host {
     pub(super) fn run_shortcut(&mut self, shortcut: &Shortcut) -> Option<u32> {
         match shortcut {
             Shortcut::Policy(index) => self.dispatch(Input::Binding(*index)),
-            Shortcut::Program(argv) => return self.start(argv),
+            Shortcut::Program(argv) => return self.start_asked(argv),
             Shortcut::Close => {
                 if self.engine.busy() {
                     self.defer(Delivery::Close)

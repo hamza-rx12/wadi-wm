@@ -329,7 +329,7 @@ impl Host {
                 diagnostic!("wadi-nested: not starting {:?} while locked", argv.first());
                 continue;
             }
-            self.start(&argv);
+            self.start_asked(&argv);
         }
     }
 
@@ -346,6 +346,16 @@ impl Host {
     }
 
     pub(super) fn start(&mut self, argv: &[String]) -> Option<u32> {
+        self.start_with(argv, None)
+    }
+
+    /// The user asked for it just now, so it may come forward.
+    pub(super) fn start_asked(&mut self, argv: &[String]) -> Option<u32> {
+        let token = self.launch_token();
+        self.start_with(argv, Some(token))
+    }
+
+    fn start_with(&mut self, argv: &[String], token: Option<String>) -> Option<u32> {
         // Drivers can leave inheritable descriptors open. See ipc.rs.
         close_fds::set_fds_cloexec_threadsafe(3, &[]);
         let display = &self.display;
@@ -355,7 +365,12 @@ impl Host {
             command
                 .env("WAYLAND_DISPLAY", display)
                 .env_remove("WAYLAND_SOCKET")
-                .env_remove("DISPLAY");
+                .env_remove("DISPLAY")
+                .env_remove("XDG_ACTIVATION_TOKEN")
+                .env_remove("DESKTOP_STARTUP_ID");
+            if let Some(token) = token {
+                command.env("XDG_ACTIVATION_TOKEN", token);
+            }
             if let Some(x11) = &x11 {
                 command.env("DISPLAY", x11);
             }

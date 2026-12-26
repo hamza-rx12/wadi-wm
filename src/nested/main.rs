@@ -45,6 +45,7 @@ mod floating_rust;
 #[path = "../input.rs"]
 mod input;
 
+mod activation;
 mod away;
 mod capture;
 mod clipboard;
@@ -164,6 +165,7 @@ struct Host {
     away: away::Away,
     helper: helper::Helper,
     lid: lid::Lid,
+    activation: smithay::wayland::xdg_activation::XdgActivationState,
     x11: x11::X11,
     power: power::Power,
     autostarted: bool,
@@ -350,6 +352,7 @@ fn main() -> Result<()> {
         away: away::Away::new(virtual_input),
         helper: helper::Helper::new(event_loop.handle()),
         lid: Default::default(),
+        activation: smithay::wayland::xdg_activation::XdgActivationState::new::<Host>(&handle),
         x11: x11::X11::new(event_loop.handle()),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,

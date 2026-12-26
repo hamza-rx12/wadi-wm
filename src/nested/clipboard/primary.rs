@@ -101,7 +101,7 @@ impl Dispatch<Device, ()> for Host {
             return;
         };
         let c = &mut host.clipboard;
-        if !c.recent(client, serial) || !c.primaries.contains(device) {
+        if !c.recent(&client.id(), serial) || !c.primaries.contains(device) {
             return;
         }
         let next = match source {

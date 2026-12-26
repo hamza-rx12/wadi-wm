@@ -148,8 +148,8 @@ impl Clipboard {
         }
     }
     /// Whether this is recent input to the focused app.
-    pub fn recent(&self, client: &Client, serial: u32) -> bool {
-        self.focus.as_ref() == Some(client) && self.serials.contains(&serial)
+    pub fn recent(&self, client: &ClientId, serial: u32) -> bool {
+        self.focus.as_ref().is_some_and(|c| c.id() == *client) && self.serials.contains(&serial)
     }
     fn refresh_all(&mut self) {
         self.refresh(Kind::Clipboard);
@@ -297,7 +297,7 @@ impl Dispatch<Device, ()> for Host {
             return;
         };
         let c = &mut host.clipboard;
-        if !c.recent(client, serial) || !c.devices.contains(device) {
+        if !c.recent(&client.id(), serial) || !c.devices.contains(device) {
             return;
         }
         let next = match source {
