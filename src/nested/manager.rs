@@ -60,8 +60,13 @@ impl Host {
         let mut window = Window::new(id);
         window.parent = top.parent().and_then(|root| self.id(&root));
         // Later sizes follow the WM, so only the first is the app's own.
+        // An app that starts in fullscreen got that size from Wadi.
         let size = self.mapped.get(&id).map_or_else(
-            || super::render::geometry(top.wl_surface()).size,
+            || {
+                let told = top.with_pending_state(|s| s.states.contains(State::Fullscreen));
+                let own = super::render::geometry(top.wl_surface()).size;
+                if told { Default::default() } else { own }
+            },
             |view| view.first,
         );
         window.hints = with_states(top.wl_surface(), |states| {
