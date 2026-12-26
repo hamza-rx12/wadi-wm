@@ -168,6 +168,35 @@ fn targeting_a_monitor_rejects_stale_targets_and_transfers_whole_workspaces() {
 }
 
 #[test]
+fn revealing_a_window_switches_to_its_workspace_on_its_own_display() {
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    let away = d.active_output();
+    d.insert(Id(1));
+    d.toggle_floating();
+    d.insert(Id(2));
+    d.select(3, false);
+    d.insert(Id(3));
+    // A click only reaches what is visible.
+    assert!(!d.focus(Id(1)));
+    let other = if away == Some(Out(1)) { Out(2) } else { Out(1) };
+    d.switch_output(other, Focus);
+    d.insert(Id(4));
+    let number = d.number();
+    assert!(!d.reveal(Id(9)));
+    assert_eq!((d.active_output(), d.focused()), (Some(other), Some(Id(4))));
+    assert!(d.reveal(Id(1)));
+    assert_eq!((d.active_output(), d.focused()), (away, Some(Id(1))));
+    assert!(d.reveal(Id(3)));
+    assert_eq!((d.number(), d.focused()), (3, Some(Id(3))));
+    // Only the display of that window changed.
+    assert!(d.reveal(Id(4)));
+    assert_eq!((d.active_output(), d.number()), (Some(other), number));
+    assert!(!d.reveal(Id(4)));
+}
+
+#[test]
 fn vertical_navigation_stops_after_one_empty_space_and_keeps_numbers_stable() {
     let mut d = Desktop::default();
     d.connect(Out(1));

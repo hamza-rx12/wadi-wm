@@ -323,6 +323,22 @@ impl Desktop {
         false
     }
 
+    /// Focus a window wherever it is, by switching to its workspace.
+    pub fn reveal(&mut self, id: WindowId) -> bool {
+        if self
+            .screens
+            .iter()
+            .any(|s| s.current.windows().any(|w| w == id))
+        {
+            return self.focus(id);
+        }
+        let place = self.screens.iter_mut().enumerate().find_map(|(i, screen)| {
+            let mut spaces = screen.hidden.iter_mut();
+            spaces.find_map(|(&number, space)| space.focus(id).then_some((i, number)))
+        });
+        place.is_some_and(|(i, number)| self.switch_to(i, number, false))
+    }
+
     /// Select a positive workspace number on the active output. Carrying
     /// follows the focused window and fails if there is no selection.
     pub fn select(&mut self, number: u32, carry: bool) -> bool {

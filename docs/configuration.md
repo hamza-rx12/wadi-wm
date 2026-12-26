@@ -495,7 +495,7 @@ Each snapshot contains an integer `id` local to this Wadi process and optional
 `app_id`, `title` and `parent_id`. Wadi runs observers after flushing Wayland
 requests. Keep them short and use them to update Lua state. Actions are only
 available in key callbacks. For example, remember the previous selection
-and jump to it if it still exists on a visible workspace.
+and jump to it if it still exists, on any workspace.
 
 ```lua
 local previous, current
@@ -509,8 +509,8 @@ wadi.bind("Super+Tab", function()
 end)
 ```
 
-`focus_window` ignores stale IDs and hidden workspaces. Selecting a column
-outside the viewport scrolls it into view. Errors in observers are diagnosed
+`focus_window` ignores stale IDs. The scrolling WM switches to the workspace
+of the window. Selecting a column outside the viewport scrolls it into view. Errors in observers are diagnosed
 and other callbacks remain available.
 
 ## Pointer
