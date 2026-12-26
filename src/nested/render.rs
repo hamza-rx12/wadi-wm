@@ -946,6 +946,39 @@ mod tests {
     }
 
     #[test]
+    fn round_corners_stay_with_a_window_that_leaves_the_screen() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+        };
+        let outer = Rect {
+            x: -30,
+            y: 10,
+            width: 60,
+            height: 50,
+        };
+        let slot = Slot::new(wadi::layout::WindowId(1), area, outer, 2, true).unwrap();
+        let place = super::placement(
+            OutputId(1),
+            Projection {
+                area,
+                pixels: Bounds::from_size((100, 100).into()),
+                scale: crate::outputs::Scale::ONE,
+            },
+            slot,
+            Rectangle::from_size((56, 46).into()),
+            12,
+        )
+        .unwrap();
+        let (frame, image) = place.round.unwrap();
+        let whole = Bounds::new((-30, 10).into(), (60, 50).into());
+        assert_eq!(place.pixels, Bounds::new((0, 10).into(), (30, 50).into()));
+        assert_eq!((frame, image), (Shape::new(whole, 12), frame.inset(2)));
+    }
+
+    #[test]
     fn regions_stay_disjoint_bounded_and_complete() {
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
         let mut next = |n: u64| {
