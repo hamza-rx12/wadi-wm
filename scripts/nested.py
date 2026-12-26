@@ -1856,13 +1856,20 @@ w.bind('Super+B', w.toggle_fullscreen)
             shot = settled()
             for at, color, part in zip(middles, colors, (.8, .5)):
                 assert near(pixel(shot, *at), mix(color, backdrop, part)), (at, pixel(shot, *at))
+            # With one opacity for both, only the borders need new pixels.
+            reload(.8, .8)
+            for key in (38, 35):
+                chord(host, 125, key)
+                shot = settled()
+                for at, color in zip(middles, colors):
+                    assert near(pixel(shot, *at), mix(color, backdrop, .8)), (at, pixel(shot, *at))
             chord(host, 125, 48)  # Fullscreen is opaque.
             until(lambda: pixel(screenshot(outer), 1279, 719) == colors[0])
             chord(host, 125, 48)
             until(lambda: pixel(screenshot(outer), 2, 2) == backdrop)
             chord(host, 125, 38)
             settled()
-            for border in (4, 0):
+            for border in (4, 0, 30):
                 for radius in (0, 24):
                     solid = reload(1, 1, radius=radius, border=border)
                     # Nothing shows between a round border and the image in it.
@@ -1871,10 +1878,15 @@ w.bind('Super+B', w.toggle_fullscreen)
                     assert abs(solid[worst] - almost[worst]) <= 3, (
                         scale, border, radius, worst // 3 % 1280, worst // 3840, solid[worst], almost[worst])
                     faint = reload(.5, .5, radius=radius, border=border)
-                    x, y, w, h = bounds(plain, colors[0])
                     assert near(pixel(faint, *middles[0]), mix(colors[0], backdrop, .5))
-                    if radius:
+                    x, y, *_ = bounds(solid, colors[0])
+                    if radius == 24 and border == 4:
                         assert pixel(faint, x - 4, y - 4) == backdrop
+            # A third window pushes the first one partly off the screen.
+            reload(1, 1, radius=24)
+            solid = terminal(2)
+            almost = reload(.999, .999, radius=24)
+            assert near(solid, almost, 3)
             assert "visual effects" not in errors.read_text(), errors.read_text()
 
     with desk(floating=True) as (host, inner, stack, terminal, reload, settled):

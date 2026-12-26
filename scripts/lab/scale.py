@@ -134,6 +134,8 @@ def exercise(address, control, qmp, logs):
                 if any(abs(n - part * o - (1 - part) * b) > 2 for n, o, b in zip(new, old, behind)):
                     return False
             return True
+        if "visual effects need a GPU" in host():
+            time.sleep(.3)  # The first frame after the reload looks the same.
         until(f"faded windows on head {port}", drawn)
         heads.screenshot(control, port, lambda: capture(port))
         reload("mixed")
