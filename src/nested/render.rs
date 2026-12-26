@@ -1077,15 +1077,16 @@ mod tests {
             scale: crate::outputs::Scale::ONE,
         };
         let geometry = Region::from_size((200, 100).into());
-        let at = |id, x| {
+        let place = |id, x, y| {
             let rect = Rect {
                 x,
-                y: 300,
+                y,
                 width: 204,
                 height: 104,
             };
             Slot::new(WindowId(id), area, rect, 2, false).unwrap()
         };
+        let at = |id, x| place(id, x, 300);
         let shadow = |slot| Shadow::new(OutputId(1), projection, slot, geometry, 12, (24, 500));
         let window = |slot| super::placement(OutputId(1), projection, slot, geometry, 12);
         // It reaches 24 pixels to every side of a frame that is 6 lower.
@@ -1095,7 +1096,7 @@ mod tests {
         assert!(window(at(1, -210)).is_none());
         assert_eq!(shadow(at(1, -210)).unwrap().pixels.size.w, 18);
         assert_eq!(shadow(at(1, -400)), None);
-        assert_eq!(shadow(at(1, i32::MAX)), None);
+        assert_eq!(shadow(place(1, 0, i32::MAX - 104)), None);
         // A new focus raises a tile, which leaves the picture as it is.
         let [a, b] = [300, 510].map(|x| shadow(at(x as u64, x)).unwrap());
         let mut raised = [b, a];
