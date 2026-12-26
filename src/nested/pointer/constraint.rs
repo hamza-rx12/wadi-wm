@@ -135,6 +135,7 @@ impl Host {
             && self.managed()
             && self.screen.is_none()
             && self.pointer.drag.is_none()
+            && !self.clipboard.dragging()
             && (self.keyboard.current_focus()).is_some_and(|focus| root(&focus) == root(&surface));
         let local = self
             .pointer

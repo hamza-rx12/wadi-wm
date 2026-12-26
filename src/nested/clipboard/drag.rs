@@ -24,7 +24,7 @@ use smithay::{
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
     wayland::compositor::{get_role, give_role},
 };
-use std::{os::fd::AsFd, rc::Rc, sync::Mutex};
+use std::{os::fd::AsFd, sync::Mutex};
 
 pub(crate) const ICON_ROLE: &str = "dnd_icon";
 /// Older objects know no actions. They copy, and nobody tells them of an end.
@@ -34,7 +34,7 @@ const ACTIONS: u32 = 3;
 struct Deal {
     id: u64,
     source: Source,
-    types: Rc<[String]>,
+    types: Vec<String>,
     /// One for each data device of the app. Any of them can answer.
     offers: Vec<Offer>,
     offered: DndAction,
@@ -58,8 +58,9 @@ struct Target {
 
 struct Drag {
     client: Client,
+    origin: WlSurface,
     /// Without one, the app only tracks the pointer over its own surfaces.
-    source: Option<(Source, Rc<[String]>, DndAction)>,
+    source: Option<(Source, DndAction)>,
     button: u32,
     target: Option<Target>,
 }
@@ -194,12 +195,12 @@ impl Clipboard {
             .filter(|d| d.client().as_ref() == Some(&client))
             .cloned()
             .collect();
-        let mut deal = drag.source.as_ref().map(|(source, types, offered)| {
+        let mut deal = drag.source.as_ref().map(|(source, offered)| {
             self.drags.last += 1;
             Deal {
                 id: self.drags.last,
                 source: source.clone(),
-                types: types.clone(),
+                types: source.data().map(Types::names).unwrap_or_default(),
                 offers: Vec::new(),
                 offered: *offered,
                 wanted: DndAction::empty(),
@@ -336,11 +337,11 @@ impl Host {
     ) {
         let source = match source {
             Some(source) => {
-                let Some((types, actions)) = source.data().and_then(Types::take_drag) else {
+                let Some(actions) = source.data().and_then(Types::drag) else {
                     device.post_error(device::Error::UsedSource, "source was already used");
                     return;
                 };
-                Some((source, types.into(), actions.unwrap_or(DndAction::Copy)))
+                Some((source, actions.unwrap_or(DndAction::Copy)))
             }
             None => None,
         };
@@ -362,14 +363,15 @@ impl Host {
         if let Some(icon) = icon.filter(|i| give_role(i, ICON_ROLE).is_ok()) {
             self.set_icon(Some(icon));
         }
-        // The app gets no release for its press. Leaving tells it.
-        self.take_press();
         self.clipboard.drags.current = Some(Drag {
             client: client.clone(),
+            origin,
             source,
             button,
             target: None,
         });
+        // The app gets no release for its press. Leaving tells it.
+        self.take_press();
         self.drag_over();
     }
 
@@ -399,6 +401,11 @@ impl Host {
     }
 
     pub(crate) fn forget_drag_target(&mut self, surface: &WlSurface) {
+        // With a source, that one tells whether its app is still there.
+        let current = self.clipboard.drags.current.as_ref();
+        if current.is_some_and(|d| d.source.is_none() && d.origin == *surface) {
+            return self.cancel_drag();
+        }
         if let Some(drag) = &mut self.clipboard.drags.current
             && let Some(target) = drag.target.take_if(|t| t.surface == *surface)
         {
@@ -518,7 +525,7 @@ impl Dispatch<Offer, DealId> for Host {
         } else {
             // An older app cannot say that it is done in another way. It only
             // copies, so nothing is lost if it crashed.
-            if id.1 < ACTIONS {
+            if id.1 < ACTIONS && deal.action == DndAction::Copy {
                 deal.finish();
             } else {
                 cancelled(&deal.source);
@@ -537,9 +544,16 @@ impl Types {
     pub(super) fn drags(this: &Mutex<Self>) -> bool {
         this.lock().is_ok_and(|this| this.actions.is_some())
     }
-    fn take_drag(this: &Mutex<Self>) -> Option<(Vec<String>, Option<DndAction>)> {
-        let actions = this.lock().ok()?.actions;
-        Some((Self::take(this)?, actions))
+    /// The actions, if nothing else used this source.
+    fn drag(this: &Mutex<Self>) -> Option<Option<DndAction>> {
+        let mut this = this.lock().ok()?;
+        this.dragged = !std::mem::replace(&mut this.used, true);
+        this.dragged.then_some(this.actions)
+    }
+    fn names(this: &Mutex<Self>) -> Vec<String> {
+        this.lock()
+            .map(|this| this.names.clone())
+            .unwrap_or_default()
     }
     pub(super) fn set_actions(this: &Mutex<Self>, source: &Source, actions: WEnum<DndAction>) {
         let WEnum::Value(actions) = actions else {

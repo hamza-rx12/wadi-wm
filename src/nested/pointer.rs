@@ -700,9 +700,23 @@ impl Host {
         if !self.pointer.forwarded.is_empty() {
             let pointer = self.pointer.handle.clone();
             let serial = SERIAL_COUNTER.next_serial();
-            pointer.unset_grab(self, serial, self.pointer.time);
+            let time = self.pointer.time;
+            pointer.unset_grab(self, serial, time);
+            // No app has the pointer now, but Smithay counts what is held and
+            // would keep the next click going.
+            for button in std::mem::take(&mut self.pointer.forwarded) {
+                let state = ButtonState::Released;
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        serial,
+                        button,
+                        state,
+                        time,
+                    },
+                );
+            }
             pointer.frame(self);
-            self.pointer.forwarded.clear();
             self.pointer.owner = None;
         }
     }

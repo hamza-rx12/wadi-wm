@@ -39,6 +39,8 @@ use primary::{Device as PrimaryDevice, Source as PrimarySource};
 pub(super) struct Types {
     names: Vec<String>,
     used: bool,
+    /// Some apps add types after the drag has started.
+    dragged: bool,
     /// Only a drag has these.
     actions: Option<DndAction>,
 }
@@ -50,7 +52,7 @@ impl Types {
     }
     fn add(this: &Mutex<Self>, name: String) {
         if let Ok(mut this) = this.lock()
-            && !this.used
+            && (!this.used || this.dragged)
             && !this.names.contains(&name)
         {
             this.names.push(name);
