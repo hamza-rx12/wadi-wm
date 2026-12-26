@@ -80,7 +80,7 @@ def exercise(control, qmp, logs):
     control("pad-on")
     time.sleep(.3)
 
-    # Without settings, libinput decides and every gesture belongs to the app.
+    # Without settings, only tapping differs from libinput, and every gesture belongs to the app.
     down, inverted = scrolled(pad("move 2 0 20 300"))
     if down <= 0 or inverted:
         raise RuntimeError(f"unexpected default scrolling {down} {inverted}")
@@ -99,8 +99,8 @@ def exercise(control, qmp, logs):
     events = pad("rest 3 600")
     if events[:2] != ["hold begin 3", "hold end false"]:
         raise RuntimeError(f"hold missing in the app: {events}")
-    if clicks("tap"):
-        raise RuntimeError("tapping is on by default")
+    if clicks("tap") != 1:
+        raise RuntimeError("tapping is off by default")
 
     # A reload applies to the connected touchpad.
     control("pad-config")
@@ -108,8 +108,8 @@ def exercise(control, qmp, logs):
     up, inverted = scrolled(pad("move 2 0 20 300"))
     if not inverted or not 1.8 * down < -up < 2.2 * down:
         raise RuntimeError(f"settings not applied: {down} {up} {inverted}")
-    if clicks("tap") != 1:
-        raise RuntimeError("tapping stayed off")
+    if clicks("tap"):
+        raise RuntimeError("tapping stayed on")
     for action, want in (("move 3 0 -25 250", ["up"]), ("move 3 0 25 250", ["up", "down"])):
         if [line for line in pad(action) if line.startswith("swipe")]:
             raise RuntimeError("a bound swipe reached an app")

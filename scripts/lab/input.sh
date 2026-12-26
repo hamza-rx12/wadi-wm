@@ -229,7 +229,7 @@ while read -r action; do
         pad-off) echo end >&11; wait "$pad" ;;
         pad-config)
             echo "local w = require('wadi')
-                w.touchpad { natural_scroll = true, scroll_speed = 2, tap = true }
+                w.touchpad { natural_scroll = true, scroll_speed = 2, tap = false }
                 w.swipe(3, 'up', {'sh', '-c', 'echo up >>/tmp/media'})
                 w.swipe(3, 'down', {'sh', '-c', 'echo down >>/tmp/media'})
                 w.swipe(3, 'left', w.focus_right, {repeating=true})
