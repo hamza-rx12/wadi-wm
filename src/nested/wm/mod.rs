@@ -433,7 +433,7 @@ pub struct Manager {
     pub x11: Option<bool>,
     pub autostart: Option<Vec<Vec<String>>>,
     pub idle: Option<Idle>,
-    idle_known: bool,
+    configured: bool,
     pub outputs: Option<BTreeMap<String, u32>>,
     pub launches: Vec<Vec<String>>,
     pub asks: Vec<Ask>,
@@ -468,7 +468,7 @@ impl Manager {
             outputs: None,
             autostart: None,
             idle: None,
-            idle_known: false,
+            configured: false,
             launches: Vec::new(),
             asks: Vec::new(),
             fullscreen: Vec::new(),
@@ -508,14 +508,16 @@ impl Manager {
         }
         if profile.x11.is_some() {
             self.x11 = profile.x11;
+        } else if !self.configured {
+            self.x11 = Some(true);
         }
         if profile.outputs.is_some() {
             self.outputs = profile.outputs;
         }
         if profile.idle.is_some() {
             self.idle = profile.idle;
-            self.idle_known = true;
-        } else if !std::mem::replace(&mut self.idle_known, true) {
+            self.configured = true;
+        } else if !std::mem::replace(&mut self.configured, true) {
             // The configuration never worked. Locking still has to.
             self.idle = Some(Idle::default());
         }
@@ -737,7 +739,7 @@ mod tests {
         assert!(manager.recover(true, Restart::Defaults).unwrap());
         assert!(manager.idle.is_none());
         // Before any configuration worked, there are none to keep.
-        manager.idle_known = false;
+        manager.configured = false;
         assert!(manager.recover(true, Restart::Defaults).unwrap());
         assert_eq!(manager.idle, Some(Idle::default()));
     }

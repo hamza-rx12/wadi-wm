@@ -435,8 +435,6 @@ fn main() -> Result<()> {
         state.offer_dmabuf(renderer)?;
     }
     println!("WAYLAND_DISPLAY={}", path.display());
-    // Without a working configuration, the default applies.
-    let _ = state.engine.x11.get_or_insert(true);
     let start = Instant::now();
     let mut registration = None;
     loop {
