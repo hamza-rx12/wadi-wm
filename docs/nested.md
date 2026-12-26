@@ -407,7 +407,27 @@ session stamp and an old sequence and check both are rejected.
 
 ## Live reload
 
-Super+Shift+R reads the same file again in either mode. The shared runner
+Super+Shift+R reads the same file again in either mode, and so does
+[saving one](configuration.md#saving-applies). The engine reports the files that a
+load tried, also after a failure, and the host watches their folders with inotify.
+Folders are needed because most editors replace a file. For a symbolic link it
+watches both ends, and for a missing file the nearest folder that exists. The host
+acts on a save after 75 ms without another event, or 500 ms after the first one.
+The engine then compares the content before it loads anything. No timer runs
+otherwise.
+
+`wadi-panel` shows a mistake. It is a separate program with an overlay layer surface,
+so no font code enters the compositor. The host starts it for a mistake, writes each
+new one to its standard input and closes that after a fix. It needs `fc-match` and a
+monospace font. Without them the mistake is only in the log.
+
+```sh
+cargo build --release --locked --features nested-fixture,panel --bins
+python3 -B scripts/nested.py --mode ipc --autoreload
+python3 -B scripts/nested.py --mode ipc --panel
+```
+
+The shared runner
 uses the regular Lua factories and validates a candidate against live windows
 before replacing the policy. Settings and unrelated edits retain compatible
 history. Changing implementation or replacing Lua policy source can reset

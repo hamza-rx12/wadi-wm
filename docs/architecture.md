@@ -152,6 +152,7 @@ Using the Rust backend avoids a system libwayland-client dependency.
 Vendoring Lua 5.5 gives predictable semantics and adds a C build step. Lua
 updates and advisory checks are part of maintaining Wadi.
 
+`wadi-panel` alone uses skrifa and zeno, to read fonts and draw letters.
 `wadi-helper` alone uses libdbus, through the dbus crate, see
 [sleep and D-Bus](locking.md#sleep-and-d-bus).
 Keep these dependencies at the binary boundary. Split out a separate
