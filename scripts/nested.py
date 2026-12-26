@@ -1229,11 +1229,16 @@ def mouse(root, outer):
         assert not moves(game, 5, 5) and held(game)
 
         # The window next to it takes the focus, and the pointer stays in place.
+        # This must not wait for either to draw.
+        for i in (0, 1):
+            tell(i, "still")
         chord(host, 125, 38)
         until(lambda: focused(other) and not held(game))
         assert inside(game) and moves(game, 1, 1)
         chord(host, 125, 35)
         until(lambda: held(game))
+        for i in (0, 1):
+            tell(i, "paint")
         settle()
 
         # The window grows below the pointer. The game hears where it is only

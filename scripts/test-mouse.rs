@@ -41,6 +41,7 @@ use wayland_protocols::xdg::shell::client::{
 #[derive(Default)]
 struct Client {
     paint: bool,
+    still: bool,
 }
 delegate_noop!(Client: WlCompositor);
 delegate_noop!(Client: Constraints);
@@ -165,7 +166,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     loop {
         // A fixture may poll. The host under test may not.
         queue.roundtrip(&mut client)?;
-        if std::mem::take(&mut client.paint) {
+        if !client.still && std::mem::take(&mut client.paint) {
             buffer::paint(&shm, &surface, 320, 240, 0x2266aa, &qh);
             println!("painted");
         }
@@ -218,6 +219,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                         }
                         surface.commit();
                     }
+                    // Answer no configure, as an app that is busy.
+                    ["still"] => client.still = true,
+                    ["paint"] => client.still = false,
                     ["free"] => {
                         if let Some(lock) = lock.take() {
                             lock.destroy();
