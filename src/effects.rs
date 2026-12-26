@@ -283,6 +283,9 @@ where
 pub trait Effects: Renderer {
     fn shaders(&mut self) -> Option<Shaders>;
 
+    /// Whether [faded] gives the right picture.
+    fn fades(&mut self) -> bool;
+
     /// Fill a shape around an image of some opacity that comes on top.
     fn fill(
         frame: &mut Self::Frame<'_, '_>,
@@ -307,11 +310,23 @@ pub trait Effects: Renderer {
 }
 
 #[cfg(feature = "direct")]
+fn unavailable() {
+    static REPORTED: std::sync::Once = std::sync::Once::new();
+    REPORTED.call_once(|| eprintln!("wadi: visual effects need a GPU, so none are drawn"));
+}
+
+#[cfg(feature = "direct")]
 impl Effects for PixmanRenderer {
     fn shaders(&mut self) -> Option<Shaders> {
-        static REPORTED: std::sync::Once = std::sync::Once::new();
-        REPORTED.call_once(|| eprintln!("wadi: visual effects need a GPU, so none are drawn"));
+        unavailable();
         None
+    }
+
+    // Smithay 0.7.1 replaces the background with a darkened image if the
+    // client's buffer has no alpha channel. It would also be slow.
+    fn fades(&mut self) -> bool {
+        unavailable();
+        false
     }
 
     fn fill(
@@ -347,6 +362,10 @@ fn uniforms(view: View, shape: Shape) -> [Uniform<'static>; 2] {
 }
 
 impl Effects for GlesRenderer {
+    fn fades(&mut self) -> bool {
+        true
+    }
+
     // Kept with the GL context, which also outlives every frame.
     fn shaders(&mut self) -> Option<Shaders> {
         if let Some(made) = self.egl_context().user_data().get::<Option<Shaders>>() {

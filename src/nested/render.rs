@@ -589,6 +589,7 @@ impl Host {
             }
             return Ok(frame.finish()?);
         }
+        let fades = layers.iter().any(|p| p.opacity < OPAQUE) && renderer.fades();
         let brush = layers
             .iter()
             .any(|p| p.round.is_some())
@@ -664,8 +665,12 @@ impl Host {
                     (brush, local(round.0), local(round.1))
                 });
                 let color = place.popup.is_none().then_some(place.color);
-                let alpha = f32::from(place.opacity) / f32::from(OPAQUE);
-                if place.opacity < OPAQUE
+                let alpha = if fades {
+                    f32::from(place.opacity) / f32::from(OPAQUE)
+                } else {
+                    1.
+                };
+                if alpha < 1.
                     && let Some(mut content) = place.content
                 {
                     // Show what is behind the window, not its border color.
