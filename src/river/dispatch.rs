@@ -188,6 +188,7 @@ impl Dispatch<RiverWindowV1, WindowId> for State {
                     min_height,
                     max_width,
                     max_height,
+                    ..SizeHints::default()
                 };
                 if let Some(mut facts) = state.engine.live().window(*id).copied() {
                     facts.hints = hints;

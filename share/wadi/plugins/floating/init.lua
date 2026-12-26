@@ -8,11 +8,14 @@ local descriptor = {
         "widen", "narrow", "grow", "shrink",
     },
     fields = {{
+        name = "natural_size", kind = "boolean", default = true,
+        description = "Open a window in the size that the app chooses.",
+    }, {
         name = "default_width", kind = "size", default = 0.6,
-        description = "Width of a new window: a share of the screen, or pixels.",
+        description = "Width of any other new window: a share of the screen, or pixels.",
     }, {
         name = "default_height", kind = "size", default = 0.7,
-        description = "Height of a new window: a share of the screen, or pixels.",
+        description = "Height of any other new window: a share of the screen, or pixels.",
     }, {
         name = "snap_distance", kind = "integer", min = 0, max = 4096, default = 12,
         description = "Distance in logical pixels for snapping to a usable edge. Zero disables snapping.",
@@ -29,7 +32,7 @@ local resizes = {
 
 -- Numeric keys store stacking order. String IDs index requested positions and
 -- sizes, including values currently hidden by snapping or a smaller output.
--- A size of zero follows the settings until the user resizes the window.
+-- A size of zero follows the app or the settings until the user resizes the window.
 local state, windows = {}, {}
 local drag
 
@@ -104,7 +107,10 @@ end
 
 local function rect(w, area, settings)
     local x, y, width, height = string.unpack("i4i4i4i4", state[w.id])
-    if width == 0 then
+    local own = w.hints
+    if width == 0 and settings.natural_size and own.width > 0 and own.height > 0 then
+        width, height = own.width + 2*settings.border, own.height + 2*settings.border
+    elseif width == 0 then
         width = share(settings.default_width, area.width)
         height = share(settings.default_height, area.height)
     end

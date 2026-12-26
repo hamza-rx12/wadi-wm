@@ -24,6 +24,7 @@ fn floating_limits_are_bounded_and_idempotent_even_for_conflicting_hints() {
                 min_height: max,
                 max_width: max,
                 max_height: min,
+                ..SizeHints::default()
             };
             for border in values {
                 for width in values {

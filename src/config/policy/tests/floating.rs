@@ -238,6 +238,7 @@ fn replay_overlap_and_survivors() {
     assert_eq!(
         schema.validate(&[]).unwrap(),
         [
+            ("natural_size".into(), Value::Boolean(true)),
             ("default_width".into(), Value::Size(Size::Ratio(600))),
             ("default_height".into(), Value::Size(Size::Ratio(700))),
             ("snap_distance".into(), Value::Integer(12)),
@@ -399,6 +400,8 @@ fn generated_moves_and_focus_changes() {
                 let mut w = Window::new(id);
                 w.focusable = seed & 256 == 0;
                 w.hints.max_width = (seed >> 18) as i32 % 330;
+                w.hints.width = (seed >> 24) as i32 % 900;
+                w.hints.height = (seed >> 30) as i32 % 700;
                 Change(Update(w))
             }
             12 => {
@@ -574,6 +577,23 @@ fn every_edge_resizes_and_the_window_keeps_its_size() {
     resize(&mut wm, 2, corner, &[(300, -300)]);
     assert_eq!(placed(&wm, 2), (80, 80, 404, 154));
     assert_eq!(placed(&wm, 1), (32, 50, 500, 250));
+}
+
+#[test]
+fn a_window_opens_in_the_size_of_its_app_until_it_is_resized() {
+    let mut wm = Pair::new(0);
+    let mut w = Window::new(W(1));
+    (w.hints.width, w.hints.height) = (240, 380);
+    wm.dispatch([Change(Connect(output(1, 0))), Change(Open(w))]);
+    let size = |wm: &Pair| {
+        let Some(Target::Placed(_, slot)) = wm.decisions().target(W(1)) else {
+            panic!()
+        };
+        (slot.width, slot.height)
+    };
+    assert_eq!(size(&wm), (240, 380));
+    wm.dispatch([Command(ResizeBy(64, 0))]);
+    assert_eq!(size(&wm), (304, 380));
 }
 
 #[test]

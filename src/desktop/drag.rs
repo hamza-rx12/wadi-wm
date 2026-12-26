@@ -208,6 +208,7 @@ mod tests {
             min_height: 100,
             max_width: 220,
             max_height: 0,
+            ..SizeHints::default()
         };
         let drag =
             |edges, delta| resize_rect(original, edges, delta, delta, Some((area, hints, 2)));

@@ -225,15 +225,18 @@ impl Space {
             return;
         }
         for f in &self.floats {
-            let width = f
-                .width
-                .unwrap_or(Size::Ratio(600))
-                .resolve(area.width.into(), 0) as i32;
-            let height = f
-                .height
-                .unwrap_or(Size::Ratio(600))
-                .resolve(area.height.into(), 0) as i32;
-            let (width, height) = hints(f.id).fit(width, height, area, options.border);
+            // As the app opened, until the user or a rule asks for a size.
+            let hints = hints(f.id);
+            let (width, height) = hints.preferred(options.border).unzip();
+            let resolve = |size: Option<Size>, own: Option<i32>, available: i32| match (size, own) {
+                (None, Some(own)) => own,
+                (size, _) => size
+                    .unwrap_or(Size::Ratio(600))
+                    .resolve(available.into(), 0) as i32,
+            };
+            let width = resolve(f.width, width, area.width);
+            let height = resolve(f.height, height, area.height);
+            let (width, height) = hints.fit(width, height, area, options.border);
             let max_x = area.width - width;
             let max_y = area.height - height;
             let (x, y) = f.position.unwrap_or((max_x / 2, max_y / 2));

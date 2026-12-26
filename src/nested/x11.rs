@@ -271,6 +271,7 @@ impl Host {
         // Only this descriptor may reach the program. Nothing else starts
         // programs meanwhile, since only this thread does.
         close_fds::set_fds_cloexec_threadsafe(3, &[]);
+        let cursor = self.cursor.size().to_string();
         let result = rustix::io::fcntl_setfd(socket, FdFlags::empty())
             .map_err(io::Error::from)
             .and_then(|()| {
@@ -282,6 +283,7 @@ impl Host {
                     .stdout(Stdio::null())
                     .env("WAYLAND_DISPLAY", &self.display)
                     .env("RUST_LOG", "warn")
+                    .env("XCURSOR_SIZE", &cursor)
                     .env_remove("WAYLAND_SOCKET")
                     .env_remove("DISPLAY")
                     .spawn()

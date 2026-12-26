@@ -23,8 +23,14 @@ pub fn definition() -> Result<Definition<Command>, String> {
         "floating_rust",
         1,
         vec![
-        size("default_width", "Width of a new window: a share of the screen, or pixels.", 600),
-        size("default_height", "Height of a new window: a share of the screen, or pixels.", 700),
+        Field {
+            name: "natural_size".into(),
+            description: "Open a window in the size that the app chooses.".into(),
+            kind: Kind::Boolean,
+            default: Value::Boolean(true),
+        },
+        size("default_width", "Width of any other new window: a share of the screen, or pixels.", 600),
+        size("default_height", "Height of any other new window: a share of the screen, or pixels.", 700),
         Field {
             name: "snap_distance".into(),
             description:
@@ -58,6 +64,7 @@ fn size(name: &str, description: &str, share: u16) -> Field {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
+    natural: bool,
     size: (Size, Size),
     snap: i32,
     border: i32,
@@ -67,6 +74,7 @@ impl Settings {
     pub fn new(input: &[(String, Value)], border: i32) -> Result<Self, String> {
         let fields = definition()?.schema().validate(input)?;
         let [
+            (_, Value::Boolean(natural)),
             (_, Value::Size(width)),
             (_, Value::Size(height)),
             (_, Value::Integer(distance)),
@@ -78,6 +86,7 @@ impl Settings {
             return Err("invalid host border".into());
         }
         Ok(Self {
+            natural: *natural,
             size: (*width, *height),
             snap: *distance as i32,
             border,
@@ -181,7 +190,11 @@ impl Floating {
 
     fn rect(&self, w: &Window, area: Rect, settings: &Settings) -> Rect {
         let Place { x, y, size } = self.places[&w.id];
-        let (width, height) = size.unwrap_or_else(|| {
+        let own = || {
+            let own = w.hints.preferred(settings.border);
+            own.filter(|_| settings.natural)
+        };
+        let (width, height) = size.or_else(own).unwrap_or_else(|| {
             let (width, height) = settings.size;
             (share(width, area.width), share(height, area.height))
         });

@@ -125,7 +125,7 @@ pub(super) struct Shot {
 }
 
 pub(super) struct Cursor {
-    image: Image,
+    pub image: Image,
     version: u64,
     /// This host owns the pointer position and draws every shape.
     pub own: bool,
@@ -156,6 +156,12 @@ impl Cursor {
             sprites: HashMap::new(),
             outer: Some(CursorIcon::Default),
         }
+    }
+
+    /// For programs, so that their own cursors match. Without it, X11 apps
+    /// derive a size from the height of the display.
+    pub fn size(&self) -> u32 {
+        self.size
     }
 
     /// Whether moving the pointer changes composited pixels.

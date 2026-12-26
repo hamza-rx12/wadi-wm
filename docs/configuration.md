@@ -265,13 +265,13 @@ wadi.swipe(3, "right", wadi.focus_left, { repeating = true })
 | Touchpad setting | Value |
 |---|---|
 | `natural_scroll` | Content follows the fingers. |
-| `tap` | Tap to click. |
+| `tap` | Tap to click. On unless you set it to `false`. |
 | `clickfinger` | Two or three fingers click right or middle, instead of a corner. |
 | `disable_while_typing` | Ignore the touchpad while typing. |
 | `speed` | Pointer speed, -1 to 1. |
 | `scroll_speed` | Scrolling distance, 0.1 to 10 times. |
 
-A setting left out keeps libinput's default for the device. A reload applies
+Any other setting left out keeps libinput's default for the device. A reload applies
 to connected touchpads, and one plugged in later gets the same. Mice keep
 their own settings.
 

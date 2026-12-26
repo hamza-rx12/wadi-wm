@@ -21,6 +21,8 @@ use wadi::{
 
 pub(super) struct View {
     pub top: ToplevelSurface,
+    /// Of the first frame, before any WM asked for another size.
+    pub first: smithay::utils::Size<i32, smithay::utils::Logical>,
     pub head: Option<OutputId>,
     pub slot: Option<Slot>,
     pub motion: Option<wadi::layout::motion::Motion>,
@@ -57,6 +59,11 @@ impl Host {
         });
         let mut window = Window::new(id);
         window.parent = top.parent().and_then(|root| self.id(&root));
+        // Later sizes follow the WM, so only the first is the app's own.
+        let size = self.mapped.get(&id).map_or_else(
+            || super::render::geometry(top.wl_surface()).size,
+            |view| view.first,
+        );
         window.hints = with_states(top.wl_surface(), |states| {
             let mut cached = states.cached_state.get::<SurfaceCachedState>();
             let s = cached.current();
@@ -65,6 +72,8 @@ impl Host {
                 min_height: s.min_size.h,
                 max_width: s.max_size.w,
                 max_height: s.max_size.h,
+                width: size.w,
+                height: size.h,
             }
         });
         if let Some(view) = self.mapped.get_mut(&id) {
@@ -86,6 +95,7 @@ impl Host {
                 id,
                 View {
                     top,
+                    first: size,
                     fullscreen,
                     head: None,
                     slot: None,
@@ -362,10 +372,12 @@ impl Host {
         close_fds::set_fds_cloexec_threadsafe(3, &[]);
         let display = &self.display;
         let x11 = self.x11.name();
+        let cursor = self.cursor.size().to_string();
         self.children.start(argv, |command| {
             // DISPLAY would open X11 programs on the outer desktop.
             command
                 .env("WAYLAND_DISPLAY", display)
+                .env("XCURSOR_SIZE", cursor)
                 .env_remove("WAYLAND_SOCKET")
                 .env_remove("DISPLAY")
                 .env_remove("XDG_ACTIVATION_TOKEN")

@@ -62,6 +62,8 @@ fn window(lua: &Lua, w: Window) -> Result<Table> {
         "min_height" => h.min_height,
         "max_width" => h.max_width,
         "max_height" => h.max_height,
+        "width" => h.width,
+        "height" => h.height,
     );
     Ok(record!(lua,
         "id" => decimal(lua, w.id.0)?,

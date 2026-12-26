@@ -98,7 +98,7 @@ pub(super) struct Placement {
     pub content: Option<Bounds>,
 }
 
-fn geometry(
+pub(super) fn geometry(
     root: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
 ) -> Rectangle<i32, smithay::utils::Logical> {
     let bbox = bbox_from_surface_tree(root, (0, 0));

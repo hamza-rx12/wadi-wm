@@ -373,6 +373,7 @@ fn hints_constrain_only_floats_and_preserve_the_preferred_rectangle() {
         min_height: 500,
         max_width: 300,
         max_height: 0,
+        ..SizeHints::default()
     };
     let inspect = |d: &mut Desktop, area, hints| {
         let mut slots = Vec::new();
@@ -389,6 +390,13 @@ fn hints_constrain_only_floats_and_preserve_the_preferred_rectangle() {
         assert_eq!(slots.len(), 2);
         slots
     };
+    let own = SizeHints {
+        width: 240,
+        height: 380,
+        ..SizeHints::default()
+    };
+    let natural = inspect(&mut desktop, area, own)[1];
+    assert_eq!((natural.width, natural.height), (240, 380));
     let original = inspect(&mut desktop, area, SizeHints::default());
     let limited = inspect(&mut desktop, area, hints);
     assert_eq!(original[0], limited[0]);

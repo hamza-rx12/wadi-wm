@@ -25,9 +25,18 @@ pub struct SizeHints {
     pub min_height: i32,
     pub max_width: i32,
     pub max_height: i32,
+    /// The size that the app chose for its first frame. Zero is unknown.
+    pub width: i32,
+    pub height: i32,
 }
 
 impl SizeHints {
+    /// The outer size that shows the app as it chose.
+    pub fn preferred(self, border: i32) -> Option<(i32, i32)> {
+        let outer = |size: i32| (size > 0).then(|| size.saturating_add(2 * border.max(0)));
+        outer(self.width).zip(outer(self.height))
+    }
+
     /// Fit a floating window's border-inclusive size into a nonempty work
     /// area. If the minimum cannot fit, the work area wins. Inconsistent
     /// upper bounds must never make clamping panic.

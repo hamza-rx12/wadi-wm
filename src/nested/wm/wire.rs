@@ -97,6 +97,7 @@ enum Body {
         parent: Option<u64>,
         min: (i32, i32),
         max: (i32, i32),
+        size: (i32, i32),
         focusable: bool,
     },
     Close(u64),
@@ -129,6 +130,7 @@ impl Message {
             parent: w.parent.map(|p| p.0),
             min: (w.hints.min_width, w.hints.min_height),
             max: (w.hints.max_width, w.hints.max_height),
+            size: (w.hints.width, w.hints.height),
             focusable: w.focusable,
         };
         Ok(Self(match event {
@@ -174,6 +176,7 @@ impl Message {
                 parent,
                 min,
                 max,
+                size,
                 focusable,
             } => {
                 let w = Window {
@@ -184,6 +187,8 @@ impl Message {
                         min_height: min.1,
                         max_width: max.0,
                         max_height: max.1,
+                        width: size.0,
+                        height: size.1,
                     },
                     focusable,
                 };
