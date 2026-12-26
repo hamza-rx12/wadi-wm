@@ -177,7 +177,17 @@ fn names_of_shortcuts_events_plugins_and_setups_get_hints() {
         text.contains("wadi.on has no event \"focus_change\", did you mean \"focus_changed\"?"),
         "{text}"
     );
-    let text = shown("local w = require('wadi')\nw.plugin('floatin')");
+    // Its own plugins, since Wadi need not be installed.
+    let plugin = |name: &str| {
+        let init = format!("local w = require('wadi')\nw.plugin('{name}')");
+        Tree::new(&[
+            ("init.lua", &init),
+            ("plugins/floating/init.lua", ""),
+            ("plugins/scrolling/init.lua", ""),
+        ])
+        .shown()
+    };
+    let text = plugin("floatin");
     assert!(
         text.contains("plugin \"floatin\" not found, did you mean \"floating\"?"),
         "{text}"
@@ -192,7 +202,7 @@ fn names_of_shortcuts_events_plugins_and_setups_get_hints() {
         "{}",
         tree.shown()
     );
-    let text = shown("local w = require('wadi')\nw.plugin('scrollin')");
+    let text = plugin("scrollin");
     assert!(text.contains("did you mean \"scrolling\"?"), "{text}");
 }
 

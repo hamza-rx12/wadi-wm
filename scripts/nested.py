@@ -2015,8 +2015,8 @@ w.bind('Super+B', w.toggle_fullscreen)
                     frames.append((x - edge, y - edge, w + 2 * edge, h + 2 * edge))
                 dark = reload(24, radius=radius)
                 darkest = 255
-                for i in range(1280 * 720):
-                    old, got = plain[3 * i:3 * i + 3], dark[3 * i:3 * i + 3]
+                pixels = zip(struct.iter_unpack("3s", plain), struct.iter_unpack("3s", dark), strict=True)
+                for i, ((old,), (got,)) in enumerate(pixels):
                     if old == paper:
                         part = 1
                         for frame in frames:
@@ -2024,7 +2024,7 @@ w.bind('Super+B', w.toggle_fullscreen)
                         assert near(got, [v * part for v in paper]), (
                             scale, radius, i % 1280, i // 1280, got.hex(), part)
                         darkest = min(darkest, got[0])
-                    elif old in (red, yellow, *colors):
+                    elif old != got and old in (red, yellow, *colors):
                         assert near(got, old), (scale, radius, i % 1280, i // 1280, got.hex())
                 assert darkest < 130, darkest
             assert reload(0, radius=24) == plain
@@ -2073,8 +2073,12 @@ w.bind('Super+B', w.toggle_fullscreen)
             seen = 0
             # Without a border the windows lie a little differently.
             for py in range(max(y, by) + 12, min(y + h, by + bh) - 12):
-                for px in range(max(x, bx) + 12, min(x + w, bx + bw) - 12):
-                    seen += 1
+                left, right = max(x, bx) + 12, min(x + w, bx + bw) - 12
+                seen += max(right - left, 0)
+                row = slice(3 * (1280 * py + left), 3 * (1280 * py + right))
+                if bare[row] == dark[row]:
+                    continue
+                for px in range(left, right):
                     edges_ = min(px - x, x + w - 1 - px) < 28 and min(py - y, y + h - 1 - py) < 28
                     assert edges_ or near(pixel(bare, px, py), pixel(dark, px, py)), (border, radius, px, py)
             assert seen > 20_000, seen
