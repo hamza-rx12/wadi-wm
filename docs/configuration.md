@@ -150,6 +150,10 @@ catches a setting error with `pcall`, the previous values stay in place.
   around windows in Wadi's own compositor. The size takes 0–64 logical pixels, and
   the default 0 turns them off. The opacity takes 0.1–1 and defaults to 0.5. They
   need a GPU and have no effect on River. See [visual effects](effects.md#shadows).
+- `wadi.appearance { blur_size = 20 }` blurs what shows through transparent windows
+  in Wadi's own compositor. It takes 0–64 logical pixels, and the default 0 turns it
+  off. It needs an opacity below 1 and a GPU, and has no effect on River. See
+  [visual effects](effects.md#blur).
 - `wadi.x11(false)` turns off [X11 apps](nested.md#x11-apps) in Wadi's own
   compositor. They are on by default. A reload applies a change, and turning
   them off closes the open ones.

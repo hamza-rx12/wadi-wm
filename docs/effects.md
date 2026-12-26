@@ -10,7 +10,7 @@ and says so in the log once.
 | Round corners | `corner_radius = 12` | Works |
 | Transparency | `focused_opacity = 1`, `inactive_opacity = 0.9` | Works |
 | Shadows | `shadow_size = 24`, `shadow_opacity = 0.5` | Works |
-| Blur | | [Planned](roadmap.md#own-compositor) |
+| Blur | `blur_size = 20` with an opacity below 1 | Works |
 
 ## Round corners
 
@@ -65,6 +65,25 @@ A shader computes the shadow from the distance to the window, so there is no
 blurred image to keep. It draws only around the window. New content repaints the
 window without its shadow, and a move repaints both.
 
+## Blur
+
+The size says how far colors spread, in 0–64 logical pixels. Blur shows only behind
+windows with an opacity below 1. What it shows depends on the window:
+
+- Tiled windows show the blurred desktop, which is the background and the panels
+  below windows. A floating window that lies under a tile is not shown.
+- Floating windows show everything below them, other windows included.
+
+Wadi draws that part once, shrinks it to a quarter in both directions and spreads it
+with one horizontal and one vertical Gaussian pass. It keeps only the small picture:
+one per display for all tiles, and one for each transparent floating window. On a
+2880x1800 display the shared one takes 1.3 MB. It is made again only when something
+in it changes, so typing, scrolling tiles and an idle desktop reuse it. A floating
+window needs a new one when it moves and whenever something below it changes.
+
+Menus, panels and launchers are not blurred, and neither are apps that are
+transparent by themselves.
+
 ## Checks
 
 ```sh
@@ -74,13 +93,17 @@ python3 -B scripts/nested.py --mode ipc --opacity
 python3 -B scripts/nested.py --mode embedded --opacity
 python3 -B scripts/nested.py --mode ipc --shadows
 python3 -B scripts/nested.py --mode embedded --shadows
+python3 -B scripts/nested.py --mode ipc --blur
+python3 -B scripts/nested.py --mode embedded --blur
 ```
 
 The profiles compare pixels at scale 1 and 1.6. Only corners may change, switching
 the effect off restores the earlier picture, and the screen after partial repaints
 must equal a complete one. A round window at 99.9% opacity must look like an opaque
 one. Every wallpaper pixel beside a window must have the darkness that the formula of
-its shadow gives. The [scale test](scale.md) in the guest repeats this on
+its shadow gives. A sharp edge in the wallpaper must become a Gaussian curve behind a
+blurred window, and a counter must show that no needless picture was made. The
+[scale test](scale.md) in the guest repeats this on
 real display buffers, on a normal and a rotated head, with GLES and Pixman.
 
 ## Cost
@@ -124,5 +147,15 @@ back and forth with animations, which repaints the shadows in every frame:
 | Size 24 | 1243 µs | 423 µs |
 | Size 24 and radius 12 | 1432 µs | 408 µs |
 
-No cost was measurable here either. Power and the laptop's own display were not
-measured.
+No cost was measurable here either. Blur of size 20 was measured in three rounds, at
+opacity 0.9 and 0.8. Medians per frame, where all includes shadows and round corners:
+
+| Workload | Opacity only, CPU / GPU | Blur, CPU / GPU | All, CPU / GPU |
+|---|---:|---:|---:|
+| New content in a window | 838 / 145 µs | 628 / 176 µs | 625 / 164 µs |
+| Tiles scroll | 525 / 295 µs | 710 / 340 µs | 667 / 345 µs |
+| New content below a floating window | 891 / 203 µs | 1797 / 673 µs | 1915 / 698 µs |
+
+Only the last case makes a new picture for every frame. Its cost grows with the size
+of the floating window. A video below a transparent floating window is the case to
+avoid on battery. Power and the laptop's own display were not measured.

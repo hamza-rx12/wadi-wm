@@ -28,11 +28,18 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **V01d** — [Blur](effects.md#blur) shows behind transparent windows and is off by
+  default. Private sessions in both engine modes compared it with a Gaussian curve
+  and counted the pictures it makes. They also covered a rotated display. New
+  content and scrolling reuse one small picture. A window that changes below a
+  transparent floating one costs about three times the GPU time per frame. The
+  owner has not tried it yet. This completes the planned effects.
 - **V01c** — [Shadows](effects.md#shadows) are off by default and computed in the
   shader. Private sessions in both engine modes compared every wallpaper pixel with
   the formula, and the guest checked a normal and a rotated head, with GLES and
   Pixman. No cost was measurable on the owner's GPU in the nested host, also not
-  while windows move. The owner has not tried it yet. Next is blur.
+  while windows move.
+  The owner has not tried it yet.
   [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51980684269)
   passed at `e100424`.
 - **V01b** — [Transparent windows](effects.md#transparency) have one opacity with
