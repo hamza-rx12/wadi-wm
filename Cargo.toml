@@ -6,6 +6,7 @@ default-run = "wadi"
 
 [features]
 helper = ["dep:dbus", "rustix/pipe"]
+panel = ["dep:skrifa", "dep:zeno", "dep:wayland-protocols", "dep:wayland-protocols-wlr"]
 direct = ["dep:smithay", "smithay/backend_gbm", "smithay/renderer_gl", "smithay/renderer_multi", "smithay/renderer_pixman", "dep:tempfile"]
 direct-input = ["direct", "nested", "smithay/backend_libinput", "smithay/backend_session_libseat", "smithay/backend_udev", "dep:udev"]
 nested = ["dep:xcursor", "smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
@@ -21,6 +22,11 @@ name = "wadi-helper"
 path = "src/helper/main.rs"
 required-features = ["helper"]
 
+[[bin]]
+name = "wadi-panel"
+path = "src/panel/main.rs"
+required-features = ["panel"]
+
 [[test]]
 name = "helper"
 required-features = ["helper"]
@@ -35,6 +41,11 @@ xcursor = { version = "0.3.12", optional = true }
 udev = { version = "0.9", optional = true }
 # Only wadi-helper uses it, so no compositor links libdbus.
 dbus = { version = "0.9.12", optional = true, features = ["stdfd"] }
+# Only wadi-panel reads fonts and draws letters.
+skrifa = { version = "0.50", optional = true, default-features = false, features = ["std"] }
+zeno = { version = "0.3.3", optional = true, default-features = false, features = ["std", "eval"] }
+wayland-protocols = { version = "0.32.13", optional = true, features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3.12", optional = true, features = ["client"] }
 close_fds = { version = "0.3.2", optional = true }
 tracing-core = { version = "0.1.37", optional = true, default-features = false, features = ["std"] }
 serde = { version = "1", optional = true, features = ["derive"] }
