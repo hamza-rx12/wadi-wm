@@ -25,7 +25,8 @@ pub(super) fn create(display: &DisplayHandle) {
 
 impl super::Clipboard {
     fn pastes(&self, client: &Client) -> bool {
-        [&self.focus, &self.pasting].contains(&&Some(client.clone()))
+        self.focus.as_ref() == Some(client)
+            || (self.clicked.as_ref()).is_some_and(|c| c.pastes && c.client == *client)
     }
     pub(super) fn advertise_primary(&self, device: &Device) {
         let Some(client) = device.client().filter(|c| self.pastes(c)) else {

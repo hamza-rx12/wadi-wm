@@ -286,7 +286,8 @@ impl Host {
 
     fn forward_key(&mut self, code: Keycode, state: KeyState, time: u32, changed: bool) {
         let serial = SERIAL_COUNTER.next_serial();
-        self.clipboard.event(serial);
+        // A modifier alone asks for nothing. It is often part of a shortcut.
+        self.clipboard.key(serial, !changed);
         if state == KeyState::Pressed
             && self.panels.focus().is_none()
             && self.keyboard.current_focus().is_some()

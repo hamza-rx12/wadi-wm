@@ -451,15 +451,11 @@ impl Host {
     fn forward_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let pointer = self.pointer.handle.clone();
         let serial = SERIAL_COUNTER.next_serial();
-        if self.screen.is_none() && pointer.current_focus() == self.keyboard.current_focus() {
-            self.clipboard.event(serial);
-        }
-        if button == BTN_MIDDLE
-            && state == ButtonState::Pressed
-            && self.screen.is_none()
+        if self.screen.is_none()
             && let Some(target) = pointer.current_focus()
         {
-            self.clipboard.paste(&target);
+            let pastes = button == BTN_MIDDLE && state == ButtonState::Pressed;
+            self.clipboard.button(&target, serial, pastes);
         }
         if state == ButtonState::Pressed
             && let Some(id) = self.pointer.owner

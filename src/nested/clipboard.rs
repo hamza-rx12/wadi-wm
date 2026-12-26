@@ -23,7 +23,12 @@ use smithay::{
     },
     utils::Serial,
 };
-use std::{collections::VecDeque, os::fd::AsFd, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    os::fd::AsFd,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 mod primary;
 use primary::{Device as PrimaryDevice, Source as PrimarySource};
@@ -63,14 +68,34 @@ struct Slot {
     generation: u64,
 }
 
+/// The latest events that an app can name as the reason for a request.
+#[derive(Default)]
+struct Events(VecDeque<(u32, Option<Instant>)>);
+impl Events {
+    fn push(&mut self, serial: Serial, input: bool) {
+        if self.0.len() == 32 {
+            self.0.pop_front();
+        }
+        self.0.push_back((serial.into(), input.then(Instant::now)));
+    }
+}
+
+/// An app that was clicked, but does not have the keyboard. Often the answer of
+/// the window manager is still on its way, and a panel may never get it.
+struct Clicked {
+    client: Client,
+    events: Events,
+    pastes: bool,
+}
+
 pub(super) struct Clipboard {
     display: DisplayHandle,
     devices: Vec<Device>,
     primaries: Vec<PrimaryDevice>,
     focus: Option<Client>,
-    /// Got a middle click before the window manager could focus it.
-    pasting: Option<Client>,
-    serials: VecDeque<u32>,
+    events: Events,
+    /// Until the next input elsewhere.
+    clicked: Option<Clicked>,
     slots: [Slot; 2],
     controls: Vec<Control>,
     locked: bool,
@@ -110,46 +135,93 @@ impl Clipboard {
             devices: vec![],
             primaries: vec![],
             focus: None,
-            pasting: None,
-            serials: VecDeque::new(),
+            events: Default::default(),
+            clicked: None,
             slots: Default::default(),
             controls: vec![],
             locked: false,
         }
     }
-    pub fn event(&mut self, serial: Serial) {
-        if self.serials.len() == 32 {
-            self.serials.pop_front();
+    /// A key for the focused app.
+    pub fn key(&mut self, serial: Serial, asks: bool) {
+        self.events.push(serial, asks);
+        if asks {
+            self.clicked = None;
         }
-        self.serials.push_back(serial.into());
+    }
+    /// A button for the app at the pointer. Call it before the app hears of
+    /// it, which can look for something to paste at once.
+    pub fn button(&mut self, target: &WlSurface, serial: Serial, pastes: bool) {
+        let Some(client) = target.client() else {
+            return;
+        };
+        if self.focus.as_ref() == Some(&client) {
+            self.events.push(serial, true);
+            self.clicked = None;
+            return;
+        }
+        let clicked = match &mut self.clicked {
+            Some(clicked) if clicked.client == client => clicked,
+            other => other.insert(Clicked {
+                client: client.clone(),
+                events: Default::default(),
+                pastes: false,
+            }),
+        };
+        clicked.events.push(serial, true);
+        if pastes && !std::mem::replace(&mut clicked.pastes, true) {
+            self.offer_primary(&client);
+        }
     }
     pub fn focus(&mut self, root: Option<&WlSurface>, serial: Serial) {
         let client = root.and_then(Resource::client);
         if client != self.focus {
-            self.serials.clear();
-            // New offers would replace the one that it is just pasting from.
-            let ready = client.is_some() && self.pasting == client;
-            self.focus = client;
-            self.pasting = None;
-            self.refresh(Kind::Clipboard);
-            if !ready {
-                self.refresh(Kind::Primary);
+            let clicked = self.clicked.take();
+            self.events = clicked
+                .filter(|c| client.as_ref() == Some(&c.client))
+                .map(|c| c.events)
+                .unwrap_or_default();
+            self.focus = client.clone();
+            // The selections did not change, so only this app needs them.
+            if let Some(client) = client {
+                for device in &self.devices {
+                    if device.client().as_ref() == Some(&client) {
+                        self.advertise(device);
+                    }
+                }
+                self.offer_primary(&client);
             }
         }
-        self.event(serial);
+        self.events.push(serial, false);
     }
-    /// Call before a middle click arrives. The answer of the window manager may
-    /// come after the app already looked for something to paste.
-    pub fn paste(&mut self, target: &WlSurface) {
-        let client = target.client();
-        if client != self.focus && client != self.pasting {
-            self.pasting = client;
-            self.refresh(Kind::Primary);
+    fn offer_primary(&self, client: &Client) {
+        for device in &self.primaries {
+            if device.client().as_ref() == Some(client) {
+                self.advertise_primary(device);
+            }
         }
     }
-    /// Whether this is recent input to the focused app.
-    pub fn recent(&self, client: &ClientId, serial: u32) -> bool {
-        self.focus.as_ref().is_some_and(|c| c.id() == *client) && self.serials.contains(&serial)
+    pub fn focused(&self, client: &ClientId) -> bool {
+        self.focus.as_ref().is_some_and(|c| c.id() == *client)
+    }
+    fn events(&self, client: &ClientId) -> Option<&Events> {
+        if self.focused(client) {
+            return Some(&self.events);
+        }
+        let clicked = self.clicked.as_ref()?;
+        (clicked.client.id() == *client).then_some(&clicked.events)
+    }
+    /// Whether this names a recent event of an app that the user works with.
+    fn recent(&self, client: &ClientId, serial: u32) -> bool {
+        self.events(client)
+            .is_some_and(|e| e.0.iter().any(|(s, _)| *s == serial))
+    }
+    /// The same, but only for keys and buttons. Getting the focus is no input.
+    pub fn input(&self, client: &ClientId, serial: u32, age: Duration) -> bool {
+        self.events(client).is_some_and(|e| {
+            e.0.iter()
+                .any(|(s, at)| *s == serial && at.is_some_and(|at| at.elapsed() < age))
+        })
     }
     fn refresh_all(&mut self) {
         self.refresh(Kind::Clipboard);
@@ -192,7 +264,7 @@ impl Clipboard {
     pub fn lock(&mut self, locked: bool) {
         if self.locked != locked {
             self.locked = locked;
-            self.pasting = None;
+            self.clicked = None;
             self.refresh_all();
         }
     }
