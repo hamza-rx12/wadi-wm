@@ -35,7 +35,8 @@ explained this. Keep those draws and recheck if output batching changes.
   engine process. An independent review found that selecting there could fail
   too, that an app could take the focus back without input, and that a click
   could undo a workspace switch. All are fixed with tests. No browser, larger
-  app or real display was tried.
+  app or real display was tried. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51892334696)
+  passed at `9cf024d`.
 - **C08f, step 1** — [X11 apps](nested.md#x11-apps) open through
   xwayland-satellite, which starts with the first one. Private sessions ran
   xterm and xclip with version 0.8.3 in both engine modes, also at scale 1.6. No
