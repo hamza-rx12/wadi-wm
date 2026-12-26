@@ -4,7 +4,10 @@
 //! Editors replace files, so this watches folders for names and never the files
 //! themselves. A folder that nothing in it can matter for is only watched for its
 //! own end.
-use super::{Host, wm::Input};
+use super::{
+    Host,
+    wm::{Input, Restart},
+};
 use rustix::{
     fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags},
     io::Errno,
@@ -32,6 +35,9 @@ pub(super) struct Watch {
     files: Vec<PathBuf>,
     source: Option<RegistrationToken>,
     names: BTreeSet<(i32, OsString)>,
+    folders: Folders,
+    /// A folder ended, or events are missing.
+    stale: bool,
     /// The first and the last event since the last check.
     changed: Option<(Instant, Instant)>,
     warned: bool,
@@ -88,6 +94,8 @@ impl Watch {
             files: Vec::new(),
             source: None,
             names: BTreeSet::new(),
+            folders: Folders::new(),
+            stale: false,
             changed: None,
             warned: false,
         }
@@ -98,11 +106,10 @@ impl Watch {
         if self.files == files {
             return;
         }
-        let first = self.files.is_empty();
         self.files = files;
         self.watch();
-        if !first && !self.files.is_empty() {
-            // A new file can have changed since it was read.
+        if !self.files.is_empty() {
+            // One can have changed since it was read.
             self.touch();
         }
     }
@@ -121,8 +128,16 @@ impl Watch {
         })
     }
 
-    /// Start over, because folders and links can be others now.
+    /// Start over if folders or links are others now.
     fn watch(&mut self) {
+        let mut folders = Folders::new();
+        for file in &self.files {
+            trace(file, &mut folders);
+        }
+        if !std::mem::take(&mut self.stale) && folders == self.folders {
+            return;
+        }
+        self.folders = folders;
         if let Some(source) = self.source.take() {
             self.sources.remove(source);
         }
@@ -140,21 +155,21 @@ impl Watch {
     }
 
     fn start(&mut self) -> io::Result<()> {
-        let mut folders = Folders::new();
-        for file in &self.files {
-            trace(file, &mut folders);
-        }
         let queue = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
         let own = WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF | WatchFlags::ONLYDIR;
+        // ATTRIB is for permissions.
         let inside = WatchFlags::CLOSE_WRITE
+            | WatchFlags::ATTRIB
             | WatchFlags::CREATE
             | WatchFlags::DELETE
             | WatchFlags::MOVED_FROM
             | WatchFlags::MOVED_TO;
-        for (folder, names) in folders {
+        for (folder, names) in &self.folders {
             let flags = if names.is_empty() { own } else { own | inside };
-            match inotify::add_watch(&queue, &folder, flags | WatchFlags::MASK_ADD) {
-                Ok(id) => self.names.extend(names.into_iter().map(|name| (id, name))),
+            match inotify::add_watch(&queue, folder, flags | WatchFlags::MASK_ADD) {
+                Ok(id) => self
+                    .names
+                    .extend(names.iter().map(|name| (id, name.clone()))),
                 // Gone again, or never readable. The load says so if it matters.
                 Err(Errno::NOENT | Errno::ACCESS | Errno::NOTDIR) => {}
                 Err(error) => return Err(error.into()),
@@ -175,7 +190,7 @@ impl Watch {
     }
 
     /// Whether anything that matters happened.
-    fn read(&self, queue: impl std::os::fd::AsFd) -> io::Result<bool> {
+    fn read(&mut self, queue: impl std::os::fd::AsFd) -> io::Result<bool> {
         use std::os::unix::ffi::OsStrExt;
         let mut buffer = [MaybeUninit::uninit(); 4096];
         let mut events = Reader::new(queue, &mut buffer);
@@ -188,7 +203,8 @@ impl Watch {
                 Err(error) => return Err(error.into()),
             };
             let own = ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::QUEUE_OVERFLOW;
-            matters |= event.events().intersects(own)
+            self.stale |= event.events().intersects(own);
+            matters |= self.stale
                 || event.file_name().is_some_and(|name| {
                     let name = std::ffi::OsStr::from_bytes(name.to_bytes());
                     self.names.contains(&(event.wd(), name.to_owned()))
@@ -204,8 +220,9 @@ impl Host {
 
     /// The engine compares the content, since a save can leave it as it was.
     pub(super) fn apply_watch(&mut self) {
-        if let Some(report) = self.engine.report.take() {
-            self.watch.set(report.files);
+        self.move_panel();
+        if let Some(mut report) = self.engine.report.take() {
+            self.watch.set(report.paths());
             self.show_fault(report.fault.as_ref(), report.defaults);
         }
         if self.watch.timeout().is_some_and(|wait| wait.is_zero()) {
@@ -213,6 +230,10 @@ impl Host {
             self.watch.watch();
             if self.managed() {
                 self.dispatch(Input::Saved);
+            } else if self.gave_up {
+                // It can be the fix, so start again with the user's files.
+                self.engine.try_configuration();
+                self.replace_manager(Restart::Same);
             }
         }
     }

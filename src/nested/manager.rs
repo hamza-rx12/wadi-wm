@@ -317,11 +317,15 @@ impl Host {
                         Restart::Defaults => "failed again, using default scrolling",
                     }
                 );
+                if restart == Restart::Defaults {
+                    self.show_failure(&format!("The window manager failed twice: {reason}"));
+                }
                 self.replace_manager(restart);
             }
             None => {
                 diagnostic!("wadi-nested: stopped, press Super+Ctrl+Shift+Escape to retry");
                 self.stop_manager();
+                self.gave_up = true;
             }
         }
     }
@@ -338,6 +342,7 @@ impl Host {
     }
 
     pub(super) fn stop_manager(&mut self) {
+        self.gave_up = false;
         self.management = Management::Stopped;
         self.held = None;
         self.deferred.clear();

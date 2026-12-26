@@ -307,26 +307,20 @@ fn the_files_a_load_tried_include_those_that_are_missing() {
     }
     // Looked for and not there, so a new one must be noticed.
     assert!(config.tried.unchanged());
-    let before = config.tried.fingerprint();
+    let before = config.tried.clone();
     tree.write("local/init.lua", "");
     assert!(!config.tried.unchanged());
     let after = tree.load().unwrap().tried;
-    assert_ne!(after.fingerprint(), before);
+    assert_ne!(after, before);
     assert!(after.unchanged());
 
     // The same files give the same number, another text does not.
     assert_eq!(tree.load().unwrap().tried, after);
     tree.write("setups/mine/helper.lua", "-- changed");
-    assert_ne!(
-        tree.load().unwrap().tried.fingerprint(),
-        after.fingerprint()
-    );
+    assert_ne!(tree.load().unwrap().tried, after);
     assert!(!after.unchanged());
     fs::remove_file(tree.0.join("local/init.lua")).unwrap();
-    assert_ne!(
-        tree.load().unwrap().tried.fingerprint(),
-        after.fingerprint()
-    );
+    assert_ne!(tree.load().unwrap().tried, after);
 }
 
 #[test]
@@ -341,11 +335,11 @@ fn a_failed_load_keeps_the_list_of_files_and_a_missing_main_file_is_listed() {
         tried.contains(&tree.0.join("setups/mine/new_module.lua").as_path()),
         "{tried:?}"
     );
-    let before = fault.tried.fingerprint();
+    let before = fault.tried.clone();
     tree.write("setups/mine/new_module.lua", "return 1");
     assert!(!fault.tried.unchanged());
     let config = tree.load().unwrap();
-    assert_ne!(config.tried.fingerprint(), before);
+    assert_ne!(config.tried.clone(), before);
 
     let nothing = tree.0.join("nothing.lua");
     let fault = Config::load(Some(&nothing)).err().unwrap();
@@ -388,23 +382,16 @@ fn texts_do_not_outlive_the_load() {
     assert_eq!(tried.paths().count(), 1);
 }
 
-#[cfg(feature = "nested")]
 #[test]
-fn a_fault_crosses_the_ipc_with_paths_that_are_not_text() {
-    use std::os::unix::ffi::OsStrExt;
-    let tree = Tree::new(&[("init.lua", "x(")]);
-    let odd = tree.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9.lua"));
-    fs::write(&odd, "").unwrap();
-    let mut fault = tree.load().err().unwrap();
-    assert!(fault.line.is_some() && !fault.excerpt.is_empty());
-    let sources = Sources::default();
-    sources.read(&odd).unwrap();
-    fault.tried = sources.finish();
-    let mut bytes = vec![0; 4096];
-    let used = postcard::to_slice(&fault, &mut bytes).unwrap().len();
-    let back: Fault = postcard::from_bytes(&bytes[..used]).unwrap();
-    assert_eq!(back, fault);
-    assert_eq!(back.tried.paths().next(), Some(odd.as_path()));
+fn an_unreadable_file_differs_from_a_missing_one() {
+    let tree = Tree::new(&[("init.lua", "")]);
+    fs::create_dir(tree.0.join("local")).unwrap();
+    let local = tree.0.join("local/init.lua");
+    fs::write(&local, b"\xff").unwrap();
+    let fault = tree.load().err().unwrap();
+    assert!(fault.tried.unchanged());
+    fs::remove_file(&local).unwrap();
+    assert!(!fault.tried.unchanged());
 }
 
 #[test]

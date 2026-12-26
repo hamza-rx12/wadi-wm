@@ -105,6 +105,8 @@ pub fn serve(path: Option<&Path>, defaults: bool, setup: Option<Setup>) -> crate
             runner.apply(&batch)?;
             Snapshot::encode(runner.active.decisions(), runner.drag)
         })();
+        // Only the first reply has it, also if a later one replaced it.
+        let first = profile.take();
         channel.send(&Reply {
             #[cfg(feature = "nested-fixture")]
             calls: crate::fixture::calls(),
@@ -115,7 +117,7 @@ pub fn serve(path: Option<&Path>, defaults: bool, setup: Option<Setup>) -> crate
             fullscreen: runner.fullscreen.drain(..).map(|id| id.0).collect(),
             stamp: expected,
             result,
-            profile: runner.profile.take().or_else(|| profile.take()),
+            profile: runner.profile.take().or(first),
             report: runner.report.take(),
         })?;
         expected.sequence += 1;

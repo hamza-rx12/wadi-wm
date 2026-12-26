@@ -100,7 +100,7 @@ pub struct Settings {
 pub struct LuaPolicy {
     pub(super) definition: Definition<usize>,
     pub(super) path: PathBuf,
-    source: String,
+    source: Box<str>,
     state: Option<Table>,
     initialize: Function,
     update: Function,
@@ -109,9 +109,28 @@ pub struct LuaPolicy {
     stack: Vec<WindowId>,
     drag: Option<WindowId>,
     pub selected: Option<WindowId>,
+    trouble: Trouble,
+}
+
+/// The last error of a policy, which can be gone when someone asks.
+#[derive(Clone, Default)]
+pub struct Trouble(std::rc::Rc<std::cell::RefCell<Option<Error>>>);
+
+impl Trouble {
+    /// Only Wadi's own compositor shows it on the screen.
+    #[allow(dead_code)]
+    pub fn take(&self, tried: &super::Tried) -> Option<super::Fault> {
+        let error = self.0.borrow_mut().take()?;
+        Some(super::diagnose::run_time(&error, tried))
+    }
 }
 
 impl LuaPolicy {
+    #[allow(dead_code)]
+    pub fn trouble(&self) -> Trouble {
+        self.trouble.clone()
+    }
+
     pub(super) fn load(path: &Path, sources: &Sources) -> Result<Self> {
         let said = |message: String| Error::from(Problem::new(message));
         let source = sources
@@ -146,9 +165,10 @@ impl LuaPolicy {
             &["descriptor", "initialize", "update", "propose", "state"],
         )?;
         Ok(Self {
+            trouble: Trouble::default(),
             definition: schema::definition(module.raw_get("descriptor")?)?,
             path: path.to_owned(),
-            source,
+            source: source.into(),
             state: module.raw_get("state")?,
             initialize: module.raw_get("initialize")?,
             update: module.raw_get("update")?,
@@ -225,8 +245,9 @@ impl LuaPolicy {
                 diagnostic!(
                     "wadi: Lua policy {} {phase}: {}",
                     self.definition.schema().id(),
-                    diagnostic_text(error)
+                    diagnostic_text(error.clone())
                 );
+                *self.trouble.0.borrow_mut() = Some(error);
                 phase
             })
     }

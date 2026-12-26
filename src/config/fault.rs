@@ -17,6 +17,7 @@ pub struct Fault {
     /// Numbered lines of the file around `line`.
     pub excerpt: Box<[(u32, String)]>,
     /// Every file that the load tried, also the ones it never got to.
+    #[cfg_attr(feature = "nested", serde(skip))]
     pub tried: Tried,
 }
 

@@ -6,6 +6,7 @@ mod wire;
 
 use crate::{
     active::{self, Active},
+    config::policy::Trouble,
     config::{
         Choice, Config, Event as Notification, Fault, Idle, Keyboard, Setup, Touchpad, Tried,
         WindowInfo,
@@ -125,7 +126,8 @@ const LAUNCH_LIMIT: usize = 16 * 1024;
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Report {
     /// Files to watch, none if saving should not reload.
-    pub files: Vec<PathBuf>,
+    /// Bytes, since a path need not be text.
+    files: Vec<Vec<u8>>,
     /// The configuration in use is an older one or the defaults.
     pub fault: Option<Fault>,
     /// The defaults are in use, since nothing else worked yet.
@@ -152,6 +154,7 @@ impl Report {
                 left = left.saturating_sub(size);
                 fits
             })
+            .map(|path| path.into_os_string().into_vec())
             .collect();
         // Every configuration from files has them on record.
         let defaults = fault.is_some() && config.tried.paths().next().is_none();
@@ -160,6 +163,11 @@ impl Report {
             fault,
             defaults,
         }
+    }
+
+    pub fn paths(&mut self) -> Vec<PathBuf> {
+        let files = std::mem::take(&mut self.files).into_iter();
+        files.map(|path| OsString::from_vec(path).into()).collect()
     }
 }
 
@@ -179,6 +187,9 @@ struct Runner {
     tried: Option<Tried>,
     report: Option<Report>,
     switch: Option<String>,
+    /// The setup of a switch that failed, for the next save.
+    retry: Option<String>,
+    trouble: Trouble,
     stop: bool,
     drag: Option<WindowId>,
     // The host starts these. No engine process ever launches a program.
@@ -191,6 +202,11 @@ struct Runner {
     reported: Option<Vec<u8>>,
     scratch: Vec<u8>,
 }
+fn trouble(config: &Config) -> Trouble {
+    let policy = config.lua.as_ref();
+    policy.map(|lua| lua.0.trouble()).unwrap_or_default()
+}
+
 impl Runner {
     fn open(
         path: Option<&Path>,
@@ -231,6 +247,7 @@ impl Runner {
     }
 
     fn new(mut config: Config, path: Option<&Path>) -> (Self, Profile) {
+        let trouble = trouble(&config);
         let active = Active::new(&mut config);
         let mut runner = Self {
             active,
@@ -246,6 +263,8 @@ impl Runner {
             tried: None,
             report: None,
             switch: None,
+            retry: None,
+            trouble,
             stop: false,
             drag: None,
             launches: Vec::new(),
@@ -345,16 +364,20 @@ impl Runner {
     }
 
     fn replace(&mut self) -> Result<(), Fault> {
-        let next = self.config.next(self.path.as_deref(), self.switch.take())?;
+        let switch = self.switch.take();
+        self.retry.clone_from(&switch);
+        let next = self.config.next(self.path.as_deref(), switch)?;
         let tried = next.tried.clone();
+        let trouble = trouble(&next);
         // Active validates a trial against all live objects and swaps only
         // after its first proposal succeeds. A failed trial retains both VMs.
-        self.active
-            .reload(&mut self.config, next)
-            .map_err(|e| Fault {
-                tried,
-                ..Fault::new(format!("{e:?}"))
-            })?;
+        self.active.reload(&mut self.config, next).map_err(|e| {
+            let fault = trouble.take(&tried);
+            let fault = fault.unwrap_or_else(|| Fault::new(format!("{e:?}")));
+            Fault { tried, ..fault }
+        })?;
+        self.trouble = trouble;
+        self.retry = None;
         self.profile = Some(self.bindings());
         self.loaded();
         Ok(())
@@ -421,6 +444,21 @@ impl Runner {
         Ok(())
     }
     fn apply(&mut self, batch: &[Input]) -> Result<&wadi::wm::Decisions, String> {
+        let result = self.run(batch);
+        if result.is_err()
+            && let Some(fault) = self.trouble.take(&self.config.tried)
+        {
+            // The defaults follow if a new start does not help.
+            self.report = Some(Report {
+                defaults: true,
+                ..Report::new(&self.config.tried, Some(fault), &self.config)
+            });
+        }
+        result?;
+        Ok(self.active.decisions())
+    }
+
+    fn run(&mut self, batch: &[Input]) -> Result<(), String> {
         let old_focus = self.active.decisions().focus();
         for input in batch.iter().cloned() {
             let event = match input {
@@ -476,8 +514,9 @@ impl Runner {
             self.active.push(event).map_err(|e| format!("{e:?}"))?;
         }
         self.active.finish().map_err(|e| format!("{e:?}"))?;
-        if std::mem::take(&mut self.saved) {
-            self.reload |= !self.tried.as_ref().is_some_and(Tried::unchanged);
+        if std::mem::take(&mut self.saved) && !self.tried.as_ref().is_some_and(Tried::unchanged) {
+            self.reload = true;
+            self.switch = self.switch.take().or(self.retry.take());
         }
         if std::mem::take(&mut self.reload) && !self.stop {
             if let Err(error) = self.replace() {
@@ -500,12 +539,18 @@ impl Runner {
         self.config.dispatch_observers(true);
         self.drag = self.drag.filter(|&id| self.active.dragging(id));
         self.report_state();
-        Ok(self.active.decisions())
+        Ok(())
     }
 }
 
 pub use ipc::serve;
-use std::{collections::BTreeMap, os::unix::net::UnixDatagram, path::Path, process::Child};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    os::unix::{ffi::OsStringExt, net::UnixDatagram},
+    path::Path,
+    process::Child,
+};
 use wadi::wm::{Decisions, Inventory, Live};
 
 enum Backend {
@@ -808,6 +853,10 @@ impl Manager {
     /// What to try after a failure. None once restarting has not helped.
     pub fn after_failure(&mut self) -> Option<Restart> {
         self.restarts.next(std::time::Instant::now())
+    }
+    /// Not the defaults, whatever failed before.
+    pub fn try_configuration(&mut self) {
+        self.restarts = Restarts::default();
     }
     pub fn recovery_requested(&mut self) {
         self.restarts.requested(std::time::Instant::now());

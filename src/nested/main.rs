@@ -132,6 +132,8 @@ enum Management {
 struct Host {
     watch: watch::Watch,
     panel: panel::Panel,
+    /// The window manager kept failing. A user can also stop it.
+    gave_up: bool,
     compositor: CompositorState,
     layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
     screen: Option<lock::Screen>,
@@ -315,6 +317,7 @@ fn main() -> Result<()> {
     let mut state = Host {
         watch: watch::Watch::new(sources.clone()),
         panel: Default::default(),
+        gave_up: false,
         compositor: CompositorState::new::<Host>(&handle),
         layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
         screen: None,

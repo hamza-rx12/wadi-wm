@@ -545,7 +545,7 @@ pub fn run(file: Option<&Path>) -> Result<(), Box<dyn Error>> {
         Ok(config) => config,
         Err(error) if file.is_some() => return Err(error.into()),
         Err(error) => {
-            diagnostic!("wadi: {error}. Using defaults");
+            diagnostic!("wadi: using defaults. {error}");
             Config::default()
         }
     };

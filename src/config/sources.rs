@@ -20,20 +20,36 @@ use std::{
 const MAX_FILES: usize = 4096;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
+/// What was at a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Content {
+    Absent,
+    /// No regular file, no permission or no text.
+    Unreadable,
+    /// Its hash.
+    Text(u64),
+}
+
+impl From<io::Result<Option<String>>> for Content {
+    fn from(read: io::Result<Option<String>>) -> Self {
+        match read {
+            Ok(Some(text)) => Self::Text(hash(&text)),
+            Ok(None) => Self::Absent,
+            Err(_) => Self::Unreadable,
+        }
+    }
+}
+
 /// A file that a load tried, and what it found.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "nested", derive(serde::Serialize, serde::Deserialize))]
 struct Tracked {
-    #[cfg_attr(feature = "nested", serde(with = "wire"))]
     path: PathBuf,
-    /// A hash of the text. None if there was no regular file to read.
-    content: Option<u64>,
+    content: Content,
 }
 
 /// What a load tried to read, kept after a load that worked and after one
 /// that failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "nested", derive(serde::Serialize, serde::Deserialize))]
 pub struct Tried {
     files: Box<[Tracked]>,
     fingerprint: u64,
@@ -60,7 +76,6 @@ fn hash(text: &str) -> u64 {
     fnv(BASIS, text.as_bytes())
 }
 
-// The next step, which watches these files, is the only user.
 // Only Wadi's own compositor watches files.
 #[allow(dead_code)]
 impl Tried {
@@ -69,19 +84,11 @@ impl Tried {
         self.files.iter().map(|file| file.path.as_path())
     }
 
-    /// Changes when a path appears, goes or has other text.
-    pub fn fingerprint(&self) -> u64 {
-        self.fingerprint
-    }
-
     /// Whether every file is as the load found it. This reads them again.
     pub fn unchanged(&self) -> bool {
         let now = self.files.iter().map(|file| Tracked {
             path: file.path.clone(),
-            content: read_source(&file.path)
-                .ok()
-                .flatten()
-                .map(|text| hash(&text)),
+            content: read_source(&file.path).into(),
         });
         Self::new(now.collect()).fingerprint == self.fingerprint
     }
@@ -93,8 +100,9 @@ impl Tried {
         let fingerprint = files.iter().fold(BASIS, |hash, file| {
             let hash = fnv(fnv(hash, file.path.as_os_str().as_bytes()), &[0]);
             match file.content {
-                Some(content) => fnv(fnv(hash, &[1]), &content.to_le_bytes()),
-                None => fnv(hash, &[0xff]),
+                Content::Text(text) => fnv(fnv(hash, &[1]), &text.to_le_bytes()),
+                Content::Unreadable => fnv(hash, &[2]),
+                Content::Absent => fnv(hash, &[0xff]),
             }
         });
         Self {
@@ -105,7 +113,10 @@ impl Tried {
 
     /// Among the paths that had a file, which one is this chunk name.
     pub(super) fn chunk(&self, name: &str) -> Chunk {
-        let present = self.files.iter().filter(|f| f.content.is_some());
+        let present = self
+            .files
+            .iter()
+            .filter(|f| matches!(f.content, Content::Text(_)));
         resolve(present.map(|f| f.path.as_path()), name)
     }
 }
@@ -207,7 +218,10 @@ impl Sources {
     ) -> Option<PathBuf> {
         dirs.into_iter()
             .map(|dir| dir.join(kind).join(name).join("init.lua"))
-            .find(|path| !matches!(self.read(path), Ok(None)))
+            .find(|path| match self.read(path) {
+                Ok(source) => source.is_some(),
+                Err(_) => path.is_file(),
+            })
     }
 
     /// The file that this chunk name is, among those with text.
@@ -239,30 +253,12 @@ impl Sources {
                 .map(|(path, outcome)| Tracked {
                     path,
                     content: match outcome {
-                        Outcome::Text(text) => Some(hash(&text)),
-                        Outcome::Absent | Outcome::Failed(..) => None,
+                        Outcome::Text(text) => Content::Text(hash(&text)),
+                        Outcome::Absent => Content::Absent,
+                        Outcome::Failed(..) => Content::Unreadable,
                     },
                 })
                 .collect(),
         )
-    }
-}
-
-/// A path is bytes on Linux, not always text. The IPC must carry any of them.
-#[cfg(feature = "nested")]
-mod wire {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use std::{
-        ffi::OsString,
-        os::unix::ffi::{OsStrExt, OsStringExt},
-        path::{Path, PathBuf},
-    };
-
-    pub fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
-        path.as_os_str().as_bytes().serialize(to)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
-        Ok(PathBuf::from(OsString::from_vec(Vec::deserialize(from)?)))
     }
 }
