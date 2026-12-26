@@ -517,7 +517,7 @@ def restore(root, outer):
             def add(i):
                 clients.append(stack.enter_context(run(
                     inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
-                    "sleep", "60")))
+                    "--window-size-pixels", "384x400", "sleep", "60")))
                 until(lambda: idle() and status(root, host)[3] == len(clients))
                 until(lambda: bytes.fromhex(COLORS[i]) in screenshot(outer))
 
@@ -2113,13 +2113,13 @@ def floating(root, outer, profile):
             until(lambda: left() == start + 32)
             chord(host, 125, 42, 35)
             until(lambda: left() == start)
-            # A new window takes 60 x 70 percent of the screen. Super and the
+            # Foot opens at 700 x 500, less its title bar. Super and the
             # right button drag its corner.
             def size():
                 box = bounds(screenshot(outer), bytes.fromhex(COLORS[0]))
                 return box and box[2:]
             near = lambda *want: (s := size()) and all(abs(a - b) < 24 for a, b in zip(s, want))
-            until(lambda: near(768, 504))
+            until(lambda: near(700, 500))
             packet(host, 2, 400, 300)
             packet(host, 0, 125, 1)
             packet(host, 3, 0x111, 1)
@@ -2127,14 +2127,14 @@ def floating(root, outer, profile):
             packet(host, 2, 200, 200)
             packet(host, 3, 0x111, 0)
             packet(host, 0, 125, 0)
-            until(lambda: near(568, 404))
+            until(lambda: near(500, 400))
             # Foot resizes in whole cells, and Wadi centers it in its frame.
             assert abs(left() - start) < 10
             # The size stays through a move.
             start = left()
             chord(host, 125, 42, 38)
             until(lambda: left() == start + 32)
-            assert near(568, 404), size()
+            assert near(500, 400), size()
             end = status(root, host)
             assert (end[0] == 0) == (outer.get("TEST_MODE") == "embedded")
             print(f"PASS {profile} terminal configured actions and mouse resize")
@@ -2314,7 +2314,7 @@ def xdg(root, outer, policy):
         send("shrink")
         until(lambda: locate(orange, 380*180 if not flags else 316*180))
         send("limits")
-        until(lambda: locate(orange, (520 if not flags else 460)*470))
+        until(lambda: locate(orange, 520*470 if not flags else 460*470))
         send("clear-limits")
         until(lambda: locate(orange, (764*428 if not flags else 316*196)))
         time.sleep(0.15)

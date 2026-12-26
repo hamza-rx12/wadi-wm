@@ -72,7 +72,7 @@ impl Pane {
             }
             Role::Dialog => {
                 top.set_parent(Some(&client.parent.as_ref().unwrap().top));
-                (0xe08723, (1000, 600))
+                (0xe08723, (764, 428))
             }
         };
         surface.commit();
