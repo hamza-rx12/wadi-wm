@@ -165,7 +165,7 @@ while read -r action; do
                 w.output('Virtual-1', {scale=1.6}) w.output('Virtual-2', {scale=1.25})" >/run/init.lua ;;
         scale-faded)
             echo "local w = require('wadi')
-                w.appearance { focused_opacity = 0.8, inactive_opacity = 0.5 }
+                w.appearance { focused_opacity = 0.8, inactive_opacity = 0.5, blur_size = 20 }
                 w.output('Virtual-1', {scale=1.6}) w.output('Virtual-2', {scale=1.25})" >/run/init.lua ;;
         scale-shaded)
             echo "local w = require('wadi')
