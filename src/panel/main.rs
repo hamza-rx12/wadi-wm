@@ -10,7 +10,7 @@ mod text;
 mod window;
 
 use canvas::{Canvas, Color, Rect};
-use text::{Face, Fonts};
+use text::{Cell, Face, Fonts};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -48,6 +48,9 @@ impl Message {
         Self(lines.collect())
     }
 }
+
+/// Tells Wadi that the screen went away, and to start this again.
+const LOST: i32 = 3;
 
 /// Logical pixels.
 const SIZE: f32 = 14.;
@@ -138,11 +141,10 @@ impl Layout {
     }
 
     /// In logical pixels.
-    fn size(&self, fonts: &Fonts) -> (u32, u32) {
-        let cell = fonts.cell(SIZE);
+    fn size(&self, cell: Cell, scale: f32) -> (u32, u32) {
         let gaps: f32 = (0..self.lines.len()).map(|i| self.gap(i)).sum();
-        let width = self.columns as f32 * cell.width + 2. * PADDING + ACCENT;
-        let height = self.lines.len() as f32 * cell.height + gaps + 2. * PADDING;
+        let width = self.columns as f32 * cell.width / scale + 2. * PADDING + ACCENT;
+        let height = self.lines.len() as f32 * cell.height / scale + gaps + 2. * PADDING;
         (width.ceil() as u32, height.ceil() as u32)
     }
 
@@ -204,9 +206,13 @@ fn main() {
         say(&"it is started by Wadi and has no use on its own");
         std::process::exit(2);
     }
-    if let Err(error) = window::run() {
-        say(&error);
-        std::process::exit(1);
+    match window::run() {
+        Ok(true) => {}
+        Ok(false) => std::process::exit(LOST),
+        Err(error) => {
+            say(&error);
+            std::process::exit(1);
+        }
     }
 }
 
@@ -242,5 +248,21 @@ mod tests {
         assert!(wide.lines[1].1.ends_with("x…"));
         let narrow = Layout::new(&message, 0);
         assert_eq!((narrow.columns, narrow.lines.len()), (1, 9));
+    }
+
+    #[test]
+    fn a_box_holds_its_letters_at_every_scale() {
+        let layout = Layout::new(&Message::parse(&format!("m{}", "x".repeat(90))), 100);
+        for scale in [1., 1.25, 1.5, 1.6, 1.75, 2., 3.] {
+            // As text.rs rounds it.
+            let cell = Cell {
+                width: (8.43_f32 * scale).round(),
+                height: 20. * scale,
+                ascent: 15. * scale,
+            };
+            let letters = 90. * cell.width + (ACCENT + PADDING) * scale;
+            let width = layout.size(cell, scale).0 as f32 * scale;
+            assert!(width - letters >= PADDING * scale - 1., "{scale}");
+        }
     }
 }

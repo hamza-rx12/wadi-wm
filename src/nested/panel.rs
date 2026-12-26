@@ -9,9 +9,16 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+/// The exit status of a panel whose display went away.
+const LOST: i32 = 3;
+
 #[derive(Default)]
 pub(super) struct Panel {
     running: Option<(Child, File)>,
+    /// What it shows, or would show without a click.
+    text: Option<String>,
+    /// Its display went away.
+    lost: bool,
     /// Told to end, but not collected yet.
     ending: Vec<Child>,
 }
@@ -97,24 +104,53 @@ impl Panel {
     pub fn reap(&mut self) {
         let done = |child: &mut Child| matches!(child.try_wait(), Ok(Some(_)) | Err(_));
         self.ending.retain_mut(|child| !done(child));
-        if self.running.as_mut().is_some_and(|(child, _)| done(child)) {
+        if let Some((child, _)) = &mut self.running
+            && let Ok(Some(status)) = child.try_wait()
+        {
             self.running = None;
+            self.lost = status.code() == Some(LOST);
         }
     }
 }
 
 impl Host {
     pub(super) fn show_fault(&mut self, fault: Option<&Fault>, defaults: bool) {
-        let Some(fault) = fault else {
+        let home = std::env::var("HOME").ok();
+        self.panel.text = fault.map(|fault| describe(fault, defaults, home.as_deref()));
+        self.panel.lost = false;
+        self.show_panel();
+    }
+
+    /// For a failure that no load can explain. A better message stays.
+    pub(super) fn show_failure(&mut self, reason: &str) {
+        if self.panel.text.is_none() {
+            self.show_fault(Some(&Fault::new(reason)), true);
+        }
+    }
+
+    /// Show it on another display.
+    pub(super) fn move_panel(&mut self) {
+        if self.panel.lost && !self.outputs.heads.is_empty() {
+            self.panel.lost = false;
+            self.show_panel();
+        }
+    }
+
+    fn show_panel(&mut self) {
+        let Some(text) = self.panel.text.take() else {
             self.panel.hide();
             return;
         };
-        let text = describe(fault, defaults, std::env::var("HOME").ok().as_deref());
-        if self.panel.running.is_some() && self.panel.tell(&text).is_ok() {
-            return;
+        let known = self.panel.running.is_some() && self.panel.tell(&text).is_ok();
+        if !known {
+            self.start_panel(&text);
         }
+        self.panel.text = Some(text);
+    }
+
+    fn start_panel(&mut self, text: &str) {
         self.panel.hide();
-        let shown = (self.panel.start(&self.display)).and_then(|()| self.panel.tell(&text));
+        let shown = (self.panel.start(&self.display)).and_then(|()| self.panel.tell(text));
         if let Err(error) = shown {
             self.panel.hide();
             diagnostic!("wadi-nested: cannot show this on the screen: wadi-panel: {error}");

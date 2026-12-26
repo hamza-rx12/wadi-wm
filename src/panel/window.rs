@@ -3,7 +3,7 @@ use super::{Layout, Message, Result, SIZE, canvas::Canvas, text::Fonts};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Write},
     os::fd::AsFd,
 };
 use wayland_client::{
@@ -50,6 +50,8 @@ struct State {
     asked: (u32, u32),
     dirty: bool,
     closed: bool,
+    /// Its screen went away, so nobody chose to hide it.
+    lost: bool,
 }
 
 delegate_noop!(State: ignore WlCompositor);
@@ -155,7 +157,10 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
                 }
                 state.dirty = true;
             }
-            zwlr_layer_surface_v1::Event::Closed => state.closed = true,
+            zwlr_layer_surface_v1::Event::Closed => {
+                state.closed = true;
+                state.lost = true;
+            }
             _ => {}
         }
     }
@@ -176,7 +181,7 @@ impl State {
         Ok(())
     }
 
-    /// Ask for the size of this message, or draw it once that is agreed on.
+    /// Draw a message in the size it needs. A small screen shows the start of it.
     fn update(
         &mut self,
         message: &Message,
@@ -186,21 +191,20 @@ impl State {
         let Some(room) = self.room else {
             return Ok(());
         };
-        let columns = |pixels: f32| (pixels / fonts.cell(SIZE).width) as usize;
-        let sides = 2. * (MARGIN as f32 + super::PADDING) + super::ACCENT;
-        let layout = Layout::new(message, columns(room as f32 - sides));
-        let size = layout.size(fonts);
+        let scale = self.scale as f32 / WHOLE as f32;
+        let cell = fonts.cell(SIZE * scale);
+        // The first answer already leaves out the margins.
+        let space = room as f32 - 2. * super::PADDING - super::ACCENT;
+        let layout = Layout::new(message, (space * scale / cell.width) as usize);
+        let size = layout.size(cell, scale);
         if size != self.asked {
             self.asked = size;
             self.layer.set_anchor(Anchor::Top);
             self.layer.set_size(size.0, size.1);
-            // The answer has a configure, and that draws.
-            self.surface.commit();
-            return Ok(());
         }
         let physical = |v: u32| (v * self.scale + WHOLE / 2) / WHOLE;
         let pixels = (physical(size.0), physical(size.1));
-        let canvas = layout.draw(fonts, pixels, self.scale as f32 / WHOLE as f32);
+        let canvas = layout.draw(fonts, pixels, scale);
         self.attach(&canvas, pixels, queue)?;
         self.viewport.set_destination(size.0 as i32, size.1 as i32);
         self.surface.commit();
@@ -209,9 +213,12 @@ impl State {
 }
 
 /// The newest complete message, and whether more can come.
-fn listen(input: &mut impl Read, pending: &mut Vec<u8>) -> io::Result<(Option<Message>, bool)> {
+fn listen(
+    input: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    pending: &mut Vec<u8>,
+) -> io::Result<(Option<Message>, bool)> {
     let mut bytes = [0; 4096];
-    let count = match input.read(&mut bytes) {
+    let count = match input(&mut bytes) {
         Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok((None, true)),
         other => other?,
     };
@@ -227,7 +234,8 @@ fn listen(input: &mut impl Read, pending: &mut Vec<u8>) -> io::Result<(Option<Me
     Ok((newest, count > 0))
 }
 
-pub fn run() -> Result<()> {
+/// False if the screen went away first.
+pub fn run() -> Result<bool> {
     let mut fonts = Fonts::new()?;
     let connection = Connection::connect_to_env()?;
     let (globals, mut events): (_, EventQueue<State>) = registry_queue_init(&connection)?;
@@ -261,15 +269,15 @@ pub fn run() -> Result<()> {
         asked: (0, 0),
         dirty: false,
         closed: false,
+        lost: false,
     };
     state.surface.commit();
-    let mut input = io::stdin().lock();
     let mut pending = Vec::new();
     let mut message = Message::default();
     loop {
         events.dispatch_pending(&mut state)?;
         if state.closed {
-            return Ok(());
+            return Ok(!state.lost);
         }
         if state.dirty && !message.0.is_empty() {
             state.dirty = false;
@@ -295,9 +303,13 @@ pub fn run() -> Result<()> {
             drop(reading);
         }
         if said {
-            let (newest, more) = listen(&mut input, &mut pending)?;
+            let (newest, more) = listen(
+                // Without a buffer, since poll cannot see what is left in one.
+                |bytes| Ok(rustix::io::read(io::stdin(), bytes)?),
+                &mut pending,
+            )?;
             if !more {
-                return Ok(());
+                return Ok(true);
             }
             if let Some(newest) = newest {
                 state.dirty |= newest != message;
@@ -310,18 +322,18 @@ pub fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     #[test]
     fn only_the_newest_complete_message_counts() {
         let mut pending = Vec::new();
-        let mut input = &b"mone\0mtwo\0mth"[..];
-        let (newest, more) = listen(&mut input, &mut pending).unwrap();
+        let mut hear = |mut input: &[u8]| listen(|bytes| input.read(bytes), &mut pending);
+        let (newest, more) = hear(b"mone\0mtwo\0mth").unwrap();
         assert_eq!(newest, Some(Message::parse("mtwo")));
         assert!(more);
-        let mut input = &b"ree\0"[..];
-        let (newest, _) = listen(&mut input, &mut pending).unwrap();
+        let (newest, _) = hear(b"ree\0").unwrap();
         assert_eq!(newest, Some(Message::parse("mthree")));
-        assert!(!listen(&mut &b""[..], &mut pending).unwrap().1);
-        assert!(listen(&mut io::repeat(1).take(4096), &mut vec![0xff; MAX_MESSAGE]).is_err());
+        assert!(!hear(b"").unwrap().1);
+        assert!(listen(|bytes| Ok(bytes.len()), &mut vec![0xff; MAX_MESSAGE]).is_err());
     }
 }

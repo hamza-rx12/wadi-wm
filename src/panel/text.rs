@@ -147,7 +147,8 @@ impl Fonts {
         })
     }
 
-    /// The space of one letter. Whole columns keep the strokes sharp.
+    /// The space of one letter in pixels. Whole columns keep the strokes sharp, so
+    /// a size has to come from these and never from another scale.
     pub fn cell(&self, size: f32) -> Cell {
         let Ok(font) = FontRef::from_index(&self.regular.data, self.regular.index) else {
             return Cell {

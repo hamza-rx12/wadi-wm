@@ -229,11 +229,16 @@ impl WlrLayerShellHandler for Host {
         _: Layer,
         _: String,
     ) {
-        let Some(head) = self
-            .outputs
-            .heads
-            .iter()
-            .find(|h| output.as_ref().is_none_or(|o| h.output.owns(o)))
+        // Without a wish, it opens where the user is.
+        let active = self.engine.decisions().active();
+        let Some(head) = output
+            .is_none()
+            .then(|| active.and_then(|id| self.outputs.get(id)))
+            .flatten()
+            .or_else(|| {
+                let heads = &mut self.outputs.heads.iter();
+                heads.find(|h| output.as_ref().is_none_or(|o| h.output.owns(o)))
+            })
         else {
             surface.send_close();
             return;
