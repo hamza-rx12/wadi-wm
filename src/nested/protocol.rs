@@ -58,7 +58,6 @@ impl CompositorHandler for Host {
             self.sync_focus();
         } else if !self.unmap(root) && !cursor {
             // A subsurface disappears without a commit from its window.
-            self.blur.epoch += 1;
             self.frames.full = true;
             self.dirty = true;
         }

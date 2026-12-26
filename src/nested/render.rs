@@ -123,8 +123,6 @@ pub(super) struct Placement {
     opacity: u16,
     /// How far the blur behind it reaches, in pixels.
     pub blur: i32,
-    /// Of its content.
-    pub revision: u64,
 }
 
 pub(super) fn geometry(
@@ -313,7 +311,6 @@ fn placement(
         round,
         opacity: OPAQUE,
         blur: 0,
-        revision: 0,
     })
 }
 
@@ -432,7 +429,6 @@ impl super::popup::Popups {
                 round: None,
                 opacity: OPAQUE,
                 blur: 0,
-                revision: popup.revision,
                 ..place
             });
         }
@@ -681,7 +677,7 @@ impl Host {
                 [0; 3]
             } else {
                 place.opacity = self.engine.opacity[usize::from(focused)];
-                if place.opacity < OPAQUE {
+                if place.opacity < OPAQUE && !self.blur.failed.get() {
                     place.blur = head.projection.scale.pixels(self.engine.blur.into());
                 }
                 self.engine.colors[usize::from(focused)]
@@ -696,7 +692,6 @@ impl Host {
                 view.revision += 1;
                 changed = Some(place.pixels.merge(changed.unwrap_or(place.pixels)));
             }
-            place.revision = view.revision;
             layers.push(place);
             self.popups.append_layers(
                 &self.outputs,
@@ -778,7 +773,7 @@ impl Host {
             }
             return Ok(frame.finish()?);
         }
-        self.prepare_blur(renderer, layers, shadows, full)?;
+        self.prepare_blur(renderer, layers, shadows, full);
         let picture = Picture {
             layers,
             shadows,
@@ -1140,9 +1135,29 @@ impl Host {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use wadi::layout::{Rect, WindowId};
+
+    /// A window of 40 by 40 pixels on a screen of 500.
+    pub fn window(id: u64, x: i32, floating: bool) -> Placement {
+        let rect = |x, y, side| Rect {
+            x,
+            y,
+            width: side,
+            height: side,
+        };
+        let area = rect(0, 0, 500);
+        let slot = Slot::new(WindowId(id), area, rect(x, 100, 40), 0, floating).unwrap();
+        let projection = Projection {
+            area,
+            pixels: Bounds::from_size((500, 500).into()),
+            scale: crate::outputs::Scale::ONE,
+        };
+        let geometry = Region::from_size((40, 40).into());
+        super::placement(OutputId(1), projection, slot, geometry, 0).unwrap()
+    }
+
     fn placement(slot: Slot, geometry: Region) -> Option<Placement> {
         super::placement(
             OutputId(1),

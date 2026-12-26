@@ -95,6 +95,8 @@ impl Host {
         let Some(new) = self.engine.title_bars.take() else {
             return;
         };
+        // A new configuration also gives blur another chance.
+        self.blur.failed.set(false);
         if new == self.decorations.title_bars {
             return;
         }

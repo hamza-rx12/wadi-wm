@@ -235,7 +235,7 @@ uniform float reach;
 void main() {
     vec3 sum = sample_at(vec2(0.0)).rgb;
     float total = 1.0;
-    for (int i = 1; i <= 32; i++) {
+    for (int i = 1; i <= 64; i++) {
         float at = float(i);
         if (at > reach) break;
         float part = 2.5 * at / reach;
@@ -248,15 +248,29 @@ void main() {
 "
 );
 
+// The picture on the screen, inside a shape.
+const SHOW: &str = concat!(
+    texture!(),
+    sample!(),
+    inside!(),
+    "
+void main() {
+    gl_FragColor = vec4(sample_at(vec2(0.0)).rgb, 1.0) * inside();
+}
+"
+);
+
 /// A blurred picture at a quarter of its size.
 pub struct Blurred {
     texture: GlesTexture,
+    shader: GlesTexProgram,
 }
 
 #[derive(Clone)]
 struct BlurShaders {
     shrink: GlesTexProgram,
     spread: GlesTexProgram,
+    show: GlesTexProgram,
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -535,8 +549,16 @@ fn blur_shaders(renderer: &mut GlesRenderer) -> Option<BlurShaders> {
     let made = renderer
         .compile_custom_texture_shader(SHRINK, std::slice::from_ref(&texel))
         .and_then(|shrink| {
+            let shape = UniformName::new("shape", UniformType::_4f);
+            let radius = UniformName::new("radius", UniformType::_1f);
+            let show = [shape, radius, texel.clone()];
+            let show = renderer.compile_custom_texture_shader(SHOW, &show)?;
             let spread = renderer.compile_custom_texture_shader(SPREAD, &[texel, along, reach])?;
-            Ok(BlurShaders { shrink, spread })
+            Ok(BlurShaders {
+                shrink,
+                spread,
+                show,
+            })
         });
     if let Err(error) = &made {
         eprintln!("wadi: the GPU cannot draw blur: {error}");
@@ -651,11 +673,12 @@ impl Effects for GlesRenderer {
         for along in [(1., 0.), (0., 1.)] {
             let settings = vec![
                 Uniform::new("along", along),
-                Uniform::new("reach", quarter(reach).min(32) as f32),
+                Uniform::new("reach", quarter(reach).min(64) as f32),
             ];
             texture = pass(self, &texture, size, &shaders.spread, settings)?;
         }
-        Ok(Some(Blurred { texture }))
+        let shader = shaders.show;
+        Ok(Some(Blurred { texture, shader }))
     }
 
     fn backdrop(
@@ -675,36 +698,26 @@ impl Effects for GlesRenderer {
             area.loc -= place.loc;
         }
         let texture = &image.texture;
-        let whole = Rectangle::from_size(texture.size().to_f64());
-        let turn = Transform::Normal;
+        let size = texture.size().to_f64();
+        let [a, b] = uniforms(brush.view, shape);
+        let texel = Uniform::new("texel", (1. / size.w as f32, 1. / size.h as f32));
+        let settings = [a, b, texel];
+        // Only the corners need blending.
         let opaque = [Bounds::from_size(place.size)];
-        if !rest.is_empty() {
-            frame.render_texture_from_to(
-                texture,
-                whole,
-                place,
-                &rest,
-                &opaque,
-                turn,
-                1.,
-                None,
-                &[],
-            )?;
-        }
-        if !corners.is_empty() {
-            let program = Some(&brush.shaders.image);
-            let settings = uniforms(brush.view, shape);
-            frame.render_texture_from_to(
-                texture,
-                whole,
-                place,
-                &corners,
-                &[],
-                turn,
-                1.,
-                program,
-                &settings,
-            )?;
+        for (areas, opaque) in [(&rest, &opaque[..]), (&corners, &[])] {
+            if !areas.is_empty() {
+                frame.render_texture_from_to(
+                    texture,
+                    Rectangle::from_size(size),
+                    place,
+                    areas,
+                    opaque,
+                    Transform::Normal,
+                    1.,
+                    Some(&image.shader),
+                    &settings,
+                )?;
+            }
         }
         Ok(())
     }
