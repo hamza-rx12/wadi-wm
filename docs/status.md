@@ -28,11 +28,16 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **V01c** — [Shadows](effects.md#shadows) are off by default and computed in the
+  shader. Private sessions in both engine modes compared every wallpaper pixel with
+  the formula, and the guest checked a normal and a rotated head, with GLES and
+  Pixman. No cost was measurable on the owner's GPU in the nested host, also not
+  while windows move. The owner has not tried it yet. Next is blur.
 - **V01b** — [Transparent windows](effects.md#transparency) have one opacity with
   the focus and one without, both off by default. Private sessions in both engine
   modes and the guest compared pixels. No cost was measurable on the owner's GPU
   in the nested host. Smithay's CPU renderer cannot fade some apps, so it draws
-  them opaque. The owner has not tried it yet. Next are shadows.
+  them opaque. The owner has not tried it yet.
   [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51973656107)
   passed at `3a324af`.
 - **V01a** — [Round window corners](effects.md) are the first visual effect, off by
