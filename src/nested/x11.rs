@@ -57,12 +57,6 @@ impl Display {
     }
 
     fn take(tmp: &Path, sockets: &Path, number: u32) -> io::Result<Self> {
-        let lock = tmp.join(format!(".X{number}-lock"));
-        if !take_lock(&lock)? {
-            return Err(io::ErrorKind::AlreadyExists.into());
-        }
-        // From here on an error removes what was made so far.
-        let mut paths = Paths(vec![lock]);
         let path = sockets.join(format!("X{number}"));
         let new = || {
             rustix::net::socket_with(
@@ -74,7 +68,14 @@ impl Display {
         };
         let name = new()?;
         let hidden = SocketAddrUnix::new_abstract_name(path.as_os_str().as_encoded_bytes())?;
+        // Only one server can have the name, so no two take over an old lock.
         rustix::net::bind(&name, &hidden)?;
+        let lock = tmp.join(format!(".X{number}-lock"));
+        if !take_lock(&lock)? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        // From here on an error removes what was made so far.
+        let mut paths = Paths(vec![lock]);
         // The lock is ours, so a file here belongs to a server that is gone.
         match fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
