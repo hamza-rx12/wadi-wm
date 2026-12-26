@@ -26,6 +26,7 @@ pub(super) mod constraint;
 
 /// The kernel's number for a middle click, which pastes the primary selection.
 const BTN_MIDDLE: u32 = 0x112;
+const BTN_LEFT: u32 = 0x110;
 
 type Position = Point<f64, Logical>;
 type Focus = (WlSurface, Position);
@@ -33,6 +34,40 @@ type Focus = (WlSurface, Position);
 struct Hit {
     slot: Option<Slot>,
     focus: Option<Focus>,
+    grip: Option<Edges>,
+}
+
+/// How far outside a floating window its edges can be grabbed, and how far a
+/// corner reaches along them, in logical pixels.
+const GRIP: f64 = 8.;
+const CORNER: f64 = 20.;
+
+/// The edges to drag from a position outside the content of a window.
+fn grip(slot: Slot, at: Position) -> Option<Edges> {
+    let r = slot.outer_rect().filter(|_| slot.floating)?;
+    let (left, top) = (at.x - f64::from(r.x), at.y - f64::from(r.y));
+    let right = f64::from(r.width) - left;
+    let bottom = f64::from(r.height) - top;
+    if left.min(right).min(top).min(bottom) < -GRIP {
+        return None;
+    }
+    let border = f64::from(slot.border);
+    let (x, y) = (left.min(right) < border, top.min(bottom) < border);
+    if !x && !y {
+        return None;
+    }
+    // On a small window each half belongs to its nearest corner.
+    let (wide, high) = (
+        CORNER.min(f64::from(r.width) / 3.),
+        CORNER.min(f64::from(r.height) / 3.),
+    );
+    let (x, y) = (x || left.min(right) < wide, y || top.min(bottom) < high);
+    Some(Edges {
+        left: x && left < right,
+        right: x && left >= right,
+        top: y && top < bottom,
+        bottom: y && top >= bottom,
+    })
 }
 #[derive(Clone, Copy)]
 struct Drag {
@@ -48,6 +83,8 @@ pub(super) struct Pointer {
     // Where an owned cursor returns after a pause, lock or output change.
     rest: Option<Position>,
     hover: Option<Focus>,
+    /// The edges that a press would drag, which the cursor shows.
+    grip: Option<Edges>,
     forwarded: Vec<u32>,
     owner: Option<WindowId>,
     drag: Option<Drag>,
@@ -74,6 +111,7 @@ impl Pointer {
             position: None,
             rest: None,
             hover: None,
+            grip: None,
             forwarded: Vec::new(),
             owner: None,
             drag: None,
@@ -182,6 +220,7 @@ impl Host {
             return Some(Hit {
                 slot: None,
                 focus: Some((s, origin.to_f64())),
+                grip: None,
             });
         }
         self.panel_hit(at, true)
@@ -210,7 +249,11 @@ impl Host {
                 && self.popups.allows(root)
                 && let focus @ Some(_) = surface_at(root, head.projection, at, start)
             {
-                return Some(Hit { slot: None, focus });
+                return Some(Hit {
+                    slot: None,
+                    focus,
+                    grip: None,
+                });
             }
         }
         None
@@ -222,7 +265,16 @@ impl Host {
                 continue;
             };
             let pixel = head.projection.pixel(at);
-            if !place.pixels.contains(pixel) {
+            let inside = place.pixels.contains(pixel);
+            let edges = if place.popup.is_none()
+                && !place.content.is_some_and(|clip| clip.contains(pixel))
+                && !self.covers.iter().any(|&(_, id)| id == place.slot.id)
+            {
+                grip(place.slot, at)
+            } else {
+                None
+            };
+            if !inside && edges.is_none() {
                 continue;
             }
             let Some(view) = self.mapped.get(&place.slot.id) else {
@@ -248,6 +300,7 @@ impl Host {
             return Some(Hit {
                 slot: Some(place.slot),
                 focus,
+                grip: edges,
             });
         }
         None
@@ -333,7 +386,9 @@ impl Host {
             });
             return false;
         }
-        self.point(at, self.hit(at).and_then(|h| h.focus));
+        let hit = self.hit(at);
+        self.pointer.grip = hit.as_ref().and_then(|h| h.grip);
+        self.point(at, hit.and_then(|h| h.focus));
         true
     }
 
@@ -355,6 +410,10 @@ impl Host {
         } else {
             None
         };
+        if focus.is_some() && pointer.current_focus().is_none() {
+            // The app sets its own next. Do not leave an edge cursor until then.
+            self.set_cursor(CursorImageStatus::default_named());
+        }
         pointer.motion(
             self,
             focus,
@@ -365,6 +424,10 @@ impl Host {
             },
         );
         pointer.frame(self);
+        if self.pointer.forwarded.is_empty() && self.pointer.handle.current_focus().is_none() {
+            let icon = self.pointer.grip.map(|e| shape(DragKind::Resize(e)));
+            self.set_cursor(CursorImageStatus::Named(icon.unwrap_or_default()));
+        }
         self.update_constraint();
     }
 
@@ -375,8 +438,11 @@ impl Host {
             && self.pointer.forwarded.is_empty()
             && let Some(at) = self.pointer.position
         {
-            let focus = self.hit(at).and_then(|h| h.focus);
-            if self.pointer.hover != focus
+            let hit = self.hit(at);
+            let grip = hit.as_ref().and_then(|h| h.grip);
+            let focus = hit.and_then(|h| h.focus);
+            if std::mem::replace(&mut self.pointer.grip, grip) != grip
+                || self.pointer.hover != focus
                 || self.pointer.handle.current_focus().as_ref() != focus.as_ref().map(|f| &f.0)
             {
                 self.point(at, focus);
@@ -460,6 +526,14 @@ impl Host {
                     && (self.engine.busy() || self.engine.decisions().focus() != Some(slot.id))
                 {
                     self.dispatch(Event::Focus(slot.id));
+                }
+                if let Some(edges) = hit.grip
+                    && button == BTN_LEFT
+                    && self.popups.grabbed().is_none()
+                    && self.managed()
+                {
+                    self.begin_drag(slot, at, button, DragKind::Resize(edges));
+                    return;
                 }
                 if hit.focus.is_none() || !self.managed() {
                     return;
@@ -551,6 +625,7 @@ impl Host {
                 button,
                 resize: kind != DragKind::Move,
             });
+            self.pointer.grip = None;
             // The app loses the pointer, and with it a press of its own. It must
             // not hear of a movement during a lock.
             self.update_constraint();
@@ -633,6 +708,7 @@ impl Host {
             self.forward_button(button, ButtonState::Released, self.pointer.time);
         }
         self.pointer.owner = None;
+        self.pointer.grip = None;
         if let Some(at) = self.pointer.position.take() {
             self.pointer.rest = Some(at);
             self.cursor.changed |= self.cursor.drawn();

@@ -164,6 +164,13 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     (f64::from(x.cast_signed()), f64::from(y.cast_signed())).into(),
                     0,
                 ),
+                21 => {
+                    let name = match &host.cursor.image {
+                        smithay::input::pointer::CursorImageStatus::Named(icon) => icon.name(),
+                        _ => "client",
+                    };
+                    println!("shape {name}");
+                }
                 // Draw every shape here, as a host without an outer cursor.
                 17 => {
                     host.cursor.own = x != 0;
