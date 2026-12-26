@@ -1298,6 +1298,61 @@ def mouse(root, outer):
         print("PASS pointer lock, confinement, raw movement and every way out")
 
 
+def x11_mouse(root, outer):
+    """The same for X11 games, which know nothing of these protocols."""
+    config, log = root / "mouse.lua", root / "x11-mouse"
+    config.write_text(f"""
+local w = require('wadi')
+for key, how in pairs({{ A = 'aim', C = 'confine' }}) do
+  w.bind('Super+' .. key, function()
+    w.spawn('sh', '-c', 'exec python3 /wadi/scripts/x11-mouse.py ' .. how .. ' > {log}')
+  end)
+end
+""")
+    words = lambda: [tuple(map(int, w.split()[1:])) for w in log.read_text().splitlines()
+                     if w.startswith("moved")] if log.exists() else []
+    for key, aim in ((30, True), (46, False)):
+        log.unlink(missing_ok=True)
+        with session(root, dict(outer, DISPLAY=":77"), "--config", config) as (host, inner):
+            packet(host, 1, 1)
+            packet(host, 17, 1)
+            until(Path("/tmp/.X11-unix/X0").exists)
+            # Version 0.8.3 of xwayland-satellite can miss a window that opens
+            # within milliseconds of its own start, until something wakes it.
+            subprocess.run(["xprop", "-root", "WM_NAME"], env=dict(inner, DISPLAY=":0"),
+                           check=True, timeout=5, stdout=subprocess.DEVNULL)
+            time.sleep(.3)
+            chord(host, 125, key)
+            until(lambda: widths(outer)[0] > 0)
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            packet(host, 2, 300, 350)
+            for down in (1, 0):
+                packet(host, 3, 0x110, down)
+            until(lambda: "grab 0" in log.read_text())
+            time.sleep(.2)
+
+            def at():
+                path = root / "host"
+                before = len(path.read_text().splitlines())
+                packet(host, 18, 0)
+                until(lambda: len(path.read_text().splitlines()) > before)
+                return tuple(map(float, path.read_text().splitlines()[-1].split()[1:3]))
+
+            start, before = at(), len(words())
+            for _ in range(20):
+                packet(host, 16, 90, 0)
+                time.sleep(.02)
+            until(lambda: len(words()) > before)
+            time.sleep(.1)
+            if aim:
+                # Turning goes on for far longer than the window is wide.
+                assert at() == start and sum(x for x, _ in words()[before:]) > 1500
+            else:
+                # It stops at the edge of the window, in the middle of the screen.
+                assert start[0] + 100 < at()[0] < 640
+    print("PASS X11 games that keep the pointer in the middle or inside their window")
+
+
 def titles(root, outer):
     """Apps leave their title bar out unless they or the user want it."""
     config, log = root / "titles.lua", root / "titles"
@@ -3890,6 +3945,7 @@ def main():
                 return
             if args.mouse:
                 mouse(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                x11_mouse(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.activation:
                 activation(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
