@@ -152,8 +152,7 @@ other. Wadi has no X11 code beyond the address of the display.
 
 Text is sharp at fractional scales for apps that follow `Xft.dpi`. With
 displays of different scales, X11 apps use the smallest one. Dragging between
-X11 and Wayland apps, middle click paste and games that capture the mouse do
-not work yet. Wadi logs a warning about xdg activation for the same reason.
+X11 and Wayland apps and games that capture the mouse do not work yet.
 
 `scripts/nested.py --x11` runs xterm, xclip and the real program in both engine
 modes: typing, mouse, resize, clipboard in both directions, a menu, changing
@@ -516,6 +515,32 @@ OSC 52 writes and Ctrl+Shift+V. The probe checks replacement, loss of
 focus, 16 repeats, a 512 KiB paste to a delayed PTY reader, a concurrent
 resize and the host FD count returning to baseline. After source exit the
 next paste produces no data and the recipient still accepts a key.
+
+### Middle click paste
+
+A middle click pastes the text that was selected last, also between X11 and
+Wayland apps. It is separate from the clipboard and follows the same rules: the
+focused app sets it with recent input, and clipboard tools can read and set
+both, for example `wl-paste --primary`. A lock closes both off. The app under a
+middle click gets the offer before the WM has focused it, so pasting into
+another window works on the first click in both engine modes.
+`scripts/nested.py --clipboard` covers it.
+
+## Bringing windows forward
+
+An app can ask to show one of its windows through `xdg_activation_v1`, for
+example a browser that opened a link. Wadi treats it like a click on that
+window, and scrolling also switches to its workspace. It needs a token that is
+at most ten seconds old, works once, and comes from one of these:
+
+- recent input to the app that had the focus when it asked for the token
+- a program that a shortcut or function just started, which gets one in
+  `XDG_ACTIVATION_TOKEN`
+
+Everything else is ignored, and so is every request during a lock. An app that
+starts by itself therefore never takes the focus this way. A new window still
+follows the rules of the WM. `scripts/nested.py --activation` checks this in
+both engine modes.
 
 ## Screenshots
 

@@ -19,7 +19,7 @@ owner ran one short [physical trial](tty.md#evidence).
 | 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
 | 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. [H06](tty.md) adds logind and real display selection, also only in the guest. Short [trials](tty.md) on the owner's laptop drew on the GPU and felt smooth. | Longer runs, then latency, power, suspend and an external display. |
 | 3. A lock ends with Wadi | [C06](locking.md) locks every display in the guest. If Wadi itself dies, the console that started it is open. Extra planes on real displays are unchecked. Locking before sleep was never tried with a real suspend. | Define a launch that logs out on exit, then check planes on hardware. |
-| 4. Everyday protocols are missing | No primary selection, activation or pointer constraints. [X11 apps](nested.md#x11-apps) work in private sessions only so far. | Steps 2 and 3 of C08f. |
+| 4. Everyday protocols are missing | No pointer constraints, so games cannot capture the mouse. [X11 apps](nested.md#x11-apps) work in private sessions only so far. | Step 3 of C08f. |
 | 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
 
@@ -28,6 +28,12 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C08f, step 2** — [Middle click paste](nested.md#middle-click-paste) and
+  [bringing windows forward](nested.md#bringing-windows-forward) work in private
+  sessions, for Wayland and X11 apps and in both engine modes. The test found
+  that a middle click into an unfocused window pasted nothing with the separate
+  engine process, which is fixed. No browser, larger app or real display was
+  tried.
 - **C08f, step 1** — [X11 apps](nested.md#x11-apps) open through
   xwayland-satellite, which starts with the first one. Private sessions ran
   xterm and xclip with version 0.8.3 in both engine modes, also at scale 1.6. No
