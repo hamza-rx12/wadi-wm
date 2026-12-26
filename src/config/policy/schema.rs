@@ -1,6 +1,6 @@
 //! Decode descriptor and configuration tables without coercion or metamethods.
 use super::{array, keys, text};
-use crate::config::rules;
+use crate::config::{fault::unknown_option, rules};
 use mlua::{Error, Result, Table, Value};
 use wadi::wm::descriptor::{Definition, Field, Kind, MAX_PRESETS, Options, Value as Setting};
 
@@ -113,13 +113,17 @@ fn setting(name: &str, kind: &Kind, value: Value) -> Result<Setting> {
 
 pub(in crate::config) fn options(id: &str, fields: &[Field], t: Table) -> Result<Options> {
     let mut entries = Vec::new();
-    for pair in t.pairs::<Value, Value>() {
-        let (key, value) = pair?;
+    let mut pairs = t.pairs::<Value, Value>().collect::<Result<Vec<_>>>()?;
+    pairs.sort_by(|a, b| match (&a.0, &b.0) {
+        (Value::String(a), Value::String(b)) => a.as_bytes().cmp(&b.as_bytes()),
+        _ => std::cmp::Ordering::Equal,
+    });
+    for (key, value) in pairs {
         let name = text(key)?;
-        let field = fields
-            .iter()
-            .find(|f| f.name == name)
-            .ok_or_else(|| Error::runtime(format!("{id}.{name} unknown setting")))?;
+        let field = fields.iter().find(|f| f.name == name).ok_or_else(|| {
+            let known = fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>();
+            unknown_option(id, &name, &known)
+        })?;
         if matches!(field.kind, Kind::Integer { .. }) && !matches!(value, Value::Integer(_)) {
             return Err(Error::runtime(format!("{id}.{name} expected integer")));
         }

@@ -224,7 +224,7 @@ fn module_loading_checks_files_and_preserves_require_semantics() {
     check_config(
         &file,
         "require('no_such_module')",
-        Some("no_such_module.lua"),
+        Some("module \"no_such_module\" not found"),
     );
     fs::write(&module, "local x = ").unwrap();
     check_config(&file, "require('helpers.keys')", Some("keys/init.lua:1"));
@@ -249,15 +249,21 @@ fn policy_selection_validates_evaluated_config() {
         let prefix = format!("local w=require('wadi'); local wm=w.plugin('{id}'); w.use(wm); ");
         for (source, error) in [
             ("wm.snap_distance=12", None),
-            ("wm.columns=3", Some(".columns unknown")),
-            ("wm.snap_distnace=2", Some(".snap_distnace unknown")),
-            ("wm['snap_'..'distnace']=2", Some(".snap_distnace unknown")),
+            ("wm.columns=3", Some(" has no option \"columns\"")),
+            (
+                "wm.snap_distnace=2",
+                Some(" has no option \"snap_distnace\""),
+            ),
+            (
+                "wm['snap_'..'distnace']=2",
+                Some(" has no option \"snap_distnace\""),
+            ),
             (
                 "wm.snap_distance='12'",
                 Some(".snap_distance expected integer"),
             ),
             ("wm.snap_distance=-1", Some(".snap_distance expected")),
-            ("wm.id='scrolling'", Some(".id unknown")),
+            ("wm.id='scrolling'", Some(" has no option \"id\"")),
             ("w.action('stack_left')", Some(" unsupported action")),
             (
                 "w.bind('Super+M',w.stack_left)",

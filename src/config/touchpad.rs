@@ -17,6 +17,15 @@ pub struct Touchpad {
 }
 
 impl Touchpad {
+    pub const NAMES: &[&str] = &[
+        "natural_scroll",
+        "tap",
+        "clickfinger",
+        "disable_while_typing",
+        "speed",
+        "scroll_speed",
+    ];
+
     pub fn set(&mut self, field: &str, value: &Value) -> Result<(), String> {
         let flag = || match value {
             Value::Boolean(on) => Ok(Some(*on)),
@@ -41,11 +50,7 @@ impl Touchpad {
             "disable_while_typing" => self.disable_while_typing = flag()?,
             "speed" => self.speed = number(-1., 1.)?,
             "scroll_speed" => self.scroll_speed = number(0.1, 10.)?,
-            _ => {
-                return Err(format!(
-                    "unknown touchpad.{field} (expected natural_scroll, tap, clickfinger, disable_while_typing, speed or scroll_speed)"
-                ));
-            }
+            _ => return Err(format!("touchpad has no option {field:?}")),
         }
         Ok(())
     }

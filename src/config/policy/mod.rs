@@ -9,7 +9,11 @@ pub(super) mod schema;
 #[cfg(test)]
 mod tests;
 
-use super::script::{base_vm, budget};
+use super::{
+    fault::Problem,
+    script::{base_vm, budget},
+    sources::Sources,
+};
 use mlua::{Error, Function, Lua, Result, StdLib, Table, Value, chunk::ChunkMode};
 use std::{
     ops::RangeInclusive,
@@ -108,10 +112,12 @@ pub struct LuaPolicy {
 }
 
 impl LuaPolicy {
-    pub(super) fn load(path: &Path) -> Result<Self> {
-        let source = super::read_source(path)
-            .map_err(Error::external)?
-            .ok_or_else(|| Error::runtime("policy file not found"))?;
+    pub(super) fn load(path: &Path, sources: &Sources) -> Result<Self> {
+        let said = |message: String| Error::from(Problem::new(message));
+        let source = sources
+            .read(path)
+            .map_err(|e| said(format!("{}: {e}", path.display())))?
+            .ok_or_else(|| said(format!("{} not found", path.display())))?;
         Self::parse(path, source)
     }
 

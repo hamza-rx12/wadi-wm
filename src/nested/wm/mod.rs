@@ -148,7 +148,7 @@ impl Runner {
         let config = if defaults {
             Config::default()
         } else {
-            Config::load_setup(path, setup.map(Choice::from).as_ref())?
+            Config::load_setup(path, setup.map(Choice::from).as_ref()).map_err(|e| e.to_string())?
         };
         let (runner, mut profile) = Self::new(config, path);
         if defaults {
@@ -263,7 +263,10 @@ impl Runner {
     }
 
     fn replace(&mut self) -> Result<(), String> {
-        let next = self.config.next(self.path.as_deref(), self.switch.take())?;
+        let next = self
+            .config
+            .next(self.path.as_deref(), self.switch.take())
+            .map_err(|e| e.to_string())?;
         // Active validates a trial against all live objects and swaps only
         // after its first proposal succeeds. A failed trial retains both VMs.
         self.active

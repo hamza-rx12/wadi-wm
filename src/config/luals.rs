@@ -2,6 +2,7 @@
 use super::{
     policy::{LuaPolicy, diagnostic_text},
     script::{COLUMN_PIXELS, COLUMN_WIDTH},
+    sources::Sources,
 };
 use std::{fmt::Write, path::Path};
 use wadi::{
@@ -14,7 +15,7 @@ pub fn generate(selector: &Path) -> Result<String, String> {
         Some("scrolling") => render(scrolling_definition()?.schema()),
         Some("floating_rust") => render(crate::floating_rust::definition()?.schema()),
         _ => {
-            let policy = LuaPolicy::load(selector)
+            let policy = LuaPolicy::load(selector, &Sources::default())
                 .map_err(|e| format!("{}: {}", selector.display(), diagnostic_text(e)))?;
             render(policy.definition.schema())
         }

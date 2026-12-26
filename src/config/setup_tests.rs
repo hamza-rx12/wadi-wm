@@ -22,14 +22,14 @@ impl Folder {
     fn root(&self) -> PathBuf {
         self.0.join("init.lua")
     }
-    fn load(&self) -> Result<Config, String> {
+    fn load(&self) -> Result<Config, Fault> {
         Config::load(Some(&self.root()))
     }
-    fn next(&self, config: &Config, switch: Option<&str>) -> Result<Config, String> {
+    fn next(&self, config: &Config, switch: Option<&str>) -> Result<Config, Fault> {
         config.next(Some(&self.root()), switch.map(Into::into))
     }
     fn error(&self) -> String {
-        self.load().err().expect("must not load")
+        self.load().err().expect("must not load").to_string()
     }
 }
 
@@ -209,7 +209,7 @@ fn a_broken_part_rejects_everything_and_names_its_file_and_line() {
     ]);
     let error = folder.error();
     assert!(
-        error.contains("setups/one/init.lua:3") && error.contains("scrolling.gap"),
+        error.contains("setups/one/init.lua:3: layout has no option \"gap\""),
         "{error}"
     );
     // Some mistakes only show once everything has run.
@@ -219,7 +219,7 @@ fn a_broken_part_rejects_everything_and_names_its_file_and_line() {
     );
     let error = folder.error();
     assert!(
-        error.contains("setups/one/init.lua: floating_rust.snap"),
+        error.contains("setups/one/init.lua:2: floating_rust has no option \"snap\""),
         "{error}"
     );
     folder.write("setups/one/init.lua", "w.keyboard {layout='nonsense'}");
@@ -228,7 +228,7 @@ fn a_broken_part_rejects_everything_and_names_its_file_and_line() {
     folder.write("setups/one/init.lua", "\nw.layout {gap=1}");
     // Half a setup must not run, even if the root catches the error.
     folder.write("init.lua", "pcall(w.setup, 'one')");
-    assert!(folder.error().contains("scrolling.gap"));
+    assert!(folder.error().contains("layout has no option \"gap\""));
     folder.write("setups/one/init.lua", "");
     folder.write("local/init.lua", "nonsense(");
     assert!(folder.error().contains("local/init.lua:2"));
@@ -245,14 +245,15 @@ fn unusable_setup_names_and_places_are_errors() {
         ("outside/init.lua", ""),
     ]);
     for (script, expected) in [
-        ("w.setup('none')", "setups/none/init.lua"),
+        ("w.setup('none')", "setup \"none\" not found"),
+        ("w.setup('nothing')", "setups/nothing/init.lua"),
         ("w.setup('../outside')", "invalid setup name"),
         ("w.setup('')", "invalid setup name"),
         ("w.setup('-x')", "invalid setup name"),
         ("w.setup('one') w.setup('one')", "choose one setup"),
         (
-            "w.setup('one') w.switch_setup('none')",
-            "setups/none/init.lua",
+            "w.setup('one') w.switch_setup('nothing')",
+            "setups/nothing/init.lua",
         ),
         ("w.setup('one') w.switch_setup('a/b')", "invalid setup name"),
         ("w.bind('F1', w.switch_setup('one'))", "needs wadi.setup"),

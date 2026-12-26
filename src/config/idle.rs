@@ -35,16 +35,14 @@ impl Default for Idle {
 }
 
 impl Idle {
+    pub const NAMES: &[&str] = &["lock", "displays_off", "displays_off_locked"];
+
     pub fn set(&mut self, field: &str, value: &Value) -> Result<(), String> {
         let slot = match field {
             "lock" => &mut self.lock,
             "displays_off" => &mut self.displays_off,
             "displays_off_locked" => &mut self.displays_off_locked,
-            _ => {
-                return Err(format!(
-                    "unknown idle.{field} (expected lock, displays_off or displays_off_locked)"
-                ));
-            }
+            _ => return Err(format!("idle has no option {field:?}")),
         };
         *slot = match value {
             Value::Boolean(false) => None,

@@ -1,6 +1,10 @@
 //! Lua observers see snapshots after the Wayland queue has been flushed.
 //! They can keep Lua state for later key callbacks, never mutate the desktop.
-use super::{Config, WindowInfo, script::budget};
+use super::{
+    Config, Tried, WindowInfo, diagnose,
+    fault::{Problem, did_you_mean},
+    script::budget,
+};
 use mlua::{Error, Function, Lua, Result};
 use std::collections::BTreeMap;
 use wadi::layout::WindowId;
@@ -39,10 +43,14 @@ impl Observers {
     }
 
     pub fn register(&mut self, name: &str, function: Function) -> Result<()> {
-        let event = [Event::Open, Event::Close, Event::Focus]
+        let events = [Event::Open, Event::Close, Event::Focus];
+        let event = events
             .into_iter()
             .find(|e| e.name() == name)
-            .ok_or_else(|| Error::runtime(format!("unknown event {name:?}")))?;
+            .ok_or_else(|| {
+                let near = did_you_mean(name, events.iter().map(|e| e.name()));
+                Problem::new(format!("wadi.on has no event {name:?}")).hint(near)
+            })?;
         if self.handlers.contains_key(&event) {
             return Err(Error::runtime(format!("duplicate handler for {name:?}")));
         }
@@ -50,13 +58,14 @@ impl Observers {
         Ok(())
     }
 
-    fn dispatch(&mut self, lua: &Lua) {
+    fn dispatch(&mut self, lua: &Lua, tried: &Tried) {
         for notification in self.pending.drain(..) {
             let event = notification.event;
             if let Some(handler) = self.handlers.get(&event)
                 && let Err(error) = notify(lua, handler, notification.window)
             {
-                diagnostic!("wadi: {} observer failed: {error}", event.name());
+                let fault = diagnose::run_time(&error, tried);
+                diagnostic!("wadi: {} observer failed: {fault}", event.name());
             }
         }
     }
@@ -98,7 +107,7 @@ impl Config {
             && !script.observers.pending.is_empty()
         {
             if active {
-                script.observers.dispatch(&script.lua);
+                script.observers.dispatch(&script.lua, &self.tried);
             } else {
                 script.observers.pending.clear();
             }

@@ -1,5 +1,7 @@
 //! Build a complete replacement before touching any live bindings.
+mod diagnose;
 mod events;
+mod fault;
 mod idle;
 mod keyboard;
 pub(crate) mod luals;
@@ -7,8 +9,10 @@ pub(crate) mod policy;
 mod rules;
 mod script;
 pub(crate) mod setup;
+mod sources;
 mod touchpad;
 pub use events::Event;
+pub use fault::Fault;
 pub use idle::Idle;
 pub use keyboard::Keyboard;
 pub use rules::WindowInfo;
@@ -20,6 +24,8 @@ pub use script::BUILT_IN;
 pub(crate) use script::LUA_ENTRIES;
 use script::Script;
 pub use setup::{Choice, Setup};
+use sources::Sources;
+pub use sources::Tried;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -68,6 +74,8 @@ pub struct Config {
     pub setup: Option<Setup>,
     /// Setups that a shortcut or function can switch to.
     pub reachable: std::collections::BTreeSet<String>,
+    /// The files of the load that made this, also those that were missing.
+    pub tried: Tried,
     rules: Vec<rules::Rule>,
     script: Option<Script>,
 }
@@ -156,6 +164,7 @@ impl Default for Config {
             mouse: Mouse::default(),
             setup: None,
             reachable: Default::default(),
+            tried: Tried::default(),
             rules: Vec::new(),
             script: None,
         }
@@ -231,12 +240,12 @@ impl Config {
 
     /// An explicit path is required to exist. Only the user config home
     /// treats a missing file as a request for built-in defaults.
-    pub fn load(file: Option<&Path>) -> Result<Self, String> {
+    pub fn load(file: Option<&Path>) -> Result<Self, Fault> {
         Self::load_setup(file, None)
     }
 
     /// Load again after this one. It keeps a switched setup, or switches now.
-    pub fn next(&self, file: Option<&Path>, switch: Option<String>) -> Result<Self, String> {
+    pub fn next(&self, file: Option<&Path>, switch: Option<String>) -> Result<Self, Fault> {
         let choice = match switch {
             Some(name) => Some(Choice {
                 while_named: None,
@@ -254,7 +263,7 @@ impl Config {
             .map_or_else(String::new, |s| format!(", setup {}", s.running))
     }
 
-    pub fn load_setup(file: Option<&Path>, choice: Option<&Choice>) -> Result<Self, String> {
+    pub fn load_setup(file: Option<&Path>, choice: Option<&Choice>) -> Result<Self, Fault> {
         let default;
         let path = if let Some(file) = file {
             file
@@ -264,29 +273,52 @@ impl Config {
         } else {
             return Ok(Self::default());
         };
-        match Self::read(path, choice) {
-            Ok(Some(config)) => Ok(config),
-            Ok(None) if file.is_some() => Err(format!("{} not found", path.display())),
-            Ok(None) => Ok(Self::default()),
-            Err(e) => Err(format!("{}: {e}", path.display())),
+        let sources = Sources::default();
+        let result = Self::read(&sources, path, choice);
+        // The tried files are the same whether it worked or not.
+        let tried = sources.finish();
+        match result {
+            Ok(Some(config)) => Ok(Self { tried, ..config }),
+            Ok(None) if file.is_some() => Err(Fault {
+                tried,
+                ..Fault::new(format!("{} not found", path.display()))
+            }),
+            Ok(None) => Ok(Self {
+                tried,
+                ..Self::default()
+            }),
+            Err(fault) => Err(Fault { tried, ..fault }),
         }
     }
 
     fn read(
+        sources: &Sources,
         path: &Path,
         choice: Option<&Choice>,
-    ) -> Result<Option<Self>, Box<dyn std::error::Error>> {
-        let Some(source) = read_source(path)? else {
-            return Ok(None);
+    ) -> Result<Option<Self>, Fault> {
+        let source = match sources.read(path) {
+            Ok(Some(source)) => source,
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                return Err(Fault {
+                    file: Some(path.to_string_lossy().into_owned()),
+                    ..Fault::new(e)
+                });
+            }
         };
-        Ok(Some(Script::parse(path, &source, choice)?))
+        Script::parse(path, &source, choice, sources)
+            .map(Some)
+            .map_err(|error| diagnose::fault(&error, sources, path))
     }
 
-    pub fn callback(&self, index: usize) -> mlua::Result<Vec<Action>> {
-        self.script
+    pub fn callback(&self, index: usize) -> Result<Vec<Action>, Fault> {
+        let script = self
+            .script
             .as_ref()
-            .ok_or_else(|| mlua::Error::runtime("no active script"))?
+            .ok_or_else(|| Fault::new("no active script"))?;
+        script
             .call(index)
+            .map_err(|error| diagnose::run_time(&error, &self.tried))
     }
 }
 
@@ -304,6 +336,7 @@ mod tests {
             Path::new("test/init.lua"),
             &format!("local w=require('wadi')\n{script}"),
             None,
+            &Sources::default(),
         )
     }
 
@@ -877,7 +910,7 @@ mod tests {
             "unknown=30",
         ] {
             let err = parse(&format!("w.keyboard {{{setting}}}")).err().unwrap();
-            assert!(err.to_string().contains("keyboard."), "{setting}: {err}");
+            assert!(err.to_string().contains("keyboard"), "{setting}: {err}");
         }
     }
 

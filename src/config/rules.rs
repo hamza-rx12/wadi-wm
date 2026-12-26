@@ -1,5 +1,5 @@
 //! Compile exact-match rules once. Opening a window never calls Lua to decide placement.
-use super::Config;
+use super::{Config, fault::check_option, script::fields};
 use mlua::{Error, Result, Table, Value};
 use wadi::{
     desktop::Placement,
@@ -21,11 +21,23 @@ pub(super) struct Rule {
     placement: Placement,
 }
 
+const OPTIONS: &[&str] = &[
+    "app_id",
+    "title",
+    "has_parent",
+    "floating",
+    "workspace",
+    "width",
+    "width_px",
+    "height",
+    "height_px",
+];
+
 impl Rule {
     pub(super) fn parse(table: Table) -> Result<Self> {
         let mut rule = Self::default();
-        for pair in table.pairs::<String, Value>() {
-            let (key, value) = pair?;
+        for (key, value) in fields(table)? {
+            check_option("rule", &key, OPTIONS)?;
             let p = &mut rule.placement;
             match (key.as_str(), value) {
                 ("app_id", Value::String(s)) => rule.app_id = Some(s.to_str()?.to_owned()),
@@ -42,7 +54,11 @@ impl Rule {
                 ("width" | "width_px" | "height" | "height_px", _) => {
                     return Err(Error::runtime("use either ratio or pixel size per axis"));
                 }
-                _ => return Err(Error::runtime(format!("unknown or invalid rule.{key}"))),
+                _ => {
+                    return Err(Error::runtime(format!(
+                        "rule.{key} is not the kind of value it needs"
+                    )));
+                }
             }
         }
         if rule.app_id.is_none() && rule.title.is_none() && rule.has_parent.is_none() {

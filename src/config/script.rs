@@ -1,7 +1,9 @@
 use super::{
-    Action, Config, Key,
+    Action, Config, Idle, Key, Touchpad,
     events::Observers,
+    fault::{Problem, check_option, did_you_mean, unknown_option},
     rules::{Rule, ratio, size, workspace_number},
+    sources::Sources,
 };
 use crate::input::{Axis, Press};
 use mlua::{
@@ -39,7 +41,7 @@ struct Builder {
     shared: Vec<PathBuf>,
     choice: Option<super::Choice>,
     /// A setup that failed halfway, even if the script caught the error.
-    broken: Option<String>,
+    broken: Option<Problem>,
     scrolling_layout: bool,
     explicit: std::collections::BTreeSet<Key>,
     builtins: Vec<(Function, Action)>,
@@ -123,7 +125,7 @@ impl Builder {
             if table.contains_key("border")? {
                 return Err(Error::runtime("use layout.border for shared borders"));
             }
-            return layout(&mut self.config, table);
+            return layout(&mut self.config, table, &id);
         }
         if self.scrolling_layout || !self.config.rules.is_empty() {
             return Err(Error::runtime(format!(
@@ -214,8 +216,10 @@ impl Script {
         path: &Path,
         source: &str,
         choice: Option<&super::Choice>,
+        sources: &Sources,
     ) -> Result<Config> {
-        let (lua, scoped) = new_vm(path)?;
+        sources.note(path, source);
+        let (lua, scoped) = new_vm(path, sources)?;
         let root = path.parent().unwrap_or(Path::new(".")).to_owned();
         let api = lua.create_table()?;
         let mut builder = Builder {
@@ -228,8 +232,10 @@ impl Script {
         register_actions(&lua, &api)?;
         register_settings(&lua, &api)?;
         register_selection(&lua, &api)?;
-        register_setups(&lua, &api, &root, &scoped)?;
+        register_setups(&lua, &api, &root, &scoped, sources)?;
+        refuse_unknown_names(&lua, &api)?;
         lua.register_module("wadi", api)?;
+        lua.set_app_data(sources.clone());
         lua.set_app_data(builder);
         budget(&lua, 1000)?;
         let result = lua
@@ -241,35 +247,39 @@ impl Script {
             .and_then(|()| run_part(&lua, &scoped, root.join("local")).map(drop));
         let mut builder = lua.remove_app_data::<Builder>().ok_or_else(load_only)?;
         result?;
-        if let Some(error) = builder.broken.take() {
-            return Err(Error::runtime(error));
+        // The rest needs every part, so Lua does not know the line. It names
+        // the file that asked for it.
+        let in_main = |text: String| Error::from(Problem::new(text).in_file(path));
+        if let Some(problem) = builder.broken.take() {
+            return Err(problem.into());
         }
         if builder.config.setup.is_none()
             && let Some(name) = builder.config.reachable.first()
         {
-            return Err(Error::runtime(format!(
+            return Err(in_main(format!(
                 "wadi.switch_setup({name:?}) needs wadi.setup in the main file"
             )));
         }
-        // These need every part, so Lua no longer knows the line. A main file
-        // has any name, and the caller adds that one.
-        let place = if builder.selected_in == root {
-            String::new()
+        let chose = if builder.selected_in == root {
+            path.to_owned()
         } else {
-            format!("{}: ", builder.selected_in.join("init.lua").display())
+            builder.selected_in.join("init.lua")
         };
-        builder.select().map_err(|e| {
-            let text = match &e {
-                Error::RuntimeError(text) => text.clone(),
-                other => other.to_string(),
+        builder.select().map_err(|error| {
+            let problem = match error.downcast_ref::<Problem>() {
+                Some(problem) => problem.clone(),
+                None => Problem::new(match &error {
+                    Error::RuntimeError(text) => text.clone(),
+                    other => other.to_string(),
+                }),
             };
-            Error::runtime(format!("{place}{text}"))
+            Error::from(problem.in_file(chose))
         })?;
         builder
             .config
             .keyboard
             .validate()
-            .map_err(|e| Error::runtime(format!("keyboard{}: {e}", builder.config.setup_note())))?;
+            .map_err(|e| in_main(format!("keyboard{}: {e}", builder.config.setup_note())))?;
         Ok(builder.finish(lua))
     }
 
@@ -301,7 +311,7 @@ pub(super) fn base_vm(extra: StdLib) -> Result<Lua> {
 }
 
 /// The function runs a chunk with modules of its own folder.
-fn new_vm(path: &Path) -> Result<(Lua, Function)> {
+fn new_vm(path: &Path, sources: &Sources) -> Result<(Lua, Function)> {
     let lua = base_vm(StdLib::PACKAGE)?;
     let package: Table = lua.globals().get("package")?;
     let dir = path
@@ -313,8 +323,9 @@ fn new_vm(path: &Path) -> Result<(Lua, Function)> {
         .ok_or_else(|| Error::runtime("module path must be UTF-8"))?;
     package.set("path", format!("{dir}/?.lua;{dir}/?/init.lua"))?;
     package.set("cpath", "")?;
-    let read = lua.create_function(|_, path: String| {
-        Ok(match super::read_source(Path::new(&path)) {
+    let sources = sources.clone();
+    let read = lua.create_function(move |_, path: String| {
+        Ok(match sources.read(Path::new(&path)) {
             Ok(source) => (source, None),
             Err(e) => (None, Some(format!("{path}: {e}"))),
         })
@@ -329,8 +340,10 @@ fn new_vm(path: &Path) -> Result<(Lua, Function)> {
 /// Run DIR/init.lua as a part of this configuration. False if there is none.
 fn run_part(lua: &Lua, scoped: &Function, dir: PathBuf) -> Result<bool> {
     let path = dir.join("init.lua");
-    let source = super::read_source(&path)
-        .map_err(|e| Error::runtime(format!("{}: {e}", path.display())))?;
+    let sources = lua.app_data_ref::<Sources>().ok_or_else(load_only)?.clone();
+    let source = sources
+        .read(&path)
+        .map_err(|e| Problem::new(e).in_file(&path))?;
     let Some(source) = source else {
         return Ok(false);
     };
@@ -352,17 +365,46 @@ fn run_part(lua: &Lua, scoped: &Function, dir: PathBuf) -> Result<bool> {
     Ok(true)
 }
 
-fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Result<()> {
+/// Names of the folders below KIND in the given folders.
+fn installed(dirs: &[PathBuf], kind: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for dir in dirs {
+        let entries = std::fs::read_dir(dir.join(kind)).into_iter().flatten();
+        for entry in entries.flatten().take(1024) {
+            if let Ok(name) = entry.file_name().into_string()
+                && super::setup::valid(&name)
+                && !names.contains(&name)
+            {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+fn register_setups(
+    lua: &Lua,
+    api: &Table,
+    root: &Path,
+    scoped: &Function,
+    sources: &Sources,
+) -> Result<()> {
     // Yours come first, so an update cannot replace one by adding its name.
     let mut dirs = vec![root.to_owned()];
     dirs.extend(super::shared_dirs());
-    let find = move |name: &str| super::find(&dirs, "setups", name);
+    let sources = sources.clone();
+    let find = {
+        let (dirs, sources) = (dirs.clone(), sources.clone());
+        move |name: &str| sources.find(&dirs, "setups", name)
+    };
     let mine = root.join("setups");
     let missing = move |name: &str| {
-        Error::runtime(format!(
-            "setup {name:?} not found, expected {} or a shipped one from wadi --list",
+        let near = did_you_mean(name, installed(&dirs, "setups").iter().map(String::as_str));
+        let expected = format!(
+            "expected {} or a shipped one from wadi --list",
             mine.join(name).join("init.lua").display()
-        ))
+        );
+        Error::from(Problem::new(format!("setup {name:?} not found")).hint(near.or(Some(expected))))
     };
     let scoped = scoped.clone();
     let (locate, absent) = (find.clone(), missing.clone());
@@ -383,7 +425,10 @@ fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Re
                 let setup = super::Choice::pick(builder.choice.as_ref(), name, |name| {
                     locate(name).is_some()
                 });
-                builder.broken = Some(format!("setup {:?} did not load", setup.running));
+                builder.broken = Some(Problem::new(format!(
+                    "setup {:?} did not load",
+                    setup.running
+                )));
                 builder.config.setup.insert(setup).running.clone()
             };
             let result = locate(&running)
@@ -391,7 +436,11 @@ fn register_setups(lua: &Lua, api: &Table, root: &Path, scoped: &Function) -> Re
                 .ok_or_else(|| absent(&running))
                 .and_then(|dir| run_part(lua, &scoped, dir).map(drop));
             let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            builder.broken = result.as_ref().err().map(ToString::to_string);
+            let sources = lua.app_data_ref::<Sources>().ok_or_else(load_only)?;
+            builder.broken = result
+                .as_ref()
+                .err()
+                .map(|e| super::diagnose::locate(e, &|name| sources.chunk(name), None));
             result
         })?,
     )?;
@@ -537,17 +586,19 @@ fn target(action: Value) -> Result<Target> {
     }
 }
 
-fn press(options: Option<Table>) -> Result<Press> {
+fn press(scope: &str, options: Option<Table>) -> Result<Press> {
     let mut press = Press::default();
-    for pair in options.iter().flat_map(|t| t.pairs::<String, Value>()) {
-        match pair? {
-            (name, Value::Boolean(on)) if name == "repeating" => press.repeating = on,
-            (name, Value::Boolean(on)) if name == "locked" => press.locked = on,
-            (name, _) => {
-                return Err(Error::runtime(format!(
-                    "invalid binding option {name} (expected repeating or locked, true or false)"
-                )));
-            }
+    for (name, value) in options.map(fields).transpose()?.unwrap_or_default() {
+        check_option(scope, &name, &["repeating", "locked"])?;
+        let Value::Boolean(on) = value else {
+            return Err(Error::runtime(format!(
+                "{scope}.{name} must be true or false"
+            )));
+        };
+        if name == "repeating" {
+            press.repeating = on;
+        } else {
+            press.locked = on;
         }
     }
     Ok(press)
@@ -559,9 +610,23 @@ fn resolve<C: Copy>(
     command: impl FnOnce(C) -> Action,
 ) -> Result<Action> {
     use wadi::wm::descriptor::{Binding, Source};
+    let unknown = |_| {
+        let id = definition.schema().id();
+        // Scrolling has it, and this policy does not.
+        let elsewhere = wadi::desktop::scrolling_definition()
+            .is_ok_and(|d| id != "scrolling" && d.actions().any(|(n, _)| n == name));
+        if elsewhere {
+            return Error::runtime(format!("{id} unsupported action {name:?}"));
+        }
+        let known = definition.actions().map(|(n, _)| n);
+        let known = known.chain(wadi::wm::descriptor::COMMON.iter().map(|(n, _)| *n));
+        Problem::new(format!("{id} has no action {name:?}"))
+            .hint(did_you_mean(name, known))
+            .into()
+    };
     match definition
         .resolve(name, Source::Explicit)
-        .map_err(Error::runtime)?
+        .map_err(unknown)?
     {
         Some(Binding::Command(c)) => Ok(command(c)),
         Some(Binding::Navigate(d)) => Ok(Action::Navigate(d)),
@@ -596,12 +661,16 @@ fn policy(lua: &Lua, path: PathBuf) -> Result<Table> {
             "only one Lua policy load attempt per configuration",
         ));
     }
-    let policy = super::policy::LuaPolicy::load(&path).map_err(|error| {
-        Error::runtime(format!(
-            "{:.256}: {}",
-            path.to_string_lossy(),
-            super::policy::diagnostic_text(error)
-        ))
+    let sources = lua.app_data_ref::<Sources>().ok_or_else(load_only)?.clone();
+    let policy = super::policy::LuaPolicy::load(&path, &sources).map_err(|error| {
+        // Its own code failed, in its own file. A file that cannot be read
+        // is the fault of the call that named it.
+        match error.downcast_ref::<Problem>() {
+            Some(_) => error,
+            None => {
+                super::diagnose::locate(&error, &|name| sources.chunk(name), Some(&path)).into()
+            }
+        }
     })?;
     let table = builder.instance(lua, policy.definition.schema().id())?;
     builder.policy = Some(policy);
@@ -615,9 +684,10 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
             // A setup may bring its own policy or use one next to the main file.
             let path = {
                 let builder = lua.app_data_ref::<Builder>().ok_or_else(load_only)?;
+                let sources = lua.app_data_ref::<Sources>().ok_or_else(load_only)?;
                 let places = || builder.dirs.iter().map(|dir| dir.join(&file));
                 places()
-                    .find(|path| path.exists())
+                    .find(|path| !matches!(sources.read(path), Ok(None)))
                     .or_else(|| places().next())
                     .ok_or_else(load_only)?
             };
@@ -630,8 +700,9 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
             check_name("plugin", &name)?;
             let found = {
                 let builder = lua.app_data_ref::<Builder>().ok_or_else(load_only)?;
+                let sources = lua.app_data_ref::<Sources>().ok_or_else(load_only)?;
                 let dirs = builder.dirs.iter().chain(&builder.shared);
-                super::find(dirs, "plugins", &name)
+                sources.find(dirs, "plugins", &name)
             };
             if BUILT_IN.contains(&name.as_str()) {
                 if let Some(path) = found {
@@ -643,11 +714,21 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
                 let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
                 return builder.instance(lua, &name);
             }
-            let path = found.ok_or_else(|| {
-                Error::runtime(format!(
-                    "plugin {name:?} not found, wadi --list shows all of them"
-                ))
-            })?;
+            let Some(path) = found else {
+                let builder = lua.app_data_ref::<Builder>().ok_or_else(load_only)?;
+                let dirs: Vec<PathBuf> = builder
+                    .dirs
+                    .iter()
+                    .chain(&builder.shared)
+                    .cloned()
+                    .collect();
+                let known = installed(&dirs, "plugins");
+                let known = known.iter().map(String::as_str).chain(BUILT_IN);
+                let near = did_you_mean(&name, known);
+                return Err(Problem::new(format!("plugin {name:?} not found"))
+                    .hint(near.or_else(|| Some("wadi --list shows all of them".into())))
+                    .into());
+            };
             policy(lua, path)
         })?,
     )?;
@@ -665,7 +746,15 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
     }
     api.set(
         "use",
-        lua.create_function(|lua, table: Table| {
+        lua.create_function(|lua, (table, extra): (Table, Variadic<Value>)| {
+            if !extra.is_empty() {
+                return Err(Problem::new("wadi.use takes only the plugin")
+                    .hint(Some(
+                        "set its options on the plugin, like wm.gaps = 10, before wadi.use(wm)"
+                            .into(),
+                    ))
+                    .into());
+            }
             let mut b = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
             if b.selected.is_some() {
                 return Err(Error::runtime("choose one policy"));
@@ -726,7 +815,7 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
                 .clone()
                 .pairs::<String, Value>()
                 .any(|p| p.is_ok_and(|(k, _)| k != "border"));
-            layout(&mut builder.config, table)?;
+            layout(&mut builder.config, table, "layout")?;
             builder.scrolling_layout |= scrolling;
             Ok(())
         })?,
@@ -786,8 +875,8 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
         "bind",
         lua.create_function(
             |lua, (spec, action, options): (String, Value, Option<Table>)| {
-                let key = Key::parse(&spec).map_err(Error::runtime)?;
-                let (action, press) = (target(action)?, press(options)?);
+                let key = key(&spec)?;
+                let (action, press) = (target(action)?, press("bind", options)?);
                 lua.app_data_mut::<Builder>()
                     .ok_or_else(load_only)?
                     .bind(key, action, press)
@@ -797,12 +886,70 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     api.set(
         "unbind",
         lua.create_function(|lua, spec: String| {
-            let key = Key::parse(&spec).map_err(Error::runtime)?;
+            let key = key(&spec)?;
             lua.app_data_mut::<Builder>()
                 .ok_or_else(load_only)?
                 .unbind(key)
         })?,
     )?;
+    Ok(())
+}
+
+/// The entries of a settings table by name, so that the first mistake is the
+/// same on every load.
+pub(super) fn fields(table: Table) -> Result<Vec<(String, Value)>> {
+    let mut all = table.pairs::<String, Value>().collect::<Result<Vec<_>>>()?;
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(all)
+}
+
+const MODIFIERS: [&str; 4] = ["Super", "Shift", "Ctrl", "Alt"];
+
+/// A shortcut such as "Super+H", with a hint for a modifier that is nearly right.
+fn key(spec: &str) -> Result<Key> {
+    Key::parse(spec).map_err(|message| {
+        let wrong = spec
+            .rsplit('+')
+            .skip(1)
+            .map(str::trim)
+            .find(|part| !MODIFIERS.iter().any(|m| m.eq_ignore_ascii_case(part)));
+        let hint = wrong.and_then(|part| {
+            let other = match part.to_ascii_lowercase().as_str() {
+                "mod4" | "win" | "windows" | "logo" | "meta" => Some("Super"),
+                "control" => Some("Ctrl"),
+                "mod1" => Some("Alt"),
+                _ => None,
+            };
+            match other {
+                Some(name) => Some(format!("use {name:?}")),
+                None => did_you_mean(part, MODIFIERS),
+            }
+        });
+        Error::from(Problem::new(message).hint(hint))
+    })
+}
+
+/// Reading a name that the wadi table lacks is a typo, not a missing feature.
+fn refuse_unknown_names(lua: &Lua, api: &Table) -> Result<()> {
+    let meta = lua.create_table()?;
+    meta.set(
+        "__index",
+        lua.create_function(|_, (api, name): (Table, Value)| -> Result<Value> {
+            let Value::String(name) = name else {
+                return Ok(Value::Nil);
+            };
+            let name = name.to_string_lossy();
+            let known: Vec<String> = api
+                .pairs::<String, Value>()
+                .filter_map(|pair| pair.ok().map(|(name, _)| name))
+                .collect();
+            let near = did_you_mean(&name, known.iter().map(String::as_str));
+            Err(Problem::new(format!("wadi has no {name:?}"))
+                .hint(near)
+                .into())
+        })?,
+    )?;
+    api.set_metatable(Some(meta))?;
     Ok(())
 }
 
@@ -853,11 +1000,21 @@ fn column_widths(value: Value) -> Result<Vec<u16>> {
 pub(super) const COLUMN_WIDTH: &str = "default_column_width";
 pub(super) const COLUMN_PIXELS: &str = "column_width_px";
 
-fn layout(config: &mut Config, table: Table) -> Result<()> {
-    let mut fields = Vec::new();
+const LAYOUT: &[&str] = &[
+    "border",
+    "column_widths",
+    COLUMN_WIDTH,
+    COLUMN_PIXELS,
+    "gaps",
+    "margin",
+    "center_focused_column",
+];
+
+/// The scope names the table in a message, such as layout or a plugin.
+fn layout(config: &mut Config, table: Table, scope: &str) -> Result<()> {
+    let mut entries = Vec::new();
     let mut border = config.layout.border;
-    for pair in table.pairs::<String, Value>() {
-        let (mut name, value) = pair?;
+    for (mut name, value) in fields(table)? {
         let field = match name.as_str() {
             "border" => {
                 match value {
@@ -881,33 +1038,46 @@ fn layout(config: &mut Config, table: Table) -> Result<()> {
                 Value::Integer(n) => Setting::Integer(n),
                 _ => {
                     return Err(Error::runtime(format!(
-                        "scrolling.{name} expected an integer or boolean"
+                        "{scope}.{name} must be an integer or true or false"
                     )));
                 }
             },
-            _ => {
-                return Err(Error::runtime(format!(
-                    "scrolling.{name} unknown layout option"
-                )));
-            }
+            _ => return Err(unknown_option(scope, &name, LAYOUT)),
         };
-        fields.push((name, field));
+        entries.push((name, field));
     }
-    let settings = config.scrolling().edited(&fields).map_err(Error::runtime)?;
+    let settings = config
+        .scrolling()
+        .edited(&entries)
+        .map_err(Error::runtime)?;
     config.layout = settings.layout;
     config.layout.border = border;
     config.column_widths = settings.column_widths;
     Ok(())
 }
 
+const APPEARANCE: &[&str] = &[
+    "focused_border",
+    "inactive_border",
+    "title_bars",
+    "focused_opacity",
+    "inactive_opacity",
+    "shadow_opacity",
+    "corner_radius",
+    "shadow_size",
+    "blur_size",
+];
+
 fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     for key in ["blur", "rounded_corners", "shadows", "shadow"] {
         // A raw read, since a metatable could call back into this builder.
         if table.raw_get::<Value>(key)? != Value::Nil {
-            return Err(Error::runtime(format!(
-                "appearance.{key} unsupported on River"
-            )));
+            return Err(
+                Problem::new(format!("appearance.{key} unsupported on River"))
+                    .option(key)
+                    .into(),
+            );
         }
     }
     let mut focused = builder.config.focused_border;
@@ -921,8 +1091,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
         builder.config.inactive_opacity,
         builder.config.shadow_opacity,
     ];
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
         if field == "title_bars" {
             title_bars = value
                 .as_boolean()
@@ -961,6 +1130,11 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
                 })?;
             continue;
         }
+        let slot = match field.as_str() {
+            "focused_border" => &mut focused,
+            "inactive_border" => &mut inactive,
+            _ => return Err(unknown_option("appearance", &field, APPEARANCE)),
+        };
         let color = value
             .as_string()
             .and_then(|s| Some(s.to_str().ok()?.to_owned()));
@@ -972,15 +1146,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
             .and_then(|s| u32::from_str_radix(s, 16).ok())
             .ok_or_else(|| Error::runtime(format!("appearance.{field} must be #RRGGBB")))?;
         let [_, r, g, b] = rgb.to_be_bytes();
-        match field.as_str() {
-            "focused_border" => focused = [r, g, b],
-            "inactive_border" => inactive = [r, g, b],
-            _ => {
-                return Err(Error::runtime(format!(
-                    "unknown appearance option {field:?}"
-                )));
-            }
-        }
+        *slot = [r, g, b];
     }
     builder.config.focused_border = focused;
     builder.config.inactive_border = inactive;
@@ -996,13 +1162,24 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     Ok(())
 }
 
+const KEYBOARD: &[&str] = &[
+    "layout",
+    "variant",
+    "model",
+    "options",
+    "typing_rate",
+    "typing_delay",
+    "repeat_delay",
+    "repeat_rate",
+];
+
 fn keyboard(lua: &Lua, table: Table) -> Result<()> {
     use std::time::Duration;
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut repeat = builder.config.repeat;
     let mut settings = builder.config.keyboard.clone();
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
+        check_option("keyboard", &field, KEYBOARD)?;
         if settings.set(&field, &value).map_err(Error::runtime)? {
             continue;
         }
@@ -1014,10 +1191,15 @@ fn keyboard(lua: &Lua, table: Table) -> Result<()> {
             ("repeat_rate", Value::Integer(hz @ 1..=60)) => {
                 repeat.interval = Some(Duration::from_secs(1) / hz as u32);
             }
+            ("repeat_delay", _) => {
+                return Err(Error::runtime(
+                    "keyboard.repeat_delay must be a whole number of milliseconds, 100 to 5000",
+                ));
+            }
             _ => {
-                return Err(Error::runtime(format!(
-                    "invalid keyboard.{field} (expected layout, variant, model, options, typing_rate, typing_delay, repeat_rate 0..60 Hz or repeat_delay 100..5000 ms)"
-                )));
+                return Err(Error::runtime(
+                    "keyboard.repeat_rate must be a whole number of repeats per second, 0 to 60",
+                ));
             }
         }
     }
@@ -1029,8 +1211,8 @@ fn keyboard(lua: &Lua, table: Table) -> Result<()> {
 fn touchpad(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut settings = builder.config.touchpad;
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
+        check_option("touchpad", &field, Touchpad::NAMES)?;
         settings.set(&field, &value).map_err(Error::runtime)?;
     }
     builder.config.touchpad = settings;
@@ -1059,8 +1241,8 @@ fn autostart(lua: &Lua, args: Variadic<Value>) -> Result<()> {
 fn idle(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut settings = builder.config.idle.clone();
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
+        check_option("idle", &field, Idle::NAMES)?;
         settings.set(&field, &value).map_err(Error::runtime)?;
     }
     builder.config.idle = settings;
@@ -1069,8 +1251,7 @@ fn idle(lua: &Lua, table: Table) -> Result<()> {
 
 fn lock_screen(lua: &Lua, table: Table) -> Result<()> {
     let (mut program, mut before_sleep) = (None, None);
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
         match (field.as_str(), value) {
             ("program", list @ Value::Table(_)) => {
                 if let Target::Program(argv) = target(list)? {
@@ -1087,9 +1268,11 @@ fn lock_screen(lua: &Lua, table: Table) -> Result<()> {
                 ));
             }
             _ => {
-                return Err(Error::runtime(format!(
-                    "unknown lock_screen.{field} (expected program or before_sleep)"
-                )));
+                return Err(unknown_option(
+                    "lock_screen",
+                    &field,
+                    &["program", "before_sleep"],
+                ));
             }
         }
     }
@@ -1158,7 +1341,7 @@ fn swipe(
         }
     };
     let key = Key::swipe(fingers as u32, direction);
-    let press = press(options)?;
+    let press = press("swipe", options)?;
     if press.locked {
         return Err(Error::runtime("a swipe cannot be locked = true"));
     }
@@ -1179,16 +1362,16 @@ fn output(lua: &Lua, (name, table): (String, Table)) -> Result<()> {
         return Err(Error::runtime(format!("invalid output name {name:?}")));
     }
     let mut scale = None;
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
+        check_option(&format!("output {name:?}"), &field, &["scale"])?;
         let number = match value {
             Value::Integer(n) => n as f64,
             Value::Number(n) => n,
             _ => f64::NAN,
         };
-        if field != "scale" || !(1. ..=4.).contains(&number) {
+        if !(1. ..=4.).contains(&number) {
             return Err(Error::runtime(format!(
-                "invalid output {name:?} setting {field} (expected scale 1..4)"
+                "output.scale of {name:?} must be a number from 1 to 4"
             )));
         }
         // Clients receive scales in this unit.
@@ -1206,8 +1389,8 @@ fn mouse(lua: &Lua, table: Table) -> Result<()> {
     use xkbcommon::xkb::keysyms::{KEY_Left as LEFT, KEY_Right as RIGHT};
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut settings = builder.config.mouse;
-    for pair in table.pairs::<String, Value>() {
-        let (field, value) = pair?;
+    for (field, value) in fields(table)? {
+        check_option("mouse", &field, &["focus_follows_mouse", "move", "resize"])?;
         if field == "focus_follows_mouse" {
             let Value::Boolean(enabled) = value else {
                 return Err(Error::runtime("mouse.focus_follows_mouse must be boolean"));
@@ -1218,20 +1401,28 @@ fn mouse(lua: &Lua, table: Table) -> Result<()> {
         let binding = match value {
             Value::Boolean(false) => None,
             Value::String(s) => {
-                let mut key = Key::parse(&s.to_str()?).map_err(Error::runtime)?;
+                let mut key = key(&s.to_str()?)?;
                 key.symbol = match key.symbol {
                     LEFT => 0x110,
                     RIGHT => 0x111,
-                    _ => return Err(Error::runtime("expected Left or Right mouse button")),
+                    _ => {
+                        return Err(Error::runtime(format!(
+                            "mouse.{field} must use the Left or Right mouse button"
+                        )));
+                    }
                 };
                 Some(key)
             }
-            _ => return Err(Error::runtime("expected a mouse binding or false")),
+            _ => {
+                return Err(Error::runtime(format!(
+                    "mouse.{field} must be a binding such as \"Super+Left\", or false"
+                )));
+            }
         };
-        match field.as_str() {
-            "move" => settings.move_window = binding,
-            "resize" => settings.resize = binding,
-            _ => return Err(Error::runtime(format!("unknown mouse option {field:?}"))),
+        if field == "move" {
+            settings.move_window = binding;
+        } else {
+            settings.resize = binding;
         }
     }
     if settings.move_window.is_some() && settings.move_window == settings.resize {
@@ -1247,8 +1438,8 @@ fn animation(lua: &Lua, table: Table) -> Result<()> {
     use wadi::layout::motion::Easing;
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut settings = builder.config.animation;
-    for pair in table.pairs::<String, Value>() {
-        let (name, value) = pair?;
+    for (name, value) in fields(table)? {
+        check_option("animation", &name, &["enabled", "duration", "easing"])?;
         match (name.as_str(), value) {
             ("enabled", Value::Boolean(b)) => settings.enabled = b,
             ("duration", Value::Integer(ms)) if (0..=2000).contains(&ms) => {
@@ -1258,13 +1449,25 @@ fn animation(lua: &Lua, table: Table) -> Result<()> {
                 settings.easing = match s.to_str()?.as_ref() {
                     "linear" => Easing::Linear,
                     "ease_out_cubic" => Easing::EaseOutCubic,
-                    _ => return Err(Error::runtime("expected linear or ease_out_cubic")),
+                    _ => {
+                        return Err(Error::runtime(
+                            "animation.easing must be \"linear\" or \"ease_out_cubic\"",
+                        ));
+                    }
                 }
             }
+            ("enabled", _) => {
+                return Err(Error::runtime("animation.enabled must be true or false"));
+            }
+            ("duration", _) => {
+                return Err(Error::runtime(
+                    "animation.duration must be a whole number of milliseconds, 0 to 2000",
+                ));
+            }
             _ => {
-                return Err(Error::runtime(format!(
-                    "invalid animation.{name} (expected enabled boolean, duration 0..2000 ms or easing name)"
-                )));
+                return Err(Error::runtime(
+                    "animation.easing must be \"linear\" or \"ease_out_cubic\"",
+                ));
             }
         }
     }
