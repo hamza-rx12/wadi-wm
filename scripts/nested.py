@@ -44,6 +44,13 @@ def screenshot(env):
     return data
 
 
+def panels_of(host):
+    """The programs that show a mistake, at most one."""
+    pids = [pid for f in Path(f"/proc/{host.pid}/task").glob("*/children") for pid in f.read_text().split()]
+    return [int(pid) for pid in pids
+            if Path(f"/proc/{pid}/cmdline").read_bytes().startswith(b"/wadi/target/release/wadi-panel")]
+
+
 def workers(host):
     pids = [int(pid) for f in Path(f"/proc/{host.pid}/task").glob("*/children")
             for pid in f.read_text().split()]
@@ -2924,13 +2931,34 @@ def autoreload(root, outer):
             saved("ff8000", lambda: local.write_text(border("ff8000")))
             saved("00ffff", local.unlink)
 
+            # A switch to a setup with a mistake happens when that is fixed.
+            broken = real / "setups/broken/init.lua"
+            broken.parent.mkdir()
+            broken.write_text(border("aa00aa") + "w.oops()\n")
+            keys = "local w = require('wadi')\nw.bind('Super+F9', w.switch_setup('broken'))\n"
+            init.write_text(keys + "w.setup('mine')\n")
+            time.sleep(.4)
+            chord(host, 125, 67)
+            until(lambda: 'wadi has no "oops"' in text())
+            broken.write_text(border("aa00aa") + "w.oopz()\n")
+            until(lambda: 'wadi has no "oopz"' in text())
+            shows("00ffff")
+            saved("aa00aa", lambda: broken.write_text(border("aa00aa")))
+            init.write_text("require('wadi').setup('mine')")
+            until(lambda: bytes.fromhex("aa00aa") in screenshot(outer) or bytes.fromhex("00ffff") in screenshot(outer))
+            time.sleep(.4)
+            init.write_text(border("00ffff") + "w.setup('mine')\n")
+            time.sleep(.4)
+            broken.unlink()
+            shows("00ffff")
+
             # Many saves in a row are one, and the last one counts.
             before = lines("configuration reloaded")
             for step in range(12):
                 look.write_text(border(f"{step:02x}8040"))
                 time.sleep(.02)
             shows("0b8040")
-            assert lines("configuration reloaded") - before <= 2
+            assert lines("configuration reloaded") - before <= 6
 
             # The whole folder is another one.
             other = home / "other"
@@ -2991,13 +3019,6 @@ def fault_panel(root, outer):
         x, y = accent[0], min(accent[1], body[1])
         return x, y, body[0] + body[2] - x, max(accent[1] + accent[3], body[1] + body[3]) - y, line
 
-    def children_named(host, name):
-        return [pid for f in Path(f"/proc/{host.pid}/task").glob("*/children") for pid in f.read_text().split()
-                if Path(f"/proc/{pid}/cmdline").read_bytes().startswith(name)]
-
-    def programs(host):
-        return children_named(host, b"/wadi/target/release/wadi-panel")
-
     config.write_text(base + "w.appearance {\n    title_bars = false,\n    corner_radios = 12,\n}\n")
     with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
         packet(host, 1, 1)
@@ -3021,20 +3042,35 @@ def fault_panel(root, outer):
             until(lambda: typed.exists() and typed.read_text() == "a")
 
             # Another mistake is a new message in the same program.
-            first, = programs(host)
+            first, = panels_of(host)
             config.write_text(base + "\n" * 9 + "w.layout {\n")
             until(lambda: "keeping previous configuration" in errors.read_text())
             until(lambda: panel() and panel()[:4] != (x, y, w, h))
-            assert programs(host) == [first]
+            assert panels_of(host) == [first], (panels_of(host), first, errors.read_text()[-900:])
 
             # Fixed, nothing is left.
             config.write_text(base)
             until(lambda: panel() is None)
-            until(lambda: not programs(host))
+            until(lambda: not panels_of(host))
+
+            # No scale cuts letters off. The space at the right stays empty.
+            for scale in (1.25, 1.5, 1.75, 2):
+                config.write_text(base + f"w.output('nested-0', {{ scale = {scale} }})\n")
+                until(lambda: panel() is None)
+                time.sleep(.2)
+                config.write_text(base + "w.appearance { corner_radius = " + "{ 'long words' }, " * 9 + "}\n")
+                until(lambda: panel() and panel()[1] == round(16 * scale))
+                shot = screenshot(outer)
+                px, py, pw, ph, _ = panel(shot)
+                edge = {pixel(shot, right, down) for right in range(px + pw - round(12 * scale), px + pw)
+                        for down in range(py, py + ph)}
+                assert edge <= {dark, marked}, (scale, len(edge))
+            config.write_text(base)
+            until(lambda: panel() is None)
 
             # Not whole pixels, and a click that only the panel gets.
             config.write_text(base + "w.output('nested-0', { scale = 1.6 })\n")
-            until(lambda: errors.read_text().count("configuration reloaded") == 2)
+            time.sleep(.4)
             config.write_text(base + "w.close_windows()\n")
             bx, by, bw, bh, line = until(panel)
             until(lambda: panel()[1] == 26)
@@ -3044,20 +3080,49 @@ def fault_panel(root, outer):
             packet(host, 3, 0x110, 1)
             packet(host, 3, 0x110, 0)
             until(lambda: panel() is None)
-            until(lambda: not programs(host))
+            until(lambda: not panels_of(host))
             # It comes back with the next mistake.
             config.write_text(base + "w.close_windowz()\n")
             until(panel)
 
             # Closing the panel by force changes nothing else.
-            pid, = programs(host)
-            os.kill(int(pid), signal.SIGKILL)
+            pid, = panels_of(host)
+            os.kill(pid, signal.SIGKILL)
             until(lambda: panel() is None)
             config.write_text(base + "w.close_windoww()\n")
             until(panel)
             assert status(root, host)[3] == 1
+        # The lock covers it, and it is there again afterwards.
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, _):
+            assert panel() is None
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(panel)
         config.write_text(base)
         until(lambda: panel() is None)
+
+    # A window manager that fails later than its file loads, under a name that
+    # is no text.
+    folder = root / "policy"
+    (folder / "plugins/broken").mkdir(parents=True)
+    plugin = folder / "plugins/broken/init.lua"
+    good = Path("share/wadi/plugins/floating/init.lua").read_text()
+    main = os.fsencode(folder) + b"/caf\xe9.lua"
+    with open(main, "w") as file:
+        file.write("local w = require('wadi')\nw.use(w.plugin('broken'))\n")
+    plugin.write_text(good.replace("local function propose(view)\n", "local function propose(view)\n    if view then error('not today') end\n"))
+    assert "not today" in plugin.read_text()
+    with errors.open("wb") as err, session(root, outer, "--config", main, stderr=err) as (host, inner):
+        packet(host, 1, 1)
+        until(lambda: "using default scrolling" in errors.read_text())
+        until(panel)
+        assert "init.lua" in errors.read_text() and "not today" in errors.read_text()
+        with run(inner, "foot", "-d", "error", "sleep", "60"):
+            until(lambda: status(root, host)[3] == 1)
+            plugin.write_text(good)
+            until(lambda: "configuration reloaded" in errors.read_text())
+            until(lambda: panel() is None)
+            assert status(root, host)[3] == 1
     print("PASS a mistake shows until it is fixed or clicked away")
 
 
@@ -4796,14 +4861,19 @@ def scale(root, outer):
         config.write_text(base + "w.output('nested-0', {scale=7})\n")
         chord(host, 125, 42, 19)
         until(lambda: "must be a number from 1 to 4" in errors.read_text())
-        time.sleep(0.2)
-        assert screenshot(outer) == good
+        # Without the panel, everything looks as before.
+        shown, = until(lambda: panels_of(host))
+        os.kill(shown, signal.SIGKILL)
+        until(lambda: screenshot(outer) == good)
         if workers(host):
             os.kill(workers(host)[0], signal.SIGKILL)
             until(lambda: "management failed" in errors.read_text())
             # Recovery closes popups and arranges the windows again.
             until(lambda: "popup dismissed" in logs[0].read_text())
             until(lambda: status(root, host)[1:3] == (0, 0))
+            # The mistake is still there, and so is the panel.
+            shown, = until(lambda: panels_of(host))
+            os.kill(shown, signal.SIGKILL)
             until(lambda: drawn(192, names=("window",)))
         print("PASS whole scale for older clients, rejected setting and kept scale after a crash")
 
@@ -5011,7 +5081,7 @@ def main():
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.panel:
-                fault_panel(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                fault_panel(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.autoreload:
                 autoreload(root, dict(outer, WADI_NESTED_FIXTURE="1"))

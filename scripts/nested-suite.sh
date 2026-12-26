@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run every private nested.py profile in one engine mode, even after a failure.
-# Needs a release wadi-nested built with nested-fixture, and the examples.
+# Needs release builds of wadi-nested with nested-fixture, wadi-panel and the examples.
 mode=${1:?usage: nested-suite.sh ipc|embedded}
 failed=
 for profile in input pacing damage xdg clipboard panels covers locking outputs cursor launch keyboard scale restore setups titles edges corners opacity shadows blur autoreload panel activation mouse x11 fullscreen capture media gestures idle; do

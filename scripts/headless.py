@@ -1017,7 +1017,7 @@ class Session:
         self.expect("render finished", offset)
         self.expect("workspace=2", self.key("b"))
         profile.unlink()
-        self.expect(f"{profile} not found", self.key("r", shift=True))
+        self.expect(f"{profile.name} not found", self.key("r", shift=True))
         self.expect("workspace=1", self.key("1"))
         self.expect("workspace=2", self.key("b"))
 
@@ -1330,7 +1330,7 @@ def policy_selection(env, root):
                 raise RuntimeError("appearance edit recomputed placement")
             session.config.write_text(snapped + "\nwm['snap_' .. 'distnace'] = 3\n")
             start = session.key("r", shift=True)
-            session.expect(f"{name}.snap_distnace unknown setting", start)
+            session.expect('has no option "snap_distnace"', start)
             position(content_offset + 32, session.key("l", shift=True))
 
         # Edit only the implementation, then only the name of the plugin.
