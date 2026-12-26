@@ -100,6 +100,7 @@ struct Profile {
     keyboard: Option<Keyboard>,
     touchpad: Option<Touchpad>,
     title_bars: Option<bool>,
+    x11: Option<bool>,
     outputs: Option<BTreeMap<String, u32>>,
     autostart: Option<Vec<Vec<String>>>,
     idle: Option<Idle>,
@@ -149,6 +150,7 @@ impl Runner {
             profile.keyboard = None;
             profile.touchpad = None;
             profile.title_bars = None;
+            profile.x11 = None;
             profile.outputs = None;
             profile.autostart = None;
             profile.idle = None;
@@ -243,6 +245,7 @@ impl Runner {
             keyboard: Some(self.config.keyboard.clone()),
             touchpad: Some(self.config.touchpad),
             title_bars: Some(self.config.title_bars),
+            x11: Some(self.config.x11),
             outputs: Some(self.config.outputs.clone()),
             autostart: Some(self.config.autostart.clone()),
             idle: Some(self.config.idle.clone()),
@@ -427,6 +430,7 @@ pub struct Manager {
     pub keyboard: Option<Keyboard>,
     pub touchpad: Option<Touchpad>,
     pub title_bars: Option<bool>,
+    pub x11: Option<bool>,
     pub autostart: Option<Vec<Vec<String>>>,
     pub idle: Option<Idle>,
     idle_known: bool,
@@ -460,6 +464,7 @@ impl Manager {
             keyboard: None,
             touchpad: None,
             title_bars: None,
+            x11: None,
             outputs: None,
             autostart: None,
             idle: None,
@@ -500,6 +505,9 @@ impl Manager {
         }
         if profile.title_bars.is_some() {
             self.title_bars = profile.title_bars;
+        }
+        if profile.x11.is_some() {
+            self.x11 = profile.x11;
         }
         if profile.outputs.is_some() {
             self.outputs = profile.outputs;

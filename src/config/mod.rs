@@ -39,6 +39,8 @@ pub struct Config {
     pub inactive_border: [u8; 3],
     /// Apps draw their own title bars, for Wadi's own compositor.
     pub title_bars: bool,
+    /// Whether X11 apps can open, for Wadi's own compositor.
+    pub x11: bool,
     pub animation: wadi::layout::motion::Animation,
     pub keys: BTreeMap<Key, Action>,
     /// Only bindings that set an option, for Wadi's own compositor.
@@ -124,6 +126,7 @@ impl Default for Config {
             focused_border: [0x70, 0xca, 0xc0],
             inactive_border: [0x40, 0x46, 0x50],
             title_bars: false,
+            x11: true,
             animation: Default::default(),
             keys: input::defaults(),
             presses: BTreeMap::new(),
@@ -996,6 +999,7 @@ mod tests {
         assert_eq!(cfg.focused_border, [255, 0, 0]);
         assert_eq!(cfg.inactive_border, [26, 0, 178]);
         assert!(!cfg.title_bars);
+        assert!(cfg.x11 && !parse("w.x11(false)").unwrap().x11);
         assert!(
             parse("w.appearance { title_bars=true }")
                 .unwrap()
@@ -1010,6 +1014,9 @@ mod tests {
             "w.appearance{border='green'}",
             "w.appearance{title_bars='no'}",
             "w.appearance{title_bars=0}",
+            "w.x11()",
+            "w.x11(1)",
+            "w.x11{}",
             "w.appearance{focused_border='FFFFFF'}",
             "w.appearance{focused_border='#123'}",
             "w.appearance{inactive_border='#01ffGG'}",

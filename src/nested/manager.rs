@@ -349,18 +349,23 @@ impl Host {
         // Drivers can leave inheritable descriptors open. See ipc.rs.
         close_fds::set_fds_cloexec_threadsafe(3, &[]);
         let display = &self.display;
+        let x11 = self.x11.name();
         self.children.start(argv, |command| {
             // DISPLAY would open X11 programs on the outer desktop.
             command
                 .env("WAYLAND_DISPLAY", display)
                 .env_remove("WAYLAND_SOCKET")
                 .env_remove("DISPLAY");
+            if let Some(x11) = &x11 {
+                command.env("DISPLAY", x11);
+            }
         })
     }
 
     pub(super) fn reap(&mut self) {
         self.children.reap(false);
         self.reap_helper();
+        self.reap_x11();
         if let Some(child) = &mut self.retired
             && matches!(child.try_wait(), Ok(Some(_)))
         {

@@ -79,6 +79,7 @@ mod protocol;
 mod render;
 mod scale;
 mod wm;
+mod x11;
 #[path = "../xdg.rs"]
 mod xdg;
 
@@ -163,6 +164,7 @@ struct Host {
     away: away::Away,
     helper: helper::Helper,
     lid: lid::Lid,
+    x11: x11::X11,
     power: power::Power,
     autostarted: bool,
     buffers: dmabuf::Buffers,
@@ -348,6 +350,7 @@ fn main() -> Result<()> {
         away: away::Away::new(virtual_input),
         helper: helper::Helper::new(event_loop.handle()),
         lid: Default::default(),
+        x11: x11::X11::new(event_loop.handle()),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,
         buffers: dmabuf::Buffers::new(),
@@ -432,6 +435,8 @@ fn main() -> Result<()> {
         state.offer_dmabuf(renderer)?;
     }
     println!("WAYLAND_DISPLAY={}", path.display());
+    // Without a working configuration, the default applies.
+    let _ = state.engine.x11.get_or_insert(true);
     let start = Instant::now();
     let mut registration = None;
     loop {
@@ -506,6 +511,7 @@ fn main() -> Result<()> {
             state.deliver_keys();
         }
         state.apply_idle();
+        state.apply_x11();
         state.autostart();
         state.run_away();
         // After input and replies, so a release always comes first.

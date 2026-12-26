@@ -768,6 +768,17 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
             update_programs(lua, |config| config.idle.lid = on)
         })?,
     )?;
+    api.set(
+        "x11",
+        lua.create_function(|lua, on: Value| {
+            let Value::Boolean(on) = on else {
+                return Err(Error::runtime("x11 must be true or false"));
+            };
+            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+            builder.config.x11 = on;
+            Ok(())
+        })?,
+    )?;
     api.set("on_idle", lua.create_function(on_idle)?)?;
     api.set("swipe", lua.create_function(swipe)?)?;
     api.set("output", lua.create_function(output)?)?;

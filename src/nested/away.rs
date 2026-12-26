@@ -104,7 +104,7 @@ fn seconds(n: u32) -> Duration {
 }
 
 /// Whether starting this would find a program, as execvp looks for it.
-fn installed(program: &str) -> bool {
+pub(super) fn installed(program: &str) -> bool {
     let runs = |path: &Path| path.is_file() && access(path, Access::EXEC_OK).is_ok();
     if program.contains('/') {
         return runs(Path::new(program));
