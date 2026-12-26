@@ -3,7 +3,7 @@
 //! something in them changes, so new content, scrolling and an idle desktop cost
 //! no new one.
 use super::{
-    Host, Result,
+    Host,
     effects::{Blurred, Effects},
     render::{Bounds, Painted, Picture, Placement, Regions, Shadow},
 };
