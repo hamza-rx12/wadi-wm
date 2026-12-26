@@ -35,7 +35,8 @@ explained this. Keep those draws and recheck if output batching changes.
   program, because Wadi reused the number of a removed display. An independent
   review then found that an app asking about an unplugged display could end
   Wadi itself, which is older than this work. Both are fixed with tests that
-  fail on the old build.
+  fail on the old build. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51888210777)
+  passed at `aa07ab6`.
 - **C08l** — [Beside another desktop](tty.md#beside-another-desktop), `wadi-session`
   asks whether to start a private session, and the helper takes over the requests
   to stay awake when the other desktop closes. A video in Zen did not keep Wadi
