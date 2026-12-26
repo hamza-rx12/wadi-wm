@@ -1,47 +1,99 @@
 //! xdg-activation: an app asks to bring a window forward, for example a
 //! browser that opened a link. That takes a token from recent input, so
-//! nothing can steal the focus by itself. The window manager handles it like
-//! a click on that window.
+//! nothing can steal the focus by itself. The window manager decides what
+//! forward means.
 use super::{Host, wm::Input};
 use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
     wayland::xdg_activation::{
         XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
     },
 };
 use std::time::Duration;
+use wadi::layout::WindowId;
 
 /// Long enough for a program that starts slowly.
 const VALID: Duration = Duration::from_secs(10);
+/// More than anyone needs within that time.
+const TOKENS: usize = 64;
+
+pub(super) struct Activation {
+    state: XdgActivationState,
+    /// The last request counts. The window manager hears of it when it is free,
+    /// so an app cannot flood it.
+    next: Option<WindowId>,
+}
+
+/// Marks a token that came from input. Without it, an app can only choose
+/// among its own windows while it has the focus.
+struct Asked;
+
+impl Activation {
+    pub fn new(display: &DisplayHandle) -> Self {
+        Self {
+            state: XdgActivationState::new::<Host>(display),
+            next: None,
+        }
+    }
+
+    fn forget_old_tokens(&mut self) {
+        self.state
+            .retain_tokens(|_, data| data.timestamp.elapsed() < VALID);
+    }
+}
 
 impl Host {
     /// A token for a program that the user just started. One that already runs
     /// can then show its window instead of opening another.
     pub(super) fn launch_token(&mut self) -> String {
-        self.forget_old_tokens();
-        let (token, _) = self.activation.create_external_token(None);
+        self.activation.forget_old_tokens();
+        let data = XdgActivationTokenData::default();
+        data.user_data.insert_if_missing(|| Asked);
+        let (token, _) = self.activation.state.create_external_token(data);
         token.to_string()
     }
 
-    fn forget_old_tokens(&mut self) {
-        self.activation
-            .retain_tokens(|_, data| data.timestamp.elapsed() < VALID);
+    pub(super) fn apply_activation(&mut self) {
+        if self.activation.next.is_none() || (self.managed() && self.engine.busy()) {
+            return;
+        }
+        let Some(id) = self.activation.next.take() else {
+            return;
+        };
+        if !self.managed() || self.screen.is_some() || !self.mapped.contains_key(&id) {
+            return;
+        }
+        // Like a click on the window, this ends work in a panel.
+        if self.panels.selected.take().is_some() {
+            self.sync_focus();
+        }
+        if self.engine.decisions().focus() != Some(id) {
+            self.dispatch(Input::Reveal(id));
+        }
     }
 }
 
 impl XdgActivationHandler for Host {
     fn activation_state(&mut self) -> &mut XdgActivationState {
-        &mut self.activation
+        &mut self.activation.state
     }
 
     fn token_created(&mut self, _: XdgActivationToken, data: XdgActivationTokenData) -> bool {
-        self.forget_old_tokens();
-        let (Some(client), Some((serial, seat))) = (&data.client_id, &data.serial) else {
+        self.activation.forget_old_tokens();
+        let Some(client) = &data.client_id else {
             return false;
         };
-        self.screen.is_none()
+        if self.screen.is_some() || self.activation.state.tokens().count() >= TOKENS {
+            return false;
+        }
+        if let Some((serial, seat)) = &data.serial
             && self.seat.owns(seat)
-            && self.clipboard.recent(client, (*serial).into())
+            && self.clipboard.input(client, (*serial).into(), VALID)
+        {
+            data.user_data.insert_if_missing(|| Asked);
+            return true;
+        }
+        self.clipboard.focused(client)
     }
 
     fn request_activation(
@@ -50,19 +102,21 @@ impl XdgActivationHandler for Host {
         data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
-        self.activation.remove_token(&token);
+        self.activation.state.remove_token(&token);
+        let own = || {
+            let client = surface.client();
+            client.is_some_and(|c| self.clipboard.focused(&c.id()))
+        };
         if data.timestamp.elapsed() >= VALID
             || self.screen.is_some()
             || self.popups.grabbed().is_some()
-            || !self.managed()
+            || !(data.user_data.get::<Asked>().is_some() || own())
         {
             return;
         }
         // A new window is not here yet. The window manager places it anyway.
-        if let Some(id) = self.id(&surface)
-            && (self.engine.busy() || self.engine.decisions().focus() != Some(id))
-        {
-            self.dispatch(Input::Focus(id));
+        if let Some(id) = self.id(&surface) {
+            self.activation.next = Some(id);
         }
     }
 }

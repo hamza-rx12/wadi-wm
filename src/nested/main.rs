@@ -165,7 +165,7 @@ struct Host {
     away: away::Away,
     helper: helper::Helper,
     lid: lid::Lid,
-    activation: smithay::wayland::xdg_activation::XdgActivationState,
+    activation: activation::Activation,
     x11: x11::X11,
     power: power::Power,
     autostarted: bool,
@@ -352,7 +352,7 @@ fn main() -> Result<()> {
         away: away::Away::new(virtual_input),
         helper: helper::Helper::new(event_loop.handle()),
         lid: Default::default(),
-        activation: smithay::wayland::xdg_activation::XdgActivationState::new::<Host>(&handle),
+        activation: activation::Activation::new(&handle),
         x11: x11::X11::new(event_loop.handle()),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,
@@ -511,6 +511,7 @@ fn main() -> Result<()> {
             state.apply_result(result);
             state.deliver_keys();
         }
+        state.apply_activation();
         state.apply_idle();
         state.apply_x11();
         state.autostart();
