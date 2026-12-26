@@ -42,26 +42,22 @@ struct Hit {
 const GRIP: f64 = 8.;
 const CORNER: f64 = 20.;
 
-/// The edges to drag from a position outside the content of a window.
-fn grip(slot: Slot, at: Position) -> Option<Edges> {
-    let r = slot.outer_rect().filter(|_| slot.floating)?;
-    let (left, top) = (at.x - f64::from(r.x), at.y - f64::from(r.y));
-    let right = f64::from(r.width) - left;
-    let bottom = f64::from(r.height) - top;
-    if left.min(right).min(top).min(bottom) < -GRIP {
+/// The edges to drag from a pixel around the content of a window. The frame is
+/// what the user sees, which an app can keep smaller than its slot.
+fn grip(place: &super::render::Placement, at: (i32, i32), scale: f64) -> Option<Edges> {
+    let r = place.pixels;
+    let (left, top) = (at.0 - r.loc.x, at.1 - r.loc.y);
+    let (right, bottom) = (r.size.w - 1 - left, r.size.h - 1 - top);
+    let reach = |length: f64| (length * scale).round() as i32;
+    if left.min(right).min(top).min(bottom) < -reach(GRIP) {
         return None;
     }
-    let border = f64::from(slot.border);
-    let (x, y) = (left.min(right) < border, top.min(bottom) < border);
-    if !x && !y {
-        return None;
-    }
-    // On a small window each half belongs to its nearest corner.
-    let (wide, high) = (
-        CORNER.min(f64::from(r.width) / 3.),
-        CORNER.min(f64::from(r.height) / 3.),
-    );
-    let (x, y) = (x || left.min(right) < wide, y || top.min(bottom) < high);
+    // On a small window each corner takes a third.
+    let near = |a: i32, b: i32, size: i32| a.min(b) < reach(CORNER).min(size / 3);
+    let content = place.content.unwrap_or_default();
+    let beside = |at: i32, start: i32, size: i32| at < start || at >= start.saturating_add(size);
+    let x = beside(at.0, content.loc.x, content.size.w) || near(left, right, r.size.w);
+    let y = beside(at.1, content.loc.y, content.size.h) || near(top, bottom, r.size.h);
     Some(Edges {
         left: x && left < right,
         right: x && left >= right,
@@ -205,6 +201,10 @@ impl Host {
     }
 
     fn hit(&self, at: Position) -> Option<Hit> {
+        self.hit_with(at, true)
+    }
+    /// Without grips, a place beside a window belongs to what is below it.
+    fn hit_with(&self, at: Position, grips: bool) -> Option<Hit> {
         if let Some(screen) = &self.screen {
             let head = self
                 .outputs
@@ -224,7 +224,7 @@ impl Host {
             });
         }
         self.panel_hit(at, true)
-            .or_else(|| self.window_hit(at))
+            .or_else(|| self.window_hit(at, grips))
             .or_else(|| self.panel_hit(at, false))
     }
     fn panel_hit(&self, at: Position, above: bool) -> Option<Hit> {
@@ -258,7 +258,9 @@ impl Host {
         }
         None
     }
-    fn window_hit(&self, at: Position) -> Option<Hit> {
+    fn window_hit(&self, at: Position, grips: bool) -> Option<Hit> {
+        // A press beside an open menu closes that menu.
+        let grips = grips && self.popups.grabbed().is_none();
         for place in self.presented.iter().rev() {
             // Compare pixels, so a click lands on what is drawn there.
             let Some(head) = self.outputs.get(place.head) else {
@@ -266,11 +268,21 @@ impl Host {
             };
             let pixel = head.projection.pixel(at);
             let inside = place.pixels.contains(pixel);
-            let edges = if place.popup.is_none()
+            let area = place.slot.work_area();
+            let edges = if grips
+                && place.slot.floating
+                && place.popup.is_none()
+                // Bars and other displays keep their own edge.
+                && smithay::utils::Rectangle::<i32, Logical>::new(
+                    (area.x, area.y).into(),
+                    (area.width, area.height).into(),
+                )
+                .to_f64()
+                .contains(at)
                 && !place.content.is_some_and(|clip| clip.contains(pixel))
                 && !self.covers.iter().any(|&(_, id)| id == place.slot.id)
             {
-                grip(place.slot, at)
+                grip(place, (pixel.x, pixel.y), head.projection.scale.factor())
             } else {
                 None
             };
@@ -472,7 +484,9 @@ impl Host {
                 let Some(at) = self.pointer.position else {
                     return;
                 };
-                let Some(hit) = self.hit(at) else {
+                let mods = self.keyboard.modifier_state();
+                let plain = !(mods.logo || mods.shift || mods.alt || mods.ctrl);
+                let Some(hit) = self.hit_with(at, button == BTN_LEFT && plain) else {
                     if let Some(owner) = self.popups.grabbed().map(|p| p.owner) {
                         self.dismiss_owner(owner);
                         self.sync_focus();
@@ -493,7 +507,6 @@ impl Host {
                 if self.panels.selected.take().is_some() {
                     self.sync_focus();
                 }
-                let mods = self.keyboard.modifier_state();
                 let key = crate::input::Key {
                     symbol: button,
                     logo: mods.logo,
@@ -528,8 +541,6 @@ impl Host {
                     self.dispatch(Event::Focus(slot.id));
                 }
                 if let Some(edges) = hit.grip
-                    && button == BTN_LEFT
-                    && self.popups.grabbed().is_none()
                     && self.managed()
                 {
                     self.begin_drag(slot, at, button, DragKind::Resize(edges));

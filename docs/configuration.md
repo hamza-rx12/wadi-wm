@@ -519,7 +519,8 @@ Super+left drag detaches a tile and moves it as a floating window. Super+right
 drag adjusts the bottom-right corner or the tile's column and row sizes.
 In Wadi's own compositor a plain left drag also resizes a floating window by its
 edges and corners. They can be grabbed on the border and up to 8 pixels outside
-it, where the cursor changes.
+it, where the cursor changes. A Lua WM turns this on for a window by placing it
+with `floating = true`, and should then accept `begin_drag` with `edges`.
 Grabbing a moving tile starts from its last rendered position. Detaching a
 partly visible tile brings it inside the work area. A terminal may also
 adjust its dimensions to fit whole cells.
