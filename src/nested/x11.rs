@@ -355,7 +355,13 @@ mod tests {
         let lock = fs::read_to_string(tmp.path().join(".X0-lock")).unwrap();
         assert_eq!(lock, format!("{:>10}\n", std::process::id()));
         drop(first);
-        assert_eq!(Display::claim(tmp.path()).unwrap().number, 0);
+        // Another test may be starting a program, which holds a copy of every
+        // descriptor until it runs. Wadi itself waits for that.
+        let limit = Instant::now() + Duration::from_secs(10);
+        while Display::claim(tmp.path()).unwrap().number != 0 {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(1));
+        }
         drop(second);
         assert_eq!(files(tmp.path()), 0);
     }
