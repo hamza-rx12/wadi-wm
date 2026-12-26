@@ -1632,6 +1632,122 @@ def titles(root, outer):
     print("Title bars passed")
 
 
+def corners(root, outer):
+    """Round corners change nothing else, and nothing at all once they are off."""
+    config, errors = root / "corners.lua", root / "corners-errors"
+    colors = [bytes.fromhex(c) for c in COLORS]
+
+    def setting(radius, scale="1", border=4):
+        config.write_text(f"""
+local w = require('wadi')
+w.layout {{ border = {border}, gaps = 20, margin = 20 }}
+w.output('nested-0', {{ scale = {scale} }})
+w.appearance {{ corner_radius = {radius}, focused_border = '#ff0000', inactive_border = '#ffff00' }}
+w.bind('Super+B', w.toggle_fullscreen)
+""")
+
+    def terminal(inner, i):
+        return run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                   "-o", f"colors-dark.foreground={COLORS[i]}", "sleep", "60")
+
+    def near(got, want):
+        # Blending with the background can round differently by one step.
+        return len(got) == len(want) and (got == want or all(abs(a - b) <= 2 for a, b in zip(got, want)))
+
+    def pixel(data, x, y):
+        return data[3 * (1280 * y + x):][:3]
+
+    for scale in ("1", "1.6"):
+        setting(0, scale)
+        with errors.open("wb") as err, session(
+                root, outer, "--config", config, stderr=err) as (host, inner), ExitStack() as stack:
+            packet(host, 1, 1)
+
+            def reload(radius, border=4):
+                done = errors.read_text().count("configuration reloaded")
+                setting(radius, scale, border)
+                chord(host, 125, 42, 19)
+                until(lambda: errors.read_text().count("configuration reloaded") > done)
+                settled()
+
+            def settled():
+                until(lambda: status(root, host)[1:3] == (0, 0))
+                shot = [None]
+
+                def still():
+                    old, shot[0] = shot[0], screenshot(outer)
+                    return old == shot[0]
+                until(still)
+                return shot[0]
+
+            def agree():
+                """The screen, painted in parts, equals one complete picture."""
+                until(lambda: near(grim(inner)[1], screenshot(outer)))
+
+            stack.enter_context(terminal(inner, 0))
+            until(lambda: colors[0] in screenshot(outer))
+            plain = settled()
+            x, y, w, h = bounds(plain, b"\xff\0\0")
+            backdrop = pixel(plain, 2, 2)
+            reload(24)
+            round_ = settled()
+            r = round(24 * float(scale))
+            changed = {(i % 1280, i // 1280) for i in range(1280 * 720)
+                       if plain[3 * i:3 * i + 3] != round_[3 * i:3 * i + 3]}
+            assert len(changed) > r * r // 2, len(changed)
+            for px, py in changed:
+                assert min(px - x, x + w - 1 - px) < r and min(py - y, y + h - 1 - py) < r, (px, py)
+            for px, py in ((x, y), (x + w - 1, y), (x, y + h - 1), (x + w - 1, y + h - 1)):
+                assert pixel(round_, px, py) == backdrop, (px, py)
+            # Every corner is a smooth arc and the mirror image of the others. The
+            # terminal draws its text cursor in the first one.
+            arcs = [[pixel(round_, fx(i), fy(j)) for j in range(r) for i in range(r)]
+                    for fx in (lambda i: x + i, lambda i: x + w - 1 - i)
+                    for fy in (lambda j: y + j, lambda j: y + h - 1 - j)]
+            for arc in arcs[2:]:
+                assert all(abs(a - b) <= 2 for one, two in zip(arcs[1], arc) for a, b in zip(one, two))
+            assert len(set(arcs[1])) > 12, len(set(arcs[1]))
+            agree()
+
+            stack.enter_context(terminal(inner, 1))
+            until(lambda: status(root, host)[3] == 2 and colors[1] in screenshot(outer))
+            settled()
+            agree()
+            chord(host, 125, 35)  # Only the focus and its colors change.
+            settled()
+            agree()
+            # Without a border the image itself is round, without a rim.
+            reload(24, border=0)
+            bare = settled()
+            assert b"\xff\0\0" not in bare and b"\xff\xff\0" not in bare
+            agree()
+            reload(24)
+
+            chord(host, 125, 48)
+            # Square, up to the last pixel of the screen.
+            until(lambda: (shot := screenshot(outer)) and {
+                pixel(shot, *at) for at in ((1279, 0), (0, 719), (1279, 719))} in [{c} for c in colors])
+            chord(host, 125, 48)
+            until(lambda: backdrop in screenshot(outer)[:9])
+            agree()
+            reload(0)
+            off = settled()
+            reload(24)
+            reload(0)
+            assert settled() == off
+            assert "visual effects" not in errors.read_text(), errors.read_text()
+            if scale == "1":
+                reload(24)
+                packet(host, 7, 1)
+                until(lambda: status(root, host)[1:3] == (0, 0))
+                chord(host, 125, 42, 24)  # One window on a rotated monitor at scale 2.
+                settled()
+                for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
+                    until(lambda: (shot := grim(inner, "-o", name)) and shot[0] == area[2:]
+                          and near(shot[1], crop(screenshot(outer), *area)))
+    print("PASS round corners at scale 1 and 1.6, without a border, in fullscreen and on a turned monitor")
+
+
 def setups(root, outer):
     """A shortcut switches the whole configuration and keeps every window."""
     folder = root / "setups-test"
@@ -4074,6 +4190,7 @@ def main():
     parser.add_argument("--activation", action="store_true")
     parser.add_argument("--mouse", action="store_true")
     parser.add_argument("--edges", action="store_true")
+    parser.add_argument("--corners", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -4142,6 +4259,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.corners:
+                corners(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.edges:
                 edges(root, dict(outer, WADI_NESTED_FIXTURE="1"))
