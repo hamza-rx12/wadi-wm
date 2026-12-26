@@ -79,7 +79,9 @@ with one horizontal and one vertical Gaussian pass. It keeps only the small pict
 one per display for all tiles, and one for each transparent floating window. On a
 2880x1800 display the shared one takes 1.3 MB. It is made again only when something
 in it changes, so typing, scrolling tiles and an idle desktop reuse it. A floating
-window needs a new one when it moves and whenever something below it changes.
+window needs a new one when it moves and whenever something below it changes. If the
+GPU cannot make one, for example without free memory, Wadi says so and draws without
+blur until the next reload.
 
 Menus, panels and launchers are not blurred, and neither are apps that are
 transparent by themselves.
@@ -104,7 +106,8 @@ one. Every wallpaper pixel beside a window must have the darkness that the formu
 its shadow gives. A sharp edge in the wallpaper must become a Gaussian curve behind a
 blurred window, and a counter must show that no needless picture was made. The
 [scale test](scale.md) in the guest repeats this on
-real display buffers, on a normal and a rotated head, with GLES and Pixman.
+real display buffers, on a normal and a rotated head, with GLES and Pixman. For blur
+it only shows that a plain background stays as it is.
 
 ## Cost
 

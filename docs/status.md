@@ -30,7 +30,9 @@ explained this. Keep those draws and recheck if output batching changes.
 
 - **V01d** — [Blur](effects.md#blur) shows behind transparent windows and is off by
   default. Private sessions in both engine modes compared it with a Gaussian curve
-  and counted the pictures it makes. They also covered a rotated display. New
+  and counted the pictures it makes. They also covered a rotated display. An
+  independent review found colors from the opposite screen edge and an error that
+  could end the session, both fixed. New
   content and scrolling reuse one small picture. A window that changes below a
   transparent floating one costs about three times the GPU time per frame. The
   owner has not tried it yet. This completes the planned effects.
