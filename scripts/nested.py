@@ -1399,6 +1399,7 @@ def edges(root, outer):
 local w = require('wadi')
 w.use(w.plugin('floating'))
 w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XCURSOR_SIZE" > {env}') end)
+w.bind('Super+B', w.toggle_fullscreen)
 """)
     outer = {k: v for k, v in outer.items() if k != "XCURSOR_SIZE"}
     with session(root, outer, "--config", config) as (host, inner), ExitStack() as stack:
@@ -1407,10 +1408,11 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XCURSOR_SIZE" > {env}')
         chord(host, 125, 30)
         until(lambda: env.exists() and env.read_text() == "24\n")
 
-        def open_(color, size):
-            stack.enter_context(run(
+        def open_(color, size, *flags, cells="no"):
+            return stack.enter_context(run(
                 inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
-                "-o", "pad=0x0", "-o", "resize-by-cells=no", "--window-size-pixels", size, "sleep", "60"))
+                "-o", "pad=0x0", "-o", f"resize-by-cells={cells}", "--window-size-pixels", size,
+                *flags, "sleep", "60"))
 
         def box(color):
             """Bounds of a window that nothing covers: left, top, width, height."""
@@ -1481,6 +1483,64 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XCURSOR_SIZE" > {env}')
         packet(host, 3, 0x110, 1)
         packet(host, 3, 0x110, 0)
         until(lambda: box(COLORS[1]) is None)
+    with session(root, outer, "--config", config) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        packet(host, 17, 1)
+        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+
+        # The frame follows an app that stays smaller than its slot.
+        below = open_(COLORS[0], "300x420", cells="yes")
+        until(lambda: box(COLORS[0]))
+        settled()
+        x, y, w, h = box(COLORS[0])
+        drag((x + w + 5, y + h + 5), (0, 11))
+        settled()
+        time.sleep(.2)
+        x, y, w, h = box(COLORS[0])
+        for up in (1, 9):
+            packet(host, 2, x + 150, y - up)
+            shape("n-resize")
+        packet(host, 2, x + 150, y - 14)
+        shape("default")
+
+        # Beside a window another button belongs to the window below.
+        open_(COLORS[1], "100x100")
+        a, b, c, d = until(lambda: box(COLORS[1]))
+        settled()
+        packet(host, 2, a + c + 6, b + 50)
+        for button in (0x110, 0x111):
+            packet(host, 3, button, 1)
+            packet(host, 3, button, 0)
+            settled()
+            time.sleep(.1)
+            assert (box(COLORS[1]) is None) == (button == 0x111)
+        below.terminate()
+        until(lambda: box(COLORS[1]) == (a, b, c, d))
+        settled()
+
+        # The next display keeps its own edge.
+        packet(host, 7, 1)
+        settled()
+        packet(host, 2, a + 50, b + 50)
+        packet(host, 0, 125, 1)
+        packet(host, 3, 0x110, 1)
+        packet(host, 2, 635, b + 50)
+        packet(host, 3, 0x110, 0)
+        packet(host, 0, 125, 0)
+        until(lambda: (now := box(COLORS[1])) and now[0] + now[2] == 638)
+        settled()
+        packet(host, 2, 639, b + 50)
+        shape("e-resize")
+        packet(host, 2, 643, b + 50)
+        shape("default")
+        packet(host, 7, 0)
+        settled()
+
+        # A fullscreen size is not a size of the app.
+        open_(COLORS[2], "200x200", "--fullscreen")
+        until(lambda: box(COLORS[2]) == (0, 0, 1280, 720))
+        chord(host, 125, 48)
+        until(lambda: (now := box(COLORS[2])) and now[2:] == (764, 500))
     print("PASS natural sizes, edge cursors and resizing by every kind of edge")
 
 
@@ -2301,6 +2361,14 @@ def xdg(root, outer, policy):
         until(lambda: not locate(pink))
         packet(host, 1, 1)
         recipient("parent")
+        if flags:
+            # Beside the window, where a press would drag its edge.
+            send("menu")
+            until(lambda: locate(pink, 144*84))
+            x, y = locate(blue)
+            expect("done 0", lambda: click(x - 6, y + 60))
+            until(lambda: not locate(pink))
+            recipient("parent")
         send("dialog")
         until(lambda: locate(orange, 316*196 if flags else 764*428))
         recipient("dialog")
