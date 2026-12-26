@@ -28,6 +28,14 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F02** — [Drag and drop](nested.md#drag-and-drop) between apps. Private sessions
+  in both engine modes checked every event, refusals, mistakes of apps and early
+  ends. The guest dragged over two displays. GTK 3 and 4, Qt 6 and Firefox dragged
+  text into each other. An independent review and these apps found leftover cursor
+  pixels on real displays, a stuck right click after a drag, and drags that GTK 3
+  could not start with the IPC engine. All are fixed and tested. A crash of the
+  receiving app no longer looks like a finished move. The owner has not tried it
+  yet.
 - **F08** — [Saving a file applies it](configuration.md#saving-applies), and a panel
   shows mistakes with their line and a suggestion. Private sessions in both engine
   modes saved files in place, by rename and through symbolic links, added missing

@@ -551,7 +551,7 @@ Smithay 0.7.1's default selection dispatch checks client focus but ignores
 the request serial and retains the source in each offer. Wadi instead
 checks the generation and MIME type before forwarding a receive descriptor.
 The clients stream bytes directly. Wadi keeps no payload or history.
-There is no parent bridge, primary selection or drag and drop.
+There is no bridge to the parent compositor.
 
 Tools such as `wl-copy`, `wl-paste` and clipboard managers use
 ext-data-control-v1 and never open a window. They can read and replace the
@@ -577,6 +577,47 @@ answer of the WM can come later. Selecting and pasting therefore work on the
 first click into another window, in both engine modes. This ends with the next
 input elsewhere.
 `scripts/nested.py --clipboard` covers it.
+
+## Drag and drop
+
+Apps can drag files, text and other data into each other or into themselves. The
+app below the pointer decides whether it takes the data, and prefers to copy or
+to move. Hold Ctrl to copy or Shift to move, if both apps can do that. The cursor
+shows a copy, or that a place refuses the data. Escape ends the drag without a
+drop.
+
+A drag also ends without a drop when the screen locks, the console or the display
+layout changes, or the app that started it goes away. If the app that takes the
+data crashes before it is done, the other one hears that the drag failed, so it
+does not delete what it wanted to move.
+
+Limits:
+
+- Dragging between X11 and Wayland apps does not work, because xwayland-satellite
+  does not support it. X11 apps can drag among themselves in theory. That is
+  untested.
+- A browser tab that is dragged out opens a new window, which appears after the
+  drop. Moving that window along with the pointer needs another protocol,
+  xdg-toplevel-drag, which Wadi does not have.
+- An app that starts a drag keeps the keyboard. The window manager plugin does not
+  hear of a drag, and windows do not come forward below it.
+- Some of the result is up to the apps. Firefox asks for a move wherever a page
+  takes a drop, also if the page wants a copy.
+
+The [drag code](../src/nested/clipboard/drag.rs) belongs to the clipboard and
+not to Smithay's grab. In 0.7.1 that grab drops the data also when a drag is
+cancelled, and keeps going after its source died. A drag starts only from a single
+button that the app still holds. GTK 3 and Firefox name their latest event as the
+reason, not the press, so a recent event of that app is enough. Types can still be
+added after the start, which GTK and Firefox do.
+
+`--drag` of the nested suite covers the order of all events, refusals, both
+versions of the protocol, mistakes of apps and each early end. The VM test
+`--mouse` moves a picture over two displays at different scales, compares the
+screen with a full repaint, and ends a drag by a console switch and an unplug.
+GTK 3.24.52, GTK 4.24.2, Qt 6.12.1 and Firefox 162.0.2 dragged text into each other
+once in private sessions. That was a manual run, in these pairs: GTK 4 with itself,
+GTK 3 and Firefox, and Qt with GTK 3 and Firefox.
 
 ## Bringing windows forward
 
