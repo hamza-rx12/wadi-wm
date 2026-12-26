@@ -33,6 +33,8 @@ explained this. Keep those draws and recheck if output batching changes.
   and X11 apps and in both engine modes. No real game or physical mouse was
   tried. The test met a startup race in xwayland-satellite 0.8.3, which can
   delay the window of the first X11 app. Upstream has fixed it, unreleased.
+  An independent review found no way to trap the user. It found that a click
+  right after a lock could land at an old position, which is fixed with a test.
 - **C08f, step 2** — [Middle click paste](nested.md#middle-click-paste) and
   [bringing windows forward](nested.md#bringing-windows-forward) work in private
   sessions, for Wayland and X11 apps and in both engine modes. The test found

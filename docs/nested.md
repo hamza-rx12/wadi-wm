@@ -293,6 +293,10 @@ such as a workspace switch. The session lock, a console switch and the end of
 the app free it too. When the window is used again the capture returns, unless
 the app asked for it once.
 
+A panel or notification that opens over the pointer also ends a lock. And if an
+app replaces a capture that it asked for once before deleting the old one,
+Smithay 0.7.1 forgets the new one.
+
 After a lock the pointer continues where the game drew its own, if it said so.
 When Wadi runs inside another desktop it gets positions but no raw movement, so
 such games work only on a real display.
