@@ -1,5 +1,7 @@
 //! Optional drawing that needs shaders. Only GLES has them. Nothing here is
 //! compiled or run until a window asks for an effect.
+#[cfg(feature = "direct")]
+use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::{
     backend::renderer::{
         Color32F, ImportAll, Renderer,
@@ -11,7 +13,6 @@ use smithay::{
             GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, Uniform,
             UniformName, UniformType,
         },
-        pixman::PixmanRenderer,
     },
     utils::{Physical, Rectangle, Size, Transform},
 };
@@ -210,6 +211,7 @@ pub trait Effects: Renderer {
         Self: ImportAll + Sized;
 }
 
+#[cfg(feature = "direct")]
 impl Effects for PixmanRenderer {
     fn shaders(&mut self) -> Option<Shaders> {
         static REPORTED: std::sync::Once = std::sync::Once::new();
@@ -310,14 +312,29 @@ impl Effects for GlesRenderer {
         elements: &[WaylandSurfaceRenderElement<Self>],
         areas: &[Bounds],
     ) -> Result<(), GlesError> {
-        let mut result = Ok(());
-        // The first element is on top.
-        for element in elements.iter().rev() {
+        // The first element is on top. What it hides must not be blended into
+        // the edge, where it would shine through.
+        let mut hidden: Vec<Bounds> = Vec::new();
+        let mut draws = Vec::with_capacity(elements.len());
+        for element in elements {
             let place = element.geometry(scale.into());
-            let mut parts: Vec<_> = areas.iter().filter_map(|a| a.intersection(place)).collect();
-            if parts.is_empty() {
-                continue;
+            let visible = areas.iter().filter_map(|a| a.intersection(place));
+            let parts = Bounds::subtract_rects_many(visible, hidden.iter().copied());
+            if !parts.is_empty() {
+                draws.push((element, place, parts));
             }
+            hidden.extend(
+                element
+                    .opaque_regions(scale.into())
+                    .into_iter()
+                    .map(|mut region| {
+                        region.loc += place.loc;
+                        region
+                    }),
+            );
+        }
+        let mut result = Ok(());
+        for (element, place, mut parts) in draws.into_iter().rev() {
             let drawn = if let WaylandSurfaceTexture::SolidColor(color) = element.texture() {
                 Self::fill(frame, shaders, view, shape, *color, &parts)
             } else {

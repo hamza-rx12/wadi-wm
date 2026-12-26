@@ -17,7 +17,7 @@ menus, panels and the lock screen stay square. A click in the small area outside
 round corner still belongs to the window.
 
 Only the four corner squares of a window pass through a shader. Everything else is
-drawn as without the effect, and apps' opaque areas still skip blending. Without a
+drawn as without the effect. Without a
 rounded window on screen nothing is compiled or drawn. Pixman has no shaders, so
 corners stay square there and the log says so once.
 
