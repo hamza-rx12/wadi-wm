@@ -34,7 +34,8 @@ explained this. Keep those draws and recheck if output batching changes.
   awake because Omarchy owned the D-Bus name. With a private bus it did, for seven
   minutes with a lock after 100 seconds. The questions and the start from a login
   screen ran in the guest with stand-ins for the D-Bus tools. No real login screen
-  was tried, and hosted CI has not run.
+  was tried. [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51882359470)
+  passed at `3857ebb`.
 - **G01b** — Wadi finds [plugins and setups](configuration.md#plugins-and-shipped-files)
   by name, also shipped ones, and copies them. An Arch package installs it with
   [`wadi-session`](tty.md#start-a-session). The guest ran that command through a
