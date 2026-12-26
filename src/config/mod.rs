@@ -56,6 +56,8 @@ pub struct Config {
     pub blur_size: u8,
     /// Apps draw their own title bars, for Wadi's own compositor.
     pub title_bars: bool,
+    /// Whether saving a file reloads, for Wadi's own compositor.
+    pub auto_reload: bool,
     /// Whether X11 apps can open, for Wadi's own compositor.
     pub x11: bool,
     pub animation: wadi::layout::motion::Animation,
@@ -152,6 +154,7 @@ impl Default for Config {
             blur_size: 0,
             title_bars: false,
             x11: true,
+            auto_reload: true,
             animation: Default::default(),
             keys: input::defaults(),
             presses: BTreeMap::new(),

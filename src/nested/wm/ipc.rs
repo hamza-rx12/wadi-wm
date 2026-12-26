@@ -116,6 +116,7 @@ pub fn serve(path: Option<&Path>, defaults: bool, setup: Option<Setup>) -> crate
             stamp: expected,
             result,
             profile: runner.profile.take().or_else(|| profile.take()),
+            report: runner.report.take(),
         })?;
         expected.sequence += 1;
     }

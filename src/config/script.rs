@@ -859,13 +859,12 @@ fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
     )?;
     api.set(
         "x11",
+        lua.create_function(|lua, on: Value| switch(lua, "x11", &on, |config| &mut config.x11))?,
+    )?;
+    api.set(
+        "auto_reload",
         lua.create_function(|lua, on: Value| {
-            let Value::Boolean(on) = on else {
-                return Err(Error::runtime("x11 must be true or false"));
-            };
-            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            builder.config.x11 = on;
-            Ok(())
+            switch(lua, "auto_reload", &on, |config| &mut config.auto_reload)
         })?,
     )?;
     api.set("on_idle", lua.create_function(on_idle)?)?;
@@ -1053,6 +1052,20 @@ fn layout(config: &mut Config, table: Table, scope: &str) -> Result<()> {
     config.layout = settings.layout;
     config.layout.border = border;
     config.column_widths = settings.column_widths;
+    Ok(())
+}
+
+fn switch(
+    lua: &Lua,
+    name: &str,
+    on: &Value,
+    setting: impl FnOnce(&mut Config) -> &mut bool,
+) -> Result<()> {
+    let Value::Boolean(on) = on else {
+        return Err(Error::runtime(format!("{name} must be true or false")));
+    };
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    *setting(&mut builder.config) = *on;
     Ok(())
 }
 

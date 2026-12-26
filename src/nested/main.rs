@@ -82,6 +82,7 @@ mod power;
 mod protocol;
 mod render;
 mod scale;
+mod watch;
 mod wm;
 mod x11;
 #[path = "../xdg.rs"]
@@ -128,6 +129,7 @@ enum Management {
 }
 
 struct Host {
+    watch: watch::Watch,
     compositor: CompositorState,
     layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
     screen: Option<lock::Screen>,
@@ -293,6 +295,10 @@ fn main() -> Result<()> {
         #[cfg(feature = "direct-input")]
         (renderer.unwrap_or_default(), place),
     )?;
+    // A wrong path is a mistake in the command, not in a configuration.
+    if let Some(path) = path.as_deref().filter(|path| !path.exists()) {
+        return Err(format!("{} not found", path.display()).into());
+    }
     let mut engine = wm::Manager::new(embedded, path.as_deref())?;
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&handle, if virtual_input { "virtual" } else { "nested" });
@@ -305,6 +311,7 @@ fn main() -> Result<()> {
     let can_lock = virtual_input;
     let settings = config::Keyboard::default();
     let mut state = Host {
+        watch: watch::Watch::new(sources.clone()),
         compositor: CompositorState::new::<Host>(&handle),
         layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
         screen: None,
@@ -469,9 +476,13 @@ fn main() -> Result<()> {
             )?);
         }
         let mut timeout = state.engine.timeout();
-        for wait in [state.hold_timeout(), state.away_timeout()]
-            .into_iter()
-            .flatten()
+        for wait in [
+            state.hold_timeout(),
+            state.away_timeout(),
+            state.watch_timeout(),
+        ]
+        .into_iter()
+        .flatten()
         {
             timeout = Some(timeout.map_or(wait, |other| other.min(wait)));
         }
@@ -523,6 +534,7 @@ fn main() -> Result<()> {
         state.apply_activation();
         state.apply_idle();
         state.apply_x11();
+        state.apply_watch();
         state.autostart();
         state.run_away();
         // After input and replies, so a release always comes first.

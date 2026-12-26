@@ -37,6 +37,7 @@ pub struct Reply {
     pub stamp: Stamp,
     pub result: Result<Snapshot, String>,
     pub profile: Option<Profile>,
+    pub report: Option<super::Report>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +112,7 @@ enum Body {
     Focus(u64),
     Reveal(u64),
     Binding(u64),
+    Saved,
     Begin {
         id: u64,
         sample: Geometry,
@@ -150,6 +152,7 @@ impl Message {
             Input::Focus(id) => Body::Focus(id.0),
             Input::Reveal(id) => Body::Reveal(id.0),
             Input::Binding(index) => Body::Binding(index),
+            Input::Saved => Body::Saved,
             Input::BeginDrag {
                 sample,
                 moving,
@@ -230,6 +233,7 @@ impl Message {
             Body::Focus(id) => Input::Focus(WindowId(id)),
             Body::Reveal(id) => Input::Reveal(WindowId(id)),
             Body::Binding(index) => Input::Binding(index),
+            Body::Saved => Input::Saved,
             Body::Begin {
                 id,
                 sample,

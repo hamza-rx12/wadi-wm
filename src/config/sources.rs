@@ -61,6 +61,7 @@ fn hash(text: &str) -> u64 {
 }
 
 // The next step, which watches these files, is the only user.
+// Only Wadi's own compositor watches files.
 #[allow(dead_code)]
 impl Tried {
     /// Sorted, without repeats.

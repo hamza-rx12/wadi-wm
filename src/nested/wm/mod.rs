@@ -6,7 +6,10 @@ mod wire;
 
 use crate::{
     active::{self, Active},
-    config::{Choice, Config, Event as Notification, Idle, Keyboard, Setup, Touchpad, WindowInfo},
+    config::{
+        Choice, Config, Event as Notification, Fault, Idle, Keyboard, Setup, Touchpad, Tried,
+        WindowInfo,
+    },
     input::{Action, Key},
 };
 pub use restore::Restart;
@@ -28,6 +31,8 @@ pub enum Input {
     Focus(WindowId),
     Reveal(WindowId),
     Binding(u64),
+    /// A file of the configuration was saved.
+    Saved,
     BeginDrag {
         sample: Slot,
         moving: bool,
@@ -116,6 +121,39 @@ struct Profile {
 /// Bytes of program names and arguments that one transaction may request.
 const LAUNCH_LIMIT: usize = 16 * 1024;
 
+/// What the host has to know about a load.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct Report {
+    /// Files to watch, none if saving should not reload.
+    pub files: Vec<PathBuf>,
+    /// The configuration in use is an older one or the defaults.
+    pub fault: Option<Fault>,
+}
+
+/// Bytes of paths in one report, far above any real configuration. All of a
+/// report has to fit into one message.
+const PATHS_LIMIT: usize = 16 * 1024;
+
+impl Report {
+    fn new(tried: &Tried, fault: Option<Fault>, auto: bool) -> Self {
+        let shared = crate::config::shared_dirs();
+        let mut left = PATHS_LIMIT;
+        // An update of a package should not reload anything.
+        let files = tried
+            .paths()
+            .filter(|path| auto && !shared.iter().any(|dir| path.starts_with(dir)))
+            .filter_map(|path| std::path::absolute(path).ok())
+            .take_while(|path| {
+                let size = path.as_os_str().len() + 8;
+                let fits = size <= left;
+                left = left.saturating_sub(size);
+                fits
+            })
+            .collect();
+        Self { files, fault }
+    }
+}
+
 struct Runner {
     active: Active,
     config: Config,
@@ -126,6 +164,11 @@ struct Runner {
     metadata: BTreeMap<WindowId, WindowInfo>,
     profile: Option<Profile>,
     reload: bool,
+    /// A file changed. Whether its content did is still open.
+    saved: bool,
+    /// What the last load read, also if it failed. None for the defaults.
+    tried: Option<Tried>,
+    report: Option<Report>,
     switch: Option<String>,
     stop: bool,
     drag: Option<WindowId>,
@@ -145,13 +188,28 @@ impl Runner {
         defaults: bool,
         setup: Option<&Setup>,
     ) -> Result<(Self, Profile), String> {
-        let config = if defaults {
-            Config::default()
+        let loaded = if defaults {
+            None
         } else {
-            Config::load_setup(path, setup.map(Choice::from).as_ref()).map_err(|e| e.to_string())?
+            Some(Config::load_setup(path, setup.map(Choice::from).as_ref()))
         };
-        let (runner, mut profile) = Self::new(config, path);
-        if defaults {
+        // A mistake must not keep anyone out of the session.
+        let (config, fault) = match loaded {
+            None => (None, None),
+            Some(Ok(config)) => (Some(config), None),
+            Some(Err(fault)) => {
+                diagnostic!("wadi-nested: using the defaults: {fault}");
+                (None, Some(fault))
+            }
+        };
+        let own = config.is_some();
+        let (mut runner, mut profile) = Self::new(config.unwrap_or_default(), path);
+        if let Some(fault) = fault {
+            runner.failed(fault);
+        } else if own {
+            runner.loaded();
+        }
+        if !own {
             profile.keyboard = None;
             profile.touchpad = None;
             profile.title_bars = None;
@@ -175,6 +233,9 @@ impl Runner {
             metadata: BTreeMap::new(),
             profile: None,
             reload: false,
+            saved: false,
+            tried: None,
+            report: None,
             switch: None,
             stop: false,
             drag: None,
@@ -262,17 +323,31 @@ impl Runner {
         }
     }
 
-    fn replace(&mut self) -> Result<(), String> {
-        let next = self
-            .config
-            .next(self.path.as_deref(), self.switch.take())
-            .map_err(|e| e.to_string())?;
+    fn loaded(&mut self) {
+        let tried = self.config.tried.clone();
+        self.report = Some(Report::new(&tried, None, self.config.auto_reload));
+        self.tried = Some(tried);
+    }
+
+    fn failed(&mut self, mut fault: Fault) {
+        let tried = std::mem::take(&mut fault.tried);
+        self.report = Some(Report::new(&tried, Some(fault), self.config.auto_reload));
+        self.tried = Some(tried);
+    }
+
+    fn replace(&mut self) -> Result<(), Fault> {
+        let next = self.config.next(self.path.as_deref(), self.switch.take())?;
+        let tried = next.tried.clone();
         // Active validates a trial against all live objects and swaps only
         // after its first proposal succeeds. A failed trial retains both VMs.
         self.active
             .reload(&mut self.config, next)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| Fault {
+                tried,
+                ..Fault::new(format!("{e:?}"))
+            })?;
         self.profile = Some(self.bindings());
+        self.loaded();
         Ok(())
     }
     fn action(&mut self, action: Action) -> Result<(), String> {
@@ -359,6 +434,10 @@ impl Runner {
                     }
                     Event::Change(c)
                 }
+                Input::Saved => {
+                    self.saved = true;
+                    continue;
+                }
                 Input::Focus(id) => Event::Focus(id),
                 Input::Reveal(id) => Event::Reveal(id),
                 Input::Binding(i) => {
@@ -388,9 +467,13 @@ impl Runner {
             self.active.push(event).map_err(|e| format!("{e:?}"))?;
         }
         self.active.finish().map_err(|e| format!("{e:?}"))?;
+        if std::mem::take(&mut self.saved) {
+            self.reload |= !self.tried.as_ref().is_some_and(Tried::unchanged);
+        }
         if std::mem::take(&mut self.reload) && !self.stop {
             if let Err(error) = self.replace() {
                 diagnostic!("wadi-nested: keeping previous configuration: {error}");
+                self.failed(error);
             } else {
                 diagnostic!(
                     "wadi-nested: configuration reloaded{}",
@@ -442,6 +525,8 @@ pub struct Manager {
     pub blur: u8,
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
+    /// About the last load, until the host takes it.
+    pub report: Option<Report>,
     inventory: Inventory,
     checkpoint: Checkpoint,
     restarts: Restarts,
@@ -479,6 +564,7 @@ impl Manager {
             blur: 0,
             pending_profile: None,
             completed: None,
+            report: None,
             stop_requested: false,
             inventory: Inventory::default(),
             checkpoint: Checkpoint::default(),
@@ -563,8 +649,9 @@ impl Manager {
     }
     fn start(&mut self, embedded: bool, path: Option<&Path>, defaults: bool) -> crate::Result<()> {
         if embedded {
-            let (runner, profile) = Runner::open(path, defaults, self.setup.as_ref())?;
+            let (mut runner, profile) = Runner::open(path, defaults, self.setup.as_ref())?;
             self.install(profile);
+            self.report = runner.report.take();
             self.backend = Backend::Embedded(Box::new(runner));
         } else {
             self.backend = Backend::Ipc(ipc::Worker::start(path, defaults, self.setup.as_ref())?);
@@ -642,6 +729,9 @@ impl Manager {
             Backend::Embedded(runner) => {
                 let result = runner.apply(&[event]).map(|_| ());
                 self.launches.append(&mut runner.launches);
+                if runner.report.is_some() {
+                    self.report = runner.report.take();
+                }
                 self.asks.append(&mut runner.asks);
                 self.fullscreen.append(&mut runner.fullscreen);
                 result?;
@@ -685,6 +775,9 @@ impl Manager {
         self.stop_requested = reply.stop;
         // Independent of the layout, so an obsolete reply still launches.
         self.launches.extend(reply.launches);
+        if reply.report.is_some() {
+            self.report = reply.report;
+        }
         self.asks.extend(reply.asks);
         self.fullscreen
             .extend(reply.fullscreen.into_iter().map(WindowId));
