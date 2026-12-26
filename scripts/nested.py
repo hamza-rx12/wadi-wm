@@ -394,6 +394,7 @@ def small(root, name):
         shutil.copytree("share/wadi/plugins", folder / "plugins")
     path = folder / f"{name}.lua"
     path.write_text(source.replace(line, line + """
+wm.natural_size = false
 wm.default_width = { pixels = 320 }
 wm.default_height = { pixels = 200 }
 """))
@@ -1387,6 +1388,100 @@ end
                 # It stops at the edge of the window, in the middle of the screen.
                 assert start[0] + 100 < at()[0] < 640
     print("PASS X11 games that keep the pointer in the middle or inside their window")
+
+
+def edges(root, outer):
+    """Windows open in the size of the app, and the mouse resizes them by an edge."""
+    folder = root / "edges"
+    shutil.copytree("share/wadi/plugins", folder / "plugins")
+    config, env = folder / "init.lua", root / "given-env"
+    config.write_text(f"""
+local w = require('wadi')
+w.use(w.plugin('floating'))
+w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XCURSOR_SIZE" > {env}') end)
+""")
+    outer = {k: v for k, v in outer.items() if k != "XCURSOR_SIZE"}
+    with session(root, outer, "--config", config) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        packet(host, 17, 1)
+        chord(host, 125, 30)
+        until(lambda: env.exists() and env.read_text() == "24\n")
+
+        def open_(color, size):
+            stack.enter_context(run(
+                inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
+                "-o", "pad=0x0", "-o", "resize-by-cells=no", "--window-size-pixels", size, "sleep", "60"))
+
+        def box(color):
+            """Bounds of a window that nothing covers: left, top, width, height."""
+            data, pixel = screenshot(outer), bytes.fromhex(color)
+            rows = [data[k:k + 3840] for k in range(0, len(data), 3840)]
+            spots = [(row.find(pixel), y, row.rfind(pixel)) for y, row in enumerate(rows) if pixel in row]
+            if not spots:
+                return None
+            left, right = min(s[0] for s in spots) // 3, max(s[2] for s in spots) // 3
+            return left, spots[0][1], right + 1 - left, spots[-1][1] + 1 - spots[0][1]
+
+        def shape(expected):
+            path = root / "host"
+
+            def told():
+                before = len(path.read_text().splitlines())
+                packet(host, 21, 0)
+                until(lambda: len(path.read_text().splitlines()) > before)
+                return path.read_text().splitlines()[-1].split()[1]
+            until(lambda: told() == expected)
+
+        # Tall, as a calculator.
+        open_(COLORS[0], "300x420")
+        x, y, w, h = until(lambda: box(COLORS[0]))
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        assert (w, h) == (300, 420), (w, h)
+
+        # Outside, on the border, in the corners, and over the app itself.
+        far, low = x + w, y + h
+        for at, name in (((x - 6, y + 200), "w-resize"), ((far + 6, y + 200), "e-resize"),
+                         ((x + 150, y - 6), "n-resize"), ((x + 150, low + 6), "s-resize"),
+                         ((x - 1, y + 200), "w-resize"), ((x - 6, y - 6), "nw-resize"),
+                         ((far + 6, y - 6), "ne-resize"), ((x - 6, low + 6), "sw-resize"),
+                         ((far + 6, low + 6), "se-resize"), ((far + 6, low - 8), "se-resize"),
+                         ((far + 40, low + 40), "default")):
+            packet(host, 2, *at)
+            shape(name)
+        packet(host, 2, x + 150, y + 200)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+
+        def drag(start, by):
+            packet(host, 2, *start)
+            packet(host, 3, 0x110, 1)
+            packet(host, 2, start[0] + by[0], start[1] + by[1])
+            packet(host, 3, 0x110, 0)
+
+        drag((far + 5, low + 5), (60, 40))
+        until(lambda: box(COLORS[0]) == (x, y, 360, 460))
+        # The opposite edges stay.
+        drag((x - 5, y + 200), (-15, 0))
+        until(lambda: box(COLORS[0]) == (x - 15, y, 375, 460))
+        # A press without a movement changes nothing, and beside the window
+        # there is nothing to grab.
+        drag((x + 100, y - 5), (0, 0))
+        drag((x + 500, y + 100), (40, 40))
+        time.sleep(.2)
+        assert box(COLORS[0]) == (x - 15, y, 375, 460)
+
+        # A window of its own size on top. Its edge wins over the one below.
+        open_(COLORS[1], "200x150")
+        a, b, c, d = until(lambda: box(COLORS[1]))
+        assert (c, d) == (200, 150)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        drag((a + c + 5, b + d + 5), (30, 20))
+        until(lambda: box(COLORS[1]) == (a, b, 230, 170))
+        # An edge also brings its window forward.
+        packet(host, 2, x + 200, y + 460 + 5)
+        packet(host, 3, 0x110, 1)
+        packet(host, 3, 0x110, 0)
+        until(lambda: box(COLORS[1]) is None)
+    print("PASS natural sizes, edge cursors and resizing by every kind of edge")
 
 
 def titles(root, outer):
@@ -3910,6 +4005,7 @@ def main():
     parser.add_argument("--x11", action="store_true")
     parser.add_argument("--activation", action="store_true")
     parser.add_argument("--mouse", action="store_true")
+    parser.add_argument("--edges", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -3978,6 +4074,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.edges:
+                edges(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.mouse:
                 mouse(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
