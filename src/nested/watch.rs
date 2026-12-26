@@ -206,6 +206,7 @@ impl Host {
     pub(super) fn apply_watch(&mut self) {
         if let Some(report) = self.engine.report.take() {
             self.watch.set(report.files);
+            self.show_fault(report.fault.as_ref(), report.defaults);
         }
         if self.watch.timeout().is_some_and(|wait| wait.is_zero()) {
             self.watch.changed = None;

@@ -76,6 +76,7 @@ mod lock;
 mod manager;
 mod outputs;
 mod pacing;
+mod panel;
 mod pointer;
 mod popup;
 mod power;
@@ -130,6 +131,7 @@ enum Management {
 
 struct Host {
     watch: watch::Watch,
+    panel: panel::Panel,
     compositor: CompositorState,
     layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
     screen: Option<lock::Screen>,
@@ -312,6 +314,7 @@ fn main() -> Result<()> {
     let settings = config::Keyboard::default();
     let mut state = Host {
         watch: watch::Watch::new(sources.clone()),
+        panel: Default::default(),
         compositor: CompositorState::new::<Host>(&handle),
         layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Host>(&handle),
         screen: None,

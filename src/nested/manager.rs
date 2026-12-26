@@ -410,6 +410,7 @@ impl Host {
     pub(super) fn reap(&mut self) {
         self.children.reap(false);
         self.reap_helper();
+        self.panel.reap();
         self.reap_x11();
         if let Some(child) = &mut self.retired
             && matches!(child.try_wait(), Ok(Some(_)))

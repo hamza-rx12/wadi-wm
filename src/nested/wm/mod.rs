@@ -128,6 +128,8 @@ pub struct Report {
     pub files: Vec<PathBuf>,
     /// The configuration in use is an older one or the defaults.
     pub fault: Option<Fault>,
+    /// The defaults are in use, since nothing else worked yet.
+    pub defaults: bool,
 }
 
 /// Bytes of paths in one report, far above any real configuration. All of a
@@ -135,7 +137,8 @@ pub struct Report {
 const PATHS_LIMIT: usize = 16 * 1024;
 
 impl Report {
-    fn new(tried: &Tried, fault: Option<Fault>, auto: bool) -> Self {
+    fn new(tried: &Tried, fault: Option<Fault>, config: &Config) -> Self {
+        let auto = config.auto_reload;
         let shared = crate::config::shared_dirs();
         let mut left = PATHS_LIMIT;
         // An update of a package should not reload anything.
@@ -150,7 +153,13 @@ impl Report {
                 fits
             })
             .collect();
-        Self { files, fault }
+        // Every configuration from files has them on record.
+        let defaults = fault.is_some() && config.tried.paths().next().is_none();
+        Self {
+            files,
+            fault,
+            defaults,
+        }
     }
 }
 
@@ -325,13 +334,13 @@ impl Runner {
 
     fn loaded(&mut self) {
         let tried = self.config.tried.clone();
-        self.report = Some(Report::new(&tried, None, self.config.auto_reload));
+        self.report = Some(Report::new(&tried, None, &self.config));
         self.tried = Some(tried);
     }
 
     fn failed(&mut self, mut fault: Fault) {
         let tried = std::mem::take(&mut fault.tried);
-        self.report = Some(Report::new(&tried, Some(fault), self.config.auto_reload));
+        self.report = Some(Report::new(&tried, Some(fault), &self.config));
         self.tried = Some(tried);
     }
 

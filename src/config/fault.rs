@@ -28,12 +28,17 @@ impl Fault {
         }
     }
 
-    /// The text for a terminal, with the home folder written as `~`.
-    pub fn render(&self, home: Option<&str>) -> String {
-        let short = |text: &str| match home.filter(|h| h.len() > 1 && h.starts_with('/')) {
+    /// With the home folder written as `~`.
+    pub fn short(text: &str, home: Option<&str>) -> String {
+        match home.filter(|h| h.len() > 1 && h.starts_with('/')) {
             Some(home) => tilde(text, home),
             None => text.to_owned(),
-        };
+        }
+    }
+
+    /// The text for a terminal, with the home folder written as `~`.
+    pub fn render(&self, home: Option<&str>) -> String {
+        let short = |text: &str| Self::short(text, home);
         let mut out = String::new();
         match (&self.file, self.line) {
             (Some(file), Some(line)) => out += &format!("{}:{line}: ", short(file)),
