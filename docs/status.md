@@ -32,7 +32,9 @@ explained this. Keep those draws and recheck if output batching changes.
   shows mistakes with their line and a suggestion. Private sessions in both engine
   modes saved files in place, by rename and through symbolic links, added missing
   ones and started with a broken one. Neither process woke up in a second without a
-  save. The owner has not tried it yet.
+  save. An independent review found letters cut off at some scales, no panel for a
+  plugin that fails after its file loaded, and a path that ended the worker. All
+  are fixed and tested. The owner has not tried it yet.
 - **V01d** — [Blur](effects.md#blur) shows behind transparent windows and is off by
   default. Private sessions in both engine modes compared it with a Gaussian curve
   and counted the pictures it makes. They also covered a rotated display. An

@@ -276,7 +276,7 @@ To repeat a nested job with Docker or rootless Podman, run this from the
 repository root. Each mode takes about 80 seconds.
 
 ```sh
-cargo build --release --locked --features nested-fixture --bin wadi-nested
+cargo build --release --locked --features nested-fixture,panel --bin wadi-nested --bin wadi-panel
 cargo build --release --locked --examples
 podman build --target nested --tag wadi-nested:check - < .github/headless.Containerfile
 podman run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \

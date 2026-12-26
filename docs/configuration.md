@@ -21,8 +21,8 @@ closures and layout intact. Deleting the default file restores defaults on reloa
 
 In Wadi's own compositor, saving a file applies it at once. This covers every file
 that the configuration used or looked for, such as modules, setups, plugins and
-`local/init.lua`, but not the files that a package installed. A save without a change
-does nothing. On River, use the shortcut.
+`local/init.lua`, but not the files that a package installed or a module that only a
+function of a shortcut loads. A save without a change does nothing. On River, use the shortcut.
 
 ```lua
 wadi.auto_reload(false) -- only the shortcut reloads
@@ -41,7 +41,11 @@ wadi: ~/.config/wadi/setups/scrolling/appearance.lua:8: appearance has no option
 ```
 
 A session that starts with a mistake runs with the built-in defaults until it is
-fixed. Mistakes that show only when a shortcut runs a function are in the log only.
+fixed. A window manager plugin that keeps failing also leads to the defaults and the
+panel. Mistakes that show only when a shortcut runs a function are in the log only.
+
+The panel shows up to three lines of your file, so keep passwords out of the
+configuration. The screen lock covers it.
 
 Use `wadi --config FILE` to run a particular configuration, such as
 `target/release/wadi --config examples/arrows.lua` in a private River
