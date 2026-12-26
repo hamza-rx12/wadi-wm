@@ -1777,6 +1777,136 @@ w.bind('Super+B', w.toggle_fullscreen)
     print("PASS round corners at scale 1 and 1.6, without a border, in fullscreen and on a turned monitor")
 
 
+def opacity(root, outer):
+    """Transparent windows show what is behind them, and their border does not fade."""
+    folder, errors = root / "opacity", root / "opacity-errors"
+    shutil.copytree("share/wadi/plugins", folder / "plugins")
+    config = folder / "init.lua"
+    colors = [bytes.fromhex(c) for c in COLORS]
+    red, yellow = b"\xff\0\0", b"\xff\xff\0"
+
+    def pixel(data, x, y):
+        return data[3 * (1280 * y + x):][:3]
+
+    def near(got, want, off=2):
+        return len(got) == len(want) and (got == want or all(abs(a - b) <= off for a, b in zip(got, want)))
+
+    def mix(top, under, part):
+        return tuple(part * a + (1 - part) * b for a, b in zip(top, under))
+
+    def setting(focused, inactive, radius=0, border=4, scale="1", floating=False):
+        config.write_text(f"""
+local w = require('wadi')
+{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 20, margin = 20 }"}
+w.layout {{ border = {border} }}
+w.output('nested-0', {{ scale = {scale} }})
+w.appearance {{ focused_opacity = {focused}, inactive_opacity = {inactive}, corner_radius = {radius},
+    focused_border = '#ff0000', inactive_border = '#ffff00' }}
+w.bind('Super+B', w.toggle_fullscreen)
+""")
+
+    @contextmanager
+    def desk(**options):
+        setting(1, 1, **options)
+        with errors.open("wb") as err, session(
+                root, outer, "--config", config, stderr=err) as (host, inner), ExitStack() as stack:
+            packet(host, 1, 1)
+
+            def settled():
+                until(lambda: status(root, host)[1:3] == (0, 0))
+                last = [None]
+
+                def still():
+                    old, last[0] = last[0], screenshot(outer)
+                    return old == last[0]
+                until(still)
+                # Painted in parts or at once, the picture is the same.
+                until(lambda: near(grim(inner)[1], screenshot(outer)))
+                return last[0]
+
+            def reload(*values, **extra):
+                done = errors.read_text().count("configuration reloaded")
+                setting(*values, **{**options, **extra})
+                chord(host, 125, 42, 19)
+                until(lambda: errors.read_text().count("configuration reloaded") > done)
+                return settled()
+
+            def terminal(i):
+                stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                    "-o", f"colors-dark.foreground={COLORS[i]}", "--window-size-pixels", "384x400", "sleep", "60"))
+                until(lambda: status(root, host)[3] == i + 1 and colors[i] in screenshot(outer))
+                return settled()
+            yield host, inner, stack, terminal, reload, settled
+
+    for scale in ("1", "1.6"):
+        with desk(scale=scale) as (host, inner, stack, terminal, reload, settled):
+            terminal(0)
+            plain = terminal(1)
+            backdrop = pixel(plain, 2, 2)
+            middles = [(x + w // 2, y + h // 2) for x, y, w, h in (bounds(plain, c) for c in colors[:2])]
+            shot = reload(.8, .5)
+            for at, color, part in zip(middles, colors, (.5, .8)):
+                assert near(pixel(shot, *at), mix(color, backdrop, part)), (at, pixel(shot, *at))
+            for i in range(1280 * 720):
+                old = plain[3 * i:3 * i + 3]
+                if old in (backdrop, red, yellow):
+                    assert shot[3 * i:3 * i + 3] == old, (i % 1280, i // 1280)
+            chord(host, 125, 35)
+            shot = settled()
+            for at, color, part in zip(middles, colors, (.8, .5)):
+                assert near(pixel(shot, *at), mix(color, backdrop, part)), (at, pixel(shot, *at))
+            chord(host, 125, 48)  # Fullscreen is opaque.
+            until(lambda: pixel(screenshot(outer), 1279, 719) == colors[0])
+            chord(host, 125, 48)
+            until(lambda: pixel(screenshot(outer), 2, 2) == backdrop)
+            chord(host, 125, 38)
+            settled()
+            for border in (4, 0):
+                for radius in (0, 24):
+                    solid = reload(1, 1, radius=radius, border=border)
+                    # Nothing shows between a round border and the image in it.
+                    almost = reload(.999, .999, radius=radius, border=border)
+                    worst = max(range(len(solid)), key=lambda i: abs(solid[i] - almost[i]))
+                    assert abs(solid[worst] - almost[worst]) <= 3, (
+                        scale, border, radius, worst // 3 % 1280, worst // 3840, solid[worst], almost[worst])
+                    faint = reload(.5, .5, radius=radius, border=border)
+                    x, y, w, h = bounds(plain, colors[0])
+                    assert near(pixel(faint, *middles[0]), mix(colors[0], backdrop, .5))
+                    if radius:
+                        assert pixel(faint, x - 4, y - 4) == backdrop
+            assert "visual effects" not in errors.read_text(), errors.read_text()
+
+    with desk(floating=True) as (host, inner, stack, terminal, reload, settled):
+        terminal(0)
+        plain = terminal(1)
+        backdrop = pixel(plain, 2, 2)
+        shot = reload(.8, .5)
+        x, y, w, h = bounds(plain, colors[1])
+        lower = mix(colors[0], backdrop, .5)
+        got = pixel(shot, x + 60, y + 60)
+        assert near(got, mix(colors[1], lower, .8)), got
+
+    # The surfaces of one app fade together. Its menu does not fade.
+    with desk() as (host, inner, stack, terminal, reload, settled):
+        stack.enter_context(run(inner, "target/release/examples/test-scale", "cover", "popup"))
+        until(lambda: BLUE in screenshot(outer))
+        time.sleep(.3)
+        plain = settled()
+        backdrop = pixel(plain, 2, 2)
+        shot = reload(.5, .5)
+        half, menu = mix(BLUE, backdrop, .5), 0
+        for i in range(1280 * 720):
+            old, got = plain[3 * i:3 * i + 3], shot[3 * i:3 * i + 3]
+            if old == BLUE:
+                assert near(got, half), (i % 1280, i // 1280, got.hex())
+            else:
+                assert got == old, (i % 1280, i // 1280, got.hex())
+                menu += old not in (backdrop, red)
+        assert menu == 101 * 53, menu
+    print("PASS opacity by focus at scale 1 and 1.6, over other windows, with round corners and stacked surfaces")
+
+
 def setups(root, outer):
     """A shortcut switches the whole configuration and keeps every window."""
     folder = root / "setups-test"
@@ -4220,6 +4350,7 @@ def main():
     parser.add_argument("--mouse", action="store_true")
     parser.add_argument("--edges", action="store_true")
     parser.add_argument("--corners", action="store_true")
+    parser.add_argument("--opacity", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -4288,6 +4419,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.opacity:
+                opacity(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.corners:
                 corners(root, dict(outer, WADI_NESTED_FIXTURE="1"))
