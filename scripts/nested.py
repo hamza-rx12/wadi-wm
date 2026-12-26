@@ -951,6 +951,17 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         until(lambda: tool("xclip", "-o", "-selection", "clipboard") == b"from wayland")
 
+        # The same for middle click paste.
+        with run(env, "xclip", "-quiet", "-i", "-selection", "primary", stdout=subprocess.DEVNULL,
+                 stderr=subprocess.DEVNULL) as copier:
+            copier.stdin.write(b"x11 words")
+            copier.stdin.close()
+            until(lambda: subprocess.run(["wl-paste", "-n", "--primary"], env=env, capture_output=True,
+                                         timeout=5).stdout == b"x11 words")
+        subprocess.run(["wl-copy", "--primary", "wayland words"], env=env, check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        until(lambda: tool("xclip", "-o", "-selection", "primary") == b"wayland words")
+
         # A menu belongs to its window. It must not become one more column.
         plain, windows = screenshot(outer), status(root, host)
         packet(host, 0, 29, 1)
@@ -1960,6 +1971,55 @@ def clipboard(root, outer):
         print("PASS private Foot clipboard replacement, focus, repeated transfers, slow reader, fd baseline and source exit")
 
 
+
+
+def primary(root, outer):
+    """A middle click pastes the text that was selected last, in any app."""
+    words = root / "words"
+    with session(root, outer) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        for i, text in enumerate((b"fromfoot", b"")):
+            show = 'stty raw -echo; printf %s "$1"; exec cat > "$2"'
+            stack.enter_context(run(
+                inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                "sh", "-c", show, "show", text, words))
+            until(lambda: widths(outer)[i] > 560)
+
+        def tool(name, *flags, data=None):
+            return subprocess.run([name, *flags], input=data, env=inner, timeout=5,
+                                  stdout=subprocess.PIPE if name == "wl-paste" else subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).stdout
+
+        def click(x, y, button, times=1):
+            packet(host, 2, x, y)
+            for _ in range(times):
+                packet(host, 3, button, 1)
+                packet(host, 3, button, 0)
+                time.sleep(.05)  # As fast as a hand.
+
+        def middle(expected):
+            before = words.stat().st_size
+            click(900, 400, 0x112)
+            until(lambda: words.read_bytes()[before:] == expected)
+
+        tool("wl-copy", "clipboard")
+        # A double click selects a word.
+        click(40, 21, 0x110, 2)
+        until(lambda: tool("wl-paste", "-n", "--primary") == b"fromfoot")
+        assert tool("wl-paste", "-n") == b"clipboard"
+        # The first click after a focus change arrives too.
+        middle(b"fromfoot")
+        tool("wl-copy", "--primary", "tool")
+        until(lambda: tool("wl-paste", "-n", "--primary") == b"tool")
+        middle(b"tool")
+        assert tool("wl-paste", "-n") == b"clipboard"
+        tool("wl-copy", "--primary", "--clear")
+        until(lambda: not tool("wl-paste", "-n", "--primary"))
+        size = words.stat().st_size
+        click(900, 400, 0x112)
+        time.sleep(.2)
+        assert words.stat().st_size == size and tool("wl-paste", "-n") == b"clipboard"
+        print("PASS primary selection by mouse and tool, separate from the clipboard, and cleared")
 
 
 def ticket(root, host):
@@ -3512,6 +3572,7 @@ def main():
                 return
             if args.clipboard:
                 clipboard(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                primary(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.panels:
                 panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
