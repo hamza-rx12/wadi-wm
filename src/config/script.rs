@@ -915,6 +915,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut title_bars = builder.config.title_bars;
     let mut corner_radius = builder.config.corner_radius;
     let mut shadow_size = builder.config.shadow_size;
+    let mut blur_size = builder.config.blur_size;
     let mut opacity = [
         builder.config.focused_opacity,
         builder.config.inactive_opacity,
@@ -945,6 +946,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
         let length = match field.as_str() {
             "corner_radius" => Some(&mut corner_radius),
             "shadow_size" => Some(&mut shadow_size),
+            "blur_size" => Some(&mut blur_size),
             _ => None,
         };
         if let Some(length) = length {
@@ -985,6 +987,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     builder.config.title_bars = title_bars;
     builder.config.corner_radius = corner_radius;
     builder.config.shadow_size = shadow_size;
+    builder.config.blur_size = blur_size;
     [
         builder.config.focused_opacity,
         builder.config.inactive_opacity,
