@@ -134,6 +134,34 @@ Wadi announces fullscreen as its only window capability. Apps should hide
 buttons for maximize, minimize and the window menu.
 `scripts/nested.py --fullscreen` checks all of this in both engine modes.
 
+## X11 apps
+
+Install `xwayland-satellite`, version 0.7 or newer, to open X11 apps. It shows
+their windows as normal Wayland windows, so every WM manages them like any
+other. Wadi has no X11 code beyond the address of the display.
+
+- At the start Wadi takes the first free display number and gives `DISPLAY` to
+  the programs it starts. Nothing else runs until the first X11 app connects.
+  The program and Xwayland then stay until Wadi ends or a reload turns X11 off.
+- Without the program Wadi says so in its log, and programs get no `DISPLAY`.
+- If it ends, the open X11 apps end with it. Wadi and other windows stay. The
+  next X11 app starts it again. After three times within a minute Wadi waits
+  for a reload.
+- X11 apps can read each other's keys and windows. That is how X11 works.
+  Other Wayland apps are out of their reach. Other users cannot connect.
+
+Text is sharp at fractional scales for apps that follow `Xft.dpi`. With
+displays of different scales, X11 apps use the smallest one. Dragging between
+X11 and Wayland apps, middle click paste and games that capture the mouse do
+not work yet. Wadi logs a warning about xdg activation for the same reason.
+
+`scripts/nested.py --x11` runs xterm, xclip and the real program in both engine
+modes: typing, mouse, resize, clipboard in both directions, a menu, changing
+displays down to none, crashes, a killed Wadi, a missing program, and turning
+it off and on. In a private
+software session with 0.8.3 the first window took 0.28 seconds. Both programs
+together used about 40 MiB, and in ten idle seconds neither woke up.
+
 ## Idle time
 
 The host offers `ext-idle-notify-v1` version 2 and

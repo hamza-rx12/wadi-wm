@@ -138,6 +138,9 @@ catches a setting error with `pcall`, the previous values stay in place.
 - `wadi.appearance { title_bars = true }` lets apps draw their own title bars in
   [Wadi's own compositor](nested.md#fullscreen-and-title-bars). Without it, apps
   leave them out if they can. It has no effect on River.
+- `wadi.x11(false)` turns off [X11 apps](nested.md#x11-apps) in Wadi's own
+  compositor. They are on by default. A reload applies a change, and turning
+  them off closes the open ones.
 - `wadi.bind("Super+H", wadi.focus_left)` adds or replaces a binding.
   `wadi.unbind("Super+H")` removes it. Names are case insensitive. Combine
   Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.

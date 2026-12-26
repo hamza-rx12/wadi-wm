@@ -20,7 +20,8 @@ cd packaging/arch && makepkg -si
 | `/usr/share/wayland-sessions/wadi.desktop` | An entry for [login screens](#login-screens) |
 | `/usr/share/wadi/` | Shipped [plugins and setups](configuration.md#plugins-and-shipped-files) |
 
-Install `swaylock` too, or nothing can lock the screen. `pacman -R wadi-git`
+Install `swaylock` too, or nothing can lock the screen. X11 apps need
+`xwayland-satellite`. `pacman -R wadi-git`
 removes everything except your own `~/.config/wadi`.
 
 ## Start a session
