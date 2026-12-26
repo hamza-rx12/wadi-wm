@@ -1,4 +1,9 @@
-use super::{Host, Result, cursor::Shot, outputs::Projection};
+use super::{
+    Host, Result,
+    cursor::Shot,
+    effects::{Effects, Shape, View},
+    outputs::Projection,
+};
 use wadi::desktop::OutputId;
 type Region = Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
@@ -96,6 +101,9 @@ pub(super) struct Placement {
     pub start: Point<i32, Physical>,
     /// The visible part of the client's own image.
     pub content: Option<Bounds>,
+    /// Round corners of the frame and of the image inside its border, also
+    /// where a side is off screen.
+    round: Option<(Shape, Shape)>,
 }
 
 pub(super) fn geometry(
@@ -117,6 +125,7 @@ fn placement(
     projection: Projection,
     slot: Slot,
     geometry: Rectangle<i32, smithay::utils::Logical>,
+    radius: i32,
 ) -> Option<Placement> {
     let f = slot.frame(geometry.size.into())?;
     let origin = (
@@ -129,13 +138,18 @@ fn placement(
     let border = projection.scale.pixels(slot.border);
     let area = slot.area();
     let area = Region::new((area.x, area.y).into(), (area.width, area.height).into());
-    let pixels = Bounds::new(
+    let outer = Bounds::new(
         content.loc - Point::from((border, border)),
         content.size + smithay::utils::Size::from((2 * border, 2 * border)),
-    )
-    .intersection(projection.project(area))?
-    .intersection(projection.pixels)
-    .filter(|r| !r.is_empty())?;
+    );
+    let round = (radius > 0).then(|| {
+        let frame = Shape::new(outer, projection.scale.pixels(radius));
+        (frame, frame.inset(border))
+    });
+    let pixels = outer
+        .intersection(projection.project(area))?
+        .intersection(projection.pixels)
+        .filter(|r| !r.is_empty())?;
     Some(Placement {
         head,
         pixels,
@@ -146,6 +160,7 @@ fn placement(
         origin,
         start,
         content: content.intersection(pixels).filter(|r| !r.is_empty()),
+        round,
     })
 }
 
@@ -161,8 +176,12 @@ pub(super) fn draw_client<R>(
     R::TextureId: Clone + 'static,
     R::Error: 'static,
 {
+    skipped(draw_render_elements(frame, scale, elements, clips));
+}
+
+fn skipped<T>(drawn: std::result::Result<T, impl std::fmt::Display>) {
     static REPORTED: std::sync::Once = std::sync::Once::new();
-    if let Err(error) = draw_render_elements(frame, scale, elements, clips) {
+    if let Err(error) = drawn {
         REPORTED.call_once(|| {
             diagnostic!("wadi-nested: skipped a client image that cannot be drawn: {error}");
         });
@@ -240,6 +259,7 @@ impl super::popup::Popups {
                 start,
                 pixels,
                 content: Some(pixels),
+                round: None,
                 ..place
             });
         }
@@ -454,7 +474,13 @@ impl Host {
                     self.dirty |= active;
                     trace_frame!(self, "motion {active}");
                 }
-                placement(head.id, head.projection, slot, geometry(root))
+                placement(
+                    head.id,
+                    head.projection,
+                    slot,
+                    geometry(root),
+                    self.engine.corner_radius.into(),
+                )
             }) else {
                 self.outputs.membership(root, None);
                 continue;
@@ -468,6 +494,7 @@ impl Host {
             place.color = if covering {
                 // Whatever the window leaves open is black.
                 place.pixels = head.projection.pixels;
+                place.round = None;
                 [0; 3]
             } else {
                 self.engine.colors[usize::from(focused)]
@@ -502,7 +529,10 @@ impl Host {
         transform: Transform,
     ) -> Result<smithay::backend::renderer::sync::SyncPoint>
     where
-        R: Renderer + smithay::backend::renderer::ImportAll + smithay::backend::renderer::ImportMem,
+        R: Renderer
+            + Effects
+            + smithay::backend::renderer::ImportAll
+            + smithay::backend::renderer::ImportMem,
         R::TextureId: Send + Clone + 'static,
         R::Error: 'static,
     {
@@ -552,6 +582,15 @@ impl Host {
             }
             return Ok(frame.finish()?);
         }
+        let shaders = if layers.iter().any(|p| p.round.is_some()) {
+            renderer.shaders()
+        } else {
+            None
+        };
+        let view = View {
+            size: full.size,
+            transform,
+        };
         let mut draws = Vec::with_capacity(layers.len());
         for above in [false, true] {
             for p in self
@@ -577,7 +616,7 @@ impl Host {
                             1.,
                             Kind::Unspecified,
                         );
-                    draws.push((Vec::new(), None, Some((clip, scale, elements))));
+                    draws.push((Vec::new(), None, Some((clip, scale, elements)), None));
                 }
             }
             if above {
@@ -607,7 +646,15 @@ impl Host {
                         );
                     (clip, scale, elements)
                 });
-                draws.push((outer, place.popup.is_none().then_some(place.color), content));
+                let round = shaders.as_ref().zip(place.round).map(|(shaders, round)| {
+                    let local = |mut shape: Shape| {
+                        shape.rect.loc -= full.loc;
+                        shape
+                    };
+                    (shaders, local(round.0), local(round.1))
+                });
+                let color = place.popup.is_none().then_some(place.color);
+                draws.push((outer, color, content, round));
             }
         }
         let mut cursors = Vec::new();
@@ -621,13 +668,35 @@ impl Host {
             Color32F::new(0.05, 0.06, 0.08, 1.),
             &repaint.within(full, full),
         )?;
-        for (outer, color, content) in draws {
+        for (outer, color, content, round) in draws {
             if let Some(color) = color {
                 let [r, g, b] = color.map(|v| f32::from(v) / 255.);
-                frame.clear(Color32F::new(r, g, b, 1.), &outer)?;
+                let color = Color32F::new(r, g, b, 1.);
+                if let Some((shaders, shape, image)) = round {
+                    let (corners, rest) = shape.split(&outer);
+                    frame.clear(color, &rest)?;
+                    // Without a border, keep its color from showing around the
+                    // image.
+                    let fill = if image == shape {
+                        shape.inset(1)
+                    } else {
+                        shape
+                    };
+                    R::fill(&mut frame, shaders, view, fill, color, &corners)?;
+                } else {
+                    frame.clear(color, &outer)?;
+                }
             }
             if let Some((clip, scale, elements)) = content {
-                draw_client(&mut frame, scale, &elements, &clip);
+                if let Some((shaders, _, shape)) = round {
+                    let (corners, rest) = shape.split(&clip);
+                    draw_client(&mut frame, scale, &elements, &rest);
+                    skipped(R::image(
+                        &mut frame, shaders, view, shape, scale, &elements, &corners,
+                    ));
+                } else {
+                    draw_client(&mut frame, scale, &elements, &clip);
+                }
             }
         }
         for (clip, elements) in cursors {
@@ -650,7 +719,9 @@ impl Host {
         }
         let mut borders = Vec::new();
         for (i, place) in layers.iter().enumerate() {
-            if place.popup.is_some() || layers[..i].iter().any(|p| p.pixels.overlaps(place.pixels))
+            if place.popup.is_some()
+                || place.round.is_some()
+                || layers[..i].iter().any(|p| p.pixels.overlaps(place.pixels))
             {
                 return None;
             }
@@ -777,6 +848,7 @@ mod tests {
             },
             slot,
             geometry,
+            0,
         )
     }
 

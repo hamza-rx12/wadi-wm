@@ -148,7 +148,7 @@ impl Stream {
 impl Host {
     pub(super) fn capture<R, T>(&mut self, renderer: &mut R)
     where
-        R: Renderer + ImportAll + ImportMem + ExportMem + Offscreen<T>,
+        R: Renderer + crate::effects::Effects + ImportAll + ImportMem + ExportMem + Offscreen<T>,
         R::TextureId: Send + Clone + 'static,
         R::Error: 'static,
     {
@@ -196,7 +196,7 @@ impl Host {
 
     fn copy<R, T>(&self, renderer: &mut R, head: &Head, job: &Job) -> Result<()>
     where
-        R: Renderer + ImportAll + ImportMem + ExportMem + Offscreen<T>,
+        R: Renderer + crate::effects::Effects + ImportAll + ImportMem + ExportMem + Offscreen<T>,
         R::TextureId: Send + Clone + 'static,
         R::Error: 'static,
     {

@@ -60,7 +60,7 @@ pub trait Paint {
         buffer: usize,
     ) -> Result<SyncPoint>
     where
-        R: Renderer + ImportAll + ImportMem,
+        R: Renderer + crate::effects::Effects + ImportAll + ImportMem,
         R::TextureId: Send + Clone + 'static,
         R::Error: 'static;
 }

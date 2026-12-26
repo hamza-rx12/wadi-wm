@@ -1,5 +1,9 @@
 //! Explicitly opt-in, single-client virtual KMS lab. No input or lock globals.
 #![forbid(unsafe_code)]
+// This lab draws no effects, but shares its painter with wadi-nested.
+#[allow(dead_code)]
+#[path = "../effects.rs"]
+mod effects;
 mod kms;
 mod shell;
 #[path = "../xdg.rs"]

@@ -902,13 +902,7 @@ fn layout(config: &mut Config, table: Table) -> Result<()> {
 
 fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-    for key in [
-        "blur",
-        "rounded_corners",
-        "shadows",
-        "shadow",
-        "corner_radius",
-    ] {
+    for key in ["blur", "rounded_corners", "shadows", "shadow"] {
         // A raw read, since a metatable could call back into this builder.
         if table.raw_get::<Value>(key)? != Value::Nil {
             return Err(Error::runtime(format!(
@@ -919,12 +913,23 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut focused = builder.config.focused_border;
     let mut inactive = builder.config.inactive_border;
     let mut title_bars = builder.config.title_bars;
+    let mut corner_radius = builder.config.corner_radius;
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
         if field == "title_bars" {
             title_bars = value
                 .as_boolean()
                 .ok_or_else(|| Error::runtime("appearance.title_bars must be true or false"))?;
+            continue;
+        }
+        if field == "corner_radius" {
+            corner_radius = value
+                .as_integer()
+                .and_then(|v| u8::try_from(v).ok())
+                .filter(|v| *v <= 64)
+                .ok_or_else(|| {
+                    Error::runtime("appearance.corner_radius must be a whole number from 0 to 64")
+                })?;
             continue;
         }
         let color = value
@@ -951,6 +956,7 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     builder.config.focused_border = focused;
     builder.config.inactive_border = inactive;
     builder.config.title_bars = title_bars;
+    builder.config.corner_radius = corner_radius;
     Ok(())
 }
 

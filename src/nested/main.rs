@@ -52,6 +52,8 @@ mod clipboard;
 mod cursor;
 mod decoration;
 mod dmabuf;
+#[path = "../effects.rs"]
+mod effects;
 #[cfg(feature = "nested-fixture")]
 mod fixture;
 mod fullscreen;

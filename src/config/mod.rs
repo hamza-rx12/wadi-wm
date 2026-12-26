@@ -37,6 +37,8 @@ pub struct Config {
     pub column_widths: Vec<u16>,
     pub focused_border: [u8; 3],
     pub inactive_border: [u8; 3],
+    /// Round window corners in logical pixels, for Wadi's own compositor.
+    pub corner_radius: u8,
     /// Apps draw their own title bars, for Wadi's own compositor.
     pub title_bars: bool,
     /// Whether X11 apps can open, for Wadi's own compositor.
@@ -125,6 +127,7 @@ impl Default for Config {
             column_widths: wadi::desktop::Settings::default().column_widths,
             focused_border: [0x70, 0xca, 0xc0],
             inactive_border: [0x40, 0x46, 0x50],
+            corner_radius: 0,
             title_bars: false,
             x11: true,
             animation: Default::default(),
@@ -999,6 +1002,9 @@ mod tests {
         assert_eq!(cfg.focused_border, [255, 0, 0]);
         assert_eq!(cfg.inactive_border, [26, 0, 178]);
         assert!(!cfg.title_bars);
+        assert_eq!(cfg.corner_radius, 0);
+        let round = parse("w.appearance { corner_radius=12 } w.appearance { title_bars=true }");
+        assert_eq!(round.unwrap().corner_radius, 12);
         assert!(cfg.x11 && !parse("w.x11(false)").unwrap().x11);
         assert!(
             parse("w.appearance { title_bars=true }")
@@ -1014,6 +1020,11 @@ mod tests {
             "w.appearance{border='green'}",
             "w.appearance{title_bars='no'}",
             "w.appearance{title_bars=0}",
+            "w.appearance{corner_radius=-1}",
+            "w.appearance{corner_radius=65}",
+            "w.appearance{corner_radius=1.5}",
+            "w.appearance{corner_radius='12'}",
+            "w.appearance{corner_radius=true}",
             "w.x11()",
             "w.x11(1)",
             "w.x11{}",
