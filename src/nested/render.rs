@@ -25,7 +25,7 @@ use smithay::{
 };
 use std::time::Instant;
 
-use wadi::layout::Slot;
+use wadi::layout::{Slot, WindowId};
 pub(super) type Bounds = Rectangle<i32, Physical>;
 
 /// A few disjoint rectangles. A cursor far from other damage must not
@@ -89,6 +89,9 @@ impl From<Bounds> for Regions {
 
 const OPAQUE: u16 = 1000;
 
+/// What one frame shows: windows, their shadows and the cursors.
+pub(super) type Scene<'a> = (&'a [Placement], &'a [Shadow], &'a [Shot]);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Placement {
     color: [u8; 3],
@@ -124,6 +127,139 @@ pub(super) fn geometry(
     .unwrap_or(bbox)
 }
 
+enum Draw<'a, T> {
+    Shadow(&'a Shadow, Vec<Bounds>),
+    Image(T),
+}
+
+/// The soft dark shape around a window's frame. It is kept apart from the
+/// windows, since it can outlast one that left the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Shadow {
+    pub head: OutputId,
+    /// The window it is drawn with, above those that this one covers. Without
+    /// one it lies under all windows, so neighbors never darken each other.
+    above: Option<WindowId>,
+    frame: Shape,
+    /// How far it reaches, in pixels.
+    soft: i32,
+    /// Of the shadow and of the window's edge, in thousandths.
+    opacity: [u16; 2],
+    pixels: Bounds,
+}
+
+impl Shadow {
+    fn new(
+        head: OutputId,
+        projection: Projection,
+        slot: Slot,
+        geometry: Region,
+        radius: i32,
+        (size, opacity): (u8, u16),
+    ) -> Option<Self> {
+        let soft = projection.scale.pixels(size.into());
+        let at = slot.content(geometry.size.into())?;
+        let frame = Shape::new(
+            outline(projection, slot, geometry, (at.x, at.y)).1,
+            projection.scale.pixels(radius),
+        );
+        let mut shadow = Self {
+            head,
+            above: None,
+            frame,
+            soft,
+            opacity: [opacity, OPAQUE],
+            pixels: Bounds::default(),
+        };
+        let mut reach = shadow.shape().rect;
+        reach.loc -= (soft, soft).into();
+        reach.size += (2 * soft, 2 * soft).into();
+        shadow.pixels = reach
+            .intersection(work_area(projection, slot))?
+            .intersection(projection.pixels)
+            .filter(|r| !r.is_empty())?;
+        Some(shadow)
+    }
+
+    /// Lower than the window, as if light came from above. Its corners are
+    /// rounder the softer it is.
+    fn shape(&self) -> Shape {
+        let mut rect = self.frame.rect;
+        rect.loc.y += self.soft / 4;
+        Shape::new(rect, self.frame.radius + self.soft)
+    }
+
+    /// Whether the window covers a part of another one. Rounding can make
+    /// neighbors share a line of pixels.
+    fn covers(&self, other: &Placement) -> bool {
+        let mut rect = self.frame.rect;
+        rect.loc += (2, 2).into();
+        rect.size.w = (rect.size.w - 4).max(0);
+        rect.size.h = (rect.size.h - 4).max(0);
+        self.head == other.head && rect.overlaps(other.pixels)
+    }
+
+    fn draw<R>(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        brush: &Brush,
+        full: Bounds,
+        areas: Vec<Bounds>,
+    ) -> std::result::Result<(), R::Error>
+    where
+        R: Renderer + Effects,
+    {
+        let local = |mut shape: Shape| {
+            shape.rect.loc -= full.loc;
+            shape
+        };
+        let window = local(self.frame);
+        // Under the window only the corner squares can show it.
+        let (corners, _) = window.split(&areas);
+        let mut areas = Bounds::subtract_rects_many(areas, [window.rect]);
+        areas.extend(corners);
+        let [opacity, edge] = self.opacity.map(|v| f32::from(v) / f32::from(OPAQUE));
+        let hole = Some((window, edge));
+        let color = Color32F::new(0., 0., 0., opacity);
+        let shape = local(self.shape());
+        R::fill(frame, brush, shape, self.soft, hole, color, &areas)
+    }
+}
+
+fn work_area(projection: Projection, slot: Slot) -> Bounds {
+    let area = slot.area();
+    projection.project(Region::new(
+        (area.x, area.y).into(),
+        (area.width, area.height).into(),
+    ))
+}
+
+/// Where the surface tree starts, the frame with its border and the content,
+/// all without a clip.
+fn outline(
+    projection: Projection,
+    slot: Slot,
+    geometry: Region,
+    at: (i32, i32),
+) -> (Point<i32, Physical>, Bounds, Bounds) {
+    let origin = (
+        at.0.saturating_sub(geometry.loc.x),
+        at.1.saturating_sub(geometry.loc.y),
+    );
+    let size = (
+        slot.width.min(geometry.size.w),
+        slot.height.min(geometry.size.h),
+    );
+    let (start, content) = projection.surface(origin, Region::new(geometry.loc, size.into()));
+    // Every side gets the same whole number of pixels, whatever the position.
+    let border = projection.scale.pixels(slot.border);
+    let outer = Bounds::new(
+        content.loc - Point::from((border, border)),
+        content.size + smithay::utils::Size::from((2 * border, 2 * border)),
+    );
+    (start, outer, content)
+}
+
 fn placement(
     head: OutputId,
     projection: Projection,
@@ -136,22 +272,13 @@ fn placement(
         f.x.saturating_sub(geometry.loc.x),
         f.y.saturating_sub(geometry.loc.y),
     );
-    let inner = Region::new(geometry.loc, (f.content_width, f.content_height).into());
-    let (start, content) = projection.surface(origin, inner);
-    // Every side gets the same whole number of pixels, whatever the position.
-    let border = projection.scale.pixels(slot.border);
-    let area = slot.area();
-    let area = Region::new((area.x, area.y).into(), (area.width, area.height).into());
-    let outer = Bounds::new(
-        content.loc - Point::from((border, border)),
-        content.size + smithay::utils::Size::from((2 * border, 2 * border)),
-    );
+    let (start, outer, content) = outline(projection, slot, geometry, (f.x, f.y));
     let round = (radius > 0).then(|| {
         let frame = Shape::new(outer, projection.scale.pixels(radius));
-        (frame, frame.inset(border))
+        (frame, frame.inset(projection.scale.pixels(slot.border)))
     });
     let pixels = outer
-        .intersection(projection.project(area))?
+        .intersection(work_area(projection, slot))?
         .intersection(projection.pixels)
         .filter(|r| !r.is_empty())?;
     Some(Placement {
@@ -195,13 +322,29 @@ fn skipped<T>(drawn: std::result::Result<T, impl std::fmt::Display>) {
 
 // Compare stack positions as well as rectangles so restacking also repaints
 // overlapping content. Use one conservative bounding box per submission.
-pub(super) fn damage(old: &[Placement], new: &[Placement]) -> Option<Bounds> {
+pub(super) fn damage<T: Painted>(old: &[T], new: &[T]) -> Option<Bounds> {
     (0..old.len().max(new.len()))
         .filter(|&i| old.get(i) != new.get(i))
         .flat_map(|i| [old.get(i), new.get(i)])
         .flatten()
-        .map(|p| p.pixels)
+        .map(|p| p.pixels())
         .reduce(|a, b| a.merge(b))
+}
+
+pub(super) trait Painted: PartialEq {
+    fn pixels(&self) -> Bounds;
+}
+
+impl Painted for Placement {
+    fn pixels(&self) -> Bounds {
+        self.pixels
+    }
+}
+
+impl Painted for Shadow {
+    fn pixels(&self) -> Bounds {
+        self.pixels
+    }
 }
 
 impl super::popup::Popups {
@@ -343,11 +486,14 @@ impl Host {
             self.refresh_pointer();
             return Ok(());
         }
-        let (layers, mut changed) = self.scene(full);
-        let clean = changed.is_none() && self.cursor.presented == shots;
+        let (layers, shadows, mut changed) = self.scene(full);
+        let clean = changed.is_none() && self.cursor.presented == shots && self.shadows == shadows;
         #[cfg(feature = "nested-fixture")]
         let clean = clean && !self.counts.boxes;
         if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
+            changed = Some(region.merge(changed.unwrap_or(region)));
+        }
+        if let Some(region) = damage(&self.shadows, &shadows) {
             changed = Some(region.merge(changed.unwrap_or(region)));
         }
         // Even a rounded or still offscreen sample must arm the parent's
@@ -370,12 +516,13 @@ impl Host {
         timed!(
             self,
             draw,
-            self.draw(backend, &layers, &shots, full, &regions, clean)
+            self.draw(backend, (&layers, &shadows, &shots), full, &regions, clean)
         )?;
         self.frames.submitted(regions);
         self.outputs.submitted(&self.cursor.presented, &shots);
         self.cursor.presented = shots;
         self.scratch = std::mem::replace(&mut self.presented, layers);
+        self.shadows = shadows;
         #[cfg(feature = "nested-fixture")]
         {
             self.counts.submissions += 1;
@@ -443,12 +590,14 @@ impl Host {
         }
     }
 
-    pub(super) fn scene(&mut self, full: Bounds) -> (Vec<Placement>, Option<Bounds>) {
+    pub(super) fn scene(&mut self, full: Bounds) -> (Vec<Placement>, Vec<Shadow>, Option<Bounds>) {
         let now = Instant::now();
         let focus = self.keyboard.current_focus();
         let mut changed = self.frames.full.then_some(full);
         let mut layers = std::mem::take(&mut self.scratch);
         layers.clear();
+        // This never allocates without a shadow.
+        let mut shadows = Vec::new();
         for id in &self.stack {
             let head = self.mapped.get(id).and_then(|v| v.head);
             let cover = head.and_then(|head| self.cover(head));
@@ -470,7 +619,10 @@ impl Host {
             } else {
                 view.slot
             };
-            let Some(mut place) = target.and_then(|mut slot| {
+            let actual = geometry(root);
+            let radius = self.engine.corner_radius.into();
+            let mut shadow = None;
+            let place = target.and_then(|mut slot| {
                 if let Some(motion) = view.motion {
                     let (sample, active) = motion.sample(slot, now);
                     slot = sample;
@@ -480,14 +632,14 @@ impl Host {
                     self.dirty |= active;
                     trace_frame!(self, "motion {active}");
                 }
-                placement(
-                    head.id,
-                    head.projection,
-                    slot,
-                    geometry(root),
-                    self.engine.corner_radius.into(),
-                )
-            }) else {
+                if self.engine.shadow.0 > 0 && !covering {
+                    let look = self.engine.shadow;
+                    shadow = Shadow::new(head.id, head.projection, slot, actual, radius, look);
+                }
+                placement(head.id, head.projection, slot, actual, radius)
+            });
+            let Some(mut place) = place else {
+                shadows.extend(shadow);
                 self.outputs.membership(root, None);
                 continue;
             };
@@ -506,6 +658,14 @@ impl Host {
                 place.opacity = self.engine.opacity[usize::from(focused)];
                 self.engine.colors[usize::from(focused)]
             };
+            if let Some(mut shadow) = shadow {
+                let windows = || layers.iter().filter(|l| l.popup.is_none());
+                shadow.above = windows().any(|l| shadow.covers(l)).then_some(*id);
+                if place.slot.border == 0 {
+                    shadow.opacity[1] = place.opacity;
+                }
+                shadows.push(shadow);
+            }
             if std::mem::take(&mut view.damaged) {
                 changed = Some(place.pixels.merge(changed.unwrap_or(place.pixels)));
             }
@@ -523,14 +683,14 @@ impl Host {
                 self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
-        (layers, changed)
+        (layers, shadows, changed)
     }
 
     pub(super) fn paint<R>(
         &self,
         renderer: &mut R,
         fb: &mut R::Framebuffer<'_>,
-        (layers, shots): (&[Placement], &[Shot]),
+        (layers, shadows, shots): Scene<'_>,
         full: Bounds,
         repaint: &Regions,
         transform: Transform,
@@ -590,9 +750,8 @@ impl Host {
             return Ok(frame.finish()?);
         }
         let fades = layers.iter().any(|p| p.opacity < OPAQUE) && renderer.fades();
-        let brush = layers
-            .iter()
-            .any(|p| p.round.is_some())
+        let shaded = !shadows.is_empty() || layers.iter().any(|p| p.round.is_some());
+        let brush = shaded
             .then(|| renderer.shaders())
             .flatten()
             .map(|shaders| Brush {
@@ -627,13 +786,23 @@ impl Host {
                             1.,
                             Kind::Unspecified,
                         );
-                    draws.push((Vec::new(), None, Some((clip, scale, elements)), None, 1.));
+                    let content = Some((clip, scale, elements));
+                    draws.push(Draw::Image((Vec::new(), None, content, None, 1.)));
                 }
             }
             if above {
                 break;
             }
+            let shade = |above| {
+                let of = move |s: &&Shadow| s.above == above;
+                let shadows = brush.iter().flat_map(|_| shadows).filter(of);
+                shadows.filter_map(|s| Some(Draw::Shadow(s, clipped(s.pixels)?)))
+            };
+            draws.extend(shade(None));
             for place in layers {
+                if place.popup.is_none() {
+                    draws.extend(shade(Some(place.slot.id)));
+                }
                 let Some(head) = self.outputs.get(place.head) else {
                     continue;
                 };
@@ -681,7 +850,7 @@ impl Host {
                     outer = Bounds::subtract_rects_many(outer, corner.iter().copied());
                     outer.extend(corner);
                 }
-                draws.push((outer, color, content, round, alpha));
+                draws.push(Draw::Image((outer, color, content, round, alpha)));
             }
         }
         let mut cursors = Vec::new();
@@ -695,7 +864,16 @@ impl Host {
             Color32F::new(0.05, 0.06, 0.08, 1.),
             &repaint.within(full, full),
         )?;
-        for (outer, color, content, round, alpha) in draws {
+        for draw in draws {
+            let (outer, color, content, round, alpha) = match draw {
+                Draw::Image(image) => image,
+                Draw::Shadow(shadow, areas) => {
+                    if let Some(brush) = &brush {
+                        skipped(shadow.draw::<R>(&mut frame, brush, full, areas));
+                    }
+                    continue;
+                }
+            };
             if let Some(color) = color {
                 let [r, g, b] = color.map(|v| f32::from(v) / 255.);
                 let color = Color32F::new(r, g, b, 1.);
@@ -710,7 +888,7 @@ impl Host {
                         shape
                     };
                     let hole = (alpha < 1.).then_some((image, alpha));
-                    R::fill(&mut frame, brush, fill, hole, color, &corners)?;
+                    R::fill(&mut frame, brush, fill, 0, hole, color, &corners)?;
                 } else {
                     frame.clear(color, &outer)?;
                 }
@@ -804,8 +982,7 @@ impl Host {
     fn draw(
         &mut self,
         backend: &mut WinitGraphicsBackend<GlesRenderer>,
-        layers: &[Placement],
-        shots: &[Shot],
+        scene: Scene<'_>,
         full: Bounds,
         changed: &Regions,
         clean: bool,
@@ -819,7 +996,7 @@ impl Host {
             trace_frame!(self, "age {age}");
             if clean
                 && age == 1
-                && let Some(borders) = self.borders(layers)
+                && let Some(borders) = self.borders(scene.0)
             {
                 let (renderer, mut fb) = backend.bind()?;
                 let mut frame = renderer.render(&mut fb, full.size, Transform::Flipped180)?;
@@ -852,7 +1029,7 @@ impl Host {
         let _sync = self.paint(
             renderer,
             &mut fb,
-            (layers, shots),
+            scene,
             full,
             &repaint,
             Transform::Flipped180,
@@ -885,6 +1062,44 @@ mod tests {
             geometry,
             0,
         )
+    }
+
+    #[test]
+    fn a_shadow_outlasts_its_window_and_spares_neighbors() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1000,
+            height: 800,
+        };
+        let projection = Projection {
+            area,
+            pixels: Bounds::from_size((1000, 800).into()),
+            scale: crate::outputs::Scale::ONE,
+        };
+        let geometry = Region::from_size((200, 100).into());
+        let at = |id, x| {
+            let rect = Rect {
+                x,
+                y: 300,
+                width: 204,
+                height: 104,
+            };
+            Slot::new(WindowId(id), area, rect, 2, false).unwrap()
+        };
+        let shadow = |slot| Shadow::new(OutputId(1), projection, slot, geometry, 12, (24, 500));
+        let window = |slot| super::placement(OutputId(1), projection, slot, geometry, 12);
+        // It reaches 24 pixels to every side of a frame that is 6 lower.
+        let all = Bounds::new((276, 282).into(), (252, 152).into());
+        assert_eq!(shadow(at(1, 300)).unwrap().pixels, all);
+        // The window left the screen, but not all of its shadow.
+        assert!(window(at(1, -210)).is_none());
+        assert_eq!(shadow(at(1, -210)).unwrap().pixels.size.w, 18);
+        assert_eq!(shadow(at(1, -400)), None);
+        let other = window(at(2, 300)).unwrap();
+        let covers = |x| shadow(at(1, x)).unwrap().covers(&other);
+        assert!(covers(400) && covers(200));
+        assert!(!covers(504) && !covers(96) && !covers(502));
     }
 
     #[test]

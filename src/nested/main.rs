@@ -149,6 +149,8 @@ struct Host {
     stack: Vec<wadi::layout::WindowId>,
     presented: Vec<render::Placement>,
     scratch: Vec<render::Placement>,
+    /// The presented ones.
+    shadows: Vec<render::Shadow>,
     #[cfg(feature = "nested-fixture")]
     counts: fixture::Counts,
     active: bool,
@@ -331,6 +333,7 @@ fn main() -> Result<()> {
         stack: Vec::new(),
         presented: Vec::new(),
         scratch: Vec::new(),
+        shadows: Vec::new(),
         #[cfg(feature = "nested-fixture")]
         counts: Default::default(),
         active: false,

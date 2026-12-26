@@ -263,6 +263,7 @@ impl SessionLockHandler for Host {
         self.restore_pointer();
         self.panels.selected = None;
         self.presented.clear();
+        self.shadows.clear();
         self.frames.full = true;
         trace_frame!(self, "lock");
         self.dirty = true;

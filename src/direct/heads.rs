@@ -5,7 +5,7 @@ use crate::{
     cursor::Shot,
     kms::{self, Card, Choice, Paint, Route, Scanout},
     outputs::{Projection, Scale},
-    render::{Bounds, Placement, Regions, damage},
+    render::{Bounds, Regions, Scene, damage},
 };
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer, gles::GlesRenderer, sync::SyncPoint},
@@ -164,8 +164,7 @@ fn upright(route: &Route, offset: i32, scale: Scale) -> (Projection, Transform) 
 /// The shared scene as seen by one head.
 struct View<'a> {
     host: &'a Host,
-    layers: &'a [Placement],
-    shots: &'a [Shot],
+    scene: Scene<'a>,
     stale: &'a mut [Option<Regions>; 2],
     full: Bounds,
     transform: Transform,
@@ -187,9 +186,14 @@ impl Paint for View<'_> {
         if repaint.clip(self.full).is_empty() {
             return Ok(SyncPoint::signaled());
         }
-        let scene = (self.layers, self.shots);
-        self.host
-            .paint(renderer, fb, scene, self.full, &repaint, self.transform)
+        self.host.paint(
+            renderer,
+            fb,
+            self.scene,
+            self.full,
+            &repaint,
+            self.transform,
+        )
     }
 }
 
@@ -363,6 +367,7 @@ impl Heads {
 
     pub fn pause(&mut self, host: &mut Host) {
         host.presented.clear();
+        host.shadows.clear();
         host.cursor.presented.clear();
         for head in self.ports.iter_mut().flatten() {
             head.invalidate();
@@ -625,15 +630,17 @@ impl Heads {
         if !moved {
             shots = host.cursor_shots();
         }
-        let (mut layers, changed) = if locked {
-            (Vec::new(), None)
+        let (mut layers, mut shadows, changed) = if locked {
+            (Vec::new(), Vec::new(), None)
         } else {
             host.scene(Bounds::from_size(host.outputs.size))
         };
         host.frames.full = false;
         // Even a busy head must remember this, because the scene reports
         // committed content only once.
-        for rect in changed.into_iter().chain(damage(&host.presented, &layers)) {
+        let moved = damage(&host.presented, &layers);
+        let shaded = damage(&host.shadows, &shadows);
+        for rect in changed.into_iter().chain(moved).chain(shaded) {
             for head in self.ports.iter_mut().flatten() {
                 head.damage(rect);
             }
@@ -655,8 +662,7 @@ impl Heads {
             }
             let view = View {
                 host,
-                layers: &layers,
-                shots: &shots,
+                scene: (&layers, &shadows, &shots),
                 stale: &mut head.stale,
                 full,
                 transform: output.output.current_transform(),
@@ -676,6 +682,9 @@ impl Heads {
         layers.retain(|p| updated(p.head));
         layers.extend(host.presented.iter().filter(|p| !updated(p.head)).copied());
         host.scratch = std::mem::replace(&mut host.presented, layers);
+        shadows.retain(|s| updated(s.head));
+        shadows.extend(host.shadows.iter().filter(|s| !updated(s.head)));
+        host.shadows = shadows;
         shots.retain(|s| updated(s.head));
         shots.extend(host.cursor.presented.iter().filter(|s| !updated(s.head)));
         host.cursor.presented = shots;

@@ -213,7 +213,7 @@ impl Host {
         let done = self.paint(
             renderer,
             &mut target,
-            (&self.presented, shots),
+            (&self.presented, &self.shadows, shots),
             full,
             &Regions::from(full),
             head.output.current_transform(),

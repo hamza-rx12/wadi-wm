@@ -145,12 +145,16 @@ uniform vec4 color;
 uniform vec4 hole;
 uniform float hole_radius;
 uniform float hole_opacity;
+uniform float soft;
 void main() {
+    // A soft edge fades over its width on both sides.
+    float cover = soft > 0.0
+        ? 1.0 - smoothstep(-soft, soft, edge(shape, radius)) : inside();
     // An image with this opacity comes on top. Together they must cover a pixel
     // on the hole's edge as if each one took its own part of it.
     float image = clamp(0.5 - edge(hole, hole_radius), 0.0, 1.0);
     float border = (1.0 - image) / max(1.0 - image * hole_opacity, 0.001);
-    gl_FragColor = color * inside() * border * alpha;
+    gl_FragColor = color * cover * border * alpha;
 }
 "
 );
@@ -300,11 +304,13 @@ pub trait Effects: Renderer {
     /// Whether [faded] gives the right picture.
     fn fades(&mut self) -> bool;
 
-    /// Fill a shape around an image of some opacity that comes on top.
+    /// Fill a shape around an image of some opacity that comes on top. Its edge
+    /// can be soft for some pixels to both sides.
     fn fill(
         frame: &mut Self::Frame<'_, '_>,
         brush: &Brush,
         shape: Shape,
+        soft: i32,
         hole: Option<(Shape, f32)>,
         color: Color32F,
         areas: &[Bounds],
@@ -347,6 +353,7 @@ impl Effects for PixmanRenderer {
         _: &mut Self::Frame<'_, '_>,
         _: &Brush,
         _: Shape,
+        _: i32,
         _: Option<(Shape, f32)>,
         _: Color32F,
         _: &[Bounds],
@@ -394,8 +401,10 @@ impl Effects for GlesRenderer {
         let hole = UniformName::new("hole", UniformType::_4f);
         let hole_radius = UniformName::new("hole_radius", UniformType::_1f);
         let hole_opacity = UniformName::new("hole_opacity", UniformType::_1f);
+        let soft = UniformName::new("soft", UniformType::_1f);
+        let fill = [a, b, color, hole, hole_radius, hole_opacity, soft];
         let made = self
-            .compile_custom_pixel_shader(FILL, &[a, b, color, hole, hole_radius, hole_opacity])
+            .compile_custom_pixel_shader(FILL, &fill)
             .and_then(|fill| {
                 let image = self.compile_custom_texture_shader(IMAGE, &shape)?;
                 Ok(Shaders { fill, image })
@@ -414,6 +423,7 @@ impl Effects for GlesRenderer {
         frame: &mut GlesFrame<'_, '_>,
         brush: &Brush,
         shape: Shape,
+        soft: i32,
         hole: Option<(Shape, f32)>,
         color: Color32F,
         areas: &[Bounds],
@@ -442,6 +452,7 @@ impl Effects for GlesRenderer {
                 Uniform::new("hole", (x, y, w, h)),
                 Uniform::new("hole_radius", hole_radius),
                 Uniform::new("hole_opacity", hole_opacity),
+                Uniform::new("soft", soft as f32),
             ],
         )
     }
@@ -462,6 +473,7 @@ impl Effects for GlesRenderer {
                     frame,
                     brush,
                     shape,
+                    0,
                     None,
                     *color * (alpha * element.alpha()),
                     &parts,
