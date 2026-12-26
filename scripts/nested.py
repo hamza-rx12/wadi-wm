@@ -1086,9 +1086,17 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XDG_ACTIVATION_TOKEN" >
             chord(host, 125, 30)
             return until(lambda: given.exists() and given.read_text().strip())
 
+        def type_in(i):
+            before = lines(i).count("key")
+            chord(host, 30)
+            until(lambda: lines(i).count("key") >= before + 2)
+
         ask(0, "invented", False)
         ask(0, token(0), False)  # It lost the focus, so its input is old.
         ask(0, token(1, "forge"), False)
+        # Getting the focus is no input, so this would be a way to take it back.
+        ask(0, token(1), False)
+        type_in(1)
         good = token(1)
         ask(0, good, True)
         chord(host, 125, 38)
@@ -1099,10 +1107,42 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XDG_ACTIVATION_TOKEN" >
         chord(host, 125, 3)
         until(lambda: not focused(0) and not focused(1))
         ask(0, launched(), True)
+        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+        settled()
+
+        # A press counts for the window below it, before that has the focus.
+        chord(host, 125, 38)
+        until(lambda: focused(1))
+        settled()
+        seen = lines(0).count("press")
+        packet(host, 2, 300, 350)
+        packet(host, 3, 0x110, 1)
+        until(lambda: lines(0).count("press") > seen)
+        paste = lambda: subprocess.run(["wl-paste", "-n", "--primary"], env=inner,
+                                       capture_output=True, timeout=5)
+        tell(0, "select")
+        until(lambda: paste().stdout == b"chosen")
+        until(lambda: focused(0))
+        good = token(0, "press")
+        packet(host, 3, 0x110, 0)
+        chord(host, 125, 38)
+        until(lambda: focused(1))
+        ask(0, good, True)
+        settled()
+
+        # A click on the last picture of a workspace does not lead back to it.
+        chord(host, 125, 3)
+        packet(host, 3, 0x110, 1)
+        packet(host, 3, 0x110, 0)
+        time.sleep(.3)
+        assert not focused(0) and not focused(1)
+        ask(0, launched(), True)
+        type_in(0)
         late = token(0)
         with probe(root, inner, "lock", observer=(outer, host)) as (locker, _):
             tell(1, "activate " + late)
             tell(1, "activate " + token(0))
+            assert paste().returncode != 0
             time.sleep(.15)
             assert not focused(0) and not focused(1)
             locker.stdin.close()
