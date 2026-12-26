@@ -1,5 +1,5 @@
 """Exercise the nested host entirely inside a disposable headless Sway."""
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
 import argparse
 import struct
 import shutil
@@ -886,7 +886,10 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
 
     def xservers():
         # Nothing in the container collects orphans, so ignore zombies.
-        stats = (f.read_text() for f in Path("/proc").glob("[0-9]*/stat"))
+        stats = []
+        for file in Path("/proc").glob("[0-9]*/stat"):
+            with suppress(OSError):  # It can end after the listing.
+                stats.append(file.read_text())
         return [s for s in stats if "(xwayland" in s.lower() and s.rsplit(") ", 1)[1][0] != "Z"]
 
     def servers(host):
