@@ -386,6 +386,7 @@ fn main() -> Result<()> {
     smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
     smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Host>(&display.handle());
     smithay::wayland::pointer_gestures::PointerGesturesState::new::<Host>(&display.handle());
+    pointer::constraint::offer(&display.handle());
     smithay::wayland::viewporter::ViewporterState::new::<Host>(&display.handle());
     smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Host>(&display.handle());
     let runtime = tempfile::Builder::new()

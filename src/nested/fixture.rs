@@ -150,10 +150,14 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                         t.submit.as_nanos()
                     );
                 }
-                16 => host.relative_motion(
-                    (f64::from(x.cast_signed()), f64::from(y.cast_signed())).into(),
-                    0,
-                ),
+                16 => {
+                    let delta = (f64::from(x.cast_signed()), f64::from(y.cast_signed())).into();
+                    host.relative_motion(&smithay::input::pointer::RelativeMotionEvent {
+                        delta,
+                        delta_unaccel: delta.upscale(2.),
+                        utime: 0,
+                    });
+                }
                 19 if y == 0 => host.swipe_begin(x.into(), 0),
                 19 => host.swipe_end(y == 2, 0),
                 20 => host.swipe_update(

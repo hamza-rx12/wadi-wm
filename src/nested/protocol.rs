@@ -91,6 +91,8 @@ impl CompositorHandler for Host {
             });
         }
         on_commit_buffer_handler::<Self>(root);
+        // It may have changed the region of a constraint.
+        self.update_constraint();
         let buffer =
             with_renderer_surface_state(root, |state| state.buffer().is_some()) == Some(true);
         if self.cursor_commit(root) {

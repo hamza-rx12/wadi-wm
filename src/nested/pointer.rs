@@ -9,6 +9,7 @@ use smithay::{
     desktop::{WindowSurfaceType, utils::under_from_surface_tree},
     input::pointer::{
         AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, MotionEvent, PointerHandle,
+        RelativeMotionEvent,
     },
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
@@ -20,6 +21,8 @@ use wadi::{
     desktop::{DragKind, Edges},
     layout::{Slot, WindowId},
 };
+
+pub(super) mod constraint;
 
 /// The kernel's number for a middle click, which pastes the primary selection.
 const BTN_MIDDLE: u32 = 0x112;
@@ -49,6 +52,8 @@ pub(super) struct Pointer {
     owner: Option<WindowId>,
     drag: Option<Drag>,
     time: u32,
+    /// An app has asked to capture the mouse, ever.
+    constraints: bool,
 }
 
 impl Pointer {
@@ -73,6 +78,7 @@ impl Pointer {
             owner: None,
             drag: None,
             time: 0,
+            constraints: false,
         }
     }
 }
@@ -116,7 +122,12 @@ impl Host {
                 self.motion((event.x(), event.y()).into(), event.time_msec())
             }
             InputEvent::PointerMotion { event } => {
-                self.relative_motion(event.delta(), event.time_msec())
+                let motion = RelativeMotionEvent {
+                    delta: event.delta(),
+                    delta_unaccel: event.delta_unaccel(),
+                    utime: event.time(),
+                };
+                self.relative_motion(&motion);
             }
             InputEvent::PointerButton { event } => {
                 self.button(event.button_code(), event.state(), event.time_msec())
@@ -255,11 +266,22 @@ impl Host {
             }
             return;
         };
-        self.move_pointer(at, time);
+        if let Some(at) = self.constrain(at) {
+            self.move_pointer(at, time);
+        }
     }
 
     // The first movement starts from the middle of the first output.
-    pub(super) fn relative_motion(&mut self, delta: Position, time: u32) {
+    pub(super) fn relative_motion(&mut self, motion: &RelativeMotionEvent) {
+        self.send_relative(motion);
+        if !self.move_by(motion.delta, (motion.utime / 1000) as u32) {
+            // Nothing else ends this group of events.
+            self.pointer.handle.clone().frame(self);
+        }
+    }
+
+    /// Whether the app heard of a new position.
+    fn move_by(&mut self, delta: Position, time: u32) -> bool {
         let heads = &self.outputs.heads;
         let Some(from) = self.pointer.position.or(self.pointer.rest).or_else(|| {
             let area = heads.first()?.projection.area;
@@ -271,12 +293,11 @@ impl Host {
                     .into(),
             )
         }) else {
-            return;
+            return false;
         };
-        if let Some(at) = super::outputs::confine(from + delta, heads.iter().map(|h| h.projection))
-        {
-            self.move_pointer(at, time);
-        }
+        super::outputs::confine(from + delta, heads.iter().map(|h| h.projection))
+            .and_then(|at| self.constrain(at))
+            .is_some_and(|at| self.move_pointer(at, time))
     }
 
     /// Bring an owned cursor back onto the outputs that exist now. The next
@@ -294,15 +315,15 @@ impl Host {
         }
     }
 
-    fn move_pointer(&mut self, at: Position, time: u32) {
+    fn move_pointer(&mut self, at: Position, time: u32) -> bool {
         if self.pointer.position == Some(at) {
-            return;
+            return false;
         }
         self.pointer.position = Some(at);
         self.cursor.changed |= self.cursor.drawn();
         self.pointer.time = time;
         if !self.active || !self.managed() {
-            return;
+            return false;
         }
         if let Some(drag) = self.pointer.drag {
             let delta = at - drag.start;
@@ -310,13 +331,22 @@ impl Host {
                 id: drag.id,
                 delta: (delta.x.round() as i32, delta.y.round() as i32),
             });
-        } else {
-            self.point(at, self.hit(at).and_then(|h| h.focus));
+            return false;
         }
+        self.point(at, self.hit(at).and_then(|h| h.focus));
+        true
     }
 
     fn point(&mut self, at: Position, focus: Option<Focus>) {
         let pointer = self.pointer.handle.clone();
+        // The window may move below a locked pointer, but the app must not
+        // hear of a movement.
+        if let Some((surface, _)) = &focus
+            && self.locks(surface)
+        {
+            self.pointer.hover = focus;
+            return;
+        }
         // While Smithay holds a client grab it uses the press origin. Force
         // a fresh local coordinate on release even if only the origin moved.
         self.pointer.hover = if self.pointer.forwarded.is_empty() {
@@ -334,6 +364,7 @@ impl Host {
             },
         );
         pointer.frame(self);
+        self.update_constraint();
     }
 
     pub(super) fn refresh_pointer(&mut self) {

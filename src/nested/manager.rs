@@ -275,6 +275,7 @@ impl Host {
             self.clipboard.focus(root.as_ref(), serial);
             self.keyboard.clone().set_focus(self, root, serial);
         }
+        self.update_constraint();
     }
     pub(super) fn managed(&self) -> bool {
         self.management == Management::Running
