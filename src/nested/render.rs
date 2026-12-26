@@ -137,9 +137,10 @@ enum Draw<'a, T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Shadow {
     pub head: OutputId,
-    /// The window it is drawn with, above those that this one covers. Without
-    /// one it lies under all windows, so neighbors never darken each other.
-    above: Option<WindowId>,
+    window: WindowId,
+    /// A floating window casts it on those below. Tiles lie side by side, so
+    /// theirs stay under all windows and never darken a neighbor.
+    floating: bool,
     frame: Shape,
     /// How far it reaches, in pixels.
     soft: i32,
@@ -165,7 +166,8 @@ impl Shadow {
         );
         let mut shadow = Self {
             head,
-            above: None,
+            window: slot.id,
+            floating: slot.floating,
             frame,
             soft,
             opacity: [opacity, OPAQUE],
@@ -185,18 +187,15 @@ impl Shadow {
     /// rounder the softer it is.
     fn shape(&self) -> Shape {
         let mut rect = self.frame.rect;
-        rect.loc.y += self.soft / 4;
+        // Unlike a plain addition, this cannot overflow far off the screen.
+        rect.loc += (0, self.soft / 4).into();
         Shape::new(rect, self.frame.radius + self.soft)
     }
 
-    /// Whether the window covers a part of another one. Rounding can make
-    /// neighbors share a line of pixels.
-    fn covers(&self, other: &Placement) -> bool {
-        let mut rect = self.frame.rect;
-        rect.loc += (2, 2).into();
-        rect.size.w = (rect.size.w - 4).max(0);
-        rect.size.h = (rect.size.h - 4).max(0);
-        self.head == other.head && rect.overlaps(other.pixels)
+    /// Those of tiled windows lie under all windows, so their order says
+    /// nothing and a new focus must not look like a change.
+    pub fn sort(shadows: &mut [Self]) {
+        shadows.sort_by_key(|s| (s.head.0, s.floating, (!s.floating).then_some(s.window)));
     }
 
     fn draw<R>(
@@ -659,8 +658,6 @@ impl Host {
                 self.engine.colors[usize::from(focused)]
             };
             if let Some(mut shadow) = shadow {
-                let windows = || layers.iter().filter(|l| l.popup.is_none());
-                shadow.above = windows().any(|l| shadow.covers(l)).then_some(*id);
                 if place.slot.border == 0 {
                     shadow.opacity[1] = place.opacity;
                 }
@@ -683,6 +680,7 @@ impl Host {
                 self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
+        Shadow::sort(&mut shadows);
         (layers, shadows, changed)
     }
 
@@ -793,8 +791,9 @@ impl Host {
             if above {
                 break;
             }
-            let shade = |above| {
-                let of = move |s: &&Shadow| s.above == above;
+            // None is for all tiles.
+            let shade = |floating: Option<WindowId>| {
+                let of = move |s: &&Shadow| s.floating.then_some(s.window) == floating;
                 let shadows = brush.iter().flat_map(|_| shadows).filter(of);
                 shadows.filter_map(|s| Some(Draw::Shadow(s, clipped(s.pixels)?)))
             };
@@ -869,7 +868,7 @@ impl Host {
                 Draw::Image(image) => image,
                 Draw::Shadow(shadow, areas) => {
                     if let Some(brush) = &brush {
-                        skipped(shadow.draw::<R>(&mut frame, brush, full, areas));
+                        shadow.draw::<R>(&mut frame, brush, full, areas)?;
                     }
                     continue;
                 }
@@ -1065,7 +1064,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shadow_outlasts_its_window_and_spares_neighbors() {
+    fn a_shadow_outlasts_its_window_and_ignores_the_order_of_tiles() {
         let area = Rect {
             x: 0,
             y: 0,
@@ -1096,10 +1095,20 @@ mod tests {
         assert!(window(at(1, -210)).is_none());
         assert_eq!(shadow(at(1, -210)).unwrap().pixels.size.w, 18);
         assert_eq!(shadow(at(1, -400)), None);
-        let other = window(at(2, 300)).unwrap();
-        let covers = |x| shadow(at(1, x)).unwrap().covers(&other);
-        assert!(covers(400) && covers(200));
-        assert!(!covers(504) && !covers(96) && !covers(502));
+        assert_eq!(shadow(at(1, i32::MAX)), None);
+        // A new focus raises a tile, which leaves the picture as it is.
+        let [a, b] = [300, 510].map(|x| shadow(at(x as u64, x)).unwrap());
+        let mut raised = [b, a];
+        Shadow::sort(&mut raised);
+        assert_eq!(raised, [a, b]);
+        // Floating windows keep their order, above the tiles.
+        let [c, d] = [a, b].map(|s| Shadow {
+            floating: true,
+            ..s
+        });
+        let mut mixed = [d, b, c, a];
+        Shadow::sort(&mut mixed);
+        assert_eq!(mixed, [a, b, d, c]);
     }
 
     #[test]

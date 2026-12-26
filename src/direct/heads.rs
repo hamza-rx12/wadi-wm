@@ -5,7 +5,7 @@ use crate::{
     cursor::Shot,
     kms::{self, Card, Choice, Paint, Route, Scanout},
     outputs::{Projection, Scale},
-    render::{Bounds, Regions, Scene, damage},
+    render::{Bounds, Regions, Scene, Shadow, damage},
 };
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer, gles::GlesRenderer, sync::SyncPoint},
@@ -684,6 +684,7 @@ impl Heads {
         host.scratch = std::mem::replace(&mut host.presented, layers);
         shadows.retain(|s| updated(s.head));
         shadows.extend(host.shadows.iter().filter(|s| !updated(s.head)));
+        Shadow::sort(&mut shadows);
         host.shadows = shadows;
         shots.retain(|s| updated(s.head));
         shots.extend(host.cursor.presented.iter().filter(|s| !updated(s.head)));
