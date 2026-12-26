@@ -47,6 +47,8 @@ def screenshot(env):
 def workers(host):
     pids = [int(pid) for f in Path(f"/proc/{host.pid}/task").glob("*/children")
             for pid in f.read_text().split()]
+    # It shows a mistake in a configuration.
+    pids = [pid for pid in pids if not Path(f"/proc/{pid}/cmdline").read_bytes().startswith(b"/wadi/target/release/wadi-panel")]
     for pid in pids:
         assert b"--internal-worker" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     return pids
@@ -2968,6 +2970,97 @@ def autoreload(root, outer):
     print("PASS saved files apply once, mistakes keep the working configuration")
 
 
+def fault_panel(root, outer):
+    """A mistake shows on the screen until it is fixed or clicked away."""
+    red, dark, marked = (bytes.fromhex(c) for c in ("e05c66", "1c1d24", "472730"))
+    config = root / "panel.lua"
+    base = "local w = require('wadi')\nw.layout { border = 0, gaps = 0, margin = 0 }\n"
+    errors = root / "panel-errors"
+
+    def pixel(shot, px, py):
+        start = (py * 1280 + px) * 3
+        return shot[start:start + 3]
+
+    def panel(shot=None):
+        """The box of the accent and the background, and the marked line."""
+        shot = shot or screenshot(outer)
+        accent, body = bounds(shot, red), bounds(shot, dark)
+        if not accent or not body:
+            return None
+        line = bounds(shot, marked)
+        x, y = accent[0], min(accent[1], body[1])
+        return x, y, body[0] + body[2] - x, max(accent[1] + accent[3], body[1] + body[3]) - y, line
+
+    def children_named(host, name):
+        return [pid for f in Path(f"/proc/{host.pid}/task").glob("*/children") for pid in f.read_text().split()
+                if Path(f"/proc/{pid}/cmdline").read_bytes().startswith(name)]
+
+    def programs(host):
+        return children_named(host, b"/wadi/target/release/wadi-panel")
+
+    config.write_text(base + "w.appearance {\n    title_bars = false,\n    corner_radios = 12,\n}\n")
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
+        packet(host, 1, 1)
+        x, y, w, h, line = until(panel)
+        # In the middle of the top, and only the wrong line is marked.
+        assert y == 16 and abs(x + w / 2 - 640) <= 1 and 400 < w < 1000 and 100 < h < 300, (x, y, w, h)
+        assert line and y + h / 3 < line[1] < y + h and line[3] < 25, line
+        shot = screenshot(outer)
+        letters = {pixel(shot, px, py) for px in range(x, x + w, 2) for py in range(y, y + h, 2)}
+        assert len(letters) > 40
+
+        # A session with the defaults works, and typing goes to the window.
+        typed = root / "typed"
+        with run(inner, "foot", "-d", "error", "-o", "colors-dark.background=0000ff", "sh", "-c",
+                 'read -r line; printf %s "$line" >"$1"; sleep 60', "x", typed):
+            until(lambda: status(root, host)[3] == 1)
+            until(lambda: bytes.fromhex("0000ff") in screenshot(outer))
+            assert panel()
+            chord(host, 30)
+            chord(host, 28)
+            until(lambda: typed.exists() and typed.read_text() == "a")
+
+            # Another mistake is a new message in the same program.
+            first, = programs(host)
+            config.write_text(base + "\n" * 9 + "w.layout {\n")
+            until(lambda: "keeping previous configuration" in errors.read_text())
+            until(lambda: panel() and panel()[:4] != (x, y, w, h))
+            assert programs(host) == [first]
+
+            # Fixed, nothing is left.
+            config.write_text(base)
+            until(lambda: panel() is None)
+            until(lambda: not programs(host))
+
+            # Not whole pixels, and a click that only the panel gets.
+            config.write_text(base + "w.output('nested-0', { scale = 1.6 })\n")
+            until(lambda: errors.read_text().count("configuration reloaded") == 2)
+            config.write_text(base + "w.close_windows()\n")
+            bx, by, bw, bh, line = until(panel)
+            until(lambda: panel()[1] == 26)
+            bx, by, bw, bh, line = panel()
+            assert bh > 1.3 * 100 and bx + bw <= 1280
+            packet(host, 2, bx + 40, by + 40)
+            packet(host, 3, 0x110, 1)
+            packet(host, 3, 0x110, 0)
+            until(lambda: panel() is None)
+            until(lambda: not programs(host))
+            # It comes back with the next mistake.
+            config.write_text(base + "w.close_windowz()\n")
+            until(panel)
+
+            # Closing the panel by force changes nothing else.
+            pid, = programs(host)
+            os.kill(int(pid), signal.SIGKILL)
+            until(lambda: panel() is None)
+            config.write_text(base + "w.close_windoww()\n")
+            until(panel)
+            assert status(root, host)[3] == 1
+        config.write_text(base)
+        until(lambda: panel() is None)
+    print("PASS a mistake shows until it is fixed or clicked away")
+
+
 def reload_profiles(root, outer):
     from shutil import copytree
 
@@ -4847,6 +4940,7 @@ def main():
     parser.add_argument("--shadows", action="store_true")
     parser.add_argument("--blur", action="store_true")
     parser.add_argument("--autoreload", action="store_true")
+    parser.add_argument("--panel", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -4915,6 +5009,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.panel:
+                fault_panel(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.autoreload:
                 autoreload(root, dict(outer, WADI_NESTED_FIXTURE="1"))
