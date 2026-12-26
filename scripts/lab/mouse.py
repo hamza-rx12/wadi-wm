@@ -332,11 +332,25 @@ def drag(address, control, capture, look, until, goto, button):
     until("cursor after the drag", lambda: look()[2])
     if held((80, 60))() or painted(1, "drag-over", picture):
         raise RuntimeError("the picture outlived its drag")
+    # Nothing of the picture or of the cursor stays where it was.
+    pick_up()
+    control("drag-shift_60_-90_40_30_14c8c8")  # Beside the cursor.
+    goto(-120, 560)
+    goto(-650, 520)
+    button("left", False)
+    until("drop on nothing", lambda: log().count("source cancelled") == 2)
+    left = capture(0, "drag-trail")
+    control("pause")
+    control("resume")
+    until("cursor after a full repaint", lambda: look()[2])
+    trail = differing(left, capture(0, "drag-repainted"))
+    if trail:
+        raise RuntimeError(f"the drag left pixels behind: {trail}")
     # So does losing the head below it.
     pick_up()
     goto(75, 200)
     heads.connector(address, 1, False)
-    until("drag lost with its head", lambda: log().count("source cancelled") == 2)
+    until("drag lost with its head", lambda: log().count("source cancelled") == 3)
     button("left", False)
     # A whole one works afterwards.
     pick_up()

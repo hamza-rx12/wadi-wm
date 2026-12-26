@@ -245,6 +245,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 source = Some(new);
             }
+            ["late"] => source
+                .as_ref()
+                .ok_or("no source")?
+                .offer("text/late".into()),
             // The size of the picture, and the color.
             ["icon", w, h, rgb] => {
                 let new = compositor.create_surface(&qh, ());

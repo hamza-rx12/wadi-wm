@@ -1245,6 +1245,15 @@ def drag(root, outer):
             release()
             who.saw("pointer enter", "pointer press", "pointer release")
 
+        def right_click(who, then):
+            """The other button ends as well, so the next app gets the pointer."""
+            move(who.middle())
+            packet(host, 3, 0x111, 1)
+            packet(host, 3, 0x111, 0)
+            then.reset()
+            move(then.middle())
+            then.saw("pointer enter")
+
         def hold(who):
             move((1, 1))
             who.reset()
@@ -1318,11 +1327,19 @@ def drag(root, outer):
         b.tell("read", "finish")
         assert "read [dragged]" in b.lines()
         a.saw("source send", "source finished")
+        # Firefox and GTK add types while the drag runs already.
+        a.tell("late")
+        b.reset()
+        move((1, 1))
+        move(b.middle())
+        until(lambda: "offer type text/late" in b.lines())
         # Dropped where nothing takes it.
         move((1, 1))
-        a.saw("drag leave")
+        a.reset()
         release()
         a.saw("source cancelled")
+        right_click(a, b)
+        right_click(b, a)
         click(a)
         print("PASS copy, move, keys, late answers and two drags in a row")
 
@@ -1487,6 +1504,20 @@ def drag(root, outer):
         click(b)
         click(a)
         print("PASS Escape, console, lock, source and either app gone end a drag")
+
+        # Without a source, only its window tells that an app is gone.
+        a.tell("no-source")
+        hold(a)
+        a.tell("drag")
+        a.process.kill()
+        until(lambda: status(root, host)[3] == 1)
+        b.reset()
+        move((1, 1))
+        move(b.middle())
+        until(lambda: b.lines()[-1:] == ["pointer enter"])
+        release()
+        a = app(A)
+        click(a)
 
         # Older apps know no actions.
         old = app("3344cc", 2)
