@@ -234,25 +234,32 @@ struct Saver {
     bus: Channel,
     requests: BTreeMap<u32, String>,
     last: u32,
+    /// Another program has the name. The bus passes it on when that one leaves.
+    waiting: bool,
 }
 
 impl Saver {
     fn open() -> Result<Self> {
         let bus = Channel::get_private(BusType::Session)?;
-        const DO_NOT_QUEUE: u32 = 4;
+        const WAIT_IN_LINE: u32 = 0;
         const OWNER: u32 = 1;
+        const IN_LINE: u32 = 2;
         let reply: u32 = call(
             &bus,
-            ask_bus("RequestName")?.append2("org.freedesktop.ScreenSaver", DO_NOT_QUEUE),
+            ask_bus("RequestName")?.append2("org.freedesktop.ScreenSaver", WAIT_IN_LINE),
         )?
         .read1()?;
-        if reply != OWNER {
-            return Err("another program already offers org.freedesktop.ScreenSaver".into());
+        let waiting = reply == IN_LINE;
+        if waiting {
+            say("another desktop hears the programs that keep the screen on, until it closes");
+        } else if reply != OWNER {
+            return Err(format!("the bus refused org.freedesktop.ScreenSaver: {reply}").into());
         }
         Ok(Self {
             bus,
             requests: BTreeMap::new(),
             last: 0,
+            waiting,
         })
     }
 
@@ -264,6 +271,16 @@ impl Saver {
                 if let Some(reply) = reply {
                     send(&self.bus, reply)?;
                 }
+            }
+            // Only the bus itself can have this sender.
+            MessageType::Signal
+                if self.waiting
+                    && message.sender().as_deref() == Some("org.freedesktop.DBus")
+                    && message.member().as_deref() == Some("NameAcquired")
+                    && message.read1() == Ok("org.freedesktop.ScreenSaver") =>
+            {
+                self.waiting = false;
+                say("programs can keep the screen on now");
             }
             _ if broadcast(&message, "org.freedesktop.DBus", "NameOwnerChanged") => {
                 if let Ok((name, _, "")) = message.read3::<&str, &str, &str>() {

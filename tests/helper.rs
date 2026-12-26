@@ -354,6 +354,48 @@ fn programs_keep_the_screen_on_until_the_last_lets_go() {
 }
 
 #[test]
+fn takes_over_when_another_desktop_leaves() {
+    let (system, session) = (Daemon::new(), Daemon::new());
+    let login = Login::new(&system);
+    let other = session.connect();
+    own(&other, "org.freedesktop.ScreenSaver");
+    let mut helper = Helper::new(&system.1, &session.1);
+    let _hold = login.grant();
+    let program = session.connect();
+    // The other desktop still gets the requests.
+    let ask = saver("/ScreenSaver", "Inhibit", ("test", "a video"));
+    program.send(ask).unwrap();
+    program.flush();
+    let start = Instant::now();
+    let heard = loop {
+        assert!(start.elapsed() < SOON, "the other desktop lost its name");
+        match other.blocking_pop_message(QUIET).unwrap() {
+            Some(m) if m.msg_type() == MessageType::MethodCall => break m,
+            _ => {}
+        }
+    };
+    assert_eq!(heard.member().as_deref(), Some("Inhibit"));
+    helper.silent();
+    drop(other);
+    // The bus passes the name on in the same step that ends the connection.
+    let start = Instant::now();
+    while program
+        .send_with_reply_and_block(saver("/ScreenSaver", "UnInhibit", (0u32,)), SOON)
+        .unwrap_err()
+        .message()
+        != Some("unknown cookie")
+    {
+        assert!(start.elapsed() < SOON, "nobody took over");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    helper.silent();
+    stay(&program, "/ScreenSaver");
+    helper.hears(b'I');
+    drop(program);
+    helper.hears(b'R');
+}
+
+#[test]
 fn a_missing_or_lost_bus_is_not_the_end_of_the_other() {
     let nowhere = "unix:path=/nonexistent/wadi";
     assert_eq!(Helper::new(nowhere, nowhere).exit(), Some(0));
@@ -365,8 +407,13 @@ fn a_missing_or_lost_bus_is_not_the_end_of_the_other() {
     let bus = session.connect();
     stay(&bus, "/ScreenSaver");
     helper.hears(b'I');
-    // The name is taken, so a second one has nothing to do.
-    assert_eq!(Helper::new(nowhere, &session.1).exit(), Some(0));
+    // The name is taken, so a second one waits for the first to end.
+    let mut second = Helper::new(nowhere, &session.1);
+    second.silent();
+    drop(helper);
+    second.silent();
+    stay(&bus, "/ScreenSaver");
+    second.hears(b'I');
 
     // Without a session bus, sleep still waits. A refusal is not a crash.
     let system = Daemon::new();
