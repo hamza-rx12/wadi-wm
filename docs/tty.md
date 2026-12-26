@@ -17,6 +17,7 @@ cd packaging/arch && makepkg -si
 | `/usr/bin/wadi-session` | Start Wadi on the console you logged in to |
 | `/usr/bin/wadi` | Check a configuration, list and copy setups and plugins. Started alone it still looks for River. |
 | `/usr/lib/wadi/` | The compositor and its helper |
+| `/usr/share/wayland-sessions/wadi.desktop` | An entry for [login screens](#login-screens) |
 | `/usr/share/wadi/` | Shipped [plugins and setups](configuration.md#plugins-and-shipped-files) |
 
 Install `swaylock` too, or nothing can lock the screen. `pacman -R wadi-git`
@@ -33,8 +34,29 @@ If Wadi fails, the command shows the reason, waits for Enter and logs you out.
 The screen may have been locked, so it never returns to an open shell then.
 
 The log is `~/.local/state/wadi/session.log`, with one older copy. Options such
-as `--wm-mode=embedded` go to the compositor. The login screen does not offer
-Wadi yet.
+as `--wm-mode=embedded` go to the compositor.
+
+### Beside another desktop
+
+All desktops of one login share a D-Bus session bus, and only one of them can
+hear a video that wants the screen to stay on. If another desktop already does,
+`wadi-session` asks:
+
+| Answer | Videos keep Wadi awake | Apps reach your keyring |
+|---|---|---|
+| Enter, start anyway | Only after the other desktop closes | Yes |
+| `p`, a private session | Yes | No, so some apps ask you to sign in again |
+| `q`, do not start | | |
+
+`wadi-session --private` chooses the private session directly. Logging out of
+the other desktop first avoids the choice. In both cases close a browser there
+before you open it in Wadi, because it allows one copy per profile.
+
+### Login screens
+
+The package adds `/usr/share/wayland-sessions/wadi.desktop`. Login screens with a
+list of desktops, such as SDDM and GDM, read that folder. None was tried yet.
+Omarchy's own login screen has no list and always starts Hyprland.
 
 ## A short trial with a time limit
 
@@ -107,7 +129,8 @@ Both check one and two displays, a display that leaves and returns, the
 configured scale, console switches, the shortcut and the time limit. With the IPC
 engine they also send a late stop request to a locked screen. `--login` also kills a running Wadi, after
 which the consoles and the keyboard work, and runs `wadi-session` with the
-shipped floating setup. This passed in both engine modes, with
+shipped floating setup, beside a stand-in for another desktop and like a login
+screen. This passed in both engine modes, with
 Pixman and with GLES.
 
 The guest cannot show how amdgpu, a real panel, its refresh or its power saving

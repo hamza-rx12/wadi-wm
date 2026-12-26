@@ -51,8 +51,10 @@ one socket and one-byte messages.
   warning. An unlock before the computer slept is followed by one more lock. On another console or without a display
   nothing of Wadi is visible, so the lock request is enough.
 - **Staying awake.** It offers `org.freedesktop.ScreenSaver` on the session
-  bus. A request ends with the program that made it. If another program has the
-  name already, that one keeps it.
+  bus. A request ends with the program that made it. Only one program can
+  own that name. If another desktop has it, the helper waits in line and takes
+  over when that one closes. A video that already plays then has to ask again,
+  for example after a pause. See [beside another desktop](tty.md#beside-another-desktop).
 - **Trust.** Any program on a bus can send the helper a signal. It believes
   only what the bus itself or logind announced to everyone.
 - **Failures.** Wadi starts a crashed helper again, up to three times a minute.

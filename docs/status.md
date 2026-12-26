@@ -28,11 +28,18 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **C08l** — [Beside another desktop](tty.md#beside-another-desktop), `wadi-session`
+  asks whether to start a private session, and the helper takes over the requests
+  to stay awake when the other desktop closes. A video in Zen did not keep Wadi
+  awake because Omarchy owned the D-Bus name. With a private bus it did, for seven
+  minutes with a lock after 100 seconds. The questions and the start from a login
+  screen ran in the guest with stand-ins for the D-Bus tools. No real login screen
+  was tried, and hosted CI has not run.
 - **G01b** — Wadi finds [plugins and setups](configuration.md#plugins-and-shipped-files)
   by name, also shipped ones, and copies them. An Arch package installs it with
   [`wadi-session`](tty.md#start-a-session). The guest ran that command through a
-  real login with the shipped floating setup. Nobody has installed the package
-  on a real computer yet. The floating WM moves and resizes with the keyboard.
+  real login with the shipped floating setup. The owner installed the package on
+  26 December 2026. Locking and unlocking with swaylock worked on the laptop. The floating WM moves and resizes with the keyboard.
   A tiling WM that exists only in the owner's `~/.config/wadi/plugins` passed
   100,000 random events. Private sessions in both engine modes ran it with the
   owner's whole configuration: actions, mouse, reload, a WM crash and switches.
