@@ -152,7 +152,11 @@ other. Wadi has no X11 code beyond the address of the display.
 
 Text is sharp at fractional scales for apps that follow `Xft.dpi`. With
 displays of different scales, X11 apps use the smallest one. Dragging between
-X11 and Wayland apps and games that capture the mouse do not work yet.
+X11 and Wayland apps does not work.
+
+Version 0.8.3 can miss the window of an app that starts the X server and opens
+its window within milliseconds. It appears with the next event, for example a
+display change. Upstream has fixed this after that release.
 
 `scripts/nested.py --x11` runs xterm, xclip and the real program in both engine
 modes: typing, mouse, resize, clipboard in both directions, a menu, changing
@@ -274,6 +278,27 @@ supplied by clients. Client-initiated move and resize, gestures and animated
 transitions remain unsupported.
 The fixture exercises software rendering and simulated seat events. Physical
 device delivery, parent bindings and hardware rendering remain untested.
+
+### Games that capture the mouse
+
+Games and 3D tools can lock the pointer in place or confine it to their window,
+and read raw movement without acceleration. Wadi offers pointer-constraints and
+relative-pointer version 1 for that. X11 games get the same through
+xwayland-satellite, also those that put the pointer back in the middle after
+every movement.
+
+A capture holds only while the window has both the keyboard and the pointer.
+Shortcuts always reach Wadi first, so any that moves the focus frees the mouse,
+such as a workspace switch. The session lock, a console switch and the end of
+the app free it too. When the window is used again the capture returns, unless
+the app asked for it once.
+
+After a lock the pointer continues where the game drew its own, if it said so.
+When Wadi runs inside another desktop it gets positions but no raw movement, so
+such games work only on a real display.
+
+`scripts/nested.py --mouse` checks this in both engine modes with a Wayland
+client and an X11 client, and simulated movement.
 
 ## Asynchronous worker
 

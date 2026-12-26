@@ -97,8 +97,7 @@ client cursor, or damage that arrives while only one output is busy.
   commit of that window. Smithay 0.7.1 gives no notice of it.
 - The cursor is drawn by software. A hardware cursor plane needs a real
   driver to judge, and belongs with GPU output (C04) and hardware (C05).
-- Relative-pointer and pointer constraints, which games need, are C08.
-  Acceleration uses libinput's default and has no setting yet.
+- Acceleration uses libinput's default and has no setting yet.
 - In a nested window, Winit does not report the pointer leaving. A
   client-supplied image can stay at the edge until the window loses focus.
 - The nested lock screen repaints fully on every cursor motion.
