@@ -36,6 +36,8 @@ explained this. Keep those draws and recheck if output batching changes.
   could not start with the IPC engine. All are fixed and tested. A crash of the
   receiving app no longer looks like a finished move. The owner has not tried it
   yet.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/52019260892)
+  passed at `9aea5aa`.
 - **F08** — [Saving a file applies it](configuration.md#saving-applies), and a panel
   shows mistakes with their line and a suggestion. Private sessions in both engine
   modes saved files in place, by rename and through symbolic links, added missing
