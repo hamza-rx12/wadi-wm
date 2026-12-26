@@ -36,7 +36,14 @@ pub struct Motion {
 impl Motion {
     /// Skip resizes, output transitions and invisible travel. The existing
     /// frame is the new starting point when input interrupts a transition.
-    pub fn start(from: Slot, to: Slot, settings: Animation, now: Instant) -> Option<Self> {
+    /// A window counts as visible within a reach of its area, for its shadow.
+    pub fn start(
+        from: Slot,
+        to: Slot,
+        settings: Animation,
+        now: Instant,
+        reach: i32,
+    ) -> Option<Self> {
         if !settings.enabled
             || settings.duration.is_zero()
             || from == to
@@ -50,7 +57,14 @@ impl Motion {
             return None;
         }
         let size = (to.width, to.height);
-        if from.frame(size).is_none() && to.frame(size).is_none() {
+        let hidden = |mut slot: Slot| {
+            slot.area.x -= reach;
+            slot.area.y -= reach;
+            slot.area.width += 2 * reach;
+            slot.area.height += 2 * reach;
+            slot.frame(size).is_none()
+        };
+        if hidden(from) && hidden(to) {
             return None;
         }
         Some(Self {
@@ -116,7 +130,7 @@ mod tests {
             duration,
             easing: Easing::EaseOutCubic,
         };
-        let motion = Motion::start(slot(0), slot(800), options, start).unwrap();
+        let motion = Motion::start(slot(0), slot(800), options, start, 0).unwrap();
         assert_eq!(motion.sample(slot(800), start), (slot(0), true));
         let half = start + duration / 2;
         let (current, _) = motion.sample(slot(800), half);
@@ -129,6 +143,7 @@ mod tests {
                 ..options
             },
             half,
+            0,
         )
         .unwrap();
         assert_eq!(reverse.sample(slot(0), half), (current, true));
@@ -139,12 +154,12 @@ mod tests {
     #[test]
     fn no_frames_for_disabled_stationary_or_resized_slots() {
         let now = Instant::now();
-        assert!(Motion::start(slot(0), slot(1), Animation::default(), now).is_none());
+        assert!(Motion::start(slot(0), slot(1), Animation::default(), now, 0).is_none());
         let options = Animation {
             enabled: true,
             ..Animation::default()
         };
-        assert!(Motion::start(slot(1), slot(1), options, now).is_none());
+        assert!(Motion::start(slot(1), slot(1), options, now, 0).is_none());
         assert!(
             Motion::start(
                 slot(0),
@@ -153,7 +168,8 @@ mod tests {
                     ..slot(1)
                 },
                 options,
-                now
+                now,
+                0,
             )
             .is_none()
         );
@@ -165,9 +181,22 @@ mod tests {
                     duration: Duration::ZERO,
                     ..options
                 },
-                now
+                now,
+                0,
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn a_window_moves_while_its_shadow_is_visible() {
+        let options = Animation {
+            enabled: true,
+            ..Animation::default()
+        };
+        // Both places are left of the area, one of them by 10.
+        let start = |reach| Motion::start(slot(-210), slot(-900), options, Instant::now(), reach);
+        assert!(start(0).is_none() && start(10).is_none());
+        assert!(start(11).is_some());
     }
 }

@@ -107,7 +107,7 @@ impl Window {
             && old != slot
         {
             let from = self.motion.map_or(old, |m| m.sample(old, now).0);
-            self.motion = Motion::start(from, slot, settings, now);
+            self.motion = Motion::start(from, slot, settings, now, 0);
         }
         self.propose(slot, trace);
     }

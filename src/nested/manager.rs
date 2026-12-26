@@ -226,7 +226,15 @@ impl Host {
                         .map(|p| p.slot)
                         .or(view.slot);
                     view.motion = from.zip(slot).and_then(|(from, to)| {
-                        wadi::layout::motion::Motion::start(from, to, self.engine.animation, now)
+                        // A shadow also lies a quarter lower.
+                        let reach = i32::from(self.engine.shadow.0) * 5 / 4;
+                        wadi::layout::motion::Motion::start(
+                            from,
+                            to,
+                            self.engine.animation,
+                            now,
+                            reach,
+                        )
                     });
                 }
                 view.slot = slot;
