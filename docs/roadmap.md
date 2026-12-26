@@ -40,7 +40,7 @@ for what has started.
 | E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01b · Plugins and installation | A name selects a plugin or setup, also a shipped one, and a command copies it. A package installs Wadi and a command that starts it. **Done** in private sessions and in the guest, see [plugins and shipped files](configuration.md#plugins-and-shipped-files) and [the console](tty.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
-| V01 · Visual effects | Rounded corners first, then transparency, shadows and blur. Each is off by default and measured. Needs C04. |
+| V01 · Visual effects | Rounded corners first, then transparency, shadows and blur. Each is off by default and measured. Needs C04. [Round corners](effects.md) work in private sessions and the guest. |
 
 The shipped setups start fuzzel as a launcher only until `wadi-shell` has one.
 `wadi-shell` stays out of scope until C06 passes and Wadi has survived

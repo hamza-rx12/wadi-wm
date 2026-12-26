@@ -140,8 +140,8 @@ catches a setting error with `pcall`, the previous values stay in place.
   leave them out if they can. It has no effect on River.
 - `wadi.appearance { corner_radius = 12 }` rounds the corners of windows and their
   borders in Wadi's own compositor. It takes 0–64 logical pixels. The default 0
-  turns it off. Fullscreen windows, menus and the lock screen stay square. It
-  needs a GPU and has no effect on River.
+  turns it off. It needs a GPU and has no effect on River. See
+  [visual effects](effects.md).
 - `wadi.x11(false)` turns off [X11 apps](nested.md#x11-apps) in Wadi's own
   compositor. They are on by default. A reload applies a change, and turning
   them off closes the open ones.
