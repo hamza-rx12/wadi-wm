@@ -141,6 +141,36 @@ def exercise(address, control, qmp, logs):
         reload("mixed")
         until("opaque windows again", lambda: upright(capture(port), port) == plain)
 
+    def shaded(port, scale):
+        """A shadow is darker below the window than above it, or missing without a GPU."""
+        plain, (x, y, w, h) = shown(port, scale)
+        reload("shaded")
+        soft, behind = (24 * scale + 60) // 120, plain[1][3:6]
+
+        def part(row):
+            # The middle of a side, so only the distance from it counts.
+            off = (y - row - .5 + soft // 4) if row < y else (row + .5 - y - h - soft // 4)
+            t = min(max((off + soft) / (2 * soft), 0), 1)
+            return t * t * (3 - 2 * t)
+        spots = [row for row in (y - 6, y - 1, y + h, y + h + 5) if 0 <= row < len(plain)]
+        if len(spots) < 3:
+            raise RuntimeError(f"no room for a shadow on head {port}")
+        i = x + w // 2
+
+        def drawn():
+            rows = upright(capture(port), port)
+            if "visual effects need a GPU" in host():
+                return rows == plain
+            if any(rows[j][3 * x:3 * (x + w)] != plain[j][3 * x:3 * (x + w)] for j in range(y, y + h)):
+                return False
+            return all(abs(rows[j][3 * i + c] - behind[c] * part(j)) <= 1.5 for j in spots for c in range(3))
+        if "visual effects need a GPU" in host():
+            time.sleep(.3)  # The first frame after the reload looks the same.
+        until(f"shadows on head {port}", drawn)
+        heads.screenshot(control, port, lambda: capture(port))
+        reload("mixed")
+        until("no shadows again", lambda: upright(capture(port), port) == plain)
+
     heads.connector(address, 1, True)
     until("two heads", lambda: "outputs 1400x800" in host())
     control("scale-client")
@@ -153,9 +183,11 @@ def exercise(address, control, qmp, logs):
     shown(1, 150)
     rounded(1, 150)
     faded(1, 150)
+    shaded(1, 150)
     press("meta_l", "shift", "o")
     rounded(0, 192)
     faded(0, 192)
+    shaded(0, 192)
     before = len(client())
     press("meta_l", "shift", "o")
     shown(1, 150)
