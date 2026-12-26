@@ -161,7 +161,7 @@ def exercise(control, qmp, logs):
     control("pad-default")
     reload()
     again, inverted = scrolled(pad("move 2 0 20 300"))
-    if inverted or not .8 * down < again < 1.2 * down or clicks("tap"):
+    if inverted or not .8 * down < again < 1.2 * down or clicks("tap") != 1:
         raise RuntimeError(f"defaults not restored: {down} {again}")
     time.sleep(.5)
     first = heads.resources(control)
