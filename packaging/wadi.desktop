@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Wadi
+Comment=Wayland compositor and window manager factory configured in Lua
+Exec=wadi-session --from-login-screen
+TryExec=wadi-session
+Type=Application
+DesktopNames=wadi
