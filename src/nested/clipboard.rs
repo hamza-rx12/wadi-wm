@@ -15,7 +15,7 @@ use smithay::{
         backend::ClientId,
         protocol::{
             wl_data_device::{self as device, WlDataDevice as Device},
-            wl_data_device_manager::{self as manager, WlDataDeviceManager as Manager},
+            wl_data_device_manager::{self as manager, DndAction, WlDataDeviceManager as Manager},
             wl_data_offer::{self as offer, WlDataOffer as Offer},
             wl_data_source::{self as source, WlDataSource as Source},
             wl_surface::WlSurface,
@@ -30,13 +30,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod drag;
 mod primary;
+pub(super) use drag::ICON_ROLE;
 use primary::{Device as PrimaryDevice, Source as PrimarySource};
 
 #[derive(Default)]
 pub(super) struct Types {
     names: Vec<String>,
     used: bool,
+    /// Only a drag has these.
+    actions: Option<DndAction>,
 }
 impl Types {
     /// A source serves one selection, once.
@@ -98,6 +102,7 @@ pub(super) struct Clipboard {
     clicked: Option<Clicked>,
     slots: [Slot; 2],
     controls: Vec<Control>,
+    drags: drag::Drags,
     locked: bool,
 }
 
@@ -139,6 +144,7 @@ impl Clipboard {
             clicked: None,
             slots: Default::default(),
             controls: vec![],
+            drags: Default::default(),
             locked: false,
         }
     }
@@ -365,8 +371,17 @@ impl Dispatch<Device, ()> for Host {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let device::Request::SetSelection { source, serial } = request else {
-            return;
+        let (source, serial) = match request {
+            device::Request::SetSelection { source, serial } => (source, serial),
+            device::Request::StartDrag {
+                source,
+                origin,
+                icon,
+                serial,
+            } => {
+                return host.start_drag(client, device, (source, origin, icon), serial.into());
+            }
+            _ => return,
         };
         let c = &mut host.clipboard;
         if !c.recent(&client.id(), serial) || !c.devices.contains(device) {
@@ -374,6 +389,10 @@ impl Dispatch<Device, ()> for Host {
         }
         let next = match source {
             Some(source) => {
+                if source.data().is_some_and(Types::drags) {
+                    source.post_error(source::Error::InvalidSource, "this is for a drag");
+                    return;
+                }
                 let Some(names) = source.data().and_then(Types::take) else {
                     return;
                 };
@@ -391,17 +410,22 @@ impl Dispatch<Source, Mutex<Types>> for Host {
     fn request(
         _: &mut Self,
         _: &Client,
-        _: &Source,
+        source: &Source,
         request: source::Request,
         types: &Mutex<Types>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let source::Request::Offer { mime_type } = request {
-            Types::add(types, mime_type);
+        match request {
+            source::Request::Offer { mime_type } => Types::add(types, mime_type),
+            source::Request::SetActions { dnd_actions } => {
+                Types::set_actions(types, source, dnd_actions);
+            }
+            _ => {}
         }
     }
     fn destroyed(host: &mut Self, _: ClientId, source: &Source, _: &Mutex<Types>) {
+        host.forget_source(source);
         host.clipboard
             .lost(Kind::Clipboard, &Owner::Window(source.clone()));
     }
@@ -410,12 +434,23 @@ impl Dispatch<Offer, u64> for Host {
     fn request(
         host: &mut Self,
         client: &Client,
-        _: &Offer,
+        offer: &Offer,
         request: offer::Request,
         generation: &u64,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        match request {
+            offer::Request::Finish => {
+                offer.post_error(offer::Error::InvalidFinish, "this is no drag");
+                return;
+            }
+            offer::Request::SetActions { .. } => {
+                offer.post_error(offer::Error::InvalidOffer, "this is no drag");
+                return;
+            }
+            _ => {}
+        }
         let c = &host.clipboard;
         if let offer::Request::Receive { mime_type, fd } = request
             && c.focus.as_ref() == Some(client)

@@ -13,7 +13,7 @@ use smithay::{
     },
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::State,
-        wayland_server::protocol::wl_surface::WlSurface,
+        wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
@@ -90,6 +90,7 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
+    /// No window is moved or resized.
     pub(super) fn idle(&self) -> bool {
         self.drag.is_none()
     }
@@ -227,6 +228,10 @@ impl Host {
             .or_else(|| self.window_hit(at, grips))
             .or_else(|| self.panel_hit(at, false))
     }
+    /// An open menu keeps clicks to itself, but not what is dragged out of it.
+    fn reachable(&self, root: &WlSurface) -> bool {
+        self.clipboard.dragging() || self.popups.allows(root)
+    }
     fn panel_hit(&self, at: Position, above: bool) -> Option<Hit> {
         for p in self
             .panels
@@ -246,7 +251,7 @@ impl Host {
             let pixel = head.projection.pixel(at);
             if content.contains(pixel)
                 && head.projection.pixels.contains(pixel)
-                && self.popups.allows(root)
+                && self.reachable(root)
                 && let focus @ Some(_) = surface_at(root, head.projection, at, start)
             {
                 return Some(Hit {
@@ -298,7 +303,7 @@ impl Host {
             let Some(root) = self.layer_surface(place) else {
                 continue;
             };
-            if !self.popups.allows(root) {
+            if !self.reachable(root) {
                 return None;
             }
             let focus = if place.content.is_some_and(|clip| clip.contains(pixel)) {
@@ -398,6 +403,10 @@ impl Host {
             });
             return false;
         }
+        if self.clipboard.dragging() {
+            self.drag_over();
+            return false;
+        }
         let hit = self.hit(at);
         self.pointer.grip = hit.as_ref().and_then(|h| h.grip);
         self.point(at, hit.and_then(|h| h.focus));
@@ -443,7 +452,37 @@ impl Host {
         self.update_constraint();
     }
 
+    /// An app follows a drag of its own or of another app, not the pointer.
+    pub(super) fn drag_over(&mut self) {
+        let Some(at) = self.pointer.position else {
+            return;
+        };
+        let focus = self.hit_with(at, false).and_then(|h| h.focus);
+        let focus = focus.map(|(surface, origin)| (surface, at - origin));
+        let mods = self.keyboard.modifier_state();
+        self.clipboard.drag_to(focus, self.pointer.time, &mods);
+        self.drag_cursor();
+    }
+
+    /// The button of a single press that this app still holds.
+    pub(super) fn press_of(&self, client: &Client, serial: Serial) -> Option<u32> {
+        let &[button] = self.pointer.forwarded.as_slice() else {
+            return None;
+        };
+        let press = self.pointer.handle.grab_start_data()?;
+        let owner = press.focus.and_then(|(surface, _)| surface.client());
+        (self.active
+            && self.managed()
+            && self.screen.is_none()
+            && self.pointer.handle.has_grab(serial)
+            && owner.as_ref() == Some(client))
+        .then_some(button)
+    }
+
     pub(super) fn refresh_pointer(&mut self) {
+        if self.clipboard.dragging() {
+            return self.drag_over();
+        }
         if self.active
             && self.managed()
             && self.pointer.drag.is_none()
@@ -471,6 +510,12 @@ impl Host {
             if button == drag.button && state == ButtonState::Released {
                 self.end_drag();
                 self.refresh_pointer();
+            }
+            return;
+        }
+        if let Some(held) = self.clipboard.drag_button() {
+            if button == held && state == ButtonState::Released {
+                self.finish_drag();
             }
             return;
         }
@@ -637,22 +682,28 @@ impl Host {
                 resize: kind != DragKind::Move,
             });
             self.pointer.grip = None;
-            // The app loses the pointer, and with it a press of its own. It must
-            // not hear of a movement during a lock.
-            self.update_constraint();
-            self.point(self.pointer.position.unwrap_or(start), None);
-            if !self.pointer.forwarded.is_empty() {
-                let pointer = self.pointer.handle.clone();
-                let serial = SERIAL_COUNTER.next_serial();
-                pointer.unset_grab(self, serial, self.pointer.time);
-                pointer.frame(self);
-                self.pointer.forwarded.clear();
-                self.pointer.owner = None;
-            }
+            self.take_press();
             self.set_cursor(CursorImageStatus::Named(shape(kind)));
             if kind != DragKind::Move {
                 self.resizing(sample.id, true);
             }
+        }
+    }
+
+    /// The app loses the pointer, and with it a press of its own.
+    pub(super) fn take_press(&mut self) {
+        // It must not hear of a movement during a lock.
+        self.update_constraint();
+        if let Some(at) = self.pointer.position {
+            self.point(at, None);
+        }
+        if !self.pointer.forwarded.is_empty() {
+            let pointer = self.pointer.handle.clone();
+            let serial = SERIAL_COUNTER.next_serial();
+            pointer.unset_grab(self, serial, self.pointer.time);
+            pointer.frame(self);
+            self.pointer.forwarded.clear();
+            self.pointer.owner = None;
         }
     }
 
@@ -715,6 +766,7 @@ impl Host {
     }
     pub(super) fn cancel_pointer(&mut self) {
         self.end_drag();
+        self.cancel_drag();
         while let Some(button) = self.pointer.forwarded.pop() {
             self.forward_button(button, ButtonState::Released, self.pointer.time);
         }

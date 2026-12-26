@@ -30,6 +30,8 @@ enum Action {
     Binding(Binding),
     Recover,
     Leave,
+    /// An app has a drag going, which Escape ends without a drop.
+    CancelDrag,
 }
 /// The one shortcut that repeats while its key stays down.
 pub(super) struct Held {
@@ -158,12 +160,16 @@ impl Host {
                         return FilterResult::Intercept(None);
                     }
                 } else if let Some(key) = chord(mods, &handle) {
+                    use smithay::input::keyboard::keysyms;
                     let action = if key == Key::RECOVERY {
                         Some(Action::Recover)
                     } else if host.leaves(&key) {
                         Some(Action::Leave)
+                    } else if let Some(binding) = host.engine.keys.get(&key) {
+                        Some(Action::Binding(binding.clone()))
                     } else {
-                        host.engine.keys.get(&key).cloned().map(Action::Binding)
+                        let escape = key.symbol == keysyms::KEY_Escape && host.clipboard.dragging();
+                        escape.then_some(Action::CancelDrag)
                     };
                     if action.is_some() {
                         host.intercepted.push(code);
@@ -173,6 +179,10 @@ impl Host {
                 FilterResult::Forward
             });
         self.end_hold(code, state, changed);
+        if changed {
+            self.clipboard.drag_keys(&keyboard.modifier_state());
+            self.drag_cursor();
+        }
         let action = match action {
             // Never hold back a release for a press already delivered. The
             // client might otherwise repeat indefinitely during a stalled reply.
@@ -195,6 +205,7 @@ impl Host {
                 self.replace_manager(super::wm::Restart::Defaults);
             }
             Some(Action::Leave) => self.stop_asked(),
+            Some(Action::CancelDrag) => self.cancel_drag(),
             None => {}
         }
     }

@@ -25,9 +25,9 @@ use smithay::{
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
         winit::window::Window,
     },
-    utils::{Physical, Point, Rectangle, Size, Transform},
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::{
-        compositor::{SurfaceAttributes, get_parent, with_states},
+        compositor::{SurfaceAttributes, SurfaceData, get_parent, get_role, with_states},
         tablet_manager::TabletSeatHandler,
     },
 };
@@ -57,7 +57,7 @@ const ARROW: [&str; 16] = [
 
 struct Sprite {
     buffer: MemoryRenderBuffer,
-    source: Size<i32, smithay::utils::Logical>,
+    source: Size<i32, Logical>,
     size: Size<i32, Physical>,
     hotspot: Point<i32, Physical>,
 }
@@ -122,10 +122,20 @@ pub(super) struct Shot {
     scale: Scale,
     // Distinguishes images and commits that keep the same geometry.
     version: u64,
+    /// What is dragged, and not the cursor above it.
+    pub icon: bool,
+}
+
+/// The picture that an app shows for what it drags.
+struct Icon {
+    surface: WlSurface,
+    /// From the pointer to its corner.
+    offset: Point<i32, Logical>,
 }
 
 pub(super) struct Cursor {
     pub image: Image,
+    icon: Option<Icon>,
     version: u64,
     /// This host owns the pointer position and draws every shape.
     pub own: bool,
@@ -143,6 +153,7 @@ impl Cursor {
     pub fn new(own: bool) -> Self {
         Self {
             image: Image::default_named(),
+            icon: None,
             version: 0,
             own,
             changed: false,
@@ -166,14 +177,24 @@ impl Cursor {
 
     /// Whether moving the pointer changes composited pixels.
     pub fn drawn(&self) -> bool {
+        self.icon.as_ref().is_some_and(|i| has_buffer(&i.surface)) || self.shape_drawn()
+    }
+
+    fn shape_drawn(&self) -> bool {
         match self.image {
             Image::Hidden => false,
             Image::Named(_) => self.own,
             // Clients may also hide the cursor with an empty surface.
-            Image::Surface(ref surface) => {
-                with_renderer_surface_state(surface, |state| state.buffer().is_some())
-                    .unwrap_or(false)
-            }
+            Image::Surface(ref surface) => has_buffer(surface),
+        }
+    }
+
+    /// Every surface that belongs to this shot.
+    pub fn surface_of(&self, shot: &Shot) -> Option<&WlSurface> {
+        if shot.icon {
+            self.icon.as_ref().map(|i| &i.surface)
+        } else {
+            self.surface()
         }
     }
 
@@ -233,8 +254,8 @@ impl Cursor {
         R::Error: 'static,
     {
         let origin = shot.origin - offset;
-        Ok(match &self.image {
-            Image::Surface(surface) if surface.is_alive() => Elements::Client(
+        if let Some(surface) = self.surface_of(shot) {
+            return Ok(Elements::Client(
                 render_elements_from_surface_tree(
                     renderer,
                     surface,
@@ -244,8 +265,10 @@ impl Cursor {
                     Kind::Cursor,
                 ),
                 shot.scale.factor(),
-            ),
-            Image::Named(icon) => match self.sprites.get(&(*icon, shot.scale)) {
+            ));
+        }
+        Ok(match &self.image {
+            Image::Named(icon) if !shot.icon => match self.sprites.get(&(*icon, shot.scale)) {
                 Some(sprite) => {
                     Elements::Theme(vec![MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
@@ -287,7 +310,43 @@ where
     }
 }
 
+fn has_buffer(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
+}
+
+/// The pixels of a surface with its subsurfaces.
+fn covered(surface: &WlSurface, origin: Point<i32, Physical>, scale: Scale) -> Bounds {
+    let mut area = bbox_from_surface_tree(surface, (0, 0))
+        .to_f64()
+        .to_physical(scale.factor())
+        .to_i32_up::<i32>();
+    area.loc += origin;
+    area
+}
+
+/// How far this commit moves the picture.
+fn offset(states: &SurfaceData) -> Option<Point<i32, Logical>> {
+    let mut cache = states.cached_state.get::<SurfaceAttributes>();
+    cache.current().buffer_delta.take()
+}
+fn taken_offset(surface: &WlSurface) -> Option<Point<i32, Logical>> {
+    with_states(surface, offset)
+}
+
 impl Host {
+    pub(super) fn set_icon(&mut self, surface: Option<WlSurface>) {
+        if let Some(old) = self.cursor.icon.take() {
+            self.outputs.membership(&old.surface, None);
+            self.cursor.changed = true;
+        }
+        self.cursor.icon = surface.map(|surface| Icon {
+            surface,
+            offset: Default::default(),
+        });
+        self.cursor.version += 1;
+        self.cursor.changed |= self.cursor.drawn();
+    }
+
     pub(super) fn set_cursor(&mut self, image: Image) {
         // Reusing a surface can still move its hotspot.
         if image == self.cursor.image && !matches!(image, Image::Surface(_)) {
@@ -311,28 +370,23 @@ impl Host {
             let Some(role) = states.data_map.get::<CursorImageSurfaceData>() else {
                 return false;
             };
-            let delta = states
-                .cached_state
-                .get::<SurfaceAttributes>()
-                .current()
-                .buffer_delta
-                .take();
-            if let Some(delta) = delta
+            if let Some(delta) = offset(states)
                 && let Ok(mut role) = role.lock()
             {
                 role.hotspot -= delta;
             }
             true
         });
-        let Some(cursor) = self.cursor.surface() else {
-            return role;
-        };
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        if root != *cursor {
-            return role;
+        if let Some(icon) = self.cursor.icon.as_mut().filter(|i| i.surface == root) {
+            if *surface == root {
+                icon.offset += taken_offset(surface).unwrap_or_default();
+            }
+        } else if self.cursor.surface() != Some(&root) {
+            return role || get_role(surface) == Some(super::clipboard::ICON_ROLE);
         }
         self.cursor.version += 1;
         self.cursor.changed = true;
@@ -342,6 +396,10 @@ impl Host {
     pub(super) fn retire_cursor(&mut self, surface: &WlSurface) {
         if matches!(&self.cursor.image, Image::Surface(s) if s == surface) {
             self.set_cursor(Image::default_named());
+        }
+        // The drag goes on without its picture.
+        if (self.cursor.icon.as_ref()).is_some_and(|i| i.surface == *surface) {
+            self.set_icon(None);
         }
     }
 
@@ -355,6 +413,10 @@ impl Host {
         let Some(at) = self.pointer.at().filter(|_| self.cursor.drawn()) else {
             return shots;
         };
+        self.icon_shots(at, &mut shots);
+        if !self.cursor.shape_drawn() {
+            return shots;
+        }
         let client = self.cursor.surface().cloned();
         let hotspot = client.as_ref().map(|surface| {
             with_states(surface, |states| {
@@ -386,12 +448,7 @@ impl Host {
                 }
                 (_, Some(surface), Some(hotspot)) => {
                     let origin = tip - hotspot.to_physical_precise_round(projection.scale.factor());
-                    let mut area = bbox_from_surface_tree(surface, (0, 0))
-                        .to_f64()
-                        .to_physical(projection.scale.factor())
-                        .to_i32_up::<i32>();
-                    area.loc += origin;
-                    (origin, area)
+                    (origin, covered(surface, origin, projection.scale))
                 }
                 _ => break,
             };
@@ -405,18 +462,44 @@ impl Host {
                     origin,
                     scale: projection.scale,
                     version: self.cursor.version,
+                    icon: false,
                 });
             }
         }
         if let Some(surface) = &client {
-            let head = self
-                .outputs
-                .heads
-                .iter()
-                .find(|h| h.projection.bounds().to_f64().contains(at));
-            self.outputs.membership(surface, head.map(|h| h.id));
+            self.outputs.membership(surface, self.head_at(at));
         }
         shots
+    }
+
+    fn head_at(&self, at: Point<f64, Logical>) -> Option<OutputId> {
+        let mut heads = self.outputs.heads.iter();
+        let head = heads.find(|h| h.projection.bounds().to_f64().contains(at));
+        head.map(|h| h.id)
+    }
+
+    fn icon_shots(&self, at: Point<f64, Logical>, shots: &mut Vec<Shot>) {
+        let Some(Icon { surface, offset }) = &self.cursor.icon else {
+            return;
+        };
+        for head in &self.outputs.heads {
+            let projection = head.projection;
+            let scale = projection.scale;
+            let shift: Point<i32, Physical> = offset.to_physical_precise_round(scale.factor());
+            let origin = projection.pixel(at) + shift;
+            let area = covered(surface, origin, scale).intersection(projection.pixels);
+            if let Some(rect) = area.filter(|r| !r.is_empty()) {
+                shots.push(Shot {
+                    head: head.id,
+                    rect,
+                    origin,
+                    scale,
+                    version: self.cursor.version,
+                    icon: true,
+                });
+            }
+        }
+        self.outputs.membership(surface, self.head_at(at));
     }
 }
 
@@ -459,6 +542,7 @@ mod tests {
             origin: (x, 0).into(),
             scale: Scale::ONE,
             version,
+            icon: false,
         };
         let damage = |cursor: &Cursor, shots: &[Shot]| {
             let mut regions = Regions::default();

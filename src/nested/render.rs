@@ -603,11 +603,14 @@ impl Host {
             &smithay::output::Output,
         ),
     ) {
-        if let Some(surface) = self.cursor.surface()
-            && let Some(shot) = self.cursor.presented.first()
-            && let Some(head) = self.outputs.get(shot.head)
-        {
-            visit(surface, &head.output);
+        for icon in [true, false] {
+            let mut shots = self.cursor.presented.iter();
+            if let Some(shot) = shots.find(|s| s.icon == icon)
+                && let Some(surface) = self.cursor.surface_of(shot)
+                && let Some(head) = self.outputs.get(shot.head)
+            {
+                visit(surface, &head.output);
+            }
         }
     }
 

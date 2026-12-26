@@ -42,8 +42,10 @@ impl CompositorHandler for Host {
             .0
     }
     fn destroyed(&mut self, root: &WlSurface) {
-        let cursor = smithay::wayland::compositor::get_role(root) == Some("cursor_image");
+        let role = smithay::wayland::compositor::get_role(root);
+        let cursor = role == Some("cursor_image") || role == Some(super::clipboard::ICON_ROLE);
         self.retire_cursor(root);
+        self.forget_drag_target(root);
         if self.retire_lock_root(root) {
             return;
         }
