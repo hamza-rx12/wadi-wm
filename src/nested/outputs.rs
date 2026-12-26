@@ -203,16 +203,8 @@ impl Head {
             .transform_size(self.projection.pixels.size)
     }
 }
-/// How long apps have to notice that a display is gone.
-const NOTICE: std::time::Duration = std::time::Duration::from_secs(10);
-
 pub(super) struct Outputs {
     pub heads: Vec<Head>,
-    /// Displays that are gone, with the time. Removing one lets a new global
-    /// take its number at once. An app that reads both messages together
-    /// cannot tell them apart, and one that still binds the old number would
-    /// be disconnected.
-    gone: Vec<(std::time::Instant, GlobalId)>,
     pub display: DisplayHandle,
     next: u64,
     pub layout: u16,
@@ -229,7 +221,6 @@ impl Outputs {
     pub fn new(display: DisplayHandle) -> Self {
         Self {
             heads: Vec::new(),
-            gone: Vec::new(),
             display,
             next: 0,
             layout: 0,
@@ -374,17 +365,6 @@ impl Host {
         }
         self.outputs.size = size;
 
-        // The next change is early enough to clean up after earlier ones.
-        let now = std::time::Instant::now();
-        let display = self.outputs.display.clone();
-        self.outputs.gone.retain(|(at, global)| {
-            let keep = now.duration_since(*at) < NOTICE;
-            if !keep {
-                display.remove_global::<Host>(global.clone());
-            }
-            keep
-        });
-
         for i in (0..self.outputs.heads.len()).rev() {
             if layout
                 .iter()
@@ -415,10 +395,12 @@ impl Host {
             if let Some(screen) = &mut self.screen {
                 screen.remove(old.id);
             }
-            self.outputs
-                .display
-                .disable_global::<Host>(old.global.clone());
-            self.outputs.gone.push((now, old.global));
+            // Never removed, which costs a little memory for each unplugged
+            // display. An app may still ask about it, and Smithay 0.7.1 panics
+            // on that once the output is freed. It would also hand the number
+            // to a new display, and an app that reads both messages together
+            // could not tell them apart.
+            self.outputs.display.disable_global::<Host>(old.global);
             self.dispatch(Input::Change(Change::Disconnect(old.id)));
         }
         for (port, projection, transform) in layout {
