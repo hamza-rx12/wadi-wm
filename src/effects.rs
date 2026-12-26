@@ -4,9 +4,9 @@
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::{
     backend::renderer::{
-        Color32F, ImportAll, Renderer,
+        Color32F, Frame, ImportAll, Renderer,
         element::{
-            Element, RenderElement,
+            Element,
             surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture},
         },
         gles::{
@@ -112,10 +112,12 @@ macro_rules! inside {
         "
 uniform vec4 shape;
 uniform float radius;
-float inside() {
+float edge(vec4 shape, float radius) {
     vec2 q = abs(gl_FragCoord.xy - shape.xy) - shape.zw + radius;
-    float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-    return clamp(0.5 - edge, 0.0, 1.0);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+float inside() {
+    return clamp(0.5 - edge(shape, radius), 0.0, 1.0);
 }
 "
     };
@@ -140,8 +142,15 @@ const FILL: &str = concat!(
     "
 uniform float alpha;
 uniform vec4 color;
+uniform vec4 hole;
+uniform float hole_radius;
+uniform float hole_opacity;
 void main() {
-    gl_FragColor = color * inside() * alpha;
+    // An image with this opacity comes on top. Together they must cover a pixel
+    // on the hole's edge as if each one took its own part of it.
+    float image = clamp(0.5 - edge(hole, hole_radius), 0.0, 1.0);
+    float border = (1.0 - image) / max(1.0 - image * hole_opacity, 0.001);
+    gl_FragColor = color * inside() * border * alpha;
 }
 "
 );
@@ -184,28 +193,114 @@ pub struct Shaders {
     image: GlesTexProgram,
 }
 
+/// What drawing with shaders needs in one frame.
+pub struct Brush {
+    pub shaders: Shaders,
+    pub view: View,
+}
+
+type Part<'a, R> = (&'a WaylandSurfaceRenderElement<R>, Bounds, Vec<Bounds>);
+
+/// Each surface of an app, its place and its visible parts, from the bottom up.
+/// What an opaque surface hides is left out. It would shine through wherever the
+/// surfaces are blended.
+fn visible<'a, R: Renderer + ImportAll>(
+    scale: f64,
+    elements: &'a [WaylandSurfaceRenderElement<R>],
+    areas: &[Bounds],
+) -> Vec<Part<'a, R>> {
+    let mut hidden: Vec<Bounds> = Vec::new();
+    let mut draws = Vec::with_capacity(elements.len());
+    // The first element is on top.
+    for element in elements {
+        let place = element.geometry(scale.into());
+        let inside = areas.iter().filter_map(|a| a.intersection(place));
+        let parts = Bounds::subtract_rects_many(inside, hidden.iter().copied());
+        if !parts.is_empty() {
+            draws.push((element, place, parts));
+        }
+        let opaque = element.opaque_regions(scale.into());
+        hidden.extend(opaque.into_iter().map(|mut region| {
+            region.loc += place.loc;
+            region
+        }));
+    }
+    draws.reverse();
+    draws
+}
+
+/// Draw an app's surfaces as one transparent image. Where the app itself blends
+/// two visible surfaces, both are faded.
+pub fn faded<R>(
+    frame: &mut R::Frame<'_, '_>,
+    scale: f64,
+    elements: &[WaylandSurfaceRenderElement<R>],
+    areas: &[Bounds],
+    alpha: f32,
+) -> Result<(), R::Error>
+where
+    R: Renderer + ImportAll,
+    R::TextureId: 'static,
+{
+    let mut result = Ok(());
+    for (element, place, parts) in visible(scale, elements, areas) {
+        result = result.and(draw(frame, element, place, parts, alpha));
+    }
+    result
+}
+
+fn draw<R>(
+    frame: &mut R::Frame<'_, '_>,
+    element: &WaylandSurfaceRenderElement<R>,
+    place: Bounds,
+    mut parts: Vec<Bounds>,
+    alpha: f32,
+) -> Result<(), R::Error>
+where
+    R: Renderer + ImportAll,
+    R::TextureId: 'static,
+{
+    for part in &mut parts {
+        part.loc -= place.loc;
+    }
+    match element.texture() {
+        // An opaque area would switch off blending.
+        WaylandSurfaceTexture::Texture(texture) => frame.render_texture_from_to(
+            texture,
+            element.src(),
+            place,
+            &parts,
+            &[],
+            element.transform(),
+            alpha,
+        ),
+        WaylandSurfaceTexture::SolidColor(color) => frame.draw_solid(place, &parts, *color * alpha),
+    }
+}
+
 /// Drawing inside the corners of a [Shape]. A renderer without shaders
 /// returns none, and the caller draws square corners.
 pub trait Effects: Renderer {
     fn shaders(&mut self) -> Option<Shaders>;
 
+    /// Fill a shape around an image of some opacity that comes on top.
     fn fill(
         frame: &mut Self::Frame<'_, '_>,
-        shaders: &Shaders,
-        view: View,
+        brush: &Brush,
         shape: Shape,
+        hole: Option<(Shape, f32)>,
         color: Color32F,
         areas: &[Bounds],
     ) -> Result<(), Self::Error>;
 
     fn image(
         frame: &mut Self::Frame<'_, '_>,
-        shaders: &Shaders,
-        view: View,
+        brush: &Brush,
         shape: Shape,
         scale: f64,
         elements: &[WaylandSurfaceRenderElement<Self>],
         areas: &[Bounds],
+        alpha: f32,
     ) -> Result<(), Self::Error>
     where
         Self: ImportAll + Sized;
@@ -221,9 +316,9 @@ impl Effects for PixmanRenderer {
 
     fn fill(
         _: &mut Self::Frame<'_, '_>,
-        _: &Shaders,
-        _: View,
+        _: &Brush,
         _: Shape,
+        _: Option<(Shape, f32)>,
         _: Color32F,
         _: &[Bounds],
     ) -> Result<(), Self::Error> {
@@ -232,12 +327,12 @@ impl Effects for PixmanRenderer {
 
     fn image(
         _: &mut Self::Frame<'_, '_>,
-        _: &Shaders,
-        _: View,
+        _: &Brush,
         _: Shape,
         _: f64,
         _: &[WaylandSurfaceRenderElement<Self>],
         _: &[Bounds],
+        _: f32,
     ) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -263,8 +358,11 @@ impl Effects for GlesRenderer {
         ];
         let [a, b] = shape.clone();
         let color = UniformName::new("color", UniformType::_4f);
+        let hole = UniformName::new("hole", UniformType::_4f);
+        let hole_radius = UniformName::new("hole_radius", UniformType::_1f);
+        let hole_opacity = UniformName::new("hole_opacity", UniformType::_1f);
         let made = self
-            .compile_custom_pixel_shader(FILL, &[a, b, color])
+            .compile_custom_pixel_shader(FILL, &[a, b, color, hole, hole_radius, hole_opacity])
             .and_then(|fill| {
                 let image = self.compile_custom_texture_shader(IMAGE, &shape)?;
                 Ok(Shaders { fill, image })
@@ -281,72 +379,59 @@ impl Effects for GlesRenderer {
 
     fn fill(
         frame: &mut GlesFrame<'_, '_>,
-        shaders: &Shaders,
-        view: View,
+        brush: &Brush,
         shape: Shape,
+        hole: Option<(Shape, f32)>,
         color: Color32F,
         areas: &[Bounds],
     ) -> Result<(), GlesError> {
         if areas.is_empty() {
             return Ok(());
         }
-        let [a, b] = uniforms(view, shape);
+        let [a, b] = uniforms(brush.view, shape);
         let color = Uniform::new("color", (color.r(), color.g(), color.b(), color.a()));
+        // No pixel is inside a negative size.
+        let [x, y, w, h] =
+            hole.map_or([0., 0., -1., -1.], |(hole, _)| brush.view.locate(hole.rect));
+        let hole_radius = hole.map_or(0, |(hole, _)| hole.radius) as f32;
+        let hole_opacity = hole.map_or(0., |(_, opacity)| opacity);
         frame.render_pixel_shader_to(
-            &shaders.fill,
+            &brush.shaders.fill,
             Rectangle::from_size((1., 1.).into()),
-            Bounds::from_size(view.size),
-            (view.size.w, view.size.h).into(),
+            Bounds::from_size(brush.view.size),
+            (brush.view.size.w, brush.view.size.h).into(),
             Some(areas),
             1.,
-            &[a, b, color],
+            &[
+                a,
+                b,
+                color,
+                Uniform::new("hole", (x, y, w, h)),
+                Uniform::new("hole_radius", hole_radius),
+                Uniform::new("hole_opacity", hole_opacity),
+            ],
         )
     }
 
     fn image(
         frame: &mut GlesFrame<'_, '_>,
-        shaders: &Shaders,
-        view: View,
+        brush: &Brush,
         shape: Shape,
         scale: f64,
         elements: &[WaylandSurfaceRenderElement<Self>],
         areas: &[Bounds],
+        alpha: f32,
     ) -> Result<(), GlesError> {
-        // The first element is on top. What it hides must not be blended into
-        // the edge, where it would shine through.
-        let mut hidden: Vec<Bounds> = Vec::new();
-        let mut draws = Vec::with_capacity(elements.len());
-        for element in elements {
-            let place = element.geometry(scale.into());
-            let visible = areas.iter().filter_map(|a| a.intersection(place));
-            let parts = Bounds::subtract_rects_many(visible, hidden.iter().copied());
-            if !parts.is_empty() {
-                draws.push((element, place, parts));
-            }
-            hidden.extend(
-                element
-                    .opaque_regions(scale.into())
-                    .into_iter()
-                    .map(|mut region| {
-                        region.loc += place.loc;
-                        region
-                    }),
-            );
-        }
         let mut result = Ok(());
-        for (element, place, mut parts) in draws.into_iter().rev() {
+        for (element, place, parts) in visible(scale, elements, areas) {
             let drawn = if let WaylandSurfaceTexture::SolidColor(color) = element.texture() {
-                Self::fill(frame, shaders, view, shape, *color, &parts)
+                Self::fill(frame, brush, shape, None, *color * alpha, &parts)
             } else {
-                for part in &mut parts {
-                    part.loc -= place.loc;
-                }
                 frame.override_default_tex_program(
-                    shaders.image.clone(),
-                    uniforms(view, shape).into(),
+                    brush.shaders.image.clone(),
+                    uniforms(brush.view, shape).into(),
                 );
-                // An opaque area would switch off the blending that corners need.
-                let drawn = element.draw(frame, element.src(), place, &parts, &[]);
+                let drawn = draw(frame, element, place, parts, alpha);
                 frame.clear_tex_program_override();
                 drawn
             };

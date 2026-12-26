@@ -914,12 +914,30 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut inactive = builder.config.inactive_border;
     let mut title_bars = builder.config.title_bars;
     let mut corner_radius = builder.config.corner_radius;
+    let mut opacity = [
+        builder.config.focused_opacity,
+        builder.config.inactive_opacity,
+    ];
     for pair in table.pairs::<String, Value>() {
         let (field, value) = pair?;
         if field == "title_bars" {
             title_bars = value
                 .as_boolean()
                 .ok_or_else(|| Error::runtime("appearance.title_bars must be true or false"))?;
+            continue;
+        }
+        if let Some(index) = ["focused_opacity", "inactive_opacity"]
+            .iter()
+            .position(|name| *name == field)
+        {
+            opacity[index] = value
+                .as_number()
+                .or_else(|| value.as_integer().map(|v| v as f64))
+                .filter(|v| (0.1..=1.).contains(v))
+                .map(|v| (v * 1000.).round() as u16)
+                .ok_or_else(|| {
+                    Error::runtime(format!("appearance.{field} must be from 0.1 to 1"))
+                })?;
             continue;
         }
         if field == "corner_radius" {
@@ -957,6 +975,10 @@ fn appearance(lua: &Lua, table: Table) -> Result<()> {
     builder.config.inactive_border = inactive;
     builder.config.title_bars = title_bars;
     builder.config.corner_radius = corner_radius;
+    [
+        builder.config.focused_opacity,
+        builder.config.inactive_opacity,
+    ] = opacity;
     Ok(())
 }
 

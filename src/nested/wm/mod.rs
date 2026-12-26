@@ -93,6 +93,7 @@ struct Profile {
     motion: Option<(std::time::Duration, bool)>,
     colors: [[u8; 3]; 2],
     corner_radius: u8,
+    opacity: [u16; 2],
     keys: Vec<(Chord, Binding)>,
     /// Delay and interval of held shortcuts.
     repeat: (std::time::Duration, std::time::Duration),
@@ -243,6 +244,7 @@ impl Runner {
             ),
             colors: [self.config.inactive_border, self.config.focused_border],
             corner_radius: self.config.corner_radius,
+            opacity: [self.config.inactive_opacity, self.config.focused_opacity],
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
             keyboard: Some(self.config.keyboard.clone()),
@@ -425,6 +427,8 @@ pub struct Manager {
     pub animation: Animation,
     pub colors: [[u8; 3]; 2],
     pub corner_radius: u8,
+    /// Without and with focus, as the colors, in thousandths.
+    pub opacity: [u16; 2],
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
     inventory: Inventory,
@@ -459,6 +463,7 @@ impl Manager {
             animation: Animation::default(),
             colors: [[64; 3], [112, 202, 192]],
             corner_radius: 0,
+            opacity: [1000; 2],
             pending_profile: None,
             completed: None,
             stop_requested: false,
@@ -500,6 +505,7 @@ impl Manager {
             .unwrap_or_default();
         self.colors = profile.colors;
         self.corner_radius = profile.corner_radius;
+        self.opacity = profile.opacity;
         self.setup = profile.setup;
         // Only the defaults leave the host's settings alone. A reload
         // returns from them to the user's configuration.

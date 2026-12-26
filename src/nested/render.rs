@@ -1,7 +1,7 @@
 use super::{
     Host, Result,
     cursor::Shot,
-    effects::{Effects, Shape, View},
+    effects::{Brush, Effects, Shape, View, faded},
     outputs::Projection,
 };
 use wadi::desktop::OutputId;
@@ -87,6 +87,8 @@ impl From<Bounds> for Regions {
     }
 }
 
+const OPAQUE: u16 = 1000;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Placement {
     color: [u8; 3],
@@ -104,6 +106,8 @@ pub(super) struct Placement {
     /// Round corners of the frame and of the image inside its border, also
     /// where a side is off screen.
     round: Option<(Shape, Shape)>,
+    /// In thousandths.
+    opacity: u16,
 }
 
 pub(super) fn geometry(
@@ -161,6 +165,7 @@ fn placement(
         start,
         content: content.intersection(pixels).filter(|r| !r.is_empty()),
         round,
+        opacity: OPAQUE,
     })
 }
 
@@ -260,6 +265,7 @@ impl super::popup::Popups {
                 pixels,
                 content: Some(pixels),
                 round: None,
+                opacity: OPAQUE,
                 ..place
             });
         }
@@ -497,6 +503,7 @@ impl Host {
                 place.round = None;
                 [0; 3]
             } else {
+                place.opacity = self.engine.opacity[usize::from(focused)];
                 self.engine.colors[usize::from(focused)]
             };
             if std::mem::take(&mut view.damaged) {
@@ -582,15 +589,18 @@ impl Host {
             }
             return Ok(frame.finish()?);
         }
-        let shaders = if layers.iter().any(|p| p.round.is_some()) {
-            renderer.shaders()
-        } else {
-            None
-        };
-        let view = View {
-            size: full.size,
-            transform,
-        };
+        let brush = layers
+            .iter()
+            .any(|p| p.round.is_some())
+            .then(|| renderer.shaders())
+            .flatten()
+            .map(|shaders| Brush {
+                shaders,
+                view: View {
+                    size: full.size,
+                    transform,
+                },
+            });
         let mut draws = Vec::with_capacity(layers.len());
         for above in [false, true] {
             for p in self
@@ -616,7 +626,7 @@ impl Host {
                             1.,
                             Kind::Unspecified,
                         );
-                    draws.push((Vec::new(), None, Some((clip, scale, elements)), None));
+                    draws.push((Vec::new(), None, Some((clip, scale, elements)), None, 1.));
                 }
             }
             if above {
@@ -628,7 +638,7 @@ impl Host {
                 };
                 let proj = head.projection;
                 let scale = proj.scale.factor();
-                let Some(outer) = clipped(place.pixels) else {
+                let Some(mut outer) = clipped(place.pixels) else {
                     continue;
                 };
                 let Some(root) = self.layer_surface(place) else {
@@ -646,15 +656,27 @@ impl Host {
                         );
                     (clip, scale, elements)
                 });
-                let round = shaders.as_ref().zip(place.round).map(|(shaders, round)| {
+                let round = brush.as_ref().zip(place.round).map(|(brush, round)| {
                     let local = |mut shape: Shape| {
                         shape.rect.loc -= full.loc;
                         shape
                     };
-                    (shaders, local(round.0), local(round.1))
+                    (brush, local(round.0), local(round.1))
                 });
                 let color = place.popup.is_none().then_some(place.color);
-                draws.push((outer, color, content, round));
+                let alpha = f32::from(place.opacity) / f32::from(OPAQUE);
+                if place.opacity < OPAQUE
+                    && let Some(mut content) = place.content
+                {
+                    // Show what is behind the window, not its border color.
+                    content.loc -= full.loc;
+                    let corner = round.map_or(Vec::new(), |(_, shape, _)| shape.split(&outer).0);
+                    outer = Bounds::subtract_rects_many(outer, [content]);
+                    // Corner squares hold both the border and the image.
+                    outer = Bounds::subtract_rects_many(outer, corner.iter().copied());
+                    outer.extend(corner);
+                }
+                draws.push((outer, color, content, round, alpha));
             }
         }
         let mut cursors = Vec::new();
@@ -668,11 +690,11 @@ impl Host {
             Color32F::new(0.05, 0.06, 0.08, 1.),
             &repaint.within(full, full),
         )?;
-        for (outer, color, content, round) in draws {
+        for (outer, color, content, round, alpha) in draws {
             if let Some(color) = color {
                 let [r, g, b] = color.map(|v| f32::from(v) / 255.);
                 let color = Color32F::new(r, g, b, 1.);
-                if let Some((shaders, shape, image)) = round {
+                if let Some((brush, shape, image)) = round {
                     let (corners, rest) = shape.split(&outer);
                     frame.clear(color, &rest)?;
                     // Without a border, keep its color from showing around the
@@ -682,20 +704,28 @@ impl Host {
                     } else {
                         shape
                     };
-                    R::fill(&mut frame, shaders, view, fill, color, &corners)?;
+                    let hole = (alpha < 1.).then_some((image, alpha));
+                    R::fill(&mut frame, brush, fill, hole, color, &corners)?;
                 } else {
                     frame.clear(color, &outer)?;
                 }
             }
             if let Some((clip, scale, elements)) = content {
-                if let Some((shaders, _, shape)) = round {
+                let client = |frame: &mut _, areas: &[Bounds]| {
+                    if alpha < 1. {
+                        skipped(faded::<R>(frame, scale, &elements, areas, alpha));
+                    } else {
+                        draw_client::<R>(frame, scale, &elements, areas);
+                    }
+                };
+                if let Some((brush, _, shape)) = round {
                     let (corners, rest) = shape.split(&clip);
-                    draw_client(&mut frame, scale, &elements, &rest);
+                    client(&mut frame, &rest);
                     skipped(R::image(
-                        &mut frame, shaders, view, shape, scale, &elements, &corners,
+                        &mut frame, brush, shape, scale, &elements, &corners, alpha,
                     ));
                 } else {
-                    draw_client(&mut frame, scale, &elements, &clip);
+                    client(&mut frame, &clip);
                 }
             }
         }
