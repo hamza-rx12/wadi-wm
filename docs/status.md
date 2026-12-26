@@ -33,6 +33,8 @@ explained this. Keep those draws and recheck if output batching changes.
   modes and the guest compared pixels. No cost was measurable on the owner's GPU
   in the nested host. Smithay's CPU renderer cannot fade some apps, so it draws
   them opaque. The owner has not tried it yet. Next are shadows.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51973656107)
+  passed at `3a324af`.
 - **V01a** — [Round window corners](effects.md) are the first visual effect, off by
   default. Private sessions in both engine modes and the guest compared pixels at
   several scales and on a rotated head. No cost was measurable on the owner's GPU
