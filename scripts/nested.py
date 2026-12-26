@@ -1220,6 +1220,37 @@ def mouse(root, outer):
         moves(game, 1, 1)
         until(lambda: local(game) == (101, 51))
 
+        # Aiming with a button held does not end it.
+        tell(game, "lock")
+        until(lambda: held(game))
+        packet(host, 3, 0x110, 1)
+        assert not moves(game, 5, 5)
+        packet(host, 3, 0x110, 0)
+        assert not moves(game, 5, 5) and held(game)
+
+        # The window next to it takes the focus, and the pointer stays in place.
+        chord(host, 125, 38)
+        until(lambda: focused(other) and not held(game))
+        assert inside(game) and moves(game, 1, 1)
+        chord(host, 125, 35)
+        until(lambda: held(game))
+        settle()
+
+        # The window grows below the pointer. The game hears where it is only
+        # after the lock, and before a click.
+        was, count = local(game), len(lines(game))
+        chord(host, 125, 13)
+        settle()
+        time.sleep(.1)
+        assert held(game) and local(game) == was
+        assert not any(w.split()[0] in ("enter", "motion") for w in lines(game)[count:])
+        tell(game, "free")
+        packet(host, 3, 0x110, 1)
+        packet(host, 3, 0x110, 0)
+        until(lambda: "press" in lines(game)[count:])
+        assert local(game) != was, was
+        assert any(w.startswith("motion") for w in lines(game)[count:][:lines(game)[count:].index("press")])
+
         # A window that is not in use cannot take the pointer.
         tell(other, "lock")
         assert not held(other)
