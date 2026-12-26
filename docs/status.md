@@ -32,10 +32,12 @@ explained this. Keep those draws and recheck if output batching changes.
   default. Private sessions in both engine modes compared it with a Gaussian curve
   and counted the pictures it makes. They also covered a rotated display. An
   independent review found colors from the opposite screen edge and an error that
-  could end the session, both fixed. New
-  content and scrolling reuse one small picture. A window that changes below a
-  transparent floating one costs about three times the GPU time per frame. The
-  owner has not tried it yet. This completes the planned effects.
+  could end the session, both fixed. New content and scrolling reuse one small
+  picture. A window that changes below a transparent floating one costs about three
+  times the GPU time per frame. The owner has not tried it yet. This completes the
+  planned effects.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51986312822)
+  passed at `d3024ee`.
 - **V01c** — [Shadows](effects.md#shadows) are off by default and computed in the
   shader. Private sessions in both engine modes compared every wallpaper pixel with
   the formula, and the guest checked a normal and a rotated head, with GLES and
