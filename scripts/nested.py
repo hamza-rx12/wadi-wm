@@ -1745,6 +1745,34 @@ w.bind('Super+B', w.toggle_fullscreen)
                 for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
                     until(lambda: (shot := grim(inner, "-o", name)) and shot[0] == area[2:]
                           and near(shot[1], crop(screenshot(outer), *area)))
+    # An app draws one opaque surface over another, which must not shine through
+    # the edge. Its menu stays square.
+    setting(0, border=0)
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), run(
+            inner, "target/release/examples/test-scale", "cover", "popup", stdout=subprocess.PIPE) as client:
+        packet(host, 1, 1)
+        until(lambda: BLUE in screenshot(outer))
+        time.sleep(.3)
+        plain = screenshot(outer)
+        x, y, w, h = bounds(plain, BLUE)
+        done = errors.read_text().count("configuration reloaded")
+        setting(24, border=0)
+        chord(host, 125, 42, 19)
+        until(lambda: errors.read_text().count("configuration reloaded") > done)
+        round_ = until(lambda: (shot := screenshot(outer)) != plain and shot)
+        backdrop = pixel(plain, 2, 2)
+        mixed = 0
+        for i in range(1280 * 720):
+            got = round_[3 * i:3 * i + 3]
+            if got == plain[3 * i:3 * i + 3]:
+                continue
+            px, py = i % 1280, i // 1280
+            assert min(px - x, x + w - 1 - px) < 24 and min(py - y, y + h - 1 - py) < 24, (px, py)
+            part = (got[2] - backdrop[2]) / (BLUE[2] - backdrop[2])
+            want = [b + part * (c - b) for b, c in zip(backdrop, BLUE)]
+            assert all(abs(a - b) <= 2 for a, b in zip(got, want)), (px, py, got.hex())
+            mixed += .1 < part < .9
+        assert mixed > 20, mixed
     print("PASS round corners at scale 1 and 1.6, without a border, in fullscreen and on a turned monitor")
 
 

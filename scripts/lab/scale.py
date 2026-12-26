@@ -95,17 +95,15 @@ def exercise(address, control, qmp, logs):
         plain, (x, y, w, h) = shown(port, scale)
         reload("round")
         radius = 20 * scale // 120
-        square = "visual effects need a GPU" in host()
-
+        # Read this again each time, since the log comes with the first frame.
         def drawn():
+            square = "visual effects need a GPU" in host()
             rows = upright(capture(port), port)
             changed = [(i, j) for j in range(len(rows)) if rows[j] != plain[j]
                        for i in range(len(rows[j]) // 3)
                        if rows[j][3 * i:3 * i + 3] != plain[j][3 * i:3 * i + 3]]
-            return (rows, changed) if bool(changed) != square else None
-        if square:
-            time.sleep(.3)
-        rows, changed = until(f"round corners on head {port}", drawn)
+            return (rows, changed, square) if bool(changed) != square else None
+        rows, changed, square = until(f"round corners on head {port}", drawn)
         # The other window beside it is round too.
         for i, j in (c for c in changed if x <= c[0] < x + w):
             if min(i - x, x + w - 1 - i) not in range(radius) or min(j - y, y + h - 1 - j) not in range(radius):

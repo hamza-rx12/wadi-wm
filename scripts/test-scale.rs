@@ -14,6 +14,8 @@ use wayland_client::{
         wl_seat::WlSeat,
         wl_shm::{Format, WlShm},
         wl_shm_pool::WlShmPool,
+        wl_subcompositor::WlSubcompositor,
+        wl_subsurface::WlSubsurface,
         wl_surface::WlSurface,
     },
 };
@@ -233,6 +235,8 @@ delegate_noop!(Client: ignore WlBuffer);
 delegate_noop!(Client: WlShmPool);
 delegate_noop!(Client: Manager);
 delegate_noop!(Client: WpViewporter);
+delegate_noop!(Client: WlSubcompositor);
+delegate_noop!(Client: WlSubsurface);
 delegate_noop!(Client: WpViewport);
 delegate_noop!(Client: XdgPositioner);
 
@@ -274,6 +278,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     while client.panes[0].painted.is_none() {
         queue.blocking_dispatch(&mut client)?;
+    }
+    if flag("cover") {
+        // One opaque blue pixel, stretched over any size the window can get.
+        let cover = compositor.create_surface(&qh, ());
+        let children: WlSubcompositor = globals.bind(&qh, 1..=1, ())?;
+        let child = children.get_subsurface(&cover, &client.panes[0].surface, &qh, ());
+        child.set_desync();
+        let flags = rustix::fs::MemfdFlags::CLOEXEC;
+        let mut file = std::fs::File::from(rustix::fs::memfd_create("cover", flags)?);
+        file.write_all(&0x2266aa_u32.to_ne_bytes())?;
+        let pool = client.shm.create_pool(file.as_fd(), 4, &qh, ());
+        let buffer = pool.create_buffer(0, 1, 1, 4, Format::Xrgb8888, &qh, ());
+        let (w, h) = (1280, 720);
+        viewporter
+            .get_viewport(&cover, &qh, ())
+            .set_destination(w, h);
+        cover.attach(Some(&buffer), 0, 0);
+        cover.damage(0, 0, w, h);
+        cover.commit();
+        client.panes[0].surface.commit();
     }
     if flag("popup") {
         let popup = pane(1, "popup", (101, 53), (0, 0));
