@@ -26,6 +26,7 @@ pub enum Input {
     Open(wadi::wm::Window, Box<WindowInfo>),
     Change(Change),
     Focus(WindowId),
+    Reveal(WindowId),
     Binding(u64),
     BeginDrag {
         sample: Slot,
@@ -266,7 +267,7 @@ impl Runner {
     fn action(&mut self, action: Action) -> Result<(), String> {
         let event = match action {
             Action::Navigate(d) => Event::Navigate(d),
-            Action::Focus(id) => Event::Focus(id),
+            Action::Focus(id) => Event::Reveal(id),
             Action::Scroll(c) => Event::Command(active::Action::Scroll(c)),
             Action::Float(c) => Event::Command(active::Action::Float(c)),
             Action::Lua(i) => Event::Command(active::Action::Lua(i)),
@@ -348,6 +349,7 @@ impl Runner {
                     Event::Change(c)
                 }
                 Input::Focus(id) => Event::Focus(id),
+                Input::Reveal(id) => Event::Reveal(id),
                 Input::Binding(i) => {
                     if let Some(action) = self.actions.get(&i).cloned() {
                         self.action(action)?;

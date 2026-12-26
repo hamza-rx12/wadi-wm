@@ -57,6 +57,7 @@ impl Pair {
             let equivalent = match event {
                 Change(c) => Change(c),
                 Focus(id) => Focus(id),
+                Reveal(id) => Reveal(id),
                 Navigate(d) => Navigate(d),
                 BeginDrag {
                     sample,

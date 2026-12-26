@@ -47,6 +47,7 @@ fn translate<C, P>(
         Event::OpenWith(w, p) => Event::OpenWith(w, placement(p)),
         Event::Command(c) => Event::Command(command(c)?),
         Event::Focus(id) => Event::Focus(id),
+        Event::Reveal(id) => Event::Reveal(id),
         Event::Navigate(dir) => Event::Navigate(dir),
         Event::Change(c) => Event::Change(c),
         Event::BeginDrag {

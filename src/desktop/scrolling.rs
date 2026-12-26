@@ -153,7 +153,8 @@ impl Policy for Scrolling {
                     })
                 }
             },
-            Event::Focus(id) => d.reveal(id),
+            Event::Focus(id) => d.focus(id),
+            Event::Reveal(id) => d.reveal(id),
             Event::Navigate(dir) => d.navigate(dir),
             Event::Command(command) => {
                 let cached = if view.dirty {

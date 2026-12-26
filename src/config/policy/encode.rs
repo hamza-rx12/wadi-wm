@@ -175,6 +175,11 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             t.raw_set("id", decimal(lua, id.0)?)?;
             "focus"
         }
+        Event::Reveal(id) => {
+            t.raw_set("id", decimal(lua, id.0)?)?;
+            t.raw_set("reveal", true)?;
+            "focus"
+        }
         Event::Navigate(d) => {
             t.raw_set(
                 "direction",

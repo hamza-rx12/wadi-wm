@@ -108,6 +108,7 @@ enum Body {
     },
     Disconnect(u64),
     Focus(u64),
+    Reveal(u64),
     Binding(u64),
     Begin {
         id: u64,
@@ -145,6 +146,7 @@ impl Message {
                 Change::Disconnect(id) => Body::Disconnect(id.0),
             },
             Input::Focus(id) => Body::Focus(id.0),
+            Input::Reveal(id) => Body::Reveal(id.0),
             Input::Binding(index) => Body::Binding(index),
             Input::BeginDrag {
                 sample,
@@ -221,6 +223,7 @@ impl Message {
             }
             Body::Disconnect(id) => Input::Change(Change::Disconnect(OutputId(id))),
             Body::Focus(id) => Input::Focus(WindowId(id)),
+            Body::Reveal(id) => Input::Reveal(WindowId(id)),
             Body::Binding(index) => Input::Binding(index),
             Body::Begin {
                 id,

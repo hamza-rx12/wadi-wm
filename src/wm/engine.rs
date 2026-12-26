@@ -18,7 +18,10 @@ pub enum Event<C, Placement = ()> {
     },
     EndDrag(WindowId),
     Change(Change),
+    /// The user chose a window that they can see.
     Focus(WindowId),
+    /// Bring a window to the user, wherever it is.
+    Reveal(WindowId),
     Navigate(Direction),
     Command(C),
 }

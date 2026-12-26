@@ -302,7 +302,7 @@ impl Policy for Floating {
                 self.drag = None;
                 true
             }
-            Event::Focus(id) => self.raise(live, id),
+            Event::Focus(id) | Event::Reveal(id) => self.raise(live, id),
             Event::Navigate(dir) => area
                 .and_then(|a| self.neighbor(&view, a, dir))
                 .is_some_and(|id| self.raise(live, id)),

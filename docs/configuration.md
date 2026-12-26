@@ -495,7 +495,7 @@ Each snapshot contains an integer `id` local to this Wadi process and optional
 `app_id`, `title` and `parent_id`. Wadi runs observers after flushing Wayland
 requests. Keep them short and use them to update Lua state. Actions are only
 available in key callbacks. For example, remember the previous selection
-and jump to it if it still exists, on any workspace.
+and jump to it if it still exists.
 
 ```lua
 local previous, current
@@ -509,8 +509,8 @@ wadi.bind("Super+Tab", function()
 end)
 ```
 
-`focus_window` ignores stale IDs. The scrolling WM switches to the workspace
-of the window. Selecting a column outside the viewport scrolls it into view. Errors in observers are diagnosed
+`focus_window` ignores stale IDs. In Wadi's own compositor the scrolling WM
+switches to the workspace of the window. On River it ignores hidden workspaces. Selecting a column outside the viewport scrolls it into view. Errors in observers are diagnosed
 and other callbacks remain available.
 
 ## Pointer
@@ -705,7 +705,8 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 |---|---|
 | `open`, `update` | `window` |
 | `connect`, `output` | `output` |
-| `close`, `disconnect`, `focus`, `end_drag` | `id` |
+| `close`, `disconnect`, `end_drag` | `id` |
+| `focus` | `id`, and `reveal=true` if the window may be out of sight, such as on another workspace |
 | `navigate` | `direction` is `left`, `right`, `up` or `down` |
 | `command` | Declared action `name` |
 | `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags |

@@ -141,6 +141,7 @@ impl Host {
             event,
             Event::Open(..)
                 | Event::Focus(_)
+                | Event::Reveal(_)
                 | Event::BeginDrag { .. }
                 | Event::Change(wadi::wm::Change::Close(_))
         ) {
@@ -351,8 +352,8 @@ impl Host {
 
     /// The user asked for it just now, so it may come forward.
     pub(super) fn start_asked(&mut self, argv: &[String]) -> Option<u32> {
-        let token = self.launch_token();
-        self.start_with(argv, Some(token))
+        let token = self.screen.is_none().then(|| self.launch_token());
+        self.start_with(argv, token)
     }
 
     fn start_with(&mut self, argv: &[String], token: Option<String>) -> Option<u32> {
