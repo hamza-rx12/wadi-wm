@@ -32,8 +32,10 @@ explained this. Keep those draws and recheck if output batching changes.
   [bringing windows forward](nested.md#bringing-windows-forward) work in private
   sessions, for Wayland and X11 apps and in both engine modes. The test found
   that a middle click into an unfocused window pasted nothing with the separate
-  engine process, which is fixed. No browser, larger app or real display was
-  tried.
+  engine process. An independent review found that selecting there could fail
+  too, that an app could take the focus back without input, and that a click
+  could undo a workspace switch. All are fixed with tests. No browser, larger
+  app or real display was tried.
 - **C08f, step 1** — [X11 apps](nested.md#x11-apps) open through
   xwayland-satellite, which starts with the first one. Private sessions ran
   xterm and xclip with version 0.8.3 in both engine modes, also at scale 1.6. No

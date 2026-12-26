@@ -521,24 +521,28 @@ next paste produces no data and the recipient still accepts a key.
 A middle click pastes the text that was selected last, also between X11 and
 Wayland apps. It is separate from the clipboard and follows the same rules: the
 focused app sets it with recent input, and clipboard tools can read and set
-both, for example `wl-paste --primary`. A lock closes both off. The app under a
-middle click gets the offer before the WM has focused it, so pasting into
-another window works on the first click in both engine modes.
+both, for example `wl-paste --primary`. A lock closes both off.
+
+A click also counts for an app that does not have the focus yet, because the
+answer of the WM can come later. Selecting and pasting therefore work on the
+first click into another window, in both engine modes. This ends with the next
+input elsewhere.
 `scripts/nested.py --clipboard` covers it.
 
 ## Bringing windows forward
 
 An app can ask to show one of its windows through `xdg_activation_v1`, for
-example a browser that opened a link. Wadi treats it like a click on that
-window, and scrolling also switches to its workspace. It needs a token that is
-at most ten seconds old, works once, and comes from one of these:
+example a browser that opened a link. The WM decides what that means, and scrolling also
+switches to the workspace of the window. It needs a token that is at most ten
+seconds old, works once, and comes from one of these:
 
-- recent input to the app that had the focus when it asked for the token
+- a key or click in the last ten seconds, in the app that asks for the token
 - a program that a shortcut or function just started, which gets one in
   `XDG_ACTIVATION_TOKEN`
 
-Everything else is ignored, and so is every request during a lock. An app that
-starts by itself therefore never takes the focus this way. A new window still
+Getting the focus is no input. Without input, the focused app can only choose
+among its own windows. All X11 apps together count as one app here. Everything
+else is ignored, and so is every request during a lock. A new window still
 follows the rules of the WM. `scripts/nested.py --activation` checks this in
 both engine modes.
 
