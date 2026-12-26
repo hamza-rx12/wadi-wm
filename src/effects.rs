@@ -1,5 +1,5 @@
-//! Optional drawing that needs shaders. Only GLES has them. Nothing here is
-//! compiled or run until a window asks for an effect.
+//! Optional drawing that needs a GPU. Nothing here is compiled or run until a
+//! window asks for an effect.
 #[cfg(feature = "direct")]
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::{
@@ -201,6 +201,19 @@ pub struct Brush {
 
 type Part<'a, R> = (&'a WaylandSurfaceRenderElement<R>, Bounds, Vec<Bounds>);
 
+/// The part of an opaque region that is certainly covered. At a fractional scale
+/// Smithay 0.7.1 can round its end one pixel too far, which would leave a line
+/// undrawn below. The edges of the surface itself are exact.
+fn covered(region: Bounds, surface: Bounds) -> Bounds {
+    let (near, far) = (region.loc, region.loc + region.size);
+    let end = surface.loc + surface.size;
+    let start = |at: i32, edge: i32| if at > edge { at + 1 } else { at };
+    let stop = |at: i32, edge: i32| if at < edge { at - 1 } else { at };
+    let (x, y) = (start(near.x, surface.loc.x), start(near.y, surface.loc.y));
+    let (w, h) = (stop(far.x, end.x) - x, stop(far.y, end.y) - y);
+    Bounds::new((x, y).into(), (w.max(0), h.max(0)).into())
+}
+
 /// Each surface of an app, its place and its visible parts, from the bottom up.
 /// What an opaque surface hides is left out. It would shine through wherever the
 /// surfaces are blended.
@@ -222,7 +235,7 @@ fn visible<'a, R: Renderer + ImportAll>(
         let opaque = element.opaque_regions(scale.into());
         hidden.extend(opaque.into_iter().map(|mut region| {
             region.loc += place.loc;
-            region
+            covered(region, place)
         }));
     }
     draws.reverse();
@@ -263,6 +276,7 @@ where
     for part in &mut parts {
         part.loc -= place.loc;
     }
+    let alpha = alpha * element.alpha();
     match element.texture() {
         // An opaque area would switch off blending.
         WaylandSurfaceTexture::Texture(texture) => frame.render_texture_from_to(
@@ -444,7 +458,14 @@ impl Effects for GlesRenderer {
         let mut result = Ok(());
         for (element, place, parts) in visible(scale, elements, areas) {
             let drawn = if let WaylandSurfaceTexture::SolidColor(color) = element.texture() {
-                Self::fill(frame, brush, shape, None, *color * alpha, &parts)
+                Self::fill(
+                    frame,
+                    brush,
+                    shape,
+                    None,
+                    *color * (alpha * element.alpha()),
+                    &parts,
+                )
             } else {
                 frame.override_default_tex_program(
                     brush.shaders.image.clone(),
@@ -494,6 +515,15 @@ mod tests {
         assert_eq!(shape.inset(2), Shape::new(rect(2, 2, 96, 96), 10));
         assert_eq!(shape.inset(20).radius, 0);
         assert!(shape.inset(80).rect.is_empty());
+    }
+
+    #[test]
+    fn an_opaque_region_hides_only_what_it_surely_covers() {
+        let surface = rect(10, 10, 100, 80);
+        assert_eq!(covered(surface, surface), surface);
+        // The left and lower edges belong to the surface, the others do not.
+        assert_eq!(covered(rect(10, 30, 50, 60), surface), rect(10, 31, 49, 59));
+        assert!(covered(rect(40, 40, 1, 1), surface).is_empty());
     }
 
     #[test]

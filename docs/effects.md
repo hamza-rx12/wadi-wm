@@ -31,6 +31,8 @@ One opacity belongs to the window with the focus and one to all others, from 0.1
 1. The windows behind and the desktop show through. The border keeps its full
 color. Fullscreen windows, menus, panels and the lock screen stay opaque.
 
+With two different opacities, a focus change repaints both windows as a whole.
+
 The surfaces of one app fade together: what an opaque surface hides stays hidden.
 Where an app blends two visible surfaces by itself, each one is faded, so that part
 is a little less transparent. An app that is transparent by itself, such as a
