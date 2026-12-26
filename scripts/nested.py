@@ -864,6 +864,127 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
     print("PASS fullscreen covers every pixel at 1.6 and follows its window to a 1.25 monitor")
 
 
+def x11(root, outer):
+    """Real X11 apps through xwayland-satellite, which nothing starts early."""
+    # Another display number would hide a wrong DISPLAY.
+    outer = dict(outer, DISPLAY=":77", SHELL="/bin/sh")
+    config, errors, log = root / "x11.lua", root / "x11-errors", root / "x11-typed"
+    lock, socket = Path("/tmp/.X0-lock"), Path("/tmp/.X11-unix/X0")
+    term = lambda color: ("'xterm', '-fa', 'DejaVu Sans Mono', '-b', '0', '+sb', '-bw', '0', "
+                          f"'-bg', '#{color}', '-e', 'sh', '-c'")
+    record = r'stty raw -echo; printf "\033[?1000h\033[?1006h"; exec cat > "$1"'
+    body = f"""
+w.bind('Super+A', function() w.spawn({term(COLORS[0])}, [==[{record}]==], 'record', '{log}') end)
+w.bind('Super+B', function() w.spawn('foot', '-d', 'error', '-o', 'colors-dark.background={COLORS[1]}', 'sleep', '60') end)
+w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {root}/x11-display') end)
+"""
+    setting = lambda on: config.write_text(f"local w = require('wadi')\nw.x11({str(on).lower()})\n" + body)
+    setting(True)
+
+    def servers(host):
+        return [pid for pid, line in children(host).items() if b"satellite" in line[0]]
+
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
+        packet(host, 1, 1)
+        # Tools of this test, as apps of the same session.
+        env = dict(inner, DISPLAY=":0")
+        tool = lambda *argv, **more: subprocess.run(
+            argv, env=env, check=True, timeout=5, capture_output=True, **more).stdout
+
+        def display():
+            found = root / "x11-display"
+            found.unlink(missing_ok=True)
+            chord(host, 125, 46)
+            return until(lambda: found.exists() and found.read_text().strip())
+
+        def reload(on):
+            done = errors.read_text().count("configuration reloaded")
+            setting(on)
+            chord(host, 125, 42, 19)
+            until(lambda: errors.read_text().count("configuration reloaded") > done)
+
+        until(socket.exists)
+        assert display() == ":0" and not servers(host)
+        assert int(lock.read_text()) == host.pid
+
+        started = time.monotonic()
+        chord(host, 125, 30)
+        until(lambda: widths(outer)[0] > 560)
+        print(f"first X11 window after {time.monotonic() - started:.2f} s")
+        server, = servers(host)
+
+        until(log.exists)
+        chord(host, 16)
+        until(lambda: log.read_bytes() == b"a" or log.read_bytes() == b"q")
+        packet(host, 2, 300, 300)
+        packet(host, 3, 0x110, 1)
+        packet(host, 3, 0x110, 0)
+        until(lambda: b"\033[<0;" in log.read_bytes() and log.read_bytes().endswith(b"m"))
+        before = widths(outer)[0]
+        chord(host, 125, 13)
+        until(lambda: widths(outer)[0] > before + 40)
+
+        # X11 to Wayland, then back.
+        with run(env, "xclip", "-quiet", "-i", "-selection", "clipboard", stdout=subprocess.DEVNULL,
+                 stderr=subprocess.DEVNULL) as copier:
+            copier.stdin.write(b"from x11")
+            copier.stdin.close()
+            until(lambda: subprocess.run(["wl-paste", "-n"], env=env, capture_output=True,
+                                         timeout=5).stdout == b"from x11")
+        subprocess.run(["wl-copy", "from wayland"], env=env, check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        until(lambda: tool("xclip", "-o", "-selection", "clipboard") == b"from wayland")
+
+        # A menu belongs to its window. It must not become one more column.
+        plain, windows = screenshot(outer), status(root, host)
+        packet(host, 0, 29, 1)
+        packet(host, 3, 0x110, 1)
+        until(lambda: screenshot(outer) != plain)
+        time.sleep(.2)
+        assert status(root, host)[3] == windows[3], (windows, status(root, host))
+        packet(host, 3, 0x110, 0)
+        packet(host, 0, 29)
+
+        # Displays come and go, down to none, without a crash.
+        for layout in (1, 3, 0, 2, 1, 4, 3, 0):
+            packet(host, 7, layout)
+            # Some of these replace a display in the same instant.
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            tool("xprop", "-root", "_NET_SUPPORTED")
+        until(lambda: widths(outer)[0] > 560)
+        assert servers(host) == [server]
+
+        # A crash takes only X11 apps along.
+        chord(host, 125, 48)
+        until(lambda: widths(outer)[1] > 560)
+        os.kill(server, signal.SIGKILL)
+        until(lambda: widths(outer)[0] == 0 and widths(outer)[1] > 560 and not servers(host))
+        for more in (True, False):
+            chord(host, 125, 30)
+            server, = until(lambda: servers(host))
+            until(lambda: widths(outer)[0] > 0)
+            os.kill(server, signal.SIGKILL)
+            until(lambda: not servers(host) and widths(outer)[0] == 0)
+            until(lambda: more or "keeps ending" in errors.read_text())
+        assert display() == "none" and not lock.exists() and not socket.exists()
+        reload(True)
+        assert display() == ":0"
+        chord(host, 125, 30)
+        until(lambda: widths(outer)[0] > 0)
+        chord(host, 125, 16)
+        until(lambda: widths(outer)[0] == 0)
+
+        reload(False)
+        until(lambda: not servers(host) and not lock.exists())
+        assert display() == "none" and widths(outer)[1] > 560
+        reload(True)
+        chord(host, 125, 30)
+        until(lambda: widths(outer)[0] > 0)
+        server, = servers(host)
+    assert not lock.exists() and not socket.exists() and not Path(f"/proc/{server}").exists()
+    print("PASS X11 on demand, typing, mouse, resize, clipboard both ways, menu, crashes, off and on")
+
+
 def titles(root, outer):
     """Apps leave their title bar out unless they or the user want it."""
     config, log = root / "titles.lua", root / "titles"
@@ -2435,6 +2556,7 @@ def launch(root, outer):
               ' ls -l /proc/self/fd >> "$2.tmp"; mv "$2.tmp" "$2"')
     config.write_text(f"""
 local w = require('wadi')
+w.x11(false)
 w.bind('Super+A', function() w.spawn('sh', '-c', [==[{script}]==], 'sh', 'two  words; $HOME', '{report}') end)
 w.bind('Super+B', function() w.spawn('/nonexistent/wadi') end)
 w.bind('Super+C', function() for _ = 1, 40 do w.spawn('sh', '-c', 'echo x >> {marks}') end end)
@@ -3280,6 +3402,7 @@ def main():
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--setups", action="store_true")
     parser.add_argument("--titles", action="store_true")
+    parser.add_argument("--x11", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -3344,6 +3467,9 @@ def main():
                 return
             if args.setups:
                 setups(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.x11:
+                x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.titles:
                 titles(root, dict(outer, WADI_NESTED_FIXTURE="1"))

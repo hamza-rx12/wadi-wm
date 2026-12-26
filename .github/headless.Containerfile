@@ -20,7 +20,8 @@ CMD ["python3", "-B", "scripts/headless.py", "--outputs", "--keyboard", "--point
 FROM base AS nested
 RUN dnf -y --repo=fedora --repo=updates --setopt=install_weak_deps=False install \
         sway wayland-utils wl-clipboard mesa-dri-drivers mesa-libEGL mesa-libGLES libwayland-egl \
+        xwayland-satellite xterm xclip xprop xwininfo \
     && setcap -r /usr/bin/sway \
-    && rpm -q sway mesa-dri-drivers \
+    && rpm -q sway mesa-dri-drivers xwayland-satellite xorg-x11-server-Xwayland \
     && dnf clean all
 USER 65534:65534
