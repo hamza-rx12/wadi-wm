@@ -125,6 +125,16 @@ while read -r action; do
             WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-power <&15 >/run/power 2>&1 &
             power=$!
             wait_log /run/power ready ;;
+        drag-on)
+            mkfifo /run/drag-in
+            exec 18<>/run/drag-in
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-drag c814c8 3 <&18 >/run/drag 2>&1 &
+            drag=$!
+            wait_log /run/drag painted ;;
+        drag-log) echo "$(</run/drag)" ;;
+        drag-off) kill "$drag"; wait "$drag" || true ;;
+        # drag-icon_40_30_00c8c8
+        drag-*) action=${action#drag-}; echo "${action//_/ }" >&18 ;;
         power-log) echo "$(</run/power)" ;;
         power-end) kill "$power"; wait "$power" || true ;;
         power-*) action=${action#power-}; echo "${action/-/ }" >&15 ;;

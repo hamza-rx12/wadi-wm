@@ -90,6 +90,8 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
             shutil.copy(REPO / "target/release/examples/test-scale", files)
         if exercise in ("mouse", "scale"):
             shutil.copy(REPO / "target/release/examples/test-capture", files)
+        if exercise == "mouse":
+            shutil.copy(REPO / "target/release/examples/test-drag", files)
         if exercise == "power":
             shutil.copy(REPO / "target/release/examples/test-power", files)
         if exercise in ("lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login"):

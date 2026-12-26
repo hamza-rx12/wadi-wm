@@ -274,6 +274,7 @@ def exercise(address, mode, control, qmp, logs):
     if {p: v[:2] for p, v in idle.items()} != {p: v[:2] for p, v in after.items()}:
         raise RuntimeError(f"a still mouse used CPU: {idle} {after}")
 
+    drag(address, control, capture, look, until, goto, button)
     if mode == "ipc":
         place = look()[1]
         control("fail-worker")
@@ -281,3 +282,70 @@ def exercise(address, mode, control, qmp, logs):
         until("cursor after recovery", lambda: look()[2])
         if look()[1] != place:
             raise RuntimeError(f"recovery moved the cursor: {place} {look()}")
+
+
+def drag(address, control, capture, look, until, goto, button):
+    """An app drags its data over both heads, with a picture at the pointer."""
+    window, picture = bytes.fromhex("c814c8"), bytes.fromhex("14c8c8")
+    log = lambda: control("drag-log").splitlines()
+
+    def painted(port, name, color):
+        data = capture(port, name)[len(HEADER):]
+        return sum(data[i:i + 3] == color for i in range(0, len(data), 3))
+
+    def pick_up():
+        """Press on the window and start a drag, which stays on the first head."""
+        pressed, entered = log().count("pointer press"), sum("drag enter" in s for s in log())
+        goto(*middle)
+        button("left", True)
+        until("press", lambda: log().count("pointer press") > pressed)
+        for order in ("source_3", "icon_40_30_14c8c8", "drag"):
+            control("drag-" + order)
+        until("drag start", lambda: sum("drag enter" in s for s in log()) > entered)
+
+    def held(size):
+        return lambda: any(s[3:] == size for s in look()[2])
+
+    goto(-700, 550)
+    button("left", True)
+    button("left", False)
+    control("drag-on")
+    until("drag app", lambda: painted(0, "drag-app", window) > 20000)
+    data = capture(0, "drag-app")[len(HEADER):]
+    spots = [i // 3 for i in range(0, len(data), 3) if data[i:i + 3] == window]
+    xs, ys = [i % 800 for i in spots], [i // 800 for i in spots]
+    middle = (min(xs) + max(xs)) // 2 - 800, (min(ys) + max(ys)) // 2
+    pick_up()
+    until("picture", held((40, 30)))
+    # The cursor covers a part of it.
+    if painted(0, "drag-left", picture) < 40 * 30 * .6:
+        raise RuntimeError("the picture of the drag is missing")
+    goto(75, 200)
+    until("picture at 2x", held((80, 60)))
+    if painted(1, "drag-right", picture) < 78 * 58 * .6 or painted(0, "drag-behind", picture):
+        raise RuntimeError("the picture did not move to the second head")
+    # Another console ends it, and the app hears that nothing was dropped.
+    control("pause")
+    until("cancelled drag", lambda: log().count("source cancelled") == 1)
+    button("left", False)
+    control("resume")
+    until("cursor after the drag", lambda: look()[2])
+    if held((80, 60))() or painted(1, "drag-over", picture):
+        raise RuntimeError("the picture outlived its drag")
+    # So does losing the head below it.
+    pick_up()
+    goto(75, 200)
+    heads.connector(address, 1, False)
+    until("drag lost with its head", lambda: log().count("source cancelled") == 2)
+    button("left", False)
+    # A whole one works afterwards.
+    pick_up()
+    control("drag-accept_text/plain")
+    control("drag-want_1_1")
+    until("answer", lambda: "offer action copy" in log())
+    button("left", False)
+    until("drop", lambda: "drag drop" in log())
+    control("drag-read")
+    control("drag-finish")
+    until("end of the drag", lambda: log().count("source finished") == 1 and "read [dragged]" in log())
+    control("drag-off")
