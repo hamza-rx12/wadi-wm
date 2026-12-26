@@ -626,7 +626,8 @@ def restore(root, outer):
             after = still()
             assert bytes.fromhex(COLORS[0]) not in after
             second = bytes.fromhex(COLORS[1])
-            assert after.index(second) == before.index(second)
+            # The terminal may draw its text cursor differently.
+            assert bounds(after, second) == bounds(before, second)
             clients.pop(0)
             add(2)
         print("PASS windows that closed during the outage are gone, the rest stay in place")
