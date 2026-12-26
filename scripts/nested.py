@@ -1165,6 +1165,399 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XDG_ACTIVATION_TOKEN" >
         print("PASS activation by an app, a launch and from another workspace, not by stale, forged, used or locked tokens")
 
 
+class Dragger:
+    """A window of scripts/test-drag.rs."""
+
+    def __init__(self, stack, root, host, outer, inner, color, version=3):
+        Dragger.count = getattr(Dragger, "count", 0) + 1
+        self.log, self.host, self.outer = root / f"drag-{Dragger.count}", host, outer
+        self.color, self.mark, self.root = bytes.fromhex(color), 0, root
+        before = status(root, host)[3]
+        self.process = stack.enter_context(run(
+            inner, "target/release/examples/test-drag", color, str(version),
+            stdout=stack.enter_context(self.log.open("wb"))))
+        until(lambda: status(root, host)[3] == before + 1 and status(root, host)[1:3] == (0, 0))
+        until(lambda: self.color in screenshot(outer))
+
+    def lines(self):
+        """What it reported since the last reset."""
+        return [line for line in self.log.read_text().splitlines()[self.mark:] if line not in ("done", "painted")]
+
+    def reset(self):
+        # Every packet before this one is handled, and its events are here.
+        status(self.root, self.host)
+        self.tell("sync")
+        self.mark = len(self.log.read_text().splitlines())
+
+    def tell(self, *commands):
+        for command in commands:
+            before = self.log.read_text().count("done\n")
+            self.process.stdin.write((command + "\n").encode())
+            self.process.stdin.flush()
+            until(lambda: self.log.read_text().count("done\n") > before or "error" in self.log.read_text())
+
+    def saw(self, *wanted):
+        """Exactly these lines, without the numbers of positions."""
+        # Smithay repeats the position when a press ends early.
+        def plain():
+            return [text for text in positions() if text not in ("pointer motion", "frame")]
+
+        def positions():
+            return [" ".join(w for w in line.split() if not w.replace(".", "").lstrip("-").isdigit())
+                    for line in self.lines()]
+        try:
+            until(lambda: plain() == list(wanted))
+        except RuntimeError:
+            raise AssertionError((plain(), wanted)) from None
+        self.mark = len(self.log.read_text().splitlines())
+
+    def middle(self):
+        x, y, w, h = bounds(screenshot(self.outer), self.color)
+        return x + w // 2, y + h // 2
+
+
+def drag(root, outer):
+    """Apps drag data into each other, and every way to end that leaves them usable."""
+    A, B = "aa1122", "22bb33"
+    offered = ["offer type text/plain", "offer type text/other"]
+    errors = root / "drag-errors"
+    with errors.open("wb") as err, session(root, outer, stderr=err) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        app = lambda color, version=3: Dragger(stack, root, host, outer, inner, color, version)
+        a, b = app(A), app(B)
+        move = lambda at: packet(host, 2, *at)
+        press = lambda: packet(host, 3, 0x110, 1)
+        release = lambda: packet(host, 3, 0x110, 0)
+
+        def shape():
+            path = root / "host"
+            before = len(path.read_text().splitlines())
+            packet(host, 21, 0)
+            until(lambda: len(path.read_text().splitlines()) > before)
+            return path.read_text().splitlines()[-1].split()[1]
+
+        def click(who):
+            """It works as usual, with no button stuck."""
+            move((1, 1))
+            who.reset()
+            move(who.middle())
+            press()
+            release()
+            who.saw("pointer enter", "pointer press", "pointer release")
+
+        def hold(who):
+            move((1, 1))
+            who.reset()
+            move(who.middle())
+            press()
+            who.saw("pointer enter", "pointer press")
+            until(lambda: status(root, host)[1:3] == (0, 0))
+
+        def start(who, bits="3", *more):
+            hold(who)
+            who.tell(f"source {bits}", *more, "drag")
+            who.saw("pointer leave", *offered, f"offer can {names(bits)}", "drag enter with")
+
+        def over(who):
+            """Until the app has answered, a drop is refused."""
+            a.reset()
+            move(who.middle())
+            until(lambda: any(line.startswith("source action") and "none" not in line for line in a.lines()))
+
+        def names(bits):
+            return "+".join(n for i, n in enumerate(("copy", "move", "ask")) if int(bits) >> i & 1)
+
+        # Copy from one app into the other.
+        start(a)
+        assert shape() == "grabbing"
+        b.reset()
+        b.tell("auto 1 1")
+        move(b.middle())
+        b.saw(*offered, "offer can copy+move", "drag enter with", "offer action copy")
+        a.saw("drag leave", "source target text/plain", "source action copy")
+        assert shape() == "copy"
+        x, y = b.middle()
+        move((x + 5, y))
+        b.saw("drag motion")
+        packet(host, 3, 0x111, 1)  # Another button does nothing.
+        packet(host, 3, 0x111, 0)
+        release()
+        b.saw("drag drop", "drag leave", "pointer enter")
+        a.saw("source dropped")
+        assert shape() == "default"
+        b.tell("read", "finish")
+        b.saw("read [dragged]")
+        a.saw("source send", "source finished")
+        b.tell("drop-offer")
+        a.saw()
+
+        # The app below prefers to move. Keys choose something else.
+        start(a)
+        b.reset()
+        b.tell("auto 3 2")
+        move(b.middle())
+        b.saw(*offered, "offer can copy+move", "drag enter with", "offer action move")
+        packet(host, 0, 29, 1)
+        b.saw("offer action copy")
+        packet(host, 0, 29, 0)
+        b.saw("offer action move")
+        a.saw("drag leave", "source target text/plain", "source action move", "source action copy", "source action move")
+        # Leaving takes it back, and an old offer is worth nothing.
+        move((1, 1))
+        b.saw("drag leave")
+        a.saw("source target none", "source action none")
+        b.tell("accept text/plain", "want 1 1", "finish")
+        over(b)
+        b.reset()
+        a.reset()
+        release()
+        b.saw("drag drop", "drag leave", "pointer enter")
+        a.saw("source dropped")
+        # Another drag can start before the target has read the first one.
+        start(a, "1")
+        b.tell("read", "finish")
+        assert "read [dragged]" in b.lines()
+        a.saw("source send", "source finished")
+        # Dropped where nothing takes it.
+        move((1, 1))
+        a.saw("drag leave")
+        release()
+        a.saw("source cancelled")
+        click(a)
+        print("PASS copy, move, keys, late answers and two drags in a row")
+
+        # Refused: no answer, no type, no common action.
+        for answer in ((), ("accept none", "want 1 1"), ("accept text/plain", "want 2 2")):
+            b.tell("manual")
+            start(a, "1")
+            move(b.middle())
+            until(lambda: any(line.startswith("drag enter") for line in b.lines()))
+            b.tell(*answer)
+            assert shape() == ("no-drop" if answer else "grabbing")
+            a.reset()
+            b.reset()
+            release()
+            b.saw("drag leave", "pointer enter")
+            until(lambda: a.lines()[-1:] == ["source cancelled"])
+            assert "source dropped" not in a.lines()
+        # Into itself, and without a source only there.
+        a.tell("auto 3 1")
+        hold(a)
+        a.tell("source 3", "drag")
+        a.reset()
+        release()
+        a.saw("drag drop", "source dropped", "drag leave", "pointer enter")
+        a.tell("read", "finish")
+        a.saw("source send", "read [dragged]", "source finished")
+        a.tell("manual", "no-source")
+        b.reset()
+        hold(a)
+        a.tell("drag")
+        a.saw("pointer leave", "drag enter without")
+        move(b.middle())
+        a.saw("drag leave")
+        b.saw()
+        move(a.middle())
+        release()
+        a.saw("drag enter without", "drag drop", "drag leave", "pointer enter")
+        click(b)
+
+        # The target asks its user, and answers after the drop.
+        b.tell("auto 7 4")
+        start(a, "7")
+        move(b.middle())
+        a.saw("drag leave", "source target text/plain", "source action ask")
+        release()
+        b.reset()
+        a.saw("source dropped")
+        b.tell("want 3 2", "read", "finish")
+        a.saw("source send", "source action move", "source finished")
+        start(a, "7")
+        over(b)
+        release()
+        until(lambda: "source dropped" in a.lines())
+        a.reset()
+        b.tell("drop-offer")
+        a.saw("source cancelled")
+        print("PASS refused, own window, no source and a choice after the drop")
+
+        # The picture follows the pointer and goes away with the drag.
+        pink, gray = bytes.fromhex("ff00ff"), bytes.fromhex("808182")
+        find = lambda color: (box := bounds(screenshot(outer), color)) and box[:4]
+        packet(host, 17, 0)
+        start(a, "1", "icon 40 30 ff00ff")
+        x, y = a.middle()
+        until(lambda: find(pink) == (x, y, 40, 30))
+        a.tell("shift -7 -9 40 30 808182")
+        until(lambda: find(gray) == (x - 7, y - 9, 40, 30))
+        assert pink not in screenshot(outer)
+        until(lambda: "frame" in a.lines())
+        x, y = b.middle()
+        move((x, y))
+        until(lambda: find(gray) == (x - 7, y - 9, 40, 30))
+        move((1279, 719))
+        until(lambda: find(gray) == (1272, 710, 8, 10))
+        a.reset()
+        move((x, y))
+        a.tell("drop-icon")
+        until(lambda: find(gray) is None)
+        a.reset()
+        release()
+        until(lambda: "source dropped" in a.lines())
+        b.tell("drop-offer")
+        start(a, "1", "icon 40 30 ff00ff")
+        until(lambda: find(pink))
+        move((1, 1))
+        release()
+        until(lambda: find(pink) is None)
+        a.tell("no-icon")
+        print("PASS the picture of a drag, its place, edge and end")
+
+        # Every early end cancels, and drops nothing.
+        def ends(how, after=lambda: None):
+            b.tell("auto 1 1")
+            start(a, "1")
+            move(b.middle())
+            until(lambda: "source action copy" in a.lines())
+            a.reset()
+            b.reset()
+            how()
+            until(lambda: "source cancelled" in a.lines() or not a.lines() and "drop-source" in str(how.__doc__))
+            assert "drag leave" in b.lines() and "drag drop" not in b.lines(), b.lines()
+            release()
+            after()
+            assert "drag drop" not in b.lines()
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            click(a)
+            click(b)
+
+        ends(lambda: chord(host, 1))
+        ends(lambda: packet(host, 1, 0), lambda: packet(host, 1, 1))
+
+        def gone():
+            """drop-source"""
+            a.tell("drop-source")
+        ends(gone)
+        with ExitStack() as locks:
+            holder = []
+            ends(lambda: holder.append(locks.enter_context(probe(root, inner, "lock", observer=(outer, host)))),
+                 lambda: (holder[0][0].stdin.close(), holder[0][0].wait(timeout=3)))
+        if workers(host):
+            # The window manager is not part of it.
+            start(a, "1")
+            over(b)
+            release()
+            until(lambda: "source dropped" in a.lines())
+            b.tell("drop-offer")
+            os.kill(workers(host)[0], signal.SIGKILL)
+            until(lambda: "management failed" in errors.read_text())
+            until(lambda: workers(host) and status(root, host)[1:3] == (0, 0))
+            click(a)
+
+        # The app below goes away, before and after the drop.
+        for dropped in (False, True):
+            start(a, "1")
+            b.tell("auto 1 1")
+            move(b.middle())
+            until(lambda: "source action copy" in a.lines())
+            if dropped:
+                release()
+                until(lambda: "source dropped" in a.lines())
+            a.reset()
+            b.process.kill()
+            until(lambda: status(root, host)[3] == 1)
+            if dropped:
+                a.saw("source cancelled")
+            else:
+                until(lambda: a.lines()[:2] == ["source target none", "source action none"])
+                release()
+                until(lambda: a.lines()[-1] == "source cancelled" or "drag drop" in a.lines())
+            b = app(B)
+            click(a)
+        # The app that drags goes away.
+        b.tell("auto 1 1")
+        start(a, "1")
+        move(b.middle())
+        until(lambda: any(line.startswith("drag enter") for line in b.lines()))
+        b.reset()
+        a.process.kill()
+        until(lambda: "drag leave" in b.lines())
+        release()
+        a = app(A)
+        click(b)
+        click(a)
+        print("PASS Escape, console, lock, source and either app gone end a drag")
+
+        # Older apps know no actions.
+        old = app("3344cc", 2)
+        a.reset()
+        start(a, "3")
+        old.reset()
+        move(old.middle())
+        old.saw(*offered, "drag enter with")
+        a.saw("drag leave", "source action copy")
+        release()
+        old.saw("drag drop", "drag leave", "pointer enter")
+        a.saw("source dropped")
+        old.tell("read", "drop-offer")
+        a.saw("source send", "source finished")
+        a.tell("auto 3 2")
+        hold(old)
+        old.tell("source old", "drag")
+        a.reset()
+        old.reset()
+        move(a.middle())
+        a.saw(*offered, "offer can copy", "drag enter with", "offer action copy")
+        release()
+        a.tell("read", "finish")
+        old.saw("drag leave", "source target text/plain", "source send")
+        a.tell("manual", "drop-offer")
+        old.process.terminate()
+        until(lambda: status(root, host)[3] == 2)
+
+        # Only the press that is still held can start one.
+        hold(a)
+        a.tell("source 1", "drag-stale")
+        a.saw("source cancelled")
+        release()
+        a.saw("pointer release")
+        a.tell("source 1", "drag")
+        a.saw("source cancelled")
+
+        # A mistake ends the app that makes it, and nothing else.
+        def wrong(what, *commands, drag_to_it=False, drop=False):
+            bad = app("3344cc")
+            if drag_to_it:
+                start(a, "3")
+                move(bad.middle())
+                until(lambda: any(line.startswith("drag enter") for line in bad.lines()))
+                if drop:
+                    bad.tell("accept text/plain", "want 7 4" if drop == "ask" else "want 1 1")
+                    release()
+                    until(lambda: "drag drop" in bad.lines())
+            else:
+                hold(bad)
+            bad.tell(*commands)
+            until(lambda: "error" in bad.log.read_text())
+            assert what in bad.log.read_text(), (what, bad.lines())
+            until(lambda: status(root, host)[3] == 2)
+            release()
+            click(a)
+
+        wrong('code: 0, object_id', "source 8")
+        wrong("wl_data_source", "source 1", "source-again 1")
+        wrong("wl_data_source", "source 1", "select")
+        wrong("wl_data_device", "drag-window")
+        wrong("wl_data_device", "source 1", "drag", "drag")
+        wrong("wl_data_offer", "want 8 0", drag_to_it=True)
+        wrong("wl_data_offer", "want 3 3", drag_to_it=True)
+        wrong("wl_data_offer", "accept text/plain", "want 1 1", "finish", drag_to_it=True)
+        wrong("wl_data_offer", "accept none", "finish", drag_to_it=True, drop=True)
+        click(b)
+        assert "panicked" not in errors.read_text(), errors.read_text()
+    print("PASS older apps, stale presses and mistakes of apps")
+
+
 def mouse(root, outer):
     """A game may hold the pointer, but only while its window is in use."""
     with session(root, outer) as (host, inner), ExitStack() as stack:
@@ -5008,6 +5401,7 @@ def main():
     parser.add_argument("--x11", action="store_true")
     parser.add_argument("--activation", action="store_true")
     parser.add_argument("--mouse", action="store_true")
+    parser.add_argument("--drag", action="store_true")
     parser.add_argument("--edges", action="store_true")
     parser.add_argument("--corners", action="store_true")
     parser.add_argument("--opacity", action="store_true")
@@ -5104,6 +5498,9 @@ def main():
                 return
             if args.edges:
                 edges(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.drag:
+                drag(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.mouse:
                 mouse(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
