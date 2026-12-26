@@ -323,6 +323,8 @@ impl Config {
 }
 
 #[cfg(test)]
+mod fault_tests;
+#[cfg(test)]
 mod setup_tests;
 
 #[cfg(test)]
