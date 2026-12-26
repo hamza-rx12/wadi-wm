@@ -2832,6 +2832,142 @@ def floating(root, outer, profile):
             print(f"PASS {profile} terminal configured actions and mouse resize")
 
 
+def autoreload(root, outer):
+    """A save applies by itself, in every way that editors save a file."""
+    home = root / "auto"
+    real = home / "dots/wadi"
+    (real / "setups/mine").mkdir(parents=True)
+    config = home / "wadi"
+    config.symlink_to("dots/wadi")
+    init, look = real / "init.lua", real / "setups/mine/look.lua"
+    errors = root / "auto-errors"
+    text = errors.read_text
+
+    def lines(what):
+        return text().count(what)
+
+    def border(color):
+        return f"local w = require('wadi')\nw.layout {{ border = 8 }}\nw.appearance {{ focused_border = '#{color}' }}\n"
+
+    def replace(path, content):
+        # As Vim and most others: a new file under the old name.
+        aside, fresh = path.with_name(path.name + "~"), path.with_name(".fresh.swp")
+        fresh.write_text(content)
+        path.rename(aside)
+        fresh.rename(path)
+        aside.unlink()
+
+    # A file that does not work at the start ends nothing.
+    init.write_text("local w = require('wadi')\nw.layout { gapz = 3 }\n")
+    with errors.open("wb") as err, session(
+            root, outer, "--config", config / "init.lua", stderr=err) as (host, inner):
+        until(lambda: 'layout has no option "gapz", did you mean "gaps"?' in text())
+        with run(inner, "foot", "-d", "error", "sleep", "120"):
+            until(lambda: status(root, host)[3] == 1)
+            worker = workers(host)
+            packet(host, 1, 1)
+
+            def shows(color):
+                until(lambda: bytes.fromhex(color) in screenshot(outer))
+
+            def saved(color, save):
+                before = lines("configuration reloaded")
+                save()
+                try:
+                    shows(color)
+                except RuntimeError:
+                    raise RuntimeError(f"no {color} in {text()[-900:]}")
+                until(lambda: lines("configuration reloaded") == before + 1)
+                time.sleep(.3)
+                assert lines("configuration reloaded") == before + 1, text()[-600:]
+
+            saved("ff0000", lambda: init.write_text(border("ff0000")))
+            saved("00ff00", lambda: replace(init, border("00ff00")))
+
+            # Neither other files nor the same content.
+            before = text()
+            (real / ".init.lua.swp").write_text("x")
+            (real / "notes").write_text("x")
+            init.touch()
+            replace(init, init.read_text())
+            time.sleep(.7)
+            assert text() == before, text()[len(before):]
+
+            # A mistake keeps what works, and a fix applies.
+            init.write_text("local w = require('wadi')\nw.appearance { blur_sice = 3 }\n")
+            until(lambda: 'appearance has no option "blur_sice", did you mean "blur_size"?' in text())
+            assert "init.lua:2:" in text()
+            shows("00ff00")
+
+            # A module that did not exist, then in a setup that did not.
+            init.write_text("require('extra')")
+            until(lambda: 'module "extra" not found' in text())
+            saved("0000ff", lambda: (real / "extra.lua").write_text(border("0000ff")))
+            init.write_text("require('wadi').setup('new')")
+            until(lambda: 'setup "new" not found' in text())
+
+            def folder():
+                (real / "setups/new").mkdir()
+                time.sleep(.2)
+                (real / "setups/new/init.lua").write_text(border("ff00ff"))
+
+            saved("ff00ff", folder)
+            look.write_text(border("ffff00"))
+            (real / "setups/mine/init.lua").write_text("require('look')")
+            saved("ffff00", lambda: init.write_text("require('wadi').setup('mine')"))
+            saved("00ffff", lambda: look.write_text(border("00ffff")))
+            # This computer's settings win, and leave with their file.
+            local = real / "local/init.lua"
+            local.parent.mkdir()
+            saved("ff8000", lambda: local.write_text(border("ff8000")))
+            saved("00ffff", local.unlink)
+
+            # Many saves in a row are one, and the last one counts.
+            before = lines("configuration reloaded")
+            for step in range(12):
+                look.write_text(border(f"{step:02x}8040"))
+                time.sleep(.02)
+            shows("0b8040")
+            assert lines("configuration reloaded") - before <= 2
+
+            # The whole folder is another one.
+            other = home / "other"
+            other.mkdir()
+            (other / "init.lua").write_text(border("8000ff"))
+
+            def relink():
+                (home / "next").symlink_to("other")
+                (home / "next").rename(config)
+
+            saved("8000ff", relink)
+            before = text()
+            init.write_text(border("123456"))
+            time.sleep(.4)
+            assert text() == before
+
+            # Off, saving does nothing until the shortcut.
+            off = "local w = require('wadi')\nw.auto_reload(false)\n"
+            saved("654321", lambda: (other / "init.lua").write_text(off + border("654321")))
+            (other / "init.lua").write_text(border("abcdef"))
+            time.sleep(.4)
+            assert bytes.fromhex("abcdef") not in screenshot(outer)
+            chord(host, 125, 42, 19)
+            shows("abcdef")
+            saved("fedcba", lambda: (other / "init.lua").write_text(border("fedcba")))
+
+            assert workers(host) == worker
+            # Nothing runs between two saves.
+            def wakes():
+                pids = [host.pid, *worker]
+                return [next(line for line in Path(f"/proc/{pid}/status").read_text().splitlines()
+                             if line.startswith("voluntary")) for pid in pids]
+
+            before = wakes()
+            time.sleep(1)
+            assert wakes() == before, (before, wakes())
+    print("PASS saved files apply once, mistakes keep the working configuration")
+
+
 def reload_profiles(root, outer):
     from shutil import copytree
 
@@ -4566,7 +4702,7 @@ def scale(root, outer):
         good = screenshot(outer)
         config.write_text(base + "w.output('nested-0', {scale=7})\n")
         chord(host, 125, 42, 19)
-        until(lambda: "invalid output" in errors.read_text())
+        until(lambda: "must be a number from 1 to 4" in errors.read_text())
         time.sleep(0.2)
         assert screenshot(outer) == good
         if workers(host):
@@ -4710,6 +4846,7 @@ def main():
     parser.add_argument("--opacity", action="store_true")
     parser.add_argument("--shadows", action="store_true")
     parser.add_argument("--blur", action="store_true")
+    parser.add_argument("--autoreload", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -4778,6 +4915,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.autoreload:
+                autoreload(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.blur:
                 blur(root, dict(outer, WADI_NESTED_FIXTURE="1"))
