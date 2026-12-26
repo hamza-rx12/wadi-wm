@@ -10,6 +10,7 @@ depends=(dbus glibc libgcc libglvnd libinput libxkbcommon mesa pixman seatd syst
 makedepends=(cargo git pkgconf)
 optdepends=(
     "swaylock: lock the screen"
+    "xwayland-satellite: X11 apps"
     "foot: terminal of the shipped setups"
     "fuzzel: launcher of the shipped setups"
     "wireplumber: volume keys"
