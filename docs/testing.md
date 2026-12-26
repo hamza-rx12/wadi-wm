@@ -290,6 +290,30 @@ On Ubuntu 26.04 the direct features need `libpixman-1-dev`, `libgbm-dev`,
 `libudev-dev`, `libinput-dev` and `libseat-dev` besides `libxkbcommon-dev`. One unit test also needs
 `libwayland-client0` at run time.
 
+## Every check at once
+
+[check.py](../scripts/check.py) builds everything, then runs the unit tests, the
+River suite, each nested profile in both engine modes and the VM tests. Each job
+has its own container or virtual machine, so eight of each kind run together:
+
+```sh
+python3 -B scripts/check.py "$logs/all" --base "$base" --gpu /dev/dri/renderD128
+python3 -B scripts/check.py "$logs/some" --only '^(scale|blur)-'
+```
+
+It needs the two container images above. Without `--base` it leaves out the VM
+tests. While working, run only the affected jobs with `--only`, and everything
+once at the end. Linting is separate.
+
+A job that fails runs again alone. This tells a busy computer from a broken
+test, but the result stays a failure. Use fewer at once with `--desktops` and
+`--guests` on a smaller computer. A VM can take up to 4 GiB of memory.
+
+On the owner's laptop, with 24 threads and 30 GiB, 100 jobs took 201 s instead of
+2347 s one after another, with 11 GiB of memory left. Everything passed twice.
+The longest VM test takes 130 to 150 s, so more at once gains little. Don't use
+this for measurements of CPU time, since the jobs disturb each other.
+
 ## Decision presentation
 
 Run `cargo test --locked --bin wadi scene::tests` to follow an overlapping

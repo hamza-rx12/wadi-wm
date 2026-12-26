@@ -89,7 +89,9 @@ project's identity, interaction model or long-term direction.
 - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace` and `cargo build --release`. The default build has
   no Smithay code. For compositor work also run clippy and tests with
-  `--features direct-input,nested-fixture`. Never hide failures.
+  `--features direct-input,nested-fixture`. While working, run only the affected
+  live tests with `scripts/check.py --only`, and all of them once before merging.
+  Never hide failures.
   Add regression tests for fixes, generated sequences for layout invariants
   and isolated private sessions for protocol changes. Never test input
   injection, session control or output changes against a personal desktop.
