@@ -22,6 +22,8 @@ pub(super) struct Panel {
     state: State,
     ready: bool,
     mapped: bool,
+    /// Counts drawn changes of the content.
+    pub revision: u64,
     pub bounds: Bounds,
 }
 impl Panel {
@@ -193,6 +195,7 @@ impl Host {
             }
         }
         panel.mapped = buffer;
+        panel.revision += 1;
         panel.state = with_states(root, |s| *s.cached_state.get::<State>().current());
         if !panel.ready {
             with_states(root, |s| {
@@ -242,6 +245,7 @@ impl WlrLayerShellHandler for Host {
             state: State::default(),
             ready: false,
             mapped: false,
+            revision: 0,
             bounds: Bounds::default(),
         });
     }

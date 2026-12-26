@@ -28,6 +28,7 @@ pub(super) struct Popup {
     pub surface: PopupSurface,
     phase: Phase,
     pub damaged: bool,
+    pub revision: u64,
     grabbed: bool,
     positioner: PositionerState,
 }
@@ -134,6 +135,7 @@ impl Host {
             positioner,
             phase: Phase::Created,
             damaged: false,
+            revision: 0,
             grabbed: false,
         });
         self.announce_scale(&root);

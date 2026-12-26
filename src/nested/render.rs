@@ -1,5 +1,6 @@
 use super::{
     Host, Result,
+    blur::{self, Backdrop},
     cursor::Shot,
     effects::{Brush, Effects, Shape, View, faded},
     outputs::Projection,
@@ -89,6 +90,15 @@ impl From<Bounds> for Regions {
 
 const OPAQUE: u16 = 1000;
 
+/// What to draw. Panels above the windows can be left out.
+#[derive(Clone, Copy)]
+pub(super) struct Picture<'a> {
+    pub layers: &'a [Placement],
+    pub shadows: &'a [Shadow],
+    pub shots: &'a [Shot],
+    pub above: bool,
+}
+
 /// What one frame shows: windows, their shadows and the cursors.
 pub(super) type Scene<'a> = (&'a [Placement], &'a [Shadow], &'a [Shot]);
 
@@ -111,6 +121,10 @@ pub(super) struct Placement {
     round: Option<(Shape, Shape)>,
     /// In thousandths.
     opacity: u16,
+    /// How far the blur behind it reaches, in pixels.
+    pub blur: i32,
+    /// Of its content.
+    pub revision: u64,
 }
 
 pub(super) fn geometry(
@@ -128,6 +142,7 @@ pub(super) fn geometry(
 }
 
 enum Draw<'a, T> {
+    Backdrop(&'a Backdrop, Shape, Vec<Bounds>),
     Shadow(&'a Shadow, Vec<Bounds>),
     Image(T),
 }
@@ -181,6 +196,11 @@ impl Shadow {
             .intersection(projection.pixels)
             .filter(|r| !r.is_empty())?;
         Some(shadow)
+    }
+
+    /// Whether it is drawn below or with one of these windows.
+    pub fn under(&self, layers: &[Placement]) -> bool {
+        !self.floating || layers.iter().any(|l| l.slot.id == self.window)
     }
 
     /// Lower than the window, as if light came from above. Its corners are
@@ -292,6 +312,8 @@ fn placement(
         content: content.intersection(pixels).filter(|r| !r.is_empty()),
         round,
         opacity: OPAQUE,
+        blur: 0,
+        revision: 0,
     })
 }
 
@@ -397,6 +419,7 @@ impl super::popup::Popups {
             };
             outputs.membership(root, Some(place.head));
             if std::mem::take(&mut popup.damaged) {
+                popup.revision += 1;
                 *changed = Some(pixels.merge(changed.unwrap_or(pixels)));
             }
             layers.push(Placement {
@@ -408,6 +431,8 @@ impl super::popup::Popups {
                 content: Some(pixels),
                 round: None,
                 opacity: OPAQUE,
+                blur: 0,
+                revision: popup.revision,
                 ..place
             });
         }
@@ -498,6 +523,7 @@ impl Host {
         // Even a rounded or still offscreen sample must arm the parent's
         // next frame callback. A bare request_redraw would spin here.
         let mut regions = Regions::default();
+        let changed = changed.map(|r| blur::spread(&layers, r));
         if let Some(changed) = changed.and_then(|r| r.intersection(full)) {
             regions.add(changed);
         }
@@ -655,6 +681,9 @@ impl Host {
                 [0; 3]
             } else {
                 place.opacity = self.engine.opacity[usize::from(focused)];
+                if place.opacity < OPAQUE {
+                    place.blur = head.projection.scale.pixels(self.engine.blur.into());
+                }
                 self.engine.colors[usize::from(focused)]
             };
             if let Some(mut shadow) = shadow {
@@ -664,8 +693,10 @@ impl Host {
                 shadows.push(shadow);
             }
             if std::mem::take(&mut view.damaged) {
+                view.revision += 1;
                 changed = Some(place.pixels.merge(changed.unwrap_or(place.pixels)));
             }
+            place.revision = view.revision;
             layers.push(place);
             self.popups.append_layers(
                 &self.outputs,
@@ -747,8 +778,52 @@ impl Host {
             }
             return Ok(frame.finish()?);
         }
+        self.prepare_blur(renderer, layers, shadows, full)?;
+        let picture = Picture {
+            layers,
+            shadows,
+            shots,
+            above: true,
+        };
+        self.compose(renderer, fb, picture, full, repaint, transform)
+    }
+
+    /// Draw into a target with the given transform of the renderer.
+    pub(super) fn compose<R>(
+        &self,
+        renderer: &mut R,
+        fb: &mut R::Framebuffer<'_>,
+        picture: Picture<'_>,
+        full: Bounds,
+        repaint: &Regions,
+        transform: Transform,
+    ) -> Result<smithay::backend::renderer::sync::SyncPoint>
+    where
+        R: Renderer
+            + Effects
+            + smithay::backend::renderer::ImportAll
+            + smithay::backend::renderer::ImportMem,
+        R::TextureId: Send + Clone + 'static,
+        R::Error: 'static,
+    {
+        let Picture {
+            layers,
+            shadows,
+            shots,
+            above: panels_above,
+        } = picture;
+        let clipped = |rect: Bounds| {
+            let rects = repaint.within(rect, full);
+            (!rects.is_empty()).then_some(rects)
+        };
+        let local = |mut shape: Shape| {
+            shape.rect.loc -= full.loc;
+            shape
+        };
+        let size = transform.invert().transform_size(full.size);
+        let kept = self.blur.kept.borrow();
         let fades = layers.iter().any(|p| p.opacity < OPAQUE) && renderer.fades();
-        let shaded = !shadows.is_empty() || layers.iter().any(|p| p.round.is_some());
+        let shaded = !shadows.is_empty() || layers.iter().any(|p| p.round.is_some() || p.blur > 0);
         let brush = shaded
             .then(|| renderer.shaders())
             .flatten()
@@ -761,6 +836,9 @@ impl Host {
             });
         let mut draws = Vec::with_capacity(layers.len());
         for above in [false, true] {
+            if above && !panels_above {
+                break;
+            }
             for p in self
                 .panels
                 .items
@@ -825,13 +903,10 @@ impl Host {
                         );
                     (clip, scale, elements)
                 });
-                let round = brush.as_ref().zip(place.round).map(|(brush, round)| {
-                    let local = |mut shape: Shape| {
-                        shape.rect.loc -= full.loc;
-                        shape
-                    };
-                    (brush, local(round.0), local(round.1))
-                });
+                let round = brush
+                    .as_ref()
+                    .zip(place.round)
+                    .map(|(brush, round)| (brush, local(round.0), local(round.1)));
                 let color = place.popup.is_none().then_some(place.color);
                 let alpha = if fades {
                     f32::from(place.opacity) / f32::from(OPAQUE)
@@ -847,6 +922,21 @@ impl Host {
                     outer = Bounds::subtract_rects_many(outer, [content]);
                     // Corner squares hold both the border and the image.
                     outer = Bounds::subtract_rects_many(outer, corner.iter().copied());
+                    if brush.is_some()
+                        && place.blur > 0
+                        && let Some(backdrop) = blur::find(&kept, place)
+                    {
+                        let shape = match round {
+                            // Its edge disappears under the border.
+                            Some((_, frame, image)) if frame != image => frame.inset(1),
+                            Some((_, _, image)) => image,
+                            None => Shape::new(content, 0),
+                        };
+                        let clip = place.content.and_then(clipped).unwrap_or_default();
+                        let mut areas = Bounds::subtract_rects_many(clip, corner.iter().copied());
+                        areas.extend(&corner);
+                        draws.push(Draw::Backdrop(backdrop, shape, areas));
+                    }
                     outer.extend(corner);
                 }
                 draws.push(Draw::Image((outer, color, content, round, alpha)));
@@ -866,6 +956,14 @@ impl Host {
         for draw in draws {
             let (outer, color, content, round, alpha) = match draw {
                 Draw::Image(image) => image,
+                Draw::Backdrop(backdrop, shape, areas) => {
+                    if let Some(brush) = &brush {
+                        let mut place = backdrop.area();
+                        place.loc -= full.loc;
+                        R::backdrop(&mut frame, brush, shape, &backdrop.image, place, &areas)?;
+                    }
+                    continue;
+                }
                 Draw::Shadow(shadow, areas) => {
                     if let Some(brush) = &brush {
                         shadow.draw::<R>(&mut frame, brush, full, areas)?;
@@ -933,6 +1031,7 @@ impl Host {
         for (i, place) in layers.iter().enumerate() {
             if place.popup.is_some()
                 || place.round.is_some()
+                || (place.blur > 0 && place.slot.floating)
                 || layers[..i].iter().any(|p| p.pixels.overlaps(place.pixels))
             {
                 return None;

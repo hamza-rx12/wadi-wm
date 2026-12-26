@@ -95,6 +95,7 @@ struct Profile {
     corner_radius: u8,
     opacity: [u16; 2],
     shadow: (u8, u16),
+    blur: u8,
     keys: Vec<(Chord, Binding)>,
     /// Delay and interval of held shortcuts.
     repeat: (std::time::Duration, std::time::Duration),
@@ -247,6 +248,7 @@ impl Runner {
             corner_radius: self.config.corner_radius,
             opacity: [self.config.inactive_opacity, self.config.focused_opacity],
             shadow: (self.config.shadow_size, self.config.shadow_opacity),
+            blur: self.config.blur_size,
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
             keyboard: Some(self.config.keyboard.clone()),
@@ -433,6 +435,8 @@ pub struct Manager {
     pub opacity: [u16; 2],
     /// How far it reaches in logical pixels, and its opacity in thousandths.
     pub shadow: (u8, u16),
+    /// How far it spreads colors in logical pixels.
+    pub blur: u8,
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
     inventory: Inventory,
@@ -469,6 +473,7 @@ impl Manager {
             corner_radius: 0,
             opacity: [1000; 2],
             shadow: (0, 0),
+            blur: 0,
             pending_profile: None,
             completed: None,
             stop_requested: false,
@@ -512,6 +517,7 @@ impl Manager {
         self.corner_radius = profile.corner_radius;
         self.opacity = profile.opacity;
         self.shadow = profile.shadow;
+        self.blur = profile.blur;
         self.setup = profile.setup;
         // Only the defaults leave the host's settings alone. A reload
         // returns from them to the user's configuration.

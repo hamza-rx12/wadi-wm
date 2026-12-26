@@ -58,6 +58,7 @@ impl CompositorHandler for Host {
             self.sync_focus();
         } else if !self.unmap(root) && !cursor {
             // A subsurface disappears without a commit from its window.
+            self.blur.epoch += 1;
             self.frames.full = true;
             self.dirty = true;
         }
@@ -118,12 +119,13 @@ impl CompositorHandler for Host {
             if &ancestor != root {
                 self.announce_scale(root);
             }
-            if self
+            if let Some(panel) = self
                 .panels
                 .items
-                .iter()
-                .any(|p| p.surface.wl_surface() == &ancestor)
+                .iter_mut()
+                .find(|p| p.surface.wl_surface() == &ancestor)
             {
+                panel.revision += 1;
                 self.dirty = true;
                 self.frames.full = true;
             }

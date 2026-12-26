@@ -641,6 +641,7 @@ impl Heads {
         let moved = damage(&host.presented, &layers);
         let shaded = damage(&host.shadows, &shadows);
         for rect in changed.into_iter().chain(moved).chain(shaded) {
+            let rect = crate::blur::spread(&layers, rect);
             for head in self.ports.iter_mut().flatten() {
                 head.damage(rect);
             }

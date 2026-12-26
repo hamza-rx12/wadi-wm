@@ -47,6 +47,7 @@ mod input;
 
 mod activation;
 mod away;
+mod blur;
 mod capture;
 mod clipboard;
 mod cursor;
@@ -151,6 +152,7 @@ struct Host {
     scratch: Vec<render::Placement>,
     /// The presented ones.
     shadows: Vec<render::Shadow>,
+    blur: blur::Blur,
     #[cfg(feature = "nested-fixture")]
     counts: fixture::Counts,
     active: bool,
@@ -334,6 +336,7 @@ fn main() -> Result<()> {
         presented: Vec::new(),
         scratch: Vec::new(),
         shadows: Vec::new(),
+        blur: Default::default(),
         #[cfg(feature = "nested-fixture")]
         counts: Default::default(),
         active: false,

@@ -77,7 +77,7 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     }
                 }
                 12 => println!(
-                    "resources {} {} {} {} {} {} {} {}",
+                    "resources {} {} {} {} {} {} {} {} {}",
                     host.mapped.len(),
                     host.engine.live().windows().len(),
                     host.shell.toplevel_surfaces().len(),
@@ -85,7 +85,8 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     host.panels.items.len(),
                     host.outputs.heads.len(),
                     host.presented.capacity(),
-                    host.scratch.capacity()
+                    host.scratch.capacity(),
+                    host.blur.made.get()
                 ),
                 11 => host.counts.boxes = x != 0,
                 10 => {

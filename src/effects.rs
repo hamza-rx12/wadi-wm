@@ -3,15 +3,16 @@
 #[cfg(feature = "direct")]
 use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::{
+    backend::allocator::Fourcc,
     backend::renderer::{
-        Color32F, Frame, ImportAll, Renderer,
+        Bind, Color32F, Frame, ImportAll, Offscreen, Renderer, Texture,
         element::{
             Element,
             surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture},
         },
         gles::{
-            GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, Uniform,
-            UniformName, UniformType,
+            GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture,
+            Uniform, UniformName, UniformType,
         },
     },
     utils::{Physical, Rectangle, Size, Transform},
@@ -159,15 +160,17 @@ void main() {
 "
 );
 
-const IMAGE: &str = concat!(
-    "#version 100
+macro_rules! texture {
+    () => {
+        concat!(
+            "#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
 #extension GL_OES_EGL_image_external : require
 #endif
 ",
-    precise!(),
-    "
+            precise!(),
+            "
 #if defined(EXTERNAL)
 uniform samplerExternalOES tex;
 #else
@@ -178,7 +181,13 @@ uniform float tint;
 #endif
 uniform float alpha;
 varying vec2 v_coords;
-",
+"
+        )
+    };
+}
+
+const IMAGE: &str = concat!(
+    texture!(),
     inside!(),
     "
 void main() {
@@ -190,6 +199,67 @@ void main() {
 }
 "
 );
+
+// A target texture repeats at its edges, so samples have to stay inside.
+macro_rules! sample {
+    () => {
+        "
+uniform vec2 texel;
+vec4 sample_at(vec2 offset) {
+    return texture2D(tex, clamp(v_coords + offset * texel, 0.5 * texel, 1.0 - 0.5 * texel));
+}
+"
+    };
+}
+
+// The filter averages two by two pixels, so four samples cover four by four.
+const SHRINK: &str = concat!(
+    texture!(),
+    sample!(),
+    "
+void main() {
+    vec4 sum = sample_at(vec2(-1.0, -1.0)) + sample_at(vec2(1.0, -1.0))
+        + sample_at(vec2(-1.0, 1.0)) + sample_at(vec2(1.0, 1.0));
+    gl_FragColor = vec4(sum.rgb / 4.0, 1.0);
+}
+"
+);
+
+// One direction of a Gaussian blur. Its reach is 2.5 standard deviations.
+const SPREAD: &str = concat!(
+    texture!(),
+    sample!(),
+    "
+uniform vec2 along;
+uniform float reach;
+void main() {
+    vec3 sum = sample_at(vec2(0.0)).rgb;
+    float total = 1.0;
+    for (int i = 1; i <= 32; i++) {
+        float at = float(i);
+        if (at > reach) break;
+        float part = 2.5 * at / reach;
+        float weight = exp(-0.5 * part * part);
+        sum += weight * (sample_at(at * along).rgb + sample_at(-at * along).rgb);
+        total += 2.0 * weight;
+    }
+    gl_FragColor = vec4(sum / total, 1.0);
+}
+"
+);
+
+/// A blurred picture at a quarter of its size.
+pub struct Blurred {
+    texture: GlesTexture,
+}
+
+#[derive(Clone)]
+struct BlurShaders {
+    shrink: GlesTexProgram,
+    spread: GlesTexProgram,
+}
+
+type Failure = Box<dyn std::error::Error>;
 
 #[derive(Clone)]
 pub struct Shaders {
@@ -296,6 +366,12 @@ where
     }
 }
 
+/// Draws a picture into the given target.
+pub type Draw<'a, R> = &'a mut dyn FnMut(
+    &mut R,
+    &mut <R as smithay::backend::renderer::RendererSuper>::Framebuffer<'_>,
+) -> Result<(), Failure>;
+
 /// Drawing inside the corners of a [Shape]. A renderer without shaders
 /// returns none, and the caller draws square corners.
 pub trait Effects: Renderer {
@@ -313,6 +389,24 @@ pub trait Effects: Renderer {
         soft: i32,
         hole: Option<(Shape, f32)>,
         color: Color32F,
+        areas: &[Bounds],
+    ) -> Result<(), Self::Error>;
+
+    /// Blur what a function draws. The reach is in pixels.
+    fn blur(
+        &mut self,
+        size: Size<i32, Physical>,
+        reach: i32,
+        draw: Draw<'_, Self>,
+    ) -> Result<Option<Blurred>, Failure>;
+
+    /// Draw a blurred picture at a place, inside a shape.
+    fn backdrop(
+        frame: &mut Self::Frame<'_, '_>,
+        brush: &Brush,
+        shape: Shape,
+        image: &Blurred,
+        place: Bounds,
         areas: &[Bounds],
     ) -> Result<(), Self::Error>;
 
@@ -361,6 +455,27 @@ impl Effects for PixmanRenderer {
         Ok(())
     }
 
+    fn blur(
+        &mut self,
+        _: Size<i32, Physical>,
+        _: i32,
+        _: Draw<'_, Self>,
+    ) -> Result<Option<Blurred>, Failure> {
+        unavailable();
+        Ok(None)
+    }
+
+    fn backdrop(
+        _: &mut Self::Frame<'_, '_>,
+        _: &Brush,
+        _: Shape,
+        _: &Blurred,
+        _: Bounds,
+        _: &[Bounds],
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     fn image(
         _: &mut Self::Frame<'_, '_>,
         _: &Brush,
@@ -372,6 +487,66 @@ impl Effects for PixmanRenderer {
     ) -> Result<(), Self::Error> {
         Ok(())
     }
+}
+
+/// Draw a whole texture into a new one with a shader.
+fn pass(
+    renderer: &mut GlesRenderer,
+    source: &GlesTexture,
+    size: Size<i32, Physical>,
+    shader: &GlesTexProgram,
+    mut settings: Vec<Uniform<'_>>,
+) -> Result<GlesTexture, GlesError> {
+    let from = source.size();
+    settings.push(Uniform::new(
+        "texel",
+        (1. / from.w as f32, 1. / from.h as f32),
+    ));
+    let mut made = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
+    let mut target = renderer.bind(&mut made)?;
+    let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
+    let all = Bounds::from_size(size);
+    frame.render_texture_from_to(
+        source,
+        Rectangle::from_size(from.to_f64()),
+        all,
+        &[all],
+        &[],
+        Transform::Normal,
+        1.,
+        Some(shader),
+        &settings,
+    )?;
+    let _ = frame.finish()?;
+    drop(target);
+    Ok(made)
+}
+
+fn blur_shaders(renderer: &mut GlesRenderer) -> Option<BlurShaders> {
+    if let Some(made) = renderer
+        .egl_context()
+        .user_data()
+        .get::<Option<BlurShaders>>()
+    {
+        return made.clone();
+    }
+    let [texel, along] = ["texel", "along"].map(|n| UniformName::new(n, UniformType::_2f));
+    let reach = UniformName::new("reach", UniformType::_1f);
+    let made = renderer
+        .compile_custom_texture_shader(SHRINK, std::slice::from_ref(&texel))
+        .and_then(|shrink| {
+            let spread = renderer.compile_custom_texture_shader(SPREAD, &[texel, along, reach])?;
+            Ok(BlurShaders { shrink, spread })
+        });
+    if let Err(error) = &made {
+        eprintln!("wadi: the GPU cannot draw blur: {error}");
+    }
+    let made = made.ok();
+    renderer
+        .egl_context()
+        .user_data()
+        .insert_if_missing(|| made.clone());
+    made
 }
 
 fn uniforms(view: View, shape: Shape) -> [Uniform<'static>; 2] {
@@ -455,6 +630,83 @@ impl Effects for GlesRenderer {
                 Uniform::new("soft", soft as f32),
             ],
         )
+    }
+
+    fn blur(
+        &mut self,
+        size: Size<i32, Physical>,
+        reach: i32,
+        draw: Draw<'_, Self>,
+    ) -> Result<Option<Blurred>, Failure> {
+        let Some(shaders) = blur_shaders(self) else {
+            return Ok(None);
+        };
+        let mut sharp = self.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
+        let mut target = self.bind(&mut sharp)?;
+        draw(self, &mut target)?;
+        drop(target);
+        let quarter = |v: i32| (v + 3) / 4;
+        let size = (quarter(size.w), quarter(size.h)).into();
+        let mut texture = pass(self, &sharp, size, &shaders.shrink, Vec::new())?;
+        for along in [(1., 0.), (0., 1.)] {
+            let settings = vec![
+                Uniform::new("along", along),
+                Uniform::new("reach", quarter(reach).min(32) as f32),
+            ];
+            texture = pass(self, &texture, size, &shaders.spread, settings)?;
+        }
+        Ok(Some(Blurred { texture }))
+    }
+
+    fn backdrop(
+        frame: &mut GlesFrame<'_, '_>,
+        brush: &Brush,
+        shape: Shape,
+        image: &Blurred,
+        place: Bounds,
+        areas: &[Bounds],
+    ) -> Result<(), GlesError> {
+        let inside: Vec<Bounds> = areas
+            .iter()
+            .filter_map(|a| a.intersection(shape.rect)?.intersection(place))
+            .collect();
+        let (mut corners, mut rest) = shape.split(&inside);
+        for area in corners.iter_mut().chain(&mut rest) {
+            area.loc -= place.loc;
+        }
+        let texture = &image.texture;
+        let whole = Rectangle::from_size(texture.size().to_f64());
+        let turn = Transform::Normal;
+        let opaque = [Bounds::from_size(place.size)];
+        if !rest.is_empty() {
+            frame.render_texture_from_to(
+                texture,
+                whole,
+                place,
+                &rest,
+                &opaque,
+                turn,
+                1.,
+                None,
+                &[],
+            )?;
+        }
+        if !corners.is_empty() {
+            let program = Some(&brush.shaders.image);
+            let settings = uniforms(brush.view, shape);
+            frame.render_texture_from_to(
+                texture,
+                whole,
+                place,
+                &corners,
+                &[],
+                turn,
+                1.,
+                program,
+                &settings,
+            )?;
+        }
+        Ok(())
     }
 
     fn image(

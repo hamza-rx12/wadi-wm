@@ -28,6 +28,8 @@ pub(super) struct View {
     pub motion: Option<wadi::layout::motion::Motion>,
     pub presented_index: Option<usize>,
     pub damaged: bool,
+    /// Counts drawn changes of the content.
+    pub revision: u64,
     pub fullscreen: bool,
 }
 
@@ -107,6 +109,7 @@ impl Host {
                     motion: None,
                     presented_index: None,
                     damaged: true,
+                    revision: 0,
                 },
             );
             self.dispatch(Event::Open(window, Box::new(info)));
