@@ -1946,7 +1946,7 @@ def shadows(root, outer):
     def setting(size, radius=0, border=4, scale="1", floating=False, alpha=1):
         config.write_text(f"""
 local w = require('wadi')
-{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 20, margin = 20 }"}
+{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 8, margin = 8 }"}
 w.layout {{ border = {border} }}
 w.output('nested-0', {{ scale = {scale} }})
 w.appearance {{ shadow_size = {size}, shadow_opacity = 0.8, corner_radius = {radius}, focused_opacity = {alpha},
@@ -2031,6 +2031,17 @@ w.bind('Super+B', w.toggle_fullscreen)
                 pixel(shot, *at) for at in ((1279, 0), (0, 719), (1279, 719))} == {colors[2]})
             chord(host, 125, 48)
             until(lambda: near(screenshot(outer), dark))
+            # Scrolling, opening and closing with shadows leaves none behind.
+            chord(host, 125, 35)
+            chord(host, 125, 35)
+            until(lambda: colors[0] in screenshot(outer))
+            settled()
+            stack.enter_context(run(inner, "foot", "-d", "error", "sleep", "60"))
+            until(lambda: status(root, host)[3] == 4)
+            settled()
+            chord(host, 125, 16)
+            until(lambda: status(root, host)[3] == 3)
+            settled()
             assert "visual effects" not in errors.read_text(), errors.read_text()
 
     # A window above another one darkens it, but never what shows through itself.
@@ -2055,6 +2066,17 @@ w.bind('Super+B', w.toggle_fullscreen)
                     edges_ = min(px - x, x + w - 1 - px) < 28 and min(py - y, y + h - 1 - py) < 28
                     assert edges_ or near(pixel(bare, px, py), pixel(dark, px, py)), (border, radius, px, py)
             assert seen > 20_000, seen
+        # The upper window is dragged off the lower one, painted in parts.
+        dark = reload(24)
+        packet(host, 2, x + w // 2, y + h // 2)
+        packet(host, 0, 125, 1)
+        packet(host, 3, 0x110, 1)
+        for step in range(1, 9):
+            packet(host, 2, x + w // 2 + 40 * step, y + h // 2 + 10 * step)
+            settled()
+        packet(host, 3, 0x110)
+        packet(host, 0, 125)
+        assert bounds(settled(), colors[1])[0] > x + 300
     print("PASS shadows beside, below and through windows at scale 1 and 1.6")
 
 
