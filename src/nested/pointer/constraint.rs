@@ -93,6 +93,10 @@ impl Host {
                 .and_then(|hit| hit.focus)
                 .is_some_and(|(s, origin)| s == surface && inside(region.as_ref(), at - origin))
         };
+        if !allowed(from) {
+            // The window moved away. The update after this ends the capture.
+            return Some(to);
+        }
         // Slide along an edge.
         let across = reach(from, (to.x, from.y).into(), allowed);
         Some(reach(across, (across.x, to.y).into(), allowed))
@@ -103,14 +107,9 @@ impl Host {
         if !self.active || !self.managed() || self.pointer.drag.is_some() {
             return;
         }
-        let Some(surface) = self.pointer.handle.current_focus() else {
-            return;
-        };
-        let focus = self.origin(&surface).map(|origin| (surface, origin));
-        self.pointer
-            .handle
-            .clone()
-            .relative_motion(self, focus, event);
+        // It goes to the surface that has the pointer, whatever the focus here.
+        let pointer = self.pointer.handle.clone();
+        pointer.relative_motion(self, None, event);
     }
 
     fn origin(&self, surface: &WlSurface) -> Option<Position> {

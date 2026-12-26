@@ -340,11 +340,12 @@ impl Host {
     fn point(&mut self, at: Position, focus: Option<Focus>) {
         let pointer = self.pointer.handle.clone();
         // The window may move below a locked pointer, but the app must not
-        // hear of a movement.
+        // hear of a movement. Forget the hover, so that the first event after
+        // the lock tells it where the pointer is now.
         if let Some((surface, _)) = &focus
             && self.locks(surface)
         {
-            self.pointer.hover = focus;
+            self.pointer.hover = None;
             return;
         }
         // While Smithay holds a client grab it uses the press origin. Force
@@ -550,7 +551,9 @@ impl Host {
                 button,
                 resize: kind != DragKind::Move,
             });
-            // The app loses the pointer, and with it a press of its own.
+            // The app loses the pointer, and with it a press of its own. It must
+            // not hear of a movement during a lock.
+            self.update_constraint();
             self.point(self.pointer.position.unwrap_or(start), None);
             if !self.pointer.forwarded.is_empty() {
                 let pointer = self.pointer.handle.clone();
