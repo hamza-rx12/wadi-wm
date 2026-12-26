@@ -2,8 +2,7 @@
 local wadi = require("wadi")
 
 local wm = wadi.plugin("floating")
-wm.default_width = 0.6
-wm.default_height = 0.7
+wm.natural_size = true -- Windows open in the size that their app chooses.
 wm.snap_distance = 12
 wadi.use(wm)
 
