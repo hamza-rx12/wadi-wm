@@ -464,7 +464,8 @@ impl Host {
         self.drag_cursor();
     }
 
-    /// The button of a single press that this app still holds.
+    /// The button of a single press that this app still holds. GTK 3 and Firefox
+    /// name their latest event, which is the focus that a click has brought.
     pub(super) fn press_of(&self, client: &Client, serial: Serial) -> Option<u32> {
         let &[button] = self.pointer.forwarded.as_slice() else {
             return None;
@@ -474,7 +475,8 @@ impl Host {
         (self.active
             && self.managed()
             && self.screen.is_none()
-            && self.pointer.handle.has_grab(serial)
+            && (self.pointer.handle.has_grab(serial)
+                || self.clipboard.recent(&client.id(), serial.into()))
             && owner.as_ref() == Some(client))
         .then_some(button)
     }

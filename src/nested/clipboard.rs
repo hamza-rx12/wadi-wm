@@ -220,7 +220,7 @@ impl Clipboard {
         (clicked.client.id() == *client).then_some(&clicked.events)
     }
     /// Whether this names a recent event of an app that the user works with.
-    fn recent(&self, client: &ClientId, serial: u32) -> bool {
+    pub fn recent(&self, client: &ClientId, serial: u32) -> bool {
         self.events(client)
             .is_some_and(|e| e.0.iter().any(|(s, _)| *s == serial))
     }
