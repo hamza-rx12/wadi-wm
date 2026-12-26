@@ -28,6 +28,11 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **V01b** — [Transparent windows](effects.md#transparency) have one opacity with
+  the focus and one without, both off by default. Private sessions in both engine
+  modes and the guest compared pixels. No cost was measurable on the owner's GPU
+  in the nested host. Smithay's CPU renderer cannot fade some apps, so it draws
+  them opaque. The owner has not tried it yet. Next are shadows.
 - **V01a** — [Round window corners](effects.md) are the first visual effect, off by
   default. Private sessions in both engine modes and the guest compared pixels at
   several scales and on a rotated head. No cost was measurable on the owner's GPU
@@ -35,7 +40,7 @@ explained this. Keep those draws and recheck if output batching changes.
   independent review found a broken build variant and hidden surfaces shining
   through the edge, both fixed with tests or lints.
   [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/51908933197)
-  passed at `9c70aac`. Next is transparency.
+  passed at `9c70aac`.
 - **F01** — The owner's first trial with VLC and the floating setup found four
   problems. Tapping now clicks by default. Programs get the cursor size of
   Wadi. [Floating windows](floating.md) open in the size of their app and resize
