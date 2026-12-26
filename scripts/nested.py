@@ -1546,14 +1546,22 @@ def drag(root, outer):
         old.process.terminate()
         until(lambda: status(root, host)[3] == 2)
 
+        # GTK 3 names its latest event, which can be the new focus.
+        click(b)
+        hold(a)
+        a.tell("source 1", "drag-focus")
+        until(lambda: any(line.startswith("drag enter") for line in a.lines()))
+        release()
+        until(lambda: "source cancelled" in a.lines())
+
         # Only the press that is still held can start one.
         hold(a)
         a.tell("source 1", "drag-stale")
         a.saw("source cancelled")
         release()
         a.saw("pointer release")
-        a.tell("source 1", "drag")
-        a.saw("source cancelled")
+        a.tell("source 1", "drag", "source 1", "drag-focus")
+        a.saw("source cancelled", "source cancelled")
 
         # A mistake ends the app that makes it, and nothing else.
         def wrong(what, *commands, drag_to_it=False, drop=False):

@@ -23,6 +23,7 @@ use wayland_client::{
         wl_data_device_manager::{DndAction, WlDataDeviceManager as Manager},
         wl_data_offer::{self as offer, WlDataOffer as Offer},
         wl_data_source::{self as source, WlDataSource as Source},
+        wl_keyboard::{self, WlKeyboard},
         wl_pointer::{self, WlPointer},
         wl_registry,
         wl_seat::WlSeat,
@@ -44,6 +45,7 @@ struct Client {
     paint: bool,
     press: u32,
     enter: u32,
+    focus: u32,
     offer: Option<Offer>,
     /// Answer at once, as real apps do.
     auto: Option<(DndAction, DndAction)>,
@@ -83,6 +85,11 @@ events!(XdgSurface, (), |client, xdg, event| {
     if let xdg_surface::Event::Configure { serial } = event {
         xdg.ack_configure(serial);
         client.paint = true;
+    }
+});
+events!(WlKeyboard, (), |client, _, event| {
+    if let wl_keyboard::Event::Enter { serial, .. } = event {
+        client.focus = serial;
     }
 });
 events!(WlCallback, (), |_, _, event| {
@@ -199,6 +206,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let seat: WlSeat = globals.bind(&qh, 1..=1, ())?;
     let manager: Manager = globals.bind(&qh, version..=version, ())?;
     let device = manager.get_data_device(&seat, &qh, ());
+    let _keyboard = seat.get_keyboard(&qh, ());
     let _pointer = seat.get_pointer(&qh, ());
     let surface = compositor.create_surface(&qh, ());
     let xdg = base.get_xdg_surface(&surface, &qh, ());
@@ -266,6 +274,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             ["drag"] => {
                 device.start_drag(source.as_ref(), &surface, icon.as_ref(), client.press);
+            }
+            // The keyboard focus that the press has brought.
+            ["drag-focus"] => {
+                device.start_drag(source.as_ref(), &surface, None, client.focus);
             }
             // Not the press that is held.
             ["drag-stale"] => {
