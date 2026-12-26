@@ -998,7 +998,23 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         assert display() == ":0"
         chord(host, 125, 30)
         until(lambda: widths(outer)[0] > 0)
-        chord(host, 125, 16)
+
+        # One X11 app brings another forward, but not over a Wayland app.
+        active = lambda: int(tool("xprop", "-root", "_NET_ACTIVE_WINDOW").split()[-1], 16)
+        first = until(active)
+        chord(host, 125, 30)
+        second = until(lambda: (now := active()) != first and now)
+        tool("wmctrl", "-i", "-a", hex(first))
+        until(lambda: active() == first)
+        chord(host, 125, 35)
+        time.sleep(.2)
+        tool("wmctrl", "-i", "-a", hex(second))
+        time.sleep(.2)
+        chord(host, 125, 38)
+        until(lambda: active() == first)
+        for _ in range(2):
+            chord(host, 125, 16)
+            time.sleep(.2)
         until(lambda: widths(outer)[0] == 0)
 
         reload(False)
@@ -1028,6 +1044,71 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
     with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, _):
         until(lambda: lock.exists() and int(lock.read_text()) == host.pid)
     print("PASS X11 on demand, typing, mouse, resize, clipboard both ways, menu, crashes, off and on")
+
+
+def activation(root, outer):
+    """A window comes forward for a token from recent input, and only then."""
+    config, given = root / "activation.lua", root / "given-token"
+    config.write_text(f"""
+local w = require('wadi')
+w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XDG_ACTIVATION_TOKEN" > {given}') end)
+""")
+    with session(root, outer, "--config", config) as (host, inner), ExitStack() as stack:
+        packet(host, 1, 1)
+        logs = [root / f"activation-{i}" for i in range(2)]
+        apps = []
+        lines = lambda i: logs[i].read_text().splitlines()
+        focused = lambda i: [w for w in lines(i) if w in ("focus", "blur")][-1:] == ["focus"]
+        for i, log in enumerate(logs):
+            apps.append(stack.enter_context(run(
+                inner, "target/release/examples/test-activation", stdout=stack.enter_context(log.open("wb")))))
+            until(lambda: focused(i))
+
+        def tell(i, line):
+            apps[i].stdin.write((line + "\n").encode())
+            apps[i].stdin.flush()
+
+        def token(i, how="token"):
+            before = len(lines(i))
+            tell(i, how)
+            return until(lambda: next((w.split()[1] for w in lines(i)[before:] if w.startswith("token ")), None))
+
+        def ask(i, text, works):
+            tell(i, "activate " + text)
+            if works:
+                until(lambda: focused(i) and not focused(1 - i))
+            else:
+                time.sleep(.15)
+                assert focused(1 - i) and not focused(i), (lines(0), lines(1))
+
+        def launched():
+            given.unlink(missing_ok=True)
+            chord(host, 125, 30)
+            return until(lambda: given.exists() and given.read_text().strip())
+
+        ask(0, "invented", False)
+        ask(0, token(0), False)  # It lost the focus, so its input is old.
+        ask(0, token(1, "forge"), False)
+        good = token(1)
+        ask(0, good, True)
+        chord(host, 125, 38)
+        until(lambda: focused(1))
+        ask(0, good, False)  # Once only.
+        ask(0, launched(), True)
+        # Also from another workspace, where the window is out of sight.
+        chord(host, 125, 3)
+        until(lambda: not focused(0) and not focused(1))
+        ask(0, launched(), True)
+        late = token(0)
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, _):
+            tell(1, "activate " + late)
+            tell(1, "activate " + token(0))
+            time.sleep(.15)
+            assert not focused(0) and not focused(1)
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: focused(0) and not focused(1))
+        print("PASS activation by an app, a launch and from another workspace, not by stale, forged, used or locked tokens")
 
 
 def titles(root, outer):
@@ -3549,6 +3630,7 @@ def main():
     parser.add_argument("--setups", action="store_true")
     parser.add_argument("--titles", action="store_true")
     parser.add_argument("--x11", action="store_true")
+    parser.add_argument("--activation", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -3617,6 +3699,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.activation:
+                activation(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.titles:
                 titles(root, dict(outer, WADI_NESTED_FIXTURE="1"))

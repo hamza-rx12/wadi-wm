@@ -94,6 +94,10 @@ name = "test-capture"
 path = "scripts/test-capture.rs"
 
 [[example]]
+name = "test-activation"
+path = "scripts/test-activation.rs"
+
+[[example]]
 name = "test-decoration"
 path = "scripts/test-decoration.rs"
 
