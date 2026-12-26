@@ -2083,6 +2083,166 @@ w.bind('Super+B', w.toggle_fullscreen)
     print("PASS shadows beside, below and through windows at scale 1 and 1.6")
 
 
+def blur(root, outer):
+    """A sharp edge behind a transparent window becomes a smooth one, made only once."""
+    from math import erf
+    folder, errors = root / "blur", root / "blur-errors"
+    shutil.copytree("share/wadi/plugins", folder / "plugins")
+    config = folder / "init.lua"
+    colors = [bytes.fromhex(c) for c in COLORS]
+    left, right = bytes.fromhex("ca5e18"), bytes.fromhex("1890ca")
+
+    def pixel(data, x, y):
+        return data[3 * (1280 * y + x):][:3]
+
+    def near(got, want, off=2):
+        return len(got) == len(want) and (got == want or all(abs(a - b) <= off for a, b in zip(got, want)))
+
+    def mix(top, under, part):
+        return [part * a + (1 - part) * b for a, b in zip(top, under)]
+
+    def smooth(at, edge, reach):
+        """The colors around an edge, blurred, in the middle of a pixel."""
+        return mix(right, left, (1 + erf((at + .5 - edge) * 2.5 / reach / 2 ** .5)) / 2)
+
+    def setting(size, alpha=.5, radius=0, border=4, scale="1", floating=False):
+        config.write_text(f"""
+local w = require('wadi')
+{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 20, margin = 20 }"}
+w.layout {{ border = {border} }}
+w.output('nested-0', {{ scale = {scale} }})
+w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = {alpha}, inactive_opacity = {alpha},
+    focused_border = '#ff0000', inactive_border = '#ffff00' }}
+""")
+
+    @contextmanager
+    def desk(**options):
+        setting(0, **options)
+        with errors.open("wb") as err, session(
+                root, outer, "--config", config, stderr=err) as (host, inner), probe(
+                root, inner, "wallpaper", str(round(640 / float(options.get("scale", 1))))) as (paper, request), ExitStack() as stack:
+            packet(host, 1, 1)
+            made = lambda: query(root, host, 12, "resources")[8]
+
+            def settled():
+                until(lambda: status(root, host)[1:3] == (0, 0))
+                last = [None]
+
+                def still():
+                    old, last[0] = last[0], screenshot(outer)
+                    return old == last[0]
+                until(still)
+                # Painted in parts or at once, the picture is the same.
+                until(lambda: near(grim(inner)[1], screenshot(outer)))
+                return last[0]
+
+            def reload(*size, **extra):
+                done = errors.read_text().count("configuration reloaded")
+                setting(*size, **{**options, **extra})
+                chord(host, 125, 42, 19)
+                until(lambda: errors.read_text().count("configuration reloaded") > done)
+                return settled()
+
+            def terminal(i, *program):
+                stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                    "-o", f"colors-dark.foreground={COLORS[i]}", "--window-size-pixels", "384x400",
+                    *(program or ("sleep", "60"))))
+                until(lambda: status(root, host)[3] == i + 1)
+                return settled()
+            yield host, inner, terminal, reload, settled, made, request
+
+    for scale in ("1", "1.6"):
+        with desk(scale=scale) as (host, inner, terminal, reload, settled, made, request):
+            terminal(0)
+            chord(host, 125, 33)  # One window as wide as the screen, over the edge.
+            sharp = settled()
+            chord(host, 125, 33)
+            solid = reload(0, alpha=1)
+            assert made() == 0
+            x, y, w, h = bounds(solid, colors[0])
+            reach = round(24 * float(scale))
+            soft = reload(24)
+            assert made() == 1, made()
+            row = y + h // 2
+            for px in range(x + 2, x + w - 2):
+                want = mix(colors[0], smooth(px, 640, reach), .5)
+                assert near(pixel(soft, px, row), want, 4), (scale, px, pixel(soft, px, row).hex(), want)
+            clear = reload(0)
+            for i in range(1280 * 720):
+                inside = x <= i % 1280 < x + w and y <= i // 1280 < y + h
+                assert inside or soft[3 * i:3 * i + 3] == clear[3 * i:3 * i + 3], (i % 1280, i // 1280)
+            assert reload(0, alpha=1) == solid
+            # Round corners show nothing beyond their arc.
+            for border in (4, 0):
+                clear = reload(0, radius=24, border=border)
+                soft = reload(24, radius=24, border=border)
+                for i in range(1280 * 720):
+                    if clear[3 * i:3 * i + 3] in (left, right, b"\xff\0\0"):
+                        assert near(soft[3 * i:3 * i + 3], clear[3 * i:3 * i + 3]), (border, i % 1280, i // 1280)
+            # New windows, scrolling, focus and typing reuse the picture.
+            reload(24)
+            before = made()
+            terminal(1, "sh", "-c", "for i in $(seq 20); do printf x; sleep .05; done; sleep 60")
+            terminal(2)
+            for key in (35, 35, 38, 38):
+                chord(host, 125, key)
+                time.sleep(.1)
+            assert made() == before, (made(), before)
+            request("demand")  # The wallpaper commits again.
+            until(lambda: made() == before + 1)
+            # A floating window above a tile, on a rotated monitor at scale 2.
+            packet(host, 7, 1)
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            for keys in ((125, 42, 24), (125, 24), (125, 42, 24), (125, 42, 57)):
+                chord(host, *keys)
+                until(lambda: status(root, host)[1:3] == (0, 0))
+            time.sleep(.3)
+            assert len(set(pixel(screenshot(outer), px, 360) for px in range(640, 1280))) > 8
+            for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
+                until(lambda: (shot := grim(inner, "-o", name)) and shot[0] == area[2:]
+                      and near(shot[1], crop(screenshot(outer), *area)))
+            assert "visual effects" not in errors.read_text(), errors.read_text()
+
+    # A floating window blurs the window below it, and again when that changes.
+    with desk(floating=True) as (host, inner, terminal, reload, settled, made, request):
+        x, y, w, h = bounds(reload(0, alpha=1) and terminal(0), colors[0])
+        solid = terminal(1)
+        ux, uy, uw, uh = bounds(solid, colors[1])
+        assert x < ux < x + w < ux + uw, "the upper window must cover an edge of the lower one"
+        before = made()
+        sharp = reload(0)
+        soft = reload(24)
+        assert made() > before
+        edge, row = x + w + 4, max(y, uy) + 150
+        spot = lambda shot, px: pixel(shot, px, row)
+        # Far from the edge there is one color, and near it a smooth change.
+        def step(shot):
+            line = [spot(shot, px) for px in range(edge - 40, edge + 30)]
+            return max(abs(a - b) for one, two in zip(line, line[1:]) for a, b in zip(one, two))
+        assert step(soft) < 6 and step(sharp) > 20, (step(soft), step(sharp))
+        before = made()
+        chord(host, 30)
+        settled()
+        assert made() == before
+        # Moving it needs new pictures, and leaves no trace of the old place.
+        packet(host, 2, ux + uw // 2, uy + uh // 2)
+        packet(host, 0, 125, 1)
+        packet(host, 3, 0x110, 1)
+        for step in range(1, 6):
+            packet(host, 2, ux + uw // 2 + 37 * step, uy + uh // 2 + 11 * step)
+            settled()
+        packet(host, 3, 0x110)
+        packet(host, 0, 125)
+        settled()
+        assert made() > before
+        before = made()
+        request("demand")
+        until(lambda: made() > before)
+        assert "visual effects" not in errors.read_text(), errors.read_text()
+    print("PASS blur of the desktop and of lower windows at scale 1 and 1.6, made only when needed")
+
+
 def setups(root, outer):
     """A shortcut switches the whole configuration and keeps every window."""
     folder = root / "setups-test"
@@ -3073,10 +3233,10 @@ def pending_exit(root, outer):
 
 
 @contextmanager
-def probe(root, inner, role, *, observer=None, exercise=False, stderr=None):
+def probe(root, inner, role, *more, observer=None, exercise=False, stderr=None):
     trace = root / role
     with trace.open("wb") as events, run(inner, "target/release/examples/test-shell",
-                                         role, "probe", stdout=events, stderr=stderr) as client:
+                                         role, "probe", *more, stdout=events, stderr=stderr) as client:
         if observer:
             observe_blank(root, *observer, trace, exercise)
         until(lambda: "ready" in trace.read_text())
@@ -4528,6 +4688,7 @@ def main():
     parser.add_argument("--corners", action="store_true")
     parser.add_argument("--opacity", action="store_true")
     parser.add_argument("--shadows", action="store_true")
+    parser.add_argument("--blur", action="store_true")
     parser.add_argument("--dmabuf", metavar="RENDER_NODE", help="needs a real GPU")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wadi-outer-", dir="/tmp") as tmp:
@@ -4596,6 +4757,9 @@ def main():
                 return
             if args.x11:
                 x11(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.blur:
+                blur(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.shadows:
                 shadows(root, dict(outer, WADI_NESTED_FIXTURE="1"))

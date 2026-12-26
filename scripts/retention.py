@@ -103,6 +103,6 @@ if __name__ == "__main__":
     if args.cycles < 1:
         parser.error("cycles must be positive")
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow("mode renderer cycle stage process mapped inventory toplevels popups panels heads shown spare VmRSS VmHWM RssShmem fds pss heap mesa anon other".split())
+    writer.writerow("mode renderer cycle stage process mapped inventory toplevels popups panels heads shown spare blurs VmRSS VmHWM RssShmem fds pss heap mesa anon other".split())
     for mode in ("embedded", "ipc"):
         trial(mode, args.gpu_parent, args.cycles, writer)

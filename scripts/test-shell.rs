@@ -117,12 +117,12 @@ impl Dispatch<LockSurface, (WlSurface, u32)> for Client {
     }
 }
 
-impl Dispatch<Panel, WlSurface> for Client {
+impl Dispatch<Panel, (WlSurface, u32)> for Client {
     fn event(
         state: &mut Self,
         proxy: &Panel,
         event: zwlr_layer_surface_v1::Event,
-        surface: &WlSurface,
+        (surface, color): &(WlSurface, u32),
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
@@ -138,7 +138,7 @@ impl Dispatch<Panel, WlSurface> for Client {
                     surface,
                     width,
                     height,
-                    if state.interactive { 0xca5e18 } else { 0 },
+                    if state.interactive { *color } else { 0 },
                     qh,
                 );
                 state.ready = true;
@@ -220,7 +220,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 },
                 "wadi-test".into(),
                 &qh,
-                surface.clone(),
+                (surface.clone(), 0xca5e18),
             );
             if wallpaper {
                 object.set_anchor(Anchor::all());
@@ -232,6 +232,22 @@ fn main() -> Result<(), Box<dyn Error>> {
                 object.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
             }
             surface.commit();
+            // Another color covers this many units at the right.
+            if let Some(width) = std::env::args().nth(3) {
+                let half = compositor.create_surface(&qh, ());
+                let object = shell.get_layer_surface(
+                    &half,
+                    None,
+                    Layer::Background,
+                    "wadi-test".into(),
+                    &qh,
+                    (half.clone(), 0x1890ca),
+                );
+                object.set_size(width.parse()?, 0);
+                object.set_anchor(Anchor::Right | Anchor::Top | Anchor::Bottom);
+                object.set_exclusive_zone(-1);
+                half.commit();
+            }
             panel = Some((object, surface));
         }
         _ => return Err("expected lock, panel or wallpaper".into()),
