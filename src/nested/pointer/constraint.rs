@@ -146,11 +146,15 @@ impl Host {
             let Some(constraint) = constraint else {
                 return;
             };
+            let here = local.is_some_and(|at| inside(constraint.region(), at));
             if constraint.is_active() {
-                if !allowed {
+                // A new region can leave a confined pointer outside, where it
+                // could not move. A lock only asks for the region at first.
+                let stuck = !here && matches!(*constraint, PointerConstraint::Confined(_));
+                if !allowed || stuck {
                     constraint.deactivate();
                 }
-            } else if allowed && local.is_some_and(|at| inside(constraint.region(), at)) {
+            } else if allowed && here {
                 constraint.activate();
             }
         });
