@@ -1,13 +1,58 @@
 #!/bin/sh
 # Start Wadi in this text console and keep a log of the session.
+# Usage: wadi-session [--private] [OPTIONS FOR THE COMPOSITOR]
+#   --private            Use a message bus of its own beside another desktop
+#   --from-login-screen  Never ask and never wait, for wadi.desktop
+name=org.freedesktop.ScreenSaver
+private= login=
+while :; do
+    case ${1-} in
+        --private) private=yes ;;
+        --from-login-screen) login=yes ;;
+        *) break ;;
+    esac
+    shift
+done
+
 if [ -n "${WAYLAND_DISPLAY-}${DISPLAY-}" ]; then
     echo "This is inside a desktop. Log in on a text console, such as Ctrl+Alt+F3." >&2
     exit 1
 fi
-case $(tty) in
-    /dev/tty[1-9]*) ;;
-    *) echo "This is not a text console. Press Ctrl+Alt+F3 and log in there." >&2; exit 1 ;;
-esac
+if [ -z "$login" ]; then
+    case $(tty) in
+        /dev/tty[1-9]*) ;;
+        *) echo "This is not a text console. Press Ctrl+Alt+F3 and log in there." >&2; exit 1 ;;
+    esac
+fi
+
+# Whether another desktop already hears the programs that keep the screen on.
+taken() {
+    case $(dbus-send --session --print-reply=literal --reply-timeout=2000 \
+        --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        "string:$name" 2>/dev/null) in
+        *true*) return 0 ;;
+    esac
+    return 1
+}
+if [ -z "$login$private" ] && taken; then
+    echo "Another desktop of yours is running, and only one can hear when a video"
+    echo "wants the screen to stay on. It is best to log out there first."
+    echo
+    echo "  Enter  Start anyway. Videos do not keep Wadi awake until it closes."
+    echo "  p      Start a private session. Videos do, but apps cannot reach your"
+    echo "         keyring, so some ask you to sign in again."
+    echo "  q      Do not start."
+    while :; do
+        printf 'Your choice: '
+        read -r answer || exit 1
+        case $answer in
+            '') break ;;
+            p) private=yes; break ;;
+            q) exit 0 ;;
+        esac
+    done
+fi
+
 state=${XDG_STATE_HOME:-$HOME/.local/state}/wadi
 mkdir -p "$state" || exit 1
 log=$state/session.log
@@ -15,13 +60,17 @@ log=$state/session.log
 if [ -e "$log" ]; then mv -f "$log" "$log.old"; fi
 
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=wadi
+set -- "${WADI_LIB:-/usr/lib/wadi}/wadi-nested" --tty "$@"
+if [ -n "$private" ]; then set -- dbus-run-session -- "$@"; fi
 # Ctrl+C or Ctrl+Z must not end this script before it can log out.
 trap : INT QUIT TSTP
-"${WADI_LIB:-/usr/lib/wadi}/wadi-nested" --tty "$@" </dev/null >"$log" 2>&1
+"$@" </dev/null >"$log" 2>&1
 status=$?
 if [ "$status" != 0 ]; then
     echo "Wadi ended with status $status. The last lines of $log:" >&2
     tail -n 15 "$log" >&2
+    # A login screen returns by itself.
+    if [ -n "$login" ]; then exit "$status"; fi
     # The screen may have been locked, so never return to an open shell.
     trap '' INT QUIT TSTP
     echo "Press Enter to log out." >&2
