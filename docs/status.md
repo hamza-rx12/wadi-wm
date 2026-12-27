@@ -34,8 +34,12 @@ explained this. Keep those draws and recheck if output batching changes.
   complete repaints. A bar that changes every frame takes [half the GPU
   time](performance.md#panel-updates). CPU time, and a bar that changes once per
   second, showed no measurable gain. An independent review found that a bar hidden
-  beyond the edge got no frames in the nested host. That is fixed with a test. Power
-  was not measured, and no real bar was tried. Hosted CI has not run yet.
+  beyond the edge got no frames in the nested host. That is fixed with a test. A second
+  review of the fixes found gaps in the tests, needless blur for a hidden panel, and a
+  lock screen that missed changes of an independent subsurface, all fixed. Known and
+  open: pixels stay for a while if an app destroys only a [`wl_subsurface`
+  object](nested.md#layer-panels). Power was not measured, and no real bar was tried.
+  Hosted CI has not run yet.
 - **F02** — [Drag and drop](nested.md#drag-and-drop) between apps. Private sessions
   in both engine modes checked every event, refusals, mistakes of apps and early
   ends. The guest dragged over two displays. GTK 3 and 4, Qt 6 and Firefox dragged

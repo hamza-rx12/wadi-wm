@@ -704,8 +704,10 @@ that waits for its flip keeps the list of its last frame.
 - A panel that hides beyond the edge of the screen still gets its frame callbacks.
 - Wadi repaints the whole panel, however small the part that the client reports as
   changed. A launcher over the whole screen therefore still repaints all of it.
-- Everything is repainted when any subsurface is destroyed, because its window or
-  panel is no longer known then.
+- Everything is repainted when the surface of any subsurface is destroyed, because
+  its window or panel is no longer known then. Smithay 0.7.1 does not tell Wadi when
+  an app destroys only the `wl_subsurface` object. Its pixels then stay until that
+  window or panel changes again.
 
 `--bars` and `--bars-below` count the repainted pixels of each kind of change and
 compare every picture with a complete repaint. The guest profile `--bars` does this
