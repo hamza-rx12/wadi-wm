@@ -280,6 +280,7 @@ impl SessionLockHandler for Host {
         self.unlocked();
         self.clipboard.lock(false);
         self.frames.full = true;
+        self.dirty = true;
         self.activate(active);
     }
     // Only manager creation and confirmation use Smithay's handler.

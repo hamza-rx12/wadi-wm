@@ -104,6 +104,9 @@ struct Head {
     /// Pixels painted so far, to compare in tests.
     #[cfg(feature = "nested-fixture")]
     painted: u64,
+    /// How often it had to remember damage while its flip was due.
+    #[cfg(feature = "nested-fixture")]
+    missed: u64,
 }
 impl Head {
     fn damage(&mut self, rect: Bounds) {
@@ -317,6 +320,8 @@ impl Heads {
                     stale: [None, None],
                     #[cfg(feature = "nested-fixture")]
                     painted: 0,
+                    #[cfg(feature = "nested-fixture")]
+                    missed: 0,
                 });
                 changed = true;
             }
@@ -544,6 +549,7 @@ impl Heads {
         #[cfg(feature = "nested-fixture")]
         for head in self.ports.iter().flatten() {
             println!("painted {} {}", head.route.port, head.painted);
+            println!("missed {} {}", head.route.port, head.missed);
         }
         #[cfg(feature = "nested-fixture")]
         println!("blurred {}", host.blur.made.get());
@@ -664,8 +670,12 @@ impl Heads {
         let regions = host.changes((&layers, &shadows, &sheets), changed);
         for output in &host.outputs.heads {
             if let Some(head) = &mut self.ports[usize::from(output.port)] {
-                // Damage of another head could only merge into a larger box.
+                // Do not let damage of another head merge with this one's later.
                 for rect in regions.clip(output.projection.pixels) {
+                    #[cfg(feature = "nested-fixture")]
+                    {
+                        head.missed += u64::from(head.pending.is_some());
+                    }
                     head.damage(rect);
                 }
             }

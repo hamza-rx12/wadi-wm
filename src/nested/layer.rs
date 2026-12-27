@@ -40,6 +40,7 @@ pub(super) struct Sheet {
     surface: WlSurface,
     revision: u64,
     layer: Layer,
+    /// Empty for one that hides beyond the edge. It still waits for frames.
     pub pixels: Pixels,
 }
 
@@ -110,7 +111,7 @@ impl Panel {
             surface: self.surface.wl_surface().clone(),
             revision: self.revision,
             layer: self.state.layer,
-            pixels: self.place(projection).1?,
+            pixels: self.place(projection).1.unwrap_or_default(),
         })
     }
 }
@@ -259,8 +260,8 @@ impl Host {
         };
         panels.revisions += 1;
         panels.items[index].revision = panels.revisions;
-        // A hidden one is drawn once it shows again.
-        self.dirty |= self.panel_shown(&self.panels.items[index]);
+        // One behind a fullscreen window or a lock is drawn once it shows again.
+        self.dirty |= self.screen.is_none() && self.panel_shown(&self.panels.items[index]);
         true
     }
 

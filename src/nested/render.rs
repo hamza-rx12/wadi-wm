@@ -522,8 +522,9 @@ impl Host {
         }
         self.cursor.damage(&shots, &mut regions);
         // Even a rounded or still offscreen sample must arm the parent's
-        // next frame callback. A bare request_redraw would spin here.
-        if regions.rects().is_empty() && self.dirty {
+        // next frame callback. A bare request_redraw would spin here. A panel
+        // beyond the edge also needs a frame to answer its own callback.
+        if regions.rects().is_empty() && (self.dirty || self.panels.presented != sheets) {
             regions.add(Bounds::from_size((1, 1).into()));
         }
         if regions.rects().is_empty() {
@@ -726,7 +727,7 @@ impl Host {
         }
         let panels = || altered(&self.panels.presented, sheets);
         let mut desktops = Vec::new();
-        for sheet in panels().filter(|s| !s.above()) {
+        for sheet in panels().filter(|s| !s.above() && !s.pixels.is_empty()) {
             regions.add(sheet.pixels);
             desktops.push(sheet.head);
         }
