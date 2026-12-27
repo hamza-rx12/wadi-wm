@@ -125,6 +125,11 @@ impl CompositorHandler for Host {
             if self.panel_content(&ancestor) {
                 return;
             }
+            let screen = self.screen.as_ref();
+            if screen.is_some_and(|s| s.head_of(&ancestor).is_some()) {
+                self.dirty = true;
+                return;
+            }
             if let Some(popup) = self
                 .popups
                 .items

@@ -170,6 +170,8 @@ impl Host {
                     .items
                     .iter()
                     .filter(|p| p.head == place.head && !p.above() && self.panel_shown(p))
+                    // One beyond the edge cannot show.
+                    .filter(|p| p.place(head.projection).1.is_some())
                     .map(|p| {
                         (
                             p.surface.wl_surface().clone(),
