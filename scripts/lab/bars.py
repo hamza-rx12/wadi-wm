@@ -81,7 +81,15 @@ def exercise(address, control, qmp, logs):
         # One of its buffers may still miss the bar.
         if painted[0] or not 0 < painted[1] - bar[1] <= 2 * 200 * 120:
             raise RuntimeError(f"{command} painted {painted}")
-    # A head that waits for its flip remembers every change for both buffers.
+    # A head that waits for its flip remembers what changes meanwhile.
+    missed = lambda: [int(line.split()[2]) for line in control("look").splitlines() if line.startswith("missed ")]
+    old = missed()
+    for _ in range(4):
+        tell("race left right 90")
+        exact()
+    if not all(b > a for a, b in zip(old, missed())):
+        raise RuntimeError(f"no head was busy during a change: {old} {missed()}")
+    # Changes while both wait appear together.
     control("hold-flips")
     until("a held flip", lambda: look()[2][-1] == "true")
     tell("fill left ff102030", "fill right ff302010", "patch left 200 4 50 8 ffffffff",

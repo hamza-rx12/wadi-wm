@@ -28,6 +28,8 @@ def gpu(pid):
         busy = re.search(r"drm-engine-(?:gfx|render):\s*(\d+) ns", text)
         if client and busy:
             clients[client[1]] = int(busy[1]) / 1e6
+    if not clients:
+        raise RuntimeError("the driver reports no GPU time")
     return sum(clients.values())
 
 
@@ -51,7 +53,7 @@ def trial(binary, mode, frames, ticks):
 
         swaps = lambda: query(lab.root, lab.host, 6, "metrics")[3]
 
-        def measure(work):
+        def measure(work, sample):
             time.sleep(.5)
             packet(lab.host, 9, 0)
             before = swaps(), runtime(lab.host.pid), gpu(lab.host.pid)
@@ -62,7 +64,9 @@ def trial(binary, mode, frames, ticks):
             # Again with a log, which would add to the times.
             start = trace.stat().st_size
             packet(lab.host, 9, 1)
-            tell("play bar 10")
+            for command in sample:
+                tell(command)
+                time.sleep(.1)
             packet(lab.host, 9, 0)
             swaps()
             lines = trace.read_bytes()[start:].decode().splitlines()
@@ -76,10 +80,10 @@ def trial(binary, mode, frames, ticks):
                 time.sleep(max(0, start + i + 1 - time.monotonic()))
 
         tell(BAR)
-        rows = dict(second=measure(second), frame=measure(lambda: tell(f"play bar {frames}")))
+        rows = dict(second=measure(second, ["patch bar 8 8 60 16 ffff0000", "patch bar 8 8 60 16 ff00ff00"]), frame=measure(lambda: tell(f"play bar {frames}"), ["play bar 10"]))
         tell("close bar")
         tell(LAUNCHER)
-        rows["launcher"] = measure(lambda: tell(f"play bar {frames}"))
+        rows["launcher"] = measure(lambda: tell(f"play bar {frames}"), ["play bar 10"])
         return rows
 
 

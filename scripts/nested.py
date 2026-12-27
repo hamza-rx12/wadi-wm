@@ -4102,8 +4102,11 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
                 query(root, host, 6, "metrics")
                 lines = trace.read_bytes()[start:].decode().splitlines()
                 check_repaint(root, outer, host)
-                found = [int(line.split()[3]) for line in lines if line.startswith("frame ") and " area " in line]
-                return found
+                found = [tuple(map(int, line.split()[3:5])) for line in lines
+                         if line.startswith("frame ") and " area " in line]
+                # A buffer that missed older frames would be repainted whole, which proves nothing.
+                assert not found or min(all - part for part, all in found) == 0, found
+                return [part for part, _ in found]
 
             def terminal(i):
                 count = status(root, host)[3]
@@ -4137,10 +4140,12 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             # The engine heard of none of this.
             assert query(root, host, 6, "metrics")[4:] == before
             areas("drop bar")
-            # Nothing new is drawn, and the client gets its frame.
-            frames = log.read_text().count("frames 1")
+            # Without news the client still gets its frame, or this would not return.
             only(areas("nothing bar"), bar, "nothing")
-            until(lambda: (tell("fill bar ff1890ca"), log.read_text().count("frames 1") > frames)[1])
+            # So does a bar that hides beyond the edge, and it can come back.
+            areas("margin bar -20 0 0 0")
+            tell("nothing bar", "play bar 3")
+            areas("margin bar 0 0 0 0")
 
             # Far below it, a second one. Both change, and nothing between them.
             tell("add dock top blr 0 24 24 ff405060")
@@ -4164,7 +4169,11 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
                     ("unmap", "unmap note", wide(220, 90))):
                 found = areas(command)
                 assert found and note // 4 < max(found) <= limit, (scale, what, found, limit)
-            tell("add note top tl 200 100 0 80402000", "margin note 200 0 0 100")
+            # Two in one layer overlap. The lower one must not cover the upper.
+            tell("add note top tl 200 100 0 80402000", "margin note 200 0 0 100",
+                 "add over top tl 200 100 0 80004020", "margin over 250 0 0 200")
+            areas("fill note ff806040")
+            areas("close over")
             found = areas("close note")
             assert found and max(found) <= wide(200, 100), (scale, "close", found)
 
@@ -4204,31 +4213,32 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
         areas("close under")
 
     # Windows show a panel below them through their blur, and none above them.
-    with desk(blur=24, alpha=.5) as (host, inner, client, tell, areas, terminal, settled, made):
-        tell("add paper background tblr 0 0 -1 ffca5e18", "add low bottom t 300 120 0 ff1890ca", "add bar top blr 0 20 20 ff405060")
-        terminal(0)
-        terminal(1)
-        settled()
-        before = made()
-        only(areas("patch bar 10 4 50 8 ffffffff"), 1280 * 20, "above")
-        assert made() == before, "a panel above the windows made a new picture"
-        old = settled()
-        found = areas("fill low ffffffff")
-        assert made() == before + 1, (made(), before)
-        assert max(found) > 300 * 120
-        kept = settled()
-        assert kept != old
-        # A picture made from nothing is the same.
-        for size in (0, 24):
-            done = trace.read_text().count("configuration reloaded")
-            setting(blur=size, alpha=.5)
-            chord(host, 125, 42, 19)
-            until(lambda: trace.read_text().count("configuration reloaded") > done)
-            fresh = settled()
-        assert len(fresh) == len(kept) and all(abs(a - b) <= 1 for a, b in zip(fresh, kept))
-        before = made()
-        areas("close low")
-        assert made() == before + 1, (made(), before)
+    for scale in ("1", "1.6"):
+        with desk(blur=24, alpha=.5, scale=scale) as (host, inner, client, tell, areas, terminal, settled, made):
+            tell("add paper background tblr 0 0 -1 ffca5e18", "add low bottom t 300 120 0 ff1890ca", "add bar top blr 0 20 20 ff405060")
+            terminal(0)
+            terminal(1)
+            settled()
+            before = made()
+            only(areas("patch bar 10 4 50 8 ffffffff"), 1280 * round(20 * float(scale)), "above")
+            assert made() == before, "a panel above the windows made a new picture"
+            old = settled()
+            found = areas("fill low ffffffff")
+            assert made() == before + 1, (made(), before)
+            assert max(found) > 300 * 120
+            kept = settled()
+            assert kept != old
+            # A picture made from nothing is the same.
+            for size in (0, 24):
+                done = trace.read_text().count("configuration reloaded")
+                setting(blur=size, alpha=.5, scale=scale)
+                chord(host, 125, 42, 19)
+                until(lambda: trace.read_text().count("configuration reloaded") > done)
+                fresh = settled()
+            assert len(fresh) == len(kept) and all(abs(a - b) <= 1 for a, b in zip(fresh, kept))
+            before = made()
+            areas("close low")
+            assert made() == before + 1, (made(), before)
     print("PASS panels repaint their own area below windows, a popup and blur")
 
 

@@ -301,6 +301,26 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "nothing" => {
                     panel.surface.frame(&qh, ());
                     panel.surface.commit();
+                    let before = client.frames;
+                    while client.frames == before {
+                        queue.blocking_dispatch(&mut client)?;
+                    }
+                }
+                // Two displays, out of step. One is often busy when a change comes.
+                "race" => {
+                    let names = [*name, args[0]];
+                    for i in 0..number(1) as usize {
+                        let panel = &client.panels[names[i % 2]];
+                        let x = 8 + 4 * (i as i32 % 16);
+                        let color = 0xff00_0000 | (i as u32 * 0x0003_0507);
+                        let patches = [([x, 4, 40, 8], color)];
+                        let buffer = image(&shm, panel.size, panel.color, &patches, &qh);
+                        panel.surface.attach(Some(&buffer), 0, 0);
+                        panel.surface.damage(0, 0, panel.size.0, panel.size.1);
+                        panel.surface.commit();
+                        queue.flush()?;
+                        std::thread::sleep(std::time::Duration::from_millis(1 + i as u64 % 7));
+                    }
                 }
                 // As many frames as asked, each with another small patch.
                 "play" => {
@@ -324,7 +344,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         // The first answers a new state, the second what was painted for it.
         queue.roundtrip(&mut client)?;
         queue.roundtrip(&mut client)?;
-        println!("frames {}", client.frames);
         println!("processed");
     }
     Ok(())
