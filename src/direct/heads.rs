@@ -5,7 +5,7 @@ use crate::{
     cursor::on_head,
     kms::{self, Card, Choice, Paint, Route, Scanout},
     outputs::{Projection, Scale},
-    render::{Bounds, Regions, Scene, Shadow, damage},
+    render::{Bounds, Regions, Scene, Shadow},
 };
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer, gles::GlesRenderer, sync::SyncPoint},
@@ -101,6 +101,9 @@ struct Head {
     dark: Option<Lock>,
     // Damage each buffer has missed since it was painted. None is everything.
     stale: [Option<Regions>; 2],
+    /// Pixels painted so far, to compare in tests.
+    #[cfg(feature = "nested-fixture")]
+    painted: u64,
 }
 impl Head {
     fn damage(&mut self, rect: Bounds) {
@@ -166,6 +169,8 @@ struct View<'a> {
     host: &'a Host,
     scene: Scene<'a>,
     stale: &'a mut [Option<Regions>; 2],
+    #[cfg(feature = "nested-fixture")]
+    painted: &'a mut u64,
     full: Bounds,
     transform: Transform,
 }
@@ -185,6 +190,14 @@ impl Paint for View<'_> {
         let repaint = missed.unwrap_or_else(|| self.full.into());
         if repaint.clip(self.full).is_empty() {
             return Ok(SyncPoint::signaled());
+        }
+        #[cfg(feature = "nested-fixture")]
+        {
+            let parts = repaint.clip(self.full);
+            *self.painted += parts
+                .iter()
+                .map(|r| (r.size.w * r.size.h) as u64)
+                .sum::<u64>();
         }
         self.host.paint(
             renderer,
@@ -302,6 +315,8 @@ impl Heads {
                     off: false,
                     dark: None,
                     stale: [None, None],
+                    #[cfg(feature = "nested-fixture")]
+                    painted: 0,
                 });
                 changed = true;
             }
@@ -368,6 +383,7 @@ impl Heads {
     pub fn pause(&mut self, host: &mut Host) {
         host.presented.clear();
         host.shadows.clear();
+        host.panels.presented.clear();
         host.cursor.presented.clear();
         for head in self.ports.iter_mut().flatten() {
             head.invalidate();
@@ -525,6 +541,12 @@ impl Heads {
         if let Some(at) = host.pointer.at() {
             println!("pointer {} {}", at.x, at.y);
         }
+        #[cfg(feature = "nested-fixture")]
+        for head in self.ports.iter().flatten() {
+            println!("painted {} {}", head.route.port, head.painted);
+        }
+        #[cfg(feature = "nested-fixture")]
+        println!("blurred {}", host.blur.made.get());
         println!("inspected");
         Ok(())
     }
@@ -635,17 +657,21 @@ impl Heads {
         } else {
             host.scene(Bounds::from_size(host.outputs.size))
         };
+        let mut sheets = if locked { Vec::new() } else { host.sheets() };
         host.frames.full = false;
         // Even a busy head must remember this, because the scene reports
         // committed content only once.
-        let moved = damage(&host.presented, &layers);
-        let shaded = damage(&host.shadows, &shadows);
-        for rect in changed.into_iter().chain(moved).chain(shaded) {
-            let rect = crate::blur::spread(&layers, rect);
-            for head in self.ports.iter_mut().flatten() {
-                head.damage(rect);
+        let regions = host.changes((&layers, &shadows, &sheets), changed);
+        for output in &host.outputs.heads {
+            if let Some(head) = &mut self.ports[usize::from(output.port)] {
+                // Damage of another head could only merge into a larger box.
+                for rect in regions.clip(output.projection.pixels) {
+                    head.damage(rect);
+                }
             }
-            host.outputs.touch(rect);
+        }
+        for rect in regions.rects() {
+            host.outputs.touch(*rect);
         }
         let mut submitted = [None, None];
         for output in &host.outputs.heads {
@@ -667,6 +693,8 @@ impl Heads {
                 host,
                 scene: (&layers, &shadows, &shots),
                 stale: &mut head.stale,
+                #[cfg(feature = "nested-fixture")]
+                painted: &mut head.painted,
                 full,
                 transform: output.output.current_transform(),
             };
@@ -689,6 +717,10 @@ impl Heads {
         shadows.extend(host.shadows.iter().filter(|s| !updated(s.head)));
         Shadow::sort(&mut shadows);
         host.shadows = shadows;
+        sheets.retain(|s| updated(s.head));
+        let kept = std::mem::take(&mut host.panels.presented);
+        sheets.extend(kept.into_iter().filter(|s| !updated(s.head)));
+        host.panels.presented = sheets;
         shots.retain(|s| updated(s.head));
         shots.extend(host.cursor.presented.iter().filter(|s| !updated(s.head)));
         host.cursor.presented = shots;

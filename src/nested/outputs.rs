@@ -363,6 +363,7 @@ impl Host {
         self.cancel_pointer();
         self.presented.clear();
         self.shadows.clear();
+        self.panels.presented.clear();
         self.cursor.presented.clear();
         #[cfg(feature = "nested-fixture")]
         if let Some(screen) = &mut self.screen {

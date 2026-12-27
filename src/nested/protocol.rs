@@ -18,8 +18,9 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{CompositorClientState, CompositorHandler, CompositorState},
         output::OutputHandler,
-        shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        shell::{
+            wlr_layer::LAYER_SURFACE_ROLE,
+            xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
         },
         shm::{ShmHandler, ShmState},
     },
@@ -59,8 +60,9 @@ impl CompositorHandler for Host {
             self.remove_popup(i, false);
             self.sync_focus();
         } else if !self.unmap(root) && !cursor {
-            // A subsurface disappears without a commit from its window.
-            self.frames.full = true;
+            // A subsurface disappears without a commit from its window. The
+            // next frame finds a missing panel by itself.
+            self.frames.full |= role != Some(LAYER_SURFACE_ROLE);
             self.dirty = true;
         }
     }
@@ -120,15 +122,8 @@ impl CompositorHandler for Host {
             if &ancestor != root {
                 self.announce_scale(root);
             }
-            if let Some(panel) = self
-                .panels
-                .items
-                .iter_mut()
-                .find(|p| p.surface.wl_surface() == &ancestor)
-            {
-                panel.revision += 1;
-                self.dirty = true;
-                self.frames.full = true;
+            if self.panel_content(&ancestor) {
+                return;
             }
             if let Some(popup) = self
                 .popups

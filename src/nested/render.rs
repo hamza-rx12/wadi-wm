@@ -3,6 +3,7 @@ use super::{
     blur::{self, Backdrop},
     cursor::Shot,
     effects::{Brush, Effects, Shape, View, faded},
+    layer::{Sheet, altered},
     outputs::Projection,
 };
 use wadi::desktop::OutputId;
@@ -75,7 +76,7 @@ impl Regions {
     }
 
     #[cfg(feature = "nested-fixture")]
-    fn area(&self) -> i32 {
+    pub fn area(&self) -> i32 {
         self.0.iter().map(|r| r.size.w * r.size.h).sum()
     }
 }
@@ -339,7 +340,7 @@ fn skipped<T>(drawn: std::result::Result<T, impl std::fmt::Display>) {
 }
 
 // Compare stack positions as well as rectangles so restacking also repaints
-// overlapping content. Use one conservative bounding box per submission.
+// overlapping content. Use one conservative bounding box for each kind.
 pub(super) fn damage<T: Painted>(old: &[T], new: &[T]) -> Option<Bounds> {
     (0..old.len().max(new.len()))
         .filter(|&i| old.get(i) != new.get(i))
@@ -506,27 +507,22 @@ impl Host {
             self.refresh_pointer();
             return Ok(());
         }
-        let (layers, shadows, mut changed) = self.scene(full);
-        let clean = changed.is_none() && self.cursor.presented == shots && self.shadows == shadows;
+        let (layers, shadows, changed) = self.scene(full);
+        let sheets = self.sheets();
+        let clean = changed.is_none()
+            && self.cursor.presented == shots
+            && self.shadows == shadows
+            && self.panels.presented == sheets;
         #[cfg(feature = "nested-fixture")]
         let clean = clean && !self.counts.boxes;
-        if let Some(region) = timed!(self, damage, damage(&self.presented, &layers)) {
-            changed = Some(region.merge(changed.unwrap_or(region)));
-        }
-        if let Some(region) = damage(&self.shadows, &shadows) {
-            changed = Some(region.merge(changed.unwrap_or(region)));
-        }
-        // Even a rounded or still offscreen sample must arm the parent's
-        // next frame callback. A bare request_redraw would spin here.
-        let mut regions = Regions::default();
-        let changed = changed.map(|r| blur::spread(&layers, r));
-        if let Some(changed) = changed.and_then(|r| r.intersection(full)) {
-            regions.add(changed);
-        }
+        let scene = (&layers[..], &shadows[..], &sheets[..]);
+        let mut regions = timed!(self, damage, self.changes(scene, changed));
         for rect in regions.rects() {
             self.outputs.touch(*rect);
         }
         self.cursor.damage(&shots, &mut regions);
+        // Even a rounded or still offscreen sample must arm the parent's
+        // next frame callback. A bare request_redraw would spin here.
         if regions.rects().is_empty() && self.dirty {
             regions.add(Bounds::from_size((1, 1).into()));
         }
@@ -544,6 +540,7 @@ impl Host {
         self.cursor.presented = shots;
         self.scratch = std::mem::replace(&mut self.presented, layers);
         self.shadows = shadows;
+        self.panels.presented = sheets;
         #[cfg(feature = "nested-fixture")]
         {
             self.counts.submissions += 1;
@@ -713,6 +710,34 @@ impl Host {
         (layers, shadows, changed)
     }
 
+    /// What differs from the last frame, besides the cursor. The parts stay
+    /// apart, since a bar at the top and a window at the bottom would share a
+    /// box as large as the screen.
+    pub(super) fn changes(
+        &self,
+        (layers, shadows, sheets): (&[Placement], &[Shadow], &[Sheet]),
+        changed: Option<Bounds>,
+    ) -> Regions {
+        let mut regions = Regions::default();
+        let moved = damage(&self.presented, layers);
+        let shaded = damage(&self.shadows, shadows);
+        for rect in [changed, moved, shaded].into_iter().flatten() {
+            regions.add(rect);
+        }
+        let panels = || altered(&self.panels.presented, sheets);
+        let mut desktops = Vec::new();
+        for sheet in panels().filter(|s| !s.above()) {
+            regions.add(sheet.pixels);
+            desktops.push(sheet.head);
+        }
+        blur::spread(layers, &desktops, &mut regions);
+        // No blur shows these.
+        for sheet in panels().filter(|s| s.above()) {
+            regions.add(sheet.pixels);
+        }
+        regions
+    }
+
     pub(super) fn paint<R>(
         &self,
         renderer: &mut R,
@@ -848,9 +873,8 @@ impl Host {
                 };
                 let proj = head.projection;
                 let scale = proj.scale.factor();
-                let (start, content) =
-                    proj.surface(p.bounds.loc.into(), Region::from_size(p.bounds.size));
-                if let Some(clip) = content.intersection(proj.pixels).and_then(clipped) {
+                let (start, shown) = p.place(proj);
+                if let Some(clip) = shown.and_then(clipped) {
                     let elements: Vec<WaylandSurfaceRenderElement<R>> =
                         render_elements_from_surface_tree(
                             renderer,

@@ -264,6 +264,7 @@ impl SessionLockHandler for Host {
         self.panels.selected = None;
         self.presented.clear();
         self.shadows.clear();
+        self.panels.presented.clear();
         self.frames.full = true;
         trace_frame!(self, "lock");
         self.dirty = true;

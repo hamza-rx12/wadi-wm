@@ -1,16 +1,21 @@
 //! Layer reservations use committed state. Empty initial commits configure
 //! a surface but do not reduce the usable area until a buffer arrives.
-use super::Host;
+use super::{
+    Host,
+    outputs::{Outputs, Projection},
+    render::Bounds as Pixels,
+};
 use wadi::desktop::OutputId;
 type Bounds = smithay::utils::Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
     delegate_layer_shell,
     reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    utils::{Physical, Point},
     wayland::{
         compositor::with_states,
         shell::wlr_layer::{
             Anchor as A, ExclusiveZone as Zone, KeyboardInteractivity as Keys, Layer, LayerSurface,
-            LayerSurfaceCachedState as State, WlrLayerShellHandler, WlrLayerShellState,
+            LayerSurfaceCachedState as State, Margins, WlrLayerShellHandler, WlrLayerShellState,
         },
     },
 };
@@ -22,13 +27,65 @@ pub(super) struct Panel {
     state: State,
     ready: bool,
     mapped: bool,
-    /// Counts drawn changes of the content.
+    /// Another number after every commit, never used by two panels.
     pub revision: u64,
     pub bounds: Bounds,
 }
+
+/// A panel as one frame shows it. Comparing two frames finds what changed,
+/// also for a panel that moved or is gone.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Sheet {
+    pub head: OutputId,
+    surface: WlSurface,
+    revision: u64,
+    layer: Layer,
+    pub pixels: Pixels,
+}
+
+impl Sheet {
+    pub fn above(&self) -> bool {
+        above(self.layer)
+    }
+}
+
+/// Those that only one of two frames shows like this. Panels change their order
+/// only through a commit, which gives the moved one another revision.
+pub(super) fn altered<'a, T: PartialEq>(old: &'a [T], new: &'a [T]) -> impl Iterator<Item = &'a T> {
+    let gone = old.iter().filter(|s| !new.contains(s));
+    gone.chain(new.iter().filter(|s| !old.contains(s)))
+}
+
+fn above(layer: Layer) -> bool {
+    matches!(layer, Layer::Overlay | Layer::Top)
+}
+
+/// Whether a commit asks for the same place and keyboard use as before.
+fn same(a: &State, b: &State) -> bool {
+    // Naming every field makes a new one fail to compile here.
+    let parts = |s: &State| {
+        let State {
+            size,
+            anchor,
+            exclusive_zone,
+            margin,
+            keyboard_interactivity,
+            layer,
+        } = *s;
+        let Margins {
+            top,
+            right,
+            bottom,
+            left,
+        } = margin;
+        let place = (size, anchor, exclusive_zone, [top, right, bottom, left]);
+        (place, keyboard_interactivity, layer)
+    };
+    parts(a) == parts(b)
+}
 impl Panel {
     pub fn above(&self) -> bool {
-        matches!(self.state.layer, Layer::Overlay | Layer::Top)
+        above(self.state.layer)
     }
     pub fn overlay(&self) -> bool {
         self.state.layer == Layer::Overlay
@@ -39,11 +96,31 @@ impl Panel {
     pub fn keyboard(&self) -> bool {
         self.state.keyboard_interactivity != Keys::None
     }
+    /// Where its surface tree starts, and all that can show of it.
+    pub fn place(&self, projection: Projection) -> (Point<i32, Physical>, Option<Pixels>) {
+        let size = Bounds::from_size(self.bounds.size);
+        let (start, content) = projection.surface(self.bounds.loc.into(), size);
+        let shown = content.intersection(projection.pixels);
+        (start, shown.filter(|r| !r.is_empty()))
+    }
+    fn sheet(&self, outputs: &Outputs) -> Option<Sheet> {
+        let projection = outputs.get(self.head)?.projection;
+        Some(Sheet {
+            head: self.head,
+            surface: self.surface.wl_surface().clone(),
+            revision: self.revision,
+            layer: self.state.layer,
+            pixels: self.place(projection).1?,
+        })
+    }
 }
 #[derive(Default)]
 pub(super) struct Panels {
     pub items: Vec<Panel>,
     pub selected: Option<WlSurface>,
+    /// What the last frame of each display shows.
+    pub presented: Vec<Sheet>,
+    revisions: u64,
 }
 
 fn axis(
@@ -169,10 +246,30 @@ impl Panels {
 impl Host {
     fn refresh_panels(&mut self) {
         self.report_outputs();
-        self.frames.full = true;
         self.dirty = true;
         self.sync_focus();
     }
+
+    /// Only the content of a panel or of its subsurfaces changed.
+    pub fn panel_content(&mut self, root: &WlSurface) -> bool {
+        let panels = &mut self.panels;
+        let mut items = panels.items.iter_mut();
+        let Some(index) = items.position(|p| p.surface.wl_surface() == root) else {
+            return false;
+        };
+        panels.revisions += 1;
+        panels.items[index].revision = panels.revisions;
+        // A hidden one is drawn once it shows again.
+        self.dirty |= self.panel_shown(&self.panels.items[index]);
+        true
+    }
+
+    /// The panels that a frame shows now.
+    pub fn sheets(&self) -> Vec<Sheet> {
+        let panels = self.panels.items.iter().filter(|p| self.panel_shown(p));
+        panels.filter_map(|p| p.sheet(&self.outputs)).collect()
+    }
+
     pub fn panel_commit(&mut self, root: &WlSurface, buffer: bool) -> bool {
         let Some(panel) = self
             .panels
@@ -194,9 +291,14 @@ impl Host {
                 self.panels.selected = None;
             }
         }
+        let state = with_states(root, |s| *s.cached_state.get::<State>().current());
+        if buffer && panel.mapped && same(&panel.state, &state) {
+            return self.panel_content(root);
+        }
         panel.mapped = buffer;
-        panel.revision += 1;
-        panel.state = with_states(root, |s| *s.cached_state.get::<State>().current());
+        self.panels.revisions += 1;
+        panel.revision = self.panels.revisions;
+        panel.state = state;
         if !panel.ready {
             with_states(root, |s| {
                 use smithay::wayland::shell::wlr_layer::LayerSurfaceData;
@@ -269,6 +371,52 @@ delegate_layer_shell!(Host);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn altered_panels_leave_the_others_alone() {
+        // The first closes, the third changes and a new one appears.
+        let (old, new) = ([1, 2, 3], [2, 30, 4]);
+        let found: Vec<_> = altered(&old, &new).copied().collect();
+        assert_eq!(found, [1, 3, 30, 4]);
+        assert_eq!(altered(&old, &[3, 1, 2]).count(), 0);
+        assert_eq!(altered(&[], &old).count(), 3);
+    }
+
+    #[test]
+    fn only_a_new_place_or_keyboard_use_arranges_panels() {
+        let state = State::default();
+        assert!(same(&state, &State::default()));
+        let margin = Margins {
+            left: 1,
+            ..Default::default()
+        };
+        for other in [
+            State {
+                size: (0, 20).into(),
+                ..state
+            },
+            State {
+                anchor: A::TOP,
+                ..state
+            },
+            State {
+                exclusive_zone: Zone::Exclusive(4),
+                ..state
+            },
+            State { margin, ..state },
+            State {
+                keyboard_interactivity: Keys::OnDemand,
+                ..state
+            },
+            State {
+                layer: Layer::Overlay,
+                ..state
+            },
+        ] {
+            assert!(!same(&state, &other));
+        }
+    }
+
     #[test]
     fn edges_include_margins_and_corners_do_not_reserve() {
         let mut area = Rect {

@@ -87,14 +87,18 @@ fn around(place: &Placement) -> Bounds {
     Bounds::new((x, y).into(), (end.0 - x, end.1 - y).into())
 }
 
-/// A change below a floating window also changes what it shows.
-pub(super) fn spread(layers: &[Placement], mut changed: Bounds) -> Bounds {
-    for place in layers.iter().filter(|p| p.blur > 0 && p.slot.floating) {
-        if around(place).overlaps(changed) {
-            changed = changed.merge(place.pixels);
+/// Add the blurred windows that show a change: a floating one what lies near
+/// and below it, and a tile the panels below all windows. Those changed on
+/// the given displays.
+pub(super) fn spread(layers: &[Placement], desktops: &[OutputId], changed: &mut Regions) {
+    for place in layers.iter().filter(|p| p.blur > 0) {
+        let near = || around(place);
+        if desktops.contains(&place.head)
+            || place.slot.floating && changed.rects().iter().any(|r| near().overlaps(*r))
+        {
+            changed.add(place.pixels);
         }
     }
-    changed
 }
 
 /// Windows that show in an area, also through the blur of one another, and the
@@ -256,19 +260,27 @@ mod tests {
         // Each one is 40 wide and reaches about 24 further.
         let tile = window(1, 0, false);
         let layers = [tile, blurred(2, 50, true), blurred(3, 110, true)];
-        let changed = spread(&layers, tile.pixels);
-        assert_eq!(changed, tile.pixels.merge(layers[2].pixels));
+        let after = |layers: &[Placement], desktops: &[OutputId]| {
+            let mut changed = Regions::from(tile.pixels);
+            spread(layers, desktops, &mut changed);
+            changed.rects().to_vec()
+        };
+        let [first, second, third] = [0, 1, 2].map(|i| layers[i].pixels);
+        assert_eq!(after(&layers, &[]), [first, second, third]);
         let upwards = [layers[2], layers[1], tile];
-        assert_eq!(
-            spread(&upwards, tile.pixels),
-            tile.pixels.merge(layers[1].pixels)
-        );
+        assert_eq!(after(&upwards, &[]), [first, second]);
         // A tile shows the desktop, and a window without blur shows nothing new.
         for above in [blurred(2, 50, false), window(2, 50, true)] {
-            assert_eq!(spread(&[tile, above], tile.pixels), tile.pixels);
+            assert_eq!(after(&[tile, above], &[]), [first]);
         }
         let far = blurred(2, 300, true);
-        assert_eq!(spread(&[tile, far], tile.pixels), tile.pixels);
+        assert_eq!(after(&[tile, far], &[]), [first]);
+        // Another panel below the windows shows through every blurred one.
+        let beside = blurred(3, 200, false);
+        let desktop = [tile, far, beside, window(4, 400, false)];
+        let shown = [first, far.pixels, beside.pixels];
+        assert_eq!(after(&desktop, &[tile.head]), shown);
+        assert_eq!(after(&desktop, &[OutputId(9)]), [first]);
     }
 
     #[test]
