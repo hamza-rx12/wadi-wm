@@ -660,3 +660,31 @@ and screenshot checks. Sampling is coarse and boundary events may spill
 into the next interval. Neither static interval produced periodic work.
 These are synthetic tests without a video player, physical scanout
 timestamps or an input latency measurement.
+
+## Panel updates
+
+`python3 -B scripts/panel_cost.py OLD_BUILD` compares two fixture builds in private
+hosts on the GPU. This run of 27 December 2026 used five rounds with
+`--frames 180 --ticks 5`, on an AMD Strix GPU, GLES, at 1280x720, with two terminals
+below a bar of 1280x30. Before is `8f147c2`, after is `48b49c7`. Medians per frame,
+CPU of the host process without the IPC worker:
+
+| Workload | Engine | Repainted pixels | GPU | CPU |
+|---|---|---:|---:|---:|
+| Bar changes every frame | Embedded | 921,600 → 38,400 | 224 → 103 µs | 755 → 801 µs |
+| Bar changes every frame | IPC | 921,600 → 38,400 | 227 → 106 µs | 760 → 818 µs |
+| Bar changes once per second | Embedded | 921,600 → 38,400 | 1449 → 1434 µs | 1665 → 1758 µs |
+| Bar changes once per second | IPC | 921,600 → 38,400 | 1336 → 1328 µs | 1868 → 1586 µs |
+| Launcher over the whole screen | Embedded | 921,600 → 921,600 | 295 → 307 µs | 833 → 889 µs |
+| Launcher over the whole screen | IPC | 921,600 → 921,600 | 306 → 301 µs | 853 → 860 µs |
+
+A bar that changes every frame takes about half the GPU time. Its CPU time did not
+drop: the medians are 6–8% higher, but runs of one case differ by far more, from
+460 to 889 µs. Once per second shows no gain in time. Each such frame takes several
+times longer than in a steady stream, probably because the GPU sleeps in between, and
+that hides the area. Energy, the larger laptop display and direct output were not measured.
+
+The damage that a client reports could make a launcher over the whole screen cheaper
+while it is typed into. The bar suggests a limit of about 0.2 ms of GPU time per
+frame at this size. That is too little for a task of its own until a measurement on the
+laptop's display says otherwise.

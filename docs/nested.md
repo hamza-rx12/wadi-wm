@@ -686,8 +686,30 @@ Run the fixture build with `python3 -B scripts/nested.py --panels` and
 again with `--mode embedded`. The shared test-shell example maps a 48 px
 panel, then requests 64 px plus 4 px margin. The probe checks application
 pixels, unchanged policy counters, exclusive and click focus, orderly
-removal and abrupt exit for all three policies. Layer commits currently
-invalidate the full output. Panel popups and v5 explicit edges are absent.
+removal and abrupt exit for all three policies. Panel popups and v5
+explicit edges are absent.
+
+A commit that changes only what a panel shows repaints that panel's rectangle,
+on its own display. It arranges nothing and the engine hears nothing. A new size,
+anchor, margin, zone, layer or keyboard use still arranges all panels. Every frame
+remembers which panels it showed, where and with which content. The next one compares
+its own list with that and repaints the old and new place of each difference, so a
+panel that moves, closes or crashes leaves nothing behind. On direct displays a head
+that waits for its flip keeps the list of its last frame.
+
+- Blurred tiles show the panels below windows. A change of one repaints all blurred
+  tiles of that display and makes one new picture. Panels above windows do not.
+- A panel hidden behind a fullscreen window or a lock repaints nothing when its
+  content changes, and gets no frame callback until it shows again.
+- A panel that hides beyond the edge of the screen still gets its frame callbacks.
+- Wadi repaints the whole panel, however small the part that the client reports as
+  changed. A launcher over the whole screen therefore still repaints all of it.
+- Everything is repainted when any subsurface is destroyed, because its window or
+  panel is no longer known then.
+
+`--bars` and `--bars-below` count the repainted pixels of each kind of change and
+compare every picture with a complete repaint. The guest profile `--bars` does this
+on two heads, one rotated. See the [measured cost](performance.md#panel-updates).
 
 ## Private session lock
 

@@ -28,6 +28,14 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F09** — A [panel that changes](nested.md#layer-panels) repaints only itself, on its
+  own display, instead of everything. Private sessions in both engine modes and the
+  guest with two heads and both renderers counted the pixels and compared them with
+  complete repaints. A bar that changes every frame takes [half the GPU
+  time](performance.md#panel-updates). CPU time, and a bar that changes once per
+  second, showed no measurable gain. An independent review found that a bar hidden
+  beyond the edge got no frames in the nested host. That is fixed with a test. Power
+  was not measured, and no real bar was tried. Hosted CI has not run yet.
 - **F02** — [Drag and drop](nested.md#drag-and-drop) between apps. Private sessions
   in both engine modes checked every event, refusals, mistakes of apps and early
   ends. The guest dragged over two displays. GTK 3 and 4, Qt 6 and Firefox dragged
