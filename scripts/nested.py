@@ -4051,6 +4051,187 @@ def panels(root, outer):
 
 
 
+def bars(root, outer, below):
+    """What each change of a panel repaints, and that no pixel is missed."""
+    log, trace, config = root / "bars", root / "bars-host", root / "bars.lua"
+
+    def setting(scale="1", blur=0, alpha=1, floating=False):
+        shutil.copytree("share/wadi/plugins", root / "plugins", dirs_exist_ok=True)
+        config.write_text(f"""
+local w = require('wadi')
+{"w.use(w.plugin('floating'))" if floating else "w.layout { gaps = 20, margin = 20 }"}
+w.output('nested-0', {{ scale = {scale} }})
+w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity = {alpha} }}
+""")
+
+    @contextmanager
+    def desk(**options):
+        setting(**options)
+        with trace.open("wb") as err, session(
+                root, outer, "--config", config, stderr=err) as (host, inner), log.open(
+                "wb") as out, run(inner, "target/release/examples/test-bar", stdout=out) as client, ExitStack() as stack:
+            packet(host, 1, 1)
+            made = lambda: query(root, host, 12, "resources")[8]
+
+            def settled():
+                last = [None]
+
+                def still():
+                    old, last[0] = last[0], (query(root, host, 6, "metrics")[3], screenshot(outer))
+                    return old == last[0] and status(root, host)[1:3] == (0, 0)
+                until(still)
+                return last[0][1]
+
+            def tell(*commands):
+                for command in commands:
+                    done = log.read_text().count("processed")
+                    client.stdin.write((command + "\n").encode())
+                    client.stdin.flush()
+                    until(lambda: log.read_text().count("processed") > done)
+
+            def areas(*commands, action=None):
+                """The changed pixels of each frame, once a full repaint agrees."""
+                settled()
+                start = trace.stat().st_size
+                packet(host, 9, 1)
+                tell(*commands)
+                if action:
+                    action()
+                settled()
+                packet(host, 9, 0)
+                query(root, host, 6, "metrics")
+                lines = trace.read_bytes()[start:].decode().splitlines()
+                check_repaint(root, outer, host)
+                found = [int(line.split()[3]) for line in lines if line.startswith("frame ") and " area " in line]
+                return found
+
+            def terminal(i):
+                count = status(root, host)[3]
+                proc = stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}",
+                    "-o", f"colors-dark.foreground={COLORS[i]}", "--window-size-pixels", "384x400", "sleep", "80"))
+                until(lambda: status(root, host)[3] == count + 1)
+                settled()
+                return proc
+            yield host, inner, client, tell, areas, terminal, settled, made
+
+    def only(got, want, what):
+        """No frame changed more than this area, and one changed all of it."""
+        assert got and max(got) == want, (what, got, want)
+
+    for scale in () if below else ("1", "1.6"):
+        factor = float(scale)
+        px = lambda size: round(size * factor)
+        with desk(scale=scale) as (host, inner, client, tell, areas, terminal, settled, made):
+            terminal(0)
+            terminal(1)
+            # Content of a bar, small or whole, and of its subsurface.
+            tell("add bar top tlr 0 20 20 ffca5e18")
+            bar = 1280 * px(20)
+            before = query(root, host, 6, "metrics")[4:]
+            only(areas("patch bar 10 4 50 8 ff000000"), bar, "patch")
+            only(areas("fill bar ff1890ca"), bar, "fill")
+            only(areas("child bar 100 4 30 40 ff00ff00"), bar, "child")
+            only(areas("tint bar ff0000ff"), bar, "tint")
+            only(areas("shift bar 300 2"), bar, "shift")
+            # The engine heard of none of this.
+            assert query(root, host, 6, "metrics")[4:] == before
+            areas("drop bar")
+            # Nothing new is drawn, and the client gets its frame.
+            frames = log.read_text().count("frames 1")
+            only(areas("nothing bar"), bar, "nothing")
+            until(lambda: (tell("fill bar ff1890ca"), log.read_text().count("frames 1") > frames)[1])
+
+            # Far below it, a second one. Both change, and nothing between them.
+            tell("add dock top blr 0 24 24 ff405060")
+            dock = 1280 * px(24)
+            found = areas("patch dock 4 4 40 8 ffffffff", "patch bar 10 4 50 8 ffffffff")
+            assert found and max(found) <= bar + dock, (found, bar, dock)
+
+            # A panel without a zone moves no window. Its old and new place change.
+            tell("add note top tl 200 100 0 80402000", "margin note 200 0 0 100")
+            note = px(200) * px(100)
+            # Edges round to whole pixels, so allow one more on each side.
+            wide = lambda w, h: (px(w) + 1) * (px(h) + 1)
+            for what, command, limit in (
+                    ("content", "fill note 80002040", wide(200, 100)),
+                    ("move", "margin note 300 0 0 500", 2 * wide(200, 100)),
+                    ("shrink", "size note 120 60 0", wide(200, 100)),
+                    ("grow", "size note 220 90 0", wide(220, 90)),
+                    ("layer", "layer note overlay", wide(220, 90)),
+                    ("below", "layer note bottom", wide(220, 90)),
+                    ("above", "layer note top", wide(220, 90)),
+                    ("unmap", "unmap note", wide(220, 90))):
+                found = areas(command)
+                assert found and note // 4 < max(found) <= limit, (scale, what, found, limit)
+            tell("add note top tl 200 100 0 80402000", "margin note 200 0 0 100")
+            found = areas("close note")
+            assert found and max(found) <= wide(200, 100), (scale, "close", found)
+
+            # A zone moves the windows, which report their own change.
+            for command in ("size bar 0 40 40", "margin bar 6 0 0 0", "size bar 0 20 20", "margin bar 0 0 0 0"):
+                areas(command)
+            # Behind a fullscreen window nothing is drawn, also not for a new digit.
+            areas(action=lambda: chord(host, 125, 33))
+            assert areas("patch bar 10 4 50 8 ff00ff00", "fill dock ff112233") == []
+            areas(action=lambda: chord(host, 125, 33))
+            # A killed client leaves nothing behind.
+            tell("add note overlay tl 200 100 0 80402000", "margin note 200 0 0 100")
+            areas(action=lambda: (client.kill(), client.wait()))
+            shot = settled()
+            for color in ("1890ca", "112233"):
+                assert bytes.fromhex(color) not in shot, color
+
+    if not below:
+        print("PASS panels repaint their own old and new place at scale 1 and 1.6")
+        return
+    # Windows and a popup over a panel below them.
+    with desk(floating=True) as (host, inner, client, tell, areas, terminal, settled, made):
+        tell("add under bottom - 1000 600 0 ffca5e18")
+        terminal(0)
+        terminal(1)
+        menu = root / "bars-menu"
+        with menu.open("wb") as out, run(
+                inner, "target/release/examples/test-xdg", "--menu", stdout=out) as app:
+            until(lambda: status(root, host)[3] == 3)
+            settled()
+            app.stdin.write(b"tooltip\n")
+            app.stdin.flush()
+            until(lambda: "popup" in menu.read_text())
+            only(areas("fill under ff1890ca"), 600_000, "under")
+            only(areas("patch under 300 200 400 300 ffffff00"), 600_000, "under")
+            areas("size under 700 300 0")
+        areas("close under")
+
+    # Windows show a panel below them through their blur, and none above them.
+    with desk(blur=24, alpha=.5) as (host, inner, client, tell, areas, terminal, settled, made):
+        tell("add paper background tblr 0 0 -1 ffca5e18", "add low bottom t 300 120 0 ff1890ca", "add bar top blr 0 20 20 ff405060")
+        terminal(0)
+        terminal(1)
+        settled()
+        before = made()
+        only(areas("patch bar 10 4 50 8 ffffffff"), 1280 * 20, "above")
+        assert made() == before, "a panel above the windows made a new picture"
+        old = settled()
+        found = areas("fill low ffffffff")
+        assert made() == before + 1, (made(), before)
+        assert max(found) > 300 * 120
+        kept = settled()
+        assert kept != old
+        # A picture made from nothing is the same.
+        for size in (0, 24):
+            done = trace.read_text().count("configuration reloaded")
+            setting(blur=size, alpha=.5)
+            chord(host, 125, 42, 19)
+            until(lambda: trace.read_text().count("configuration reloaded") > done)
+            fresh = settled()
+        assert len(fresh) == len(kept) and all(abs(a - b) <= 1 for a, b in zip(fresh, kept))
+        before = made()
+        areas("close low")
+        assert made() == before + 1, (made(), before)
+    print("PASS panels repaint their own area below windows, a popup and blur")
+
+
 def locking(root, outer):
     trace = root / "keys"
     black = bytes(1280*720*3)
@@ -5419,6 +5600,8 @@ def main():
     parser.add_argument("--xdg", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
+    parser.add_argument("--bars", action="store_true")
+    parser.add_argument("--bars-below", action="store_true")
     parser.add_argument("--lock-unavailable", action="store_true")
     parser.add_argument("--presentation-trace", choices=("pixman", "gles2"),
                         help="trace host requests on a private parent during the unsupported lock check")
@@ -5475,6 +5658,12 @@ def main():
                 return
             if args.panels:
                 panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.bars:
+                bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=False)
+                return
+            if args.bars_below:
+                bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=True)
                 return
             if args.lock_unavailable or args.presentation_trace:
                 unavailable(root, outer, trace=bool(args.presentation_trace))

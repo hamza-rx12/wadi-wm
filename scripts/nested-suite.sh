@@ -3,7 +3,7 @@
 # Needs release builds of wadi-nested with nested-fixture, wadi-panel and the examples.
 mode=${1:?usage: nested-suite.sh ipc|embedded}
 failed=
-for profile in input pacing damage xdg clipboard panels covers locking outputs cursor launch keyboard scale restore setups titles edges corners opacity shadows blur autoreload panel activation mouse drag x11 fullscreen capture media gestures idle; do
+for profile in input pacing damage xdg clipboard panels bars bars-below covers locking outputs cursor launch keyboard scale restore setups titles edges corners opacity shadows blur autoreload panel activation mouse drag x11 fullscreen capture media gestures idle; do
     echo "== $mode $profile"
     timeout -k 5 90 python3 -B scripts/nested.py --mode "$mode" "--$profile" ||
         failed="$failed $profile"

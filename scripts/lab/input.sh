@@ -135,6 +135,27 @@ while read -r action; do
         drag-off) kill "$drag"; wait "$drag" || true ;;
         # drag-icon_40_30_00c8c8
         drag-*) action=${action#drag-}; echo "${action//_/ }" >&18 ;;
+        bar-on)
+            mkfifo /run/bar-in
+            exec 19<>/run/bar-in
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-bar <&19 >/run/bar 2>&1 &
+            bar=$!
+            wait_log /run/bar ready ;;
+        bar-kill) kill -KILL "$bar"; wait "$bar" || true ;;
+        bar-blur)
+            echo "local w = require('wadi')
+                w.appearance { focused_opacity = 0.8, inactive_opacity = 0.5, blur_size = 20 }" >/run/init.lua ;;
+        # bar-fill_left_ff00c8c8
+        bar-*)
+            action=${action#bar-}
+            before=$(</run/bar)
+            echo "${action//_/ }" >&19
+            for ((attempt=0; attempt<200; attempt++)); do
+                after=$(</run/bar)
+                if [[ ${after:${#before}} == *processed* ]]; then break; fi
+                sleep .02
+            done
+            [[ ${after:${#before}} == *processed* ]] ;;
         power-log) echo "$(</run/power)" ;;
         power-end) kill "$power"; wait "$power" || true ;;
         power-*) action=${action#power-}; echo "${action/-/ }" >&15 ;;

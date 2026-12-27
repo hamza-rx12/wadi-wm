@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 MODES = ("ipc", "embedded")
 # The slowest first, so that none of them is left alone at the end.
 GUESTS = ("seat", "sleep", "away", "mouse", "power", "touchpad", "login", "lock", "tty", "buffers",
-          "lid", "scale", "resume", "outputs", "input", "loss")
+          "lid", "scale", "resume", "outputs", "input", "loss", "bars")
 BUILDS = (("--examples",), ("--features", "direct", "--example", "test-dmabuf"),
           ("--features", "direct-input,nested-fixture,panel", "--bins"))
 PODMAN = ["podman", "run", "--rm", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",

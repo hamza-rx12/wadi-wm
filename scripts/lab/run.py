@@ -12,6 +12,7 @@ import time
 import tomllib
 
 import away
+import bars
 import console
 import gpu as gpu_probe
 import heads
@@ -88,7 +89,9 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
                             "-o", files / exercise], check=True)
         if exercise == "scale":
             shutil.copy(REPO / "target/release/examples/test-scale", files)
-        if exercise in ("mouse", "scale"):
+        if exercise == "bars":
+            shutil.copy(REPO / "target/release/examples/test-bar", files)
+        if exercise in ("mouse", "scale", "bars"):
             shutil.copy(REPO / "target/release/examples/test-capture", files)
         if exercise == "mouse":
             shutil.copy(REPO / "target/release/examples/test-drag", files)
@@ -222,6 +225,8 @@ def input_probe(serial, stream, log, logs, address=None, mode=None, profile=None
         lid.exercise(address, mode, control, qmp, logs)
     elif profile in ("tty", "login"):
         tty.exercise(address, mode, control, qmp, logs, installed=profile == "login")
+    elif profile == "bars":
+        bars.exercise(address, control, qmp, logs)
     elif profile == "loss":
         console.lose(mode, control, qmp)
     elif profile == "buffers":
@@ -373,7 +378,7 @@ def run(base, logs, profile=None, renderer=None, gpu=None):
     for index in (1, 2):
         if digest(base / "base.qcow2") != manifest["base"] or digest(base / "vmlinuz") != manifest["boot"]:
             raise ValueError("guest image changed")
-        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login") else profile
+        mode = ("ipc", "embedded")[index-1] if profile in ("outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login", "bars") else profile
         boot(base, manifest, logs / str(index), mode, profile, renderer, gpu)
     if digest(base / "base.qcow2") != manifest["base"]:
         raise ValueError("guest base changed after second boot")
@@ -386,7 +391,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("logs", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login"):
+    for name in ("direct", "input", "outputs", "resume", "mouse", "buffers", "seat", "loss", "lock", "scale", "touchpad", "power", "away", "sleep", "lid", "tty", "login", "bars"):
         modes.add_argument("--" + name, dest="profile", action="store_const", const=name)
     parser.add_argument("--renderer", choices=("auto", "gles", "pixman"))
     parser.add_argument("--gpu", metavar="RENDER_NODE",
