@@ -84,8 +84,8 @@ def exercise(address, control, qmp, logs):
     # A head that waits for its flip remembers what changes meanwhile.
     missed = lambda: [int(line.split()[2]) for line in control("look").splitlines() if line.startswith("missed ")]
     old = missed()
-    for _ in range(4):
-        tell("race left right 90")
+    for _ in range(16):
+        tell("busy")
         exact()
     if not all(b > a for a, b in zip(old, missed())):
         raise RuntimeError(f"no head was busy during a change: {old} {missed()}")

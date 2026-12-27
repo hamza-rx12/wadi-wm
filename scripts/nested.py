@@ -4105,7 +4105,7 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
                 found = [tuple(map(int, line.split()[3:5])) for line in lines
                          if line.startswith("frame ") and " area " in line]
                 # A buffer that missed older frames would be repainted whole, which proves nothing.
-                assert not found or min(all - part for part, all in found) == 0, found
+                assert not found or found[-1][0] == found[-1][1], found
                 return [part for part, _ in found]
 
             def terminal(i):
@@ -4228,6 +4228,15 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             assert max(found) > 300 * 120
             kept = settled()
             assert kept != old
+            # Beyond the edge it cannot show, so its content makes no picture.
+            tell("margin low -120 0 0 0")
+            settled()
+            before = made()
+            tell("nothing low", "fill low ff00ff00", "nothing low")
+            settled()
+            assert made() == before, (made(), before)
+            tell("fill low ffffffff", "margin low 0 0 0 0")
+            assert settled() == kept
             # A picture made from nothing is the same.
             for size in (0, 24):
                 done = trace.read_text().count("configuration reloaded")
@@ -4240,6 +4249,50 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             areas("close low")
             assert made() == before + 1, (made(), before)
     print("PASS panels repaint their own area below windows, a popup and blur")
+
+
+def locked_bar(root, outer):
+    """A bar that ticks under a lock costs no frame and is up to date afterwards."""
+    log = root / "locked-bar"
+    with session(root, outer) as (host, inner), log.open("wb") as out, run(
+            inner, "target/release/examples/test-bar", stdout=out) as bar:
+        packet(host, 1, 1)
+        done = lambda: log.read_text().count("processed")
+        swaps = lambda: query(root, host, 6, "metrics")[3]
+
+        def tell(command, wait=True):
+            before = done()
+            bar.stdin.write((command + "\n").encode())
+            bar.stdin.flush()
+            if wait:
+                until(lambda: done() > before)
+            return before
+
+        tell("add bar top tlr 0 20 20 ffca5e18")
+        until(lambda: screenshot(outer).count(bytes.fromhex("ca5e18")) == 1280 * 20)
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            request("show")
+            cover = bytes.fromhex("8721ad")
+            until(lambda: screenshot(outer) == cover * (1280 * 720))
+            # A part of the cover can change on its own.
+            for command, color in (("part", "2266aa"), ("tint", "ca5e18")):
+                request(command)
+                until(lambda: screenshot(outer).count(bytes.fromhex(color)) == 1600)
+            time.sleep(.2)
+            before = swaps()
+            for color in ("ff112233", "ff445566", "ff1890ca"):
+                tell(f"fill bar {color}")
+                time.sleep(.05)
+            count = tell("nothing bar", wait=False)
+            time.sleep(.2)
+            assert swaps() == before, (before, swaps())
+            assert done() == count, "a frame callback under the lock"
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: done() > count)
+        until(lambda: screenshot(outer).count(bytes.fromhex("1890ca")) == 1280 * 20)
+        check_repaint(root, outer, host)
+        print("PASS a bar under a lock draws nothing, and its new content after it")
 
 
 def locking(root, outer):
@@ -5686,6 +5739,7 @@ def main():
                 observed = dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1")
                 pending_exit(root, observed)
                 locking(root, observed)
+                locked_bar(root, observed)
                 return
             if args.outputs:
                 outputs(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))

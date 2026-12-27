@@ -179,6 +179,16 @@ impl Client {
                 parent.painted = None;
                 parent.paint(&self.shm, qh);
             }
+            "blink" => {
+                let parent = self.parent.as_mut().ok_or("missing parent")?;
+                parent.color = if parent.color == 0x2266aa {
+                    0x8844dd
+                } else {
+                    0x2266aa
+                };
+                parent.painted = None;
+                parent.paint(&self.shm, qh);
+            }
             "hold" => {
                 let parent = self.parent.as_mut().ok_or("missing parent")?;
                 parent.resize = Resize::Holding(None);

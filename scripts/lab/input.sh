@@ -145,6 +145,17 @@ while read -r action; do
         bar-blur)
             echo "local w = require('wadi')
                 w.appearance { focused_opacity = 0.8, inactive_opacity = 0.5, blur_size = 20 }" >/run/init.lua ;;
+        # Both bars change all the time, and every window once in between.
+        bar-busy)
+            before=$(</run/bar)
+            echo "race left right 24" >&19
+            sleep ".03$((RANDOM % 10))"
+            for fd in 6 7 8; do echo blink >&"$fd"; done
+            for ((attempt=0; attempt<200; attempt++)); do
+                after=$(</run/bar)
+                if [[ ${after:${#before}} == *processed* ]]; then break; fi
+                sleep .02
+            done ;;
         # bar-fill_left_ff00c8c8
         bar-*)
             action=${action#bar-}

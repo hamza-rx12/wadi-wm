@@ -10,7 +10,8 @@ use wayland_client::{
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_keyboard, wl_output::WlOutput,
-        wl_registry, wl_seat::WlSeat, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_surface::WlSurface,
+        wl_registry, wl_seat::WlSeat, wl_shm::WlShm, wl_shm_pool::WlShmPool,
+        wl_subcompositor::WlSubcompositor, wl_subsurface::WlSubsurface, wl_surface::WlSurface,
     },
 };
 use wayland_protocols::ext::session_lock::v1::client::{
@@ -58,6 +59,8 @@ delegate_noop!(Client:ignore WlBuffer);
 delegate_noop!(Client:ignore WlShm);
 delegate_noop!(Client:WlShmPool);
 delegate_noop!(Client:WlCompositor);
+delegate_noop!(Client:WlSubcompositor);
+delegate_noop!(Client:WlSubsurface);
 delegate_noop!(Client:Shell);
 delegate_noop!(Client:LockManager);
 
@@ -188,6 +191,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut covers = Vec::new();
     let mut first = None;
     let mut retired = None;
+    let mut part = None;
     let mut panel = None;
     match std::env::args().nth(1).as_deref() {
         Some("lock") => {
@@ -285,6 +289,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "wrong-size" => buffer::paint(&client.shm, &covers[0].1, 20, 20, 0, &qh),
                 "duplicate" => {
                     add(lock, &outputs()[0], 0x8721ad);
+                }
+                // A part of the cover that changes without a commit of the cover.
+                "part" => {
+                    let sub: WlSubcompositor = globals.bind(&qh, 1..=1, ())?;
+                    let surface = compositor.create_surface(&qh, ());
+                    let role = sub.get_subsurface(&surface, &covers[0].1, &qh, ());
+                    role.set_desync();
+                    buffer::paint(&client.shm, &surface, 40, 40, 0x2266aa, &qh);
+                    covers[0].1.commit();
+                    part = Some((role, surface));
+                }
+                "tint" => {
+                    let (_, surface) = part.as_ref().ok_or("no part")?;
+                    buffer::paint(&client.shm, surface, 40, 40, 0xca5e18, &qh);
                 }
                 "null" => {
                     covers[0].1.attach(None, 0, 0);
