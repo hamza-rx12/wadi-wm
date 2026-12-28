@@ -39,7 +39,8 @@ explained this. Keep those draws and recheck if output batching changes.
   lock screen that missed changes of an independent subsurface, all fixed. Known and
   open: pixels stay for a while if an app destroys only a [`wl_subsurface`
   object](nested.md#layer-panels). Power was not measured, and no real bar was tried.
-  Hosted CI has not run yet.
+  [Hosted CI](https://github.com/hamza-rx12/wadi-wm/actions/runs/52192055570)
+  passed at `2d99c58`.
 - **F02** — [Drag and drop](nested.md#drag-and-drop) between apps. Private sessions
   in both engine modes checked every event, refusals, mistakes of apps and early
   ends. The guest dragged over two displays. GTK 3 and 4, Qt 6 and Firefox dragged
