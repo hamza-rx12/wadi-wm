@@ -948,6 +948,14 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         until(lambda: widths(outer)[0] > 560)
         print(f"first X11 window after {time.monotonic() - started:.2f} s")
         server, = servers(host)
+        # A taskbar sees it like any other window.
+        listed = root / "x11-listed"
+        with listed.open("wb") as out, run(inner, "target/release/examples/test-windows", stdout=out) as bar:
+            bar.stdin.write(b"outputs\nlist\n")
+            bar.stdin.flush()
+            until(lambda: "window " in listed.read_text())
+            line = listed.read_text().split("window ")[-1].splitlines()[0]
+            assert line.split("|")[2:] == ["XTerm", "nested-0", "-", "active"], line
 
         until(log.exists)
         chord(host, 16)

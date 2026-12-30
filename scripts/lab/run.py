@@ -91,6 +91,7 @@ def payload(tmp, profile=None, renderer=None, exercise=None):
             shutil.copy(REPO / "target/release/examples/test-scale", files)
         if exercise == "bars":
             shutil.copy(REPO / "target/release/examples/test-bar", files)
+            shutil.copy(REPO / "target/release/examples/test-windows", files)
         if exercise in ("mouse", "scale", "bars"):
             shutil.copy(REPO / "target/release/examples/test-capture", files)
         if exercise == "mouse":

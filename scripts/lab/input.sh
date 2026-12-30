@@ -170,6 +170,23 @@ while read -r action; do
                 sleep .02
             done
             [[ ${after:${#before}} == *processed* ]] ;;
+        list-on)
+            mkfifo /run/list-in
+            exec 21<>/run/list-in
+            WLR_BACKENDS=headless WADI_TEST_SOCKET="$socket" ./test-windows <&21 >/run/list 2>&1 &
+            wait_log /run/list ready ;;
+        # list-activate_a1 prints what the list said since.
+        list-*)
+            action=${action#list-}
+            before=$(</run/list)
+            echo "${action//_/ }" >&21
+            for ((attempt=0; attempt<200; attempt++)); do
+                after=$(</run/list)
+                if [[ ${after:${#before}} == *processed* ]]; then break; fi
+                sleep .02
+            done
+            echo "${after:${#before}}"
+            [[ ${after:${#before}} == *processed* ]] ;;
         power-log) echo "$(</run/power)" ;;
         power-end) kill "$power"; wait "$power" || true ;;
         power-*) action=${action#power-}; echo "${action/-/ }" >&15 ;;

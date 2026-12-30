@@ -112,6 +112,14 @@ def exercise(address, control, qmp, logs):
     tell("close tip")
     exact()
 
+    # A list of the windows says on which head each one is.
+    control("list-on")
+    control("list-outputs")
+    said = control("list-list")
+    places = lambda: {w.split("|")[0]: w.split("|")[3] for w in said.splitlines() if w.startswith("window ")}
+    if sorted(places().values()) != ["Virtual-1"] * 3:
+        raise RuntimeError(f"windows on wrong heads: {said}")
+
     # One window on the second head, which shows it transparent.
     for down, order in ((True, ("meta_l", "shift", "o")), (False, ("o", "shift", "meta_l"))):
         for code in order:
@@ -134,6 +142,12 @@ def exercise(address, control, qmp, logs):
     painted, made = cost("right", "patch right 10 4 50 8 ff00ff00")
     if painted != [0, bar[1]] or made:
         raise RuntimeError(f"a panel above windows painted {painted} and made {made} pictures")
+    said += control("list-sync")
+    if sorted(places().values()) != ["Virtual-1"] * 2 + ["Virtual-2"]:
+        raise RuntimeError(f"windows on wrong heads: {said}")
+    moved = next(w.split()[1] for w, head in places().items() if head == "Virtual-2")
+    said += control(f"list-close_{moved}")
+    until("a closed window", lambda: f"closed {moved}" in control("list-sync"))
     control("bar-kill")
     exact()
     if any(bytes.fromhex(color) * 8 in capture(port) for port in (0, 1) for color in ("1890ca", "102030")):
