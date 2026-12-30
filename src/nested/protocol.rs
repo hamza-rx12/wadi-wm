@@ -258,6 +258,7 @@ impl ShmHandler for Host {
 impl OutputHandler for Host {
     fn output_bound(&mut self, output: Output, bound: WlOutput) {
         self.announce_output(&output, &bound);
+        self.announce_group(&output, &bound);
     }
 }
 impl SeatHandler for Host {

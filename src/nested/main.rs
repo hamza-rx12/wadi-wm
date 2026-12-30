@@ -86,6 +86,7 @@ mod scale;
 mod watch;
 mod windows;
 mod wm;
+mod workspaces;
 mod x11;
 #[path = "../xdg.rs"]
 mod xdg;
@@ -180,6 +181,7 @@ struct Host {
     lid: lid::Lid,
     activation: activation::Activation,
     windows: windows::Windows,
+    workspaces: workspaces::Workspaces,
     x11: x11::X11,
     power: power::Power,
     autostarted: bool,
@@ -377,6 +379,7 @@ fn main() -> Result<()> {
         lid: Default::default(),
         activation: activation::Activation::new(&handle),
         windows: windows::Windows::new(&handle),
+        workspaces: workspaces::Workspaces::new(&handle),
         x11: x11::X11::new(event_loop.handle()),
         power: power::Power::new(&handle, virtual_input),
         autostarted: false,
@@ -602,6 +605,7 @@ fn main() -> Result<()> {
         state.update_idle();
         state.answer_sleep();
         state.tell_windows();
+        state.tell_workspaces();
         display.flush_clients()?;
     }
     if let Some(mut child) = state.retired.take() {

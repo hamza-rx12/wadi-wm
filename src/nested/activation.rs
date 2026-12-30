@@ -10,7 +10,7 @@ use smithay::{
     },
 };
 use std::time::Duration;
-use wadi::layout::WindowId;
+use wadi::{desktop::OutputId, layout::WindowId};
 
 /// Long enough for a program that starts slowly.
 const VALID: Duration = Duration::from_secs(10);
@@ -22,6 +22,9 @@ pub(super) struct Activation {
     /// The last request counts. The window manager hears of it when it is free,
     /// so an app cannot flood it. A window list can want fullscreen as well.
     next: Option<(WindowId, bool)>,
+    /// Workspaces that a bar wants to see, before that window. Each is here
+    /// once, so there are never more than exist.
+    workspaces: Vec<(OutputId, u32)>,
 }
 
 /// Marks a token that came from input. Without it, an app can only choose
@@ -33,7 +36,15 @@ impl Activation {
         Self {
             state: XdgActivationState::new::<Host>(display),
             next: None,
+            workspaces: Vec::new(),
         }
+    }
+
+    /// Go to a workspace, once the window manager is free.
+    pub fn show(&mut self, output: OutputId, number: u32) {
+        self.next = None;
+        self.workspaces.retain(|w| *w != (output, number));
+        self.workspaces.push((output, number));
     }
 
     /// Bring a window forward, once the window manager is free.
@@ -69,6 +80,15 @@ impl Host {
     }
 
     pub(super) fn apply_activation(&mut self) {
+        while !self.activation.workspaces.is_empty() && !self.engine.busy() {
+            if !self.managed() || self.screen.is_some() {
+                self.activation.workspaces.clear();
+                break;
+            }
+            let (output, number) = self.activation.workspaces.remove(0);
+            self.leave_panel();
+            self.dispatch(Input::Workspace(output, number));
+        }
         if self.activation.next.is_none() || (self.managed() && self.engine.busy()) {
             return;
         }
@@ -81,16 +101,20 @@ impl Host {
         let Some(top) = self.mapped.get(&id).map(|view| view.top.clone()) else {
             return;
         };
-        // Like a click on the window, this ends work in a panel.
-        if self.panels.selected.take().is_some() {
-            self.sync_focus();
-        }
+        self.leave_panel();
         if self.engine.decisions().focus() != Some(id) {
             self.dispatch(Input::Reveal(id));
         }
         // It lasts only for the window with the focus.
         if fullscreen && self.mapped.get(&id).is_some_and(|v| !v.fullscreen) {
             self.request_fullscreen(&top, true);
+        }
+    }
+
+    /// Like a click on a window, a request ends work in a panel.
+    fn leave_panel(&mut self) {
+        if self.panels.selected.take().is_some() {
+            self.sync_focus();
         }
     }
 }
