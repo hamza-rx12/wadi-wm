@@ -205,6 +205,38 @@ fn workspaces_and_requests_cross_the_boundary() {
     assert_eq!((d.active(), d.focus()), (Some(OutputId(2)), None));
 }
 
+#[test]
+fn maximized_and_minimized_windows_cross_the_boundary() {
+    let scrolling = tempfile::tempdir().unwrap();
+    let init = scrolling.path().join("init.lua");
+    std::fs::write(&init, "require('wadi')").unwrap();
+    let floating = ["examples/floating-rust.lua", "examples/floating.lua"];
+    for (path, able) in [(init.as_path(), false)]
+        .into_iter()
+        .chain(floating.map(|path| (Path::new(path), true)))
+    {
+        let mut p = Pair::new(path);
+        let wish = |id| {
+            let info = Box::new(WindowInfo::default());
+            Input::Open(Window::new(W(id)), info, true)
+        };
+        p.step(&[connect(1, 0)]).unwrap();
+        let maximized = |d: &Decisions, id| match d.target(W(id)) {
+            Some(Target::Placed(_, slot)) => slot.maximized,
+            _ => false,
+        };
+        let d = p.step(&[wish(1), open(2)]).unwrap();
+        assert_eq!((maximized(&d, 1), maximized(&d, 2)), (able, false));
+        let d = p.step(&[Input::Maximize(W(2), true)]).unwrap();
+        assert_eq!(maximized(&d, 2), able);
+        let d = p.step(&[Input::Minimize(W(2))]).unwrap();
+        let away = d.target(W(2)) == Some(Target::Minimized(W(2)));
+        assert_eq!((away, d.focus()), (able, Some(W(2 - u64::from(able)))));
+        let d = p.step(&[Input::Reveal(W(2))]).unwrap();
+        assert_eq!((maximized(&d, 2), d.focus()), (able, Some(W(2))));
+    }
+}
+
 fn floating(path: &str) -> Vec<Decisions> {
     let mut p = Pair::new(Path::new(path));
     let mut log = vec![p.step(&[connect(1, -800), connect(2, 0)]).unwrap()];

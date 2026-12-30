@@ -267,8 +267,11 @@ fn floating_continues_from_any_point() {
         replay::<float::Floating>(
             seed,
             settings.clone(),
-            |r| match r.below(6) {
+            |r| match r.below(9) {
                 0 => float::Command::BringToFront,
+                6 => float::Command::ToggleMaximized,
+                7 => float::Command::Minimize,
+                8 => float::Command::RestoreMinimized,
                 1 | 2 => float::Command::MoveBy(r.below(200) as i32 - 100, 40),
                 3 => float::Command::Workspace {
                     number: 1 + r.below(4) as u32,

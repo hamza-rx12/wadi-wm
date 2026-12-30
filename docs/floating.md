@@ -21,6 +21,9 @@ in Rust. Both accept these actions through `wadi.action("NAME")`:
 | `move_left`, `move_right`, `move_up`, `move_down` | Move it by 32 pixels |
 | `narrow`, `widen` | Move its right edge by 64 pixels |
 | `shrink`, `grow` | Move its bottom edge by 64 pixels |
+| `toggle_maximized` | Fill the usable area with it, or return it to its old place |
+| `minimize` | Put it away with its dialogs |
+| `restore_minimized` | Bring back the one that was put away last, from any workspace |
 
 The [Lua](../examples/floating.lua) and [Rust](../examples/floating-rust.lua)
 profiles are single files. Without an installed Wadi, tell it where the plugins
@@ -117,6 +120,25 @@ goes out of sight.
 The `floating` setup binds them to the keys that scrolling uses. Unlike scrolling,
 there are no actions for a direction, and dragging a window cannot take it to
 another output yet.
+
+### Maximized and minimized windows
+
+These work in Wadi's own compositor through the buttons of an app, a double click on
+its title bar, bars and keys. The setup uses Super+M, Super+N and Super+Shift+N. River
+has only the keys.
+
+- **A maximized window** fills the usable area, so a bar stays visible, and has no border,
+  round corners or shadow. Its old place and size are kept. It stays maximized through a
+  workspace switch, another output and being minimized.
+- Dragging it by more than `snap_distance` takes it off, in its old size below the pointer.
+  Resizing it with keys or its edges starts from the full area. The keys that move a window
+  leave it alone.
+- A window whose app sets a maximum size below the usable area cannot be maximized.
+- **A minimized window** is out of sight on its own workspace until it is brought back. Its
+  dialogs go and return with it, and so does the whole family if a dialog is minimized.
+  A dialog that opens meanwhile brings it back.
+- A bar lists it and brings it back to its workspace. `restore_minimized` does the same
+  without a bar. A workspace with nothing but minimized windows stays in the list.
 
 ## Three-window fixture
 

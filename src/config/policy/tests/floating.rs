@@ -7,7 +7,7 @@ use wadi::{
     wm::{
         Change::*,
         Decisions, Engine, Event,
-        Event::*,
+        Event::{Minimize, *},
         Output, Target, Window,
         descriptor::{Binding, Source, Value, lookup},
     },
@@ -58,8 +58,6 @@ impl Pair {
                 Change(c) => Change(c),
                 Focus(id) => Focus(id),
                 Reveal(id) => Reveal(id),
-                Maximize(id, on) => Maximize(id, on),
-                Minimize(id) => Minimize(id),
                 Workspace(output, number) => Workspace(output, number),
                 Navigate(d) => Navigate(d),
                 BeginDrag {
@@ -73,6 +71,8 @@ impl Pair {
                     kind,
                     grip,
                 },
+                Maximize(id, on) => Maximize(id, on),
+                Minimize(id) => Minimize(id),
                 Drag { id, delta } => Drag { id, delta },
                 EndDrag(id) => EndDrag(id),
                 OpenWith(w, ()) => OpenWith(w, ()),
@@ -125,6 +125,7 @@ impl Pair {
                 );
                 assert_eq!(x.border, y.border, "step {step} target {i} border");
                 assert_eq!(x.floating, y.floating, "step {step} target {i} floating");
+                assert_eq!(x.maximized, y.maximized, "step {step} target {i} maximized");
                 let (r, s) = (x.outer_rect().unwrap(), y.outer_rect().unwrap());
                 assert_eq!(r.x, s.x, "step {step} target {i} x");
                 assert_eq!(r.y, s.y, "step {step} target {i} y");
@@ -421,7 +422,6 @@ fn generated_moves_and_focus_changes() {
                 };
                 pair.dispatch([BeginDrag {
                     sample,
-                    grip: (0, 0),
                     moving: false,
                     kind: DragKind::Resize(Edges {
                         left: bit(20),
@@ -429,6 +429,7 @@ fn generated_moves_and_focus_changes() {
                         top: bit(22),
                         bottom: !bit(22) && bit(23),
                     }),
+                    grip: (0, 0),
                 }]);
                 let delta = (
                     (seed >> 8) as i32 % 700 - 350,
@@ -641,6 +642,12 @@ fn tour(pair: &mut Pair) {
     // A shown one can be empty, and ends when the tour leaves it.
     listed.sort_by_key(|w| !w.shown);
     let mut found = vec![];
+    // These do not say where they were.
+    let targets = pair.decisions().targets().iter();
+    let away: Vec<_> = targets
+        .filter(|t| matches!(t, Target::Minimized(_)))
+        .map(|t| t.id())
+        .collect();
     for w in &listed {
         pair.dispatch([Workspace(w.output, w.number)]);
         let d = pair.decisions();
@@ -657,10 +664,11 @@ fn tour(pair: &mut Pair) {
             _ => None,
         }));
         assert!(
-            w.shown || found.len() > before,
+            w.shown || found.len() > before || !away.is_empty(),
             "an empty one that is hidden"
         );
     }
+    found.extend(away);
     found.sort_unstable();
     if !listed.is_empty() {
         let windows = pair.rust.live().windows().iter().map(|w| w.id);
@@ -674,6 +682,7 @@ fn generated_workspaces_and_displays() {
     let commands: Vec<_> = definition.actions().map(|(_, command)| command).collect();
     let mut pair = Pair::new(12);
     let (mut windows, mut outputs, mut drags) = (0, 0, 0);
+    let (mut full, mut away) = (0, 0);
     let mut seed = 5_u64;
     for step in 0..6000 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -692,6 +701,9 @@ fn generated_workspaces_and_displays() {
                 let mut w = Window::new(W(windows));
                 w.parent = (pick(3) == 0).then_some(id);
                 w.focusable = pick(7) != 0;
+                if pick(5) == 0 {
+                    w.hints.max_width = 700;
+                }
                 Change(Open(w))
             }
             4..=5 if count > 0 => Change(Close(id)),
@@ -717,7 +729,6 @@ fn generated_workspaces_and_displays() {
             16..=17 => match pair.decisions().target(id) {
                 Some(Target::Placed(_, sample)) => BeginDrag {
                     sample,
-                    grip: (0, 0),
                     moving: false,
                     kind: match pick(3) {
                         0 => DragKind::Move,
@@ -728,6 +739,7 @@ fn generated_workspaces_and_displays() {
                             bottom: true,
                         }),
                     },
+                    grip: (pick(300) as i32, pick(200) as i32),
                 },
                 _ => Focus(id),
             },
@@ -736,6 +748,8 @@ fn generated_workspaces_and_displays() {
                 delta: (pick(300) as i32 - 150, pick(200) as i32 - 100),
             },
             21 => held.map_or(Focus(id), EndDrag),
+            22 => Maximize(id, pick(4) != 0),
+            23 => Minimize(id),
             _ => Command(commands[pick(commands.len())]),
         };
         pair.dispatch([event]);
@@ -750,12 +764,20 @@ fn generated_workspaces_and_displays() {
             assert_eq!(rust, lua, "step {step}, window {:?}", w.id);
             drags += usize::from(rust);
         }
+        for target in pair.decisions().targets() {
+            match target {
+                Target::Placed(_, slot) => full += usize::from(slot.maximized),
+                Target::Minimized(_) => away += 1,
+                Target::Hidden(_) => {}
+            }
+        }
         if step % 60 == 0 {
             tour(&mut pair);
         }
     }
-    let counts = (windows, outputs, drags);
-    assert!(windows > 300 && outputs > 60 && drags > 100, "{counts:?}");
+    let counts = (windows, outputs, drags, full, away);
+    let enough = windows > 300 && outputs > 60 && drags > 100 && full > 1000 && away > 1000;
+    assert!(enough, "{counts:?}");
 }
 
 #[test]
@@ -778,9 +800,9 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
         let sample = sample(pair);
         pair.dispatch([BeginDrag {
             sample,
-            grip: (0, 0),
             moving: false,
             kind,
+            grip: (0, 0),
         }]);
         assert!(pair.rust.policy().dragging(W(1)) && pair.lua.policy().dragging(W(1)));
     };
@@ -871,4 +893,166 @@ fn unplugging_a_display_with_many_workspaces_fits_the_budget_of_lua() {
     );
     assert!(spaces[8].shown);
     tour(&mut pair);
+}
+
+fn is_maximized(pair: &Pair, id: u64) -> bool {
+    matches!(pair.decisions().target(W(id)), Some(Target::Placed(_, slot)) if slot.maximized)
+}
+
+#[test]
+fn a_maximized_window_fills_the_screen_and_returns() {
+    let mut pair = Pair::new(12);
+    let mut small = Window::new(W(3));
+    small.hints.max_width = 300;
+    pair.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Open(Window::new(W(1)))),
+        Change(Open(Window::new(W(2)))),
+        Change(Open(small)),
+    ]);
+    let old = placed(&pair, 1);
+    let full = output(1, 0).usable.unwrap();
+    pair.dispatch([Maximize(W(1), true)]);
+    assert!(is_maximized(&pair, 1));
+    assert_eq!(
+        placed(&pair, 1),
+        (0, 0, full.width, full.height),
+        "beside the bars and without a border"
+    );
+    // A bar can ask that of any window, which does not bring it forward.
+    assert_eq!(pair.decisions().focus(), Some(W(3)));
+    // One that cannot fill the screen refuses.
+    pair.dispatch([Maximize(W(3), true)]);
+    assert!(!is_maximized(&pair, 3));
+    // Keys move nothing, but can shrink it.
+    pair.dispatch([Focus(W(1)), Command(floating_rust::Command::MoveBy(32, 0))]);
+    assert!(is_maximized(&pair, 1));
+    // A bar appears.
+    let mut bar = output(1, 0);
+    let usable = bar.usable.as_mut().unwrap();
+    usable.height -= 40;
+    pair.dispatch([Change(wadi::wm::Change::Output(bar))]);
+    assert_eq!(placed(&pair, 1).3, full.height - 40);
+    pair.dispatch([Change(wadi::wm::Change::Output(output(1, 0)))]);
+    pair.dispatch([Command(ToggleMaximized)]);
+    assert_eq!((is_maximized(&pair, 1), placed(&pair, 1)), (false, old));
+    pair.dispatch([Command(ToggleMaximized), Command(ResizeBy(-64, 0))]);
+    let now = placed(&pair, 1);
+    assert_eq!((is_maximized(&pair, 1), now.2), (false, full.width - 64));
+}
+
+#[test]
+fn a_maximized_window_follows_the_pointer_in_its_old_size() {
+    for (grip, expected) in [((400, 10), (260, 20)), ((790, 590), (274, 370))] {
+        let mut pair = Pair::new(12);
+        pair.dispatch([
+            Change(Connect(output(1, 0))),
+            Change(Open(Window::new(W(1)))),
+            Maximize(W(1), true),
+        ]);
+        let Some(Target::Placed(_, sample)) = pair.decisions().target(W(1)) else {
+            panic!("hidden window")
+        };
+        pair.dispatch([BeginDrag {
+            sample,
+            moving: false,
+            kind: DragKind::Move,
+            grip,
+        }]);
+        let drag = |delta| Drag { id: W(1), delta };
+        // A click that shakes a little.
+        pair.dispatch([drag((12, -12))]);
+        assert!(is_maximized(&pair, 1));
+        let pull = if grip.0 == 400 {
+            (20, 20)
+        } else {
+            (-200, -120)
+        };
+        pair.dispatch([drag(pull)]);
+        let (x, y, width, height) = placed(&pair, 1);
+        assert_eq!((is_maximized(&pair, 1), width, height), (false, 320, 200));
+        assert_eq!((x, y), expected, "held at {grip:?}");
+        let held = (grip.0 + pull.0, grip.1 + pull.1);
+        assert!((x..x + width).contains(&held.0) && (y..y + height).contains(&held.1));
+        // Back where it started, it stays small.
+        pair.dispatch([drag((0, 0)), EndDrag(W(1))]);
+        assert!(!is_maximized(&pair, 1));
+    }
+}
+
+#[test]
+fn a_minimized_window_leaves_with_its_dialogs_and_returns_as_it_was() {
+    let mut pair = Pair::new(12);
+    let mut dialog = Window::new(W(2));
+    dialog.parent = Some(W(1));
+    pair.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Open(Window::new(W(1)))),
+        Change(Open(dialog)),
+        Change(Open(Window::new(W(3)))),
+        Change(Open(Window::new(W(4)))),
+        Focus(W(2)),
+    ]);
+    let before = placed(&pair, 2);
+    let away = |pair: &Pair| -> Vec<u64> {
+        let targets = pair.decisions().targets().iter();
+        targets
+            .filter(|t| matches!(t, Target::Minimized(_)))
+            .map(|t| t.id().0)
+            .collect()
+    };
+    pair.dispatch([Command(floating_rust::Command::Minimize)]);
+    assert_eq!(
+        (away(&pair), pair.decisions().focus()),
+        (vec![1, 2], Some(W(4)))
+    );
+    // Nothing on the screen chooses it, and asking twice changes nothing.
+    pair.dispatch([Focus(W(1)), Minimize(W(2)), Minimize(W(4))]);
+    assert_eq!(
+        (away(&pair), pair.decisions().focus()),
+        (vec![1, 2, 4], Some(W(3)))
+    );
+    // The last one first, then the one before, also from another workspace.
+    pair.dispatch([Command(RestoreMinimized)]);
+    assert_eq!(
+        (away(&pair), pair.decisions().focus()),
+        (vec![1, 2], Some(W(4)))
+    );
+    let two = floating_rust::Command::Workspace {
+        number: 2,
+        carry: false,
+    };
+    pair.dispatch([Command(two), Command(RestoreMinimized)]);
+    assert_eq!(
+        (away(&pair), pair.decisions().focus()),
+        (vec![], Some(W(2)))
+    );
+    assert_eq!(pair.decisions().stack(), [W(3), W(4), W(1), W(2)]);
+    assert_eq!(placed(&pair, 2), before);
+    pair.dispatch([Command(RestoreMinimized)]);
+    // A dock chooses one of them.
+    pair.dispatch([Minimize(W(2)), Reveal(W(1))]);
+    assert_eq!(
+        (away(&pair), pair.decisions().focus()),
+        (vec![], Some(W(2)))
+    );
+    // A new dialog of a window that is away has to be seen.
+    let mut question = Window::new(W(5));
+    question.parent = Some(W(1));
+    pair.dispatch([Minimize(W(1)), Change(Open(question))]);
+    assert_eq!(
+        (away(&pair), pair.decisions().focus()),
+        (vec![], Some(W(5)))
+    );
+    // Whatever is left behind returns by itself.
+    pair.dispatch([Minimize(W(1))]);
+    let mut orphan = Window::new(W(2));
+    orphan.parent = None;
+    question.parent = None;
+    pair.dispatch([
+        Change(Update(orphan)),
+        Change(Update(question)),
+        Change(Close(W(1))),
+    ]);
+    assert_eq!(away(&pair), Vec::<u64>::new());
 }

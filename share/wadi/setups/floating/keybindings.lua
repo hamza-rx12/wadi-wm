@@ -28,6 +28,11 @@ wadi.bind("Super+equal", wadi.action("widen"))
 wadi.bind("Super+Shift+minus", wadi.action("shrink"))
 wadi.bind("Super+Shift+equal", wadi.action("grow"))
 
+-- Fill the display, or put away and bring back the last one that was put away.
+wadi.bind("Super+M", wadi.action("toggle_maximized"))
+wadi.bind("Super+N", wadi.action("minimize"))
+wadi.bind("Super+Shift+N", wadi.action("restore_minimized"))
+
 -- Workspaces. With Shift, the focused window comes along.
 for number = 1, 9 do
     wadi.bind("Super+" .. number, wadi.action("workspace_" .. number))

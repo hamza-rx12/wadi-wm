@@ -4,7 +4,7 @@ use wadi::{
     desktop::{DragKind, Edges, OutputAction, OutputId, resize_rect},
     layout::{Direction, Rect, Size, Slot, WindowId},
     wm::{
-        Change, Event, Live, Policy, Proposal, Target, View, Window, Workspace,
+        Abilities, Change, Event, Live, Policy, Proposal, Target, View, Window, Workspace,
         descriptor::{Definition, Field, Kind, Value},
         state,
     },
@@ -26,6 +26,10 @@ pub enum Command {
         forward: bool,
     },
     NextOutput(OutputAction),
+    ToggleMaximized,
+    Minimize,
+    /// Bring back the window that was minimized last.
+    RestoreMinimized,
 }
 
 pub fn definition() -> Result<Definition<Command>, String> {
@@ -64,6 +68,9 @@ pub fn definition() -> Result<Definition<Command>, String> {
             "move_workspace_to_next_output",
             Command::NextOutput(OutputAction::MoveWorkspace),
         ),
+        ("toggle_maximized", Command::ToggleMaximized),
+        ("minimize", Command::Minimize),
+        ("restore_minimized", Command::RestoreMinimized),
     ]
     .map(|(name, command)| (name.to_owned(), command))
     .into();
@@ -172,6 +179,10 @@ struct Place {
     y: i32,
     /// Outer size, once the user has resized the window.
     size: Option<(i32, i32)>,
+    /// It fills the screen, and the rest is where it returns to.
+    maximized: bool,
+    /// Grows with every minimized window. Zero for one that is not.
+    minimized: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +191,8 @@ struct Drag {
     /// It ends when the window leaves, since the start belongs to this area.
     home: Home,
     start: Rect,
+    /// Where the pointer holds it.
+    grip: (i32, i32),
     /// None moves the window.
     edges: Option<Edges>,
 }
@@ -221,10 +234,11 @@ fn snap(value: i32, limit: i32, distance: i32) -> i32 {
 
 impl Floating {
     /// A window opens beside its parent and is shown.
-    fn open(&mut self, w: Window) {
-        if let Some(parent) = w.parent.and_then(|id| self.places.get(&id)) {
-            let Home { output, number } = parent.home;
+    fn open(&mut self, live: &Live, w: Window) {
+        if let Some(parent) = w.parent.filter(|id| self.places.contains_key(id)) {
+            let Home { output, number } = self.places[&parent].home;
             self.go(output, number);
+            self.restore(live, parent);
         }
         let offset = (1 + (self.order.len() % 8) as i32) * 40;
         self.places.insert(
@@ -234,6 +248,8 @@ impl Floating {
                 x: offset,
                 y: offset,
                 size: None,
+                maximized: false,
+                minimized: 0,
             },
         );
         self.order.push(w.id);
@@ -246,9 +262,77 @@ impl Floating {
         }
     }
 
-    fn visible(&self, id: WindowId) -> bool {
+    fn visible(&self, live: &Live, id: WindowId) -> bool {
         let place = self.places.get(&id);
         place.is_some_and(|p| self.shown[&p.home.output] == p.home.number)
+            && self.minimized(live, id).is_none()
+    }
+
+    /// A window with all that it belongs to, itself first.
+    fn family<'a>(&'a self, live: &'a Live, id: WindowId) -> impl Iterator<Item = WindowId> + 'a {
+        let parent = |id: &WindowId| live.window(*id)?.parent;
+        let known = |id: &WindowId| self.places.contains_key(id);
+        std::iter::successors(Some(id), parent)
+            .take_while(known)
+            .take(self.places.len())
+    }
+
+    /// Why a window is away. Dialogs go and return with their window.
+    fn minimized(&self, live: &Live, id: WindowId) -> Option<WindowId> {
+        self.family(live, id)
+            .filter(|id| self.places[id].minimized > 0)
+            .last()
+    }
+
+    fn minimize(&mut self, live: &Live, id: WindowId) -> bool {
+        if self.minimized(live, id).is_some() {
+            return false;
+        }
+        let Some(root) = self.family(live, id).last() else {
+            return false;
+        };
+        let last = self.places.values().map(|p| p.minimized).max();
+        let next = last.unwrap_or(0).saturating_add(1);
+        self.places
+            .get_mut(&root)
+            .map(|p| p.minimized = next)
+            .is_some()
+    }
+
+    /// Bring a window back with its dialogs, above all others. Returns the one
+    /// that was in use.
+    fn restore(&mut self, live: &Live, id: WindowId) -> Option<WindowId> {
+        let away = self.minimized(live, id)?;
+        let up: Vec<_> = self.family(live, id).collect();
+        for id in up {
+            if let Some(place) = self.places.get_mut(&id) {
+                place.minimized = 0;
+            }
+        }
+        let mut top = id;
+        for id in self.order.clone() {
+            let back = self.family(live, id).any(|w| w == away);
+            if back && self.minimized(live, id).is_none() && self.raise(live, id) {
+                top = id;
+            }
+        }
+        Some(top)
+    }
+
+    fn maximize(&mut self, live: &Live, id: WindowId, on: bool) -> bool {
+        let Some(place) = self.places.get(&id) else {
+            return false;
+        };
+        let area = place.home.output.and_then(|o| live.output(o)?.usable);
+        // A window that cannot fill the screen stays as it is.
+        let fits = |area: Rect| {
+            let hints = live.window(id).map(|w| w.hints).unwrap_or_default();
+            hints.fit(area.width, area.height, area, 0) == (area.width, area.height)
+        };
+        if place.maximized == on || on && !area.is_none_or(fits) {
+            return false;
+        }
+        self.places.get_mut(&id).map(|p| p.maximized = on).is_some()
     }
 
     /// The numbers with windows, in order.
@@ -344,7 +428,9 @@ impl Floating {
     pub fn focus(&self, live: &Live) -> Option<WindowId> {
         let here = self.here();
         self.order.iter().rev().copied().find(|id| {
-            self.places[id].home == here && live.window(*id).is_some_and(|w| w.focusable)
+            self.places[id].home == here
+                && live.window(*id).is_some_and(|w| w.focusable)
+                && self.minimized(live, *id).is_none()
         })
     }
 
@@ -364,8 +450,10 @@ impl Floating {
         if !live.window(id).is_some_and(|w| w.focusable) {
             return false;
         }
+        let restored = self.restore(live, id);
+        let id = restored.unwrap_or(id);
         let Home { output, number } = self.places[&id].home;
-        self.go(output, number) | self.raise(live, id)
+        self.go(output, number) | self.raise(live, id) | restored.is_some()
     }
 
     /// Move the focused window and follow it.
@@ -415,11 +503,28 @@ impl Floating {
     /// Where a visible window can be.
     fn area(&self, live: &Live, id: WindowId) -> Option<Rect> {
         let output = self.places.get(&id)?.home.output?;
-        live.output(output)?.usable.filter(|_| self.visible(id))
+        live.output(output)?
+            .usable
+            .filter(|_| self.visible(live, id))
     }
 
     fn rect(&self, w: &Window, area: Rect, settings: &Settings) -> Rect {
-        let Place { x, y, size, .. } = self.places[&w.id];
+        let Place {
+            x,
+            y,
+            size,
+            maximized,
+            ..
+        } = self.places[&w.id];
+        if maximized {
+            let (width, height) = w.hints.fit(area.width, area.height, area, 0);
+            return Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+        }
         let own = || {
             let own = w.hints.preferred(settings.border);
             own.filter(|_| settings.natural)
@@ -450,6 +555,7 @@ impl Floating {
             .windows()
             .iter()
             .filter(|w| w.focusable && self.places[&w.id].home == self.here())
+            .filter(|w| self.minimized(view.live, w.id).is_none())
             .filter_map(|w| {
                 let (a, b) = center(w);
                 let (dx, dy) = (a - x, b - y);
@@ -466,7 +572,7 @@ impl Floating {
     }
 
     fn move_to(&mut self, id: WindowId, x: i32, y: i32, delta: (i32, i32)) -> bool {
-        let Some(place) = self.places.get_mut(&id) else {
+        let Some(place) = self.places.get_mut(&id).filter(|p| !p.maximized) else {
             return false;
         };
         let next = Place {
@@ -475,6 +581,26 @@ impl Floating {
             ..*place
         };
         std::mem::replace(place, next) != next
+    }
+
+    /// Take a maximized window off the edges. It returns to its old size and
+    /// stays below the pointer.
+    fn pull(&mut self, view: &View<'_, Settings>, area: Rect, id: WindowId) {
+        let Some(w) = view.live.window(id) else {
+            return;
+        };
+        let full = self.rect(w, area, view.settings);
+        if let Some(place) = self.places.get_mut(&id) {
+            place.maximized = false;
+        }
+        let rect = self.rect(w, area, view.settings);
+        if let Some(drag) = &mut self.drag {
+            let (x, y) = drag.grip;
+            let share = i64::from(x) * i64::from(rect.width);
+            let share = share.div_euclid(i64::from(full.width));
+            drag.start.x += x - share as i32;
+            drag.start.y += y - y.min(rect.height / 2);
+        }
     }
 
     fn drag_to(
@@ -488,6 +614,11 @@ impl Floating {
         snap: i32,
     ) -> bool {
         let Some(edges) = edges else {
+            let away = delta.0.unsigned_abs().max(delta.1.unsigned_abs());
+            if self.places[&id].maximized && away > snap.unsigned_abs() {
+                self.pull(view, area, id);
+            }
+            let start = self.drag.map_or(start, |drag| drag.start);
             return self.move_to(id, start.x, start.y, delta);
         };
         let Some(w) = view.live.window(id) else {
@@ -505,6 +636,7 @@ impl Floating {
             x: next.x,
             y: next.y,
             size: Some((next.width, next.height)),
+            maximized: false,
             ..self.places[&id]
         };
         self.places.insert(id, place) != Some(place)
@@ -516,6 +648,13 @@ impl Policy for Floating {
     type Placement = ();
     type Settings = Settings;
 
+    fn abilities(&self) -> Abilities {
+        Abilities {
+            maximize: true,
+            minimize: true,
+        }
+    }
+
     fn initialize(&mut self, live: &Live, _: &Settings) -> Result<(), &'static str> {
         for o in live.outputs() {
             self.shown.insert(Some(o.id), 1);
@@ -526,7 +665,7 @@ impl Policy for Floating {
             self.active = Some(o.id);
         }
         for w in live.windows() {
-            self.open(*w);
+            self.open(live, *w);
         }
         Ok(())
     }
@@ -543,7 +682,7 @@ impl Policy for Floating {
         };
         let changed = match event {
             Event::Change(Change::Open(w)) | Event::OpenWith(w, ()) => {
-                self.open(w);
+                self.open(live, w);
                 true
             }
             Event::Change(Change::Close(id)) => {
@@ -561,15 +700,16 @@ impl Policy for Floating {
                 self.drag = None;
                 true
             }
-            Event::Focus(id) => self.visible(id) && self.choose(live, id),
+            Event::Focus(id) => self.visible(live, id) && self.choose(live, id),
             Event::Reveal(id) => self.choose(live, id),
+            Event::Maximize(id, on) => self.maximize(live, id, on),
+            Event::Minimize(id) => self.minimize(live, id),
             Event::Workspace(output, number) => {
                 let output = Some(output);
                 let exists =
                     self.shown[&output] == number || self.occupied(output).contains(&number);
                 exists && self.go(output, number)
             }
-            Event::Maximize(..) | Event::Minimize(_) => false,
             Event::Navigate(dir) => focused(self)
                 .and_then(|(_, area)| self.neighbor(&view, area, dir))
                 .is_some_and(|id| self.raise(live, id)),
@@ -583,6 +723,17 @@ impl Policy for Floating {
                 Command::Workspace { number, .. } => self.go(self.active, number),
                 Command::CycleWorkspace { forward } => self.cycle(forward),
                 Command::NextOutput(action) => self.next_output(live, action),
+                Command::ToggleMaximized => self.focus(live).is_some_and(|id| {
+                    let on = !self.places[&id].maximized;
+                    self.maximize(live, id, on)
+                }),
+                Command::Minimize => self.focus(live).is_some_and(|id| self.minimize(live, id)),
+                Command::RestoreMinimized => {
+                    let away = self.places.iter().filter(|(_, p)| p.minimized > 0);
+                    let last = away.max_by_key(|(_, p)| p.minimized);
+                    last.map(|(&id, _)| id)
+                        .is_some_and(|id| self.choose(live, id))
+                }
                 Command::MoveBy(dx, dy) => {
                     let Some((w, area)) = focused(self) else {
                         return Ok(false);
@@ -598,6 +749,7 @@ impl Policy for Floating {
                         id: w.id,
                         home: self.here(),
                         start: self.rect(&w, area, view.settings),
+                        grip: (0, 0),
                         edges: Some(Edges {
                             right: dx != 0,
                             bottom: dy != 0,
@@ -607,7 +759,9 @@ impl Policy for Floating {
                     self.drag_to(&view, area, corner, (dx, dy), 0)
                 }
             },
-            Event::BeginDrag { sample, kind, .. } => {
+            Event::BeginDrag {
+                sample, kind, grip, ..
+            } => {
                 if !live.window(sample.id).is_some_and(|w| w.focusable)
                     || self.area(live, sample.id) != Some(sample.work_area())
                 {
@@ -620,6 +774,7 @@ impl Policy for Floating {
                     id: sample.id,
                     home: self.places[&sample.id].home,
                     start,
+                    grip,
                     edges: match kind {
                         DragKind::Move => None,
                         DragKind::Resize(edges) => Some(edges),
@@ -642,7 +797,7 @@ impl Policy for Floating {
         };
         self.drag = self.drag.filter(|drag| {
             let place = self.places.get(&drag.id);
-            place.is_some_and(|p| p.home == drag.home) && self.visible(drag.id)
+            place.is_some_and(|p| p.home == drag.home) && self.visible(live, drag.id)
         });
         Ok(changed)
     }
@@ -667,6 +822,10 @@ impl Policy for Floating {
         let usable = out.active.and_then(|id| live.output(id)?.usable);
         out.focus = usable.and_then(|_| self.focus(live));
         for w in live.windows() {
+            if self.minimized(live, w.id).is_some() {
+                out.target(Target::Minimized(w.id));
+                continue;
+            }
             let Some(area) = self.area(live, w.id) else {
                 continue;
             };
@@ -676,9 +835,12 @@ impl Policy for Floating {
             let mut r = self.rect(w, area, view.settings);
             r.x += area.x;
             r.y += area.y;
-            let border = view.settings.border.min((r.width.min(r.height) - 1) / 2);
-            let slot =
+            let maximized = self.places[&w.id].maximized;
+            let border = if maximized { 0 } else { view.settings.border };
+            let border = border.min((r.width.min(r.height) - 1) / 2);
+            let mut slot =
                 Slot::new(w.id, area, r, border, true).ok_or("invalid floating placement")?;
+            slot.maximized = maximized;
             out.target(Target::Placed(output, slot));
         }
         Ok(())
@@ -696,14 +858,17 @@ impl Policy for Floating {
             state::put(out, number.into());
         }
         for id in &self.order {
-            let Place { home, x, y, size } = self.places[id];
-            let (width, height) = size.unwrap_or_default();
+            let place = self.places[id];
+            let Place { home, x, y, .. } = place;
+            let (width, height) = place.size.unwrap_or_default();
             state::put(out, id.0);
             put_output(out, home.output);
             state::put(out, home.number.into());
             for n in [x, y, width, height] {
                 state::put_signed(out, n.into());
             }
+            state::put(out, place.maximized.into());
+            state::put(out, place.minimized.into());
         }
         true
     }
@@ -747,7 +912,14 @@ impl Floating {
             };
             live.window(id)?;
             self.shown.get(&home.output)?;
-            let place = Place { home, x, y, size };
+            let place = Place {
+                home,
+                x,
+                y,
+                size,
+                maximized: from.flag()?,
+                minimized: from.number()?.try_into().ok()?,
+            };
             if self.places.insert(id, place).is_some() {
                 return None;
             }
