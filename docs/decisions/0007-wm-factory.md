@@ -109,6 +109,13 @@ The owner added the following on the same day.
 
 Still open: what Wadi shows about a shared setup before it runs.
 
+On 30 December 2026 the owner agreed to let plugins report workspaces, so that bars can
+show them. It is optional and a plain list of output, number, name and whether it shows.
+The engine checks the list, passes it on and sends back which one the user chose. It
+draws no conclusion from it, so a plugin can mean tags or anything else by them. Fixed
+workspaces in the engine were rejected, because every window manager would have to
+follow the same idea.
+
 The future `wadi-shell` is a separate project with its own configuration.
 It stays out of scope until Wadi is ready for daily use. Wadi must always
 run without it.

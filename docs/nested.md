@@ -670,6 +670,30 @@ for its answer then, so bars see the same changes in both engine modes.
 and `--x11` an X11 app. The taskbar of Waybar 0.16.0 and a small one in Quickshell 0.3.2 listed,
 switched and closed windows in both engine modes.
 
+## Workspaces for bars
+
+Bars can show the workspaces of each display and switch between them with
+`ext_workspace_manager_v1`. **Every program may use it**, like the window list.
+
+- Wadi knows no workspaces itself. It passes on what the window manager
+  [reports](configuration.md#decisions), and the click as a `workspace` event. Without a
+  report the list is empty, as with `main_stack`.
+- Each display is a group. A workspace has a name, its number as the only coordinate, and is
+  active while its display shows it. Several can be active for a plugin with tags.
+- Only existing workspaces are listed: those with windows and the ones shown.
+- `activate` is the only request offered. Creating, removing and moving are ignored.
+- Requests count at `commit`. The last one gets the focus. During a lock they are dropped.
+  With the worker, several in one commit follow each other, each after the answer to the last.
+
+Wadi compares and sends at most once per wake, and nothing runs while nothing changes.
+Choosing a workspace takes the keyboard back from a panel.
+
+`--workspaces` checks this in private sessions, with a plugin that has tags, a crash of the
+worker and both versions of `floating`. Workspace buttons in Quickshell 0.3.2 worked
+with scrolling and floating in both engine modes. One limit is known: Quickshell misses the
+workspaces of a display that was just plugged in until the next change, if they arrive before
+it knows the display. That happened in the embedded mode.
+
 ## Screenshots
 
 [capture.rs](../src/nested/capture.rs) serves ext-image-copy-capture-v1 with
@@ -742,6 +766,10 @@ that waits for its flip keeps the list of its last frame.
   its window or panel is no longer known then. Smithay 0.7.1 does not tell Wadi when
   an app destroys only the `wl_subsurface` object. Its pixels then stay until that
   window or panel changes again.
+
+A program may destroy its panel first and empty the surface afterwards, as Qt does when a
+display is unplugged. Smithay 0.7.1 takes that commit for a panel without a size and
+disconnects the program. Wadi leaves a valid size behind, so bars live on.
 
 `--bars`, `--bars-scaled` and `--bars-below` count the repainted pixels of each kind of change and
 compare every picture with a complete repaint. The guest profile `--bars` does this

@@ -55,8 +55,9 @@ commands separately against a personal session.
 
 The [plugin](../share/wadi/plugins/floating/init.lua) runs in a Lua VM of its
 own, using the [public callbacks](configuration.md#lua-authored-policies).
-It keeps stacking, requested positions and sizes in a flat state table. Numeric
-indices order the IDs. Each string ID maps to four packed signed numbers.
+It keeps stacking, requested positions, sizes and workspaces in a flat state table.
+Numeric indices order the IDs. Each string ID maps to its packed position, size,
+workspace number and output. `shown1` is the workspace that output 1 shows.
 Initialization rebuilds window facts and fills in missing positions.
 The [Rust implementation](../examples/floating_rust/mod.rs) uses the public
 Rust policy interface. Run `cargo run --locked --example policies` to
@@ -64,8 +65,11 @@ validate the Rust catalog without constructing the policies.
 
 ## Shared behavior
 
-All windows use the first connected output with a usable area. Positions
-are local to its usable origin. An open starts at 40 × (1 + live count
+Every window is on a numbered workspace of one output, and each output shows one
+of its workspaces. Windows open on the workspace in use, dialogs on that of
+their parent. The [rules for numbers and unplugging](decisions/0002-workspaces.md)
+are those of scrolling. Positions are local to the usable origin of the output,
+so a window that changes output keeps its place there. An open starts at 40 × (1 + live count
 before open modulo 8) on both axes, at the top of the stack. A window opens in
 the size that its app chose, also when another setup resized it before. With
 `natural_size = false`, or on River, it takes a share of the usable area
@@ -90,14 +94,29 @@ At equal distances prefer left or top. Zero leaves clamping alone.
 The example declares 32 px horizontal moves and `bring_to_front`. Raising
 the focused window is idempotent when it is already on top.
 
-Keyboard focus goes to the highest eligible live ID in stacking order.
+Keyboard focus goes to the highest eligible ID that the active output shows.
 An explicit focus raises the selected eligible window. For navigation,
 consider eligible centers strictly in the requested half-plane. Minimize
 squared Euclidean distance, breaking ties by lowest ID. Double the center
 coordinates before comparison to keep half pixels exact. No candidate
-leaves selection unchanged. Close removes the ID and exposes the next
-eligible window. Output removal cancels a grab, retains order and offsets,
-and uses the next usable output. With none, hide all and clear focus.
+leaves selection unchanged. It stays on the active output. Close removes the ID
+and exposes the next eligible window. Output removal cancels a grab and moves the
+workspaces to another output with their order and offsets. With none, hide all and
+clear focus, until an output takes them over. A grab also ends when its window
+goes out of sight.
+
+| Action | Effect |
+|---|---|
+| `workspace_1` to `workspace_9` | Show that workspace of the active output |
+| `move_to_workspace_1` to `move_to_workspace_9` | Take the focused window there |
+| `next_workspace`, `previous_workspace` | Go to the next one with windows, around the end |
+| `focus_next_output` | Use the next output |
+| `move_to_next_output` | Take the focused window to what the next output shows |
+| `move_workspace_to_next_output` | Take the whole workspace. A taken number becomes the lowest free one |
+
+The `floating` setup binds them to the keys that scrolling uses. Unlike scrolling,
+there are no actions for a direction, and dragging a window cannot take it to
+another output yet.
 
 ## Three-window fixture
 
