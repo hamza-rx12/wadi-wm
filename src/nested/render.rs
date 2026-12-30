@@ -645,7 +645,14 @@ impl Host {
                 view.slot
             };
             let actual = geometry(root);
-            let radius = self.engine.corner_radius.into();
+            // Corners would leave gaps at the edges of the screen, and a shadow
+            // would fall on the bars.
+            let flat = covering || target.is_some_and(|slot| slot.maximized);
+            let radius = if flat {
+                0
+            } else {
+                self.engine.corner_radius.into()
+            };
             let mut shadow = None;
             let place = target.and_then(|mut slot| {
                 if let Some(motion) = view.motion {
@@ -657,7 +664,7 @@ impl Host {
                     self.dirty |= active;
                     trace_frame!(self, "motion {active}");
                 }
-                if self.engine.shadow.0 > 0 && !covering {
+                if self.engine.shadow.0 > 0 && !flat {
                     let look = self.engine.shadow;
                     shadow = Shadow::new(head.id, head.projection, slot, actual, radius, look);
                 }

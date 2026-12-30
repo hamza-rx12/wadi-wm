@@ -32,6 +32,8 @@ pub(super) struct View {
     /// Counts drawn changes of the content.
     pub revision: u64,
     pub fullscreen: bool,
+    pub maximized: bool,
+    pub minimized: bool,
 }
 
 impl Host {
@@ -64,10 +66,12 @@ impl Host {
         let mut window = Window::new(id);
         window.parent = top.parent().and_then(|root| self.id(&root));
         // Later sizes follow the WM, so only the first is the app's own.
-        // An app that starts in fullscreen got that size from Wadi.
+        // An app that starts in fullscreen or maximized got it from Wadi.
         let size = self.mapped.get(&id).map_or_else(
             || {
-                let told = top.with_pending_state(|s| s.states.contains(State::Fullscreen));
+                let told = top.with_pending_state(|s| {
+                    s.states.contains(State::Fullscreen) || s.states.contains(State::Maximized)
+                });
                 let own = super::render::geometry(top.wl_surface()).size;
                 if told { Default::default() } else { own }
             },
@@ -99,13 +103,17 @@ impl Host {
             })
             .unwrap_or_default();
             // It may have asked before its first frame.
-            let fullscreen = top.with_pending_state(|s| s.states.contains(State::Fullscreen));
+            let asked = |state| top.with_pending_state(|s| s.states.contains(state));
+            let fullscreen = asked(State::Fullscreen);
+            let maximized = asked(State::Maximized);
             self.mapped.insert(
                 id,
                 View {
                     top,
                     first: size,
                     fullscreen,
+                    maximized,
+                    minimized: false,
                     head: None,
                     slot: None,
                     motion: None,
@@ -115,7 +123,7 @@ impl Host {
                 },
             );
             self.windows.changed = true;
-            self.dispatch(Event::Open(window, Box::new(info), false));
+            self.dispatch(Event::Open(window, Box::new(info), maximized));
         } else if self.engine.live().window(id) != Some(&window) {
             self.dispatch(Event::Change(Change::Update(window)));
         }
@@ -164,6 +172,7 @@ impl Host {
             Event::Open(..)
                 | Event::Focus(_)
                 | Event::Reveal(_)
+                | Event::Minimize(_)
                 | Event::Workspace(..)
                 | Event::BeginDrag { .. }
                 | Event::Change(wadi::wm::Change::Close(_))
@@ -199,6 +208,7 @@ impl Host {
         self.apply_touchpad();
         self.apply_outputs();
         self.apply_title_bars();
+        self.apply_abilities();
         trace_frame!(self, "decision");
         let decisions = self.engine.decisions();
         self.stack.clear();
@@ -206,7 +216,11 @@ impl Host {
         order_transients(&mut self.stack, self.engine.live());
         let now = std::time::Instant::now();
         for (&id, view) in &mut self.mapped {
-            let (head, slot) = match decisions.target(id) {
+            let target = decisions.target(id);
+            let minimized = matches!(target, Some(Target::Minimized(_)));
+            self.windows.changed |= view.minimized != minimized;
+            view.minimized = minimized;
+            let (head, slot) = match target {
                 Some(Target::Placed(output, s)) if self.outputs.get(output).is_some() => {
                     (Some(output), Some(s))
                 }
@@ -248,8 +262,17 @@ impl Host {
                 }
                 view.slot = slot;
                 if let Some(s) = slot {
-                    view.top
-                        .with_pending_state(|state| state.size = Some((s.width, s.height).into()));
+                    // A hidden window keeps the state it will return to.
+                    self.windows.changed |= view.maximized != s.maximized;
+                    view.maximized = s.maximized;
+                    view.top.with_pending_state(|state| {
+                        state.size = Some((s.width, s.height).into());
+                        if s.maximized {
+                            state.states.set(State::Maximized);
+                        } else {
+                            state.states.unset(State::Maximized);
+                        }
+                    });
                 }
             }
         }
@@ -297,6 +320,7 @@ impl Host {
                 }
             });
             if let Some(_serial) = view.top.send_pending_configure() {
+                self.activation.answered(id);
                 trace_frame!(self, "configure {} {}", id.0, u32::from(_serial));
             }
         }

@@ -200,6 +200,19 @@ impl XdgShellHandler for Host {
         self.request_fullscreen(&top, false);
     }
 
+    fn maximize_request(&mut self, top: ToplevelSurface) {
+        self.request_maximized(&top, true);
+    }
+    fn unmaximize_request(&mut self, top: ToplevelSurface) {
+        self.request_maximized(&top, false);
+    }
+    // There is nothing to answer, and no way for an app to come back.
+    fn minimize_request(&mut self, top: ToplevelSurface) {
+        if let Some(id) = self.id(top.wl_surface()) {
+            self.activation.minimize(id);
+        }
+    }
+
     #[cfg(feature = "nested-fixture")]
     fn ack_configure(&mut self, _: WlSurface, configure: smithay::wayland::shell::xdg::Configure) {
         use smithay::wayland::shell::xdg::Configure;

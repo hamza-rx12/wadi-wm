@@ -74,6 +74,7 @@ mod layer;
 mod lid;
 mod lock;
 mod manager;
+mod maximize;
 mod outputs;
 mod pacing;
 mod panel;
@@ -180,6 +181,8 @@ struct Host {
     helper: helper::Helper,
     lid: lid::Lid,
     activation: activation::Activation,
+    /// What apps were told that they can ask.
+    abilities: wadi::wm::Abilities,
     windows: windows::Windows,
     workspaces: workspaces::Workspaces,
     x11: x11::X11,
@@ -336,7 +339,7 @@ fn main() -> Result<()> {
         ),
         shell: XdgShellState::new_with_capabilities::<Host>(
             &handle,
-            [smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities::Fullscreen],
+            maximize::capabilities(engine.abilities),
         ),
         shm: ShmState::new::<Host>(&handle, vec![]),
         keyboard: seat.add_keyboard(
@@ -358,6 +361,7 @@ fn main() -> Result<()> {
         counts: Default::default(),
         active: false,
         management: Management::Running,
+        abilities: engine.abilities,
         engine,
         worker_ready: false,
 
@@ -544,6 +548,7 @@ fn main() -> Result<()> {
             state.deliver_keys();
         }
         state.apply_activation();
+        state.answer_apps();
         state.apply_idle();
         state.apply_x11();
         state.apply_watch();

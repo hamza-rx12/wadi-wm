@@ -48,6 +48,8 @@ struct Facts {
     parent: Option<WindowId>,
     active: bool,
     fullscreen: bool,
+    maximized: bool,
+    minimized: bool,
 }
 
 struct Entry {
@@ -73,6 +75,15 @@ pub(super) struct Windows {
 }
 
 impl Facts {
+    fn states(&self) -> [(bool, Told); 4] {
+        [
+            (self.maximized, Told::Maximized),
+            (self.minimized, Told::Minimized),
+            (self.active, Told::Activated),
+            (self.fullscreen, Told::Fullscreen),
+        ]
+    }
+
     /// Send what differs. Nothing counts for a program until `done`.
     fn tell(&self, handle: &Handle, old: Option<&Self>, parent: Option<&Handle>) {
         if old.is_none_or(|old| old.title != self.title) {
@@ -92,10 +103,11 @@ impl Facts {
                 handle.output_enter(&output);
             }
         }
-        if old.is_none_or(|old| (old.active, old.fullscreen) != (self.active, self.fullscreen)) {
-            let full = self.fullscreen && handle.version() >= 2;
-            let states = [(self.active, Told::Activated), (full, Told::Fullscreen)];
-            let states = states.into_iter().filter(|(on, _)| *on);
+        if old.is_none_or(|old| old.states() != self.states()) {
+            let states = self.states().into_iter().filter(|(on, state)| {
+                // The first version did not know it.
+                *on && (*state != Told::Fullscreen || handle.version() >= 2)
+            });
             handle.state(states.flat_map(|(_, s)| (s as u32).to_ne_bytes()).collect());
         }
         if old.map_or(self.parent.is_some(), |old| old.parent != self.parent)
@@ -255,6 +267,8 @@ impl Host {
                     .top
                     .with_pending_state(|s| s.states.contains(State::Activated)),
             fullscreen: view.fullscreen,
+            maximized: view.maximized,
+            minimized: view.minimized,
         })
     }
 
@@ -340,7 +354,7 @@ impl Dispatch<Handle, Link> for Host {
             handle.post_error(handle::Error::InvalidRectangle, "negative size");
             return;
         }
-        let (top, fullscreen) = (view.top.clone(), view.fullscreen);
+        let (top, fullscreen, minimized) = (view.top.clone(), view.fullscreen, view.minimized);
         // Nothing waits for the unlock, where it would come as a surprise.
         if host.screen.is_some() {
             return;
@@ -352,8 +366,11 @@ impl Dispatch<Handle, Link> for Host {
             // The app asked nothing, so it needs no answer if nothing changes.
             R::UnsetFullscreen if !fullscreen => host.activation.not_fullscreen(link.id),
             R::UnsetFullscreen => host.request_fullscreen(&top, false),
-            // No window manager knows minimized or maximized windows yet. The
-            // protocol lets a compositor ignore what it cannot do.
+            R::SetMaximized => host.activation.maximize(link.id, true),
+            R::UnsetMaximized => host.activation.maximize(link.id, false),
+            R::SetMinimized => host.activation.minimize(link.id),
+            R::UnsetMinimized if minimized => host.activation.ask(link.id, false),
+            R::UnsetMinimized => host.activation.not_minimized(link.id),
             _ => {}
         }
     }

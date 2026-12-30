@@ -1,8 +1,8 @@
 //! xdg-activation: an app asks to bring a window forward, for example a
 //! browser that opened a link. That takes a token from recent input, so
 //! nothing can steal the focus by itself. The window manager decides what
-//! forward means.
-use super::{Host, wm::Input};
+//! forward means. Other requests of apps and bars wait here for it as well.
+use super::{Host, Management, wm::Input};
 use smithay::{
     reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
     wayland::xdg_activation::{
@@ -25,6 +25,16 @@ pub(super) struct Activation {
     /// Workspaces that a bar wants to see, before that window. Each is here
     /// once, so there are never more than exist.
     workspaces: Vec<(OutputId, u32)>,
+    /// One wish of a kind for each window, so an app cannot flood it either.
+    wishes: Vec<(WindowId, Wish)>,
+    /// Windows whose apps wait for an answer.
+    owed: Vec<WindowId>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Wish {
+    Maximize(bool),
+    Minimize,
 }
 
 /// Marks a token that came from input. Without it, an app can only choose
@@ -37,6 +47,8 @@ impl Activation {
             state: XdgActivationState::new::<Host>(display),
             next: None,
             workspaces: Vec::new(),
+            wishes: Vec::new(),
+            owed: Vec::new(),
         }
     }
 
@@ -49,6 +61,7 @@ impl Activation {
 
     /// Bring a window forward, once the window manager is free.
     pub fn ask(&mut self, id: WindowId, fullscreen: bool) {
+        self.not_minimized(id);
         let same = self.next.filter(|(next, _)| *next == id);
         self.next = Some((id, fullscreen || same.is_some_and(|(_, full)| full)));
     }
@@ -60,6 +73,45 @@ impl Activation {
         {
             *fullscreen = false;
         }
+    }
+
+    pub fn maximize(&mut self, id: WindowId, on: bool) {
+        self.wishes.retain(|w| *w != (id, Wish::Maximize(!on)));
+        self.wish(id, Wish::Maximize(on));
+    }
+
+    /// Whatever came last counts, so this replaces a wish to see the window.
+    pub fn minimize(&mut self, id: WindowId) {
+        self.next = self.next.filter(|(next, _)| *next != id);
+        self.wish(id, Wish::Minimize);
+    }
+
+    pub fn not_minimized(&mut self, id: WindowId) {
+        self.wishes.retain(|w| *w != (id, Wish::Minimize));
+    }
+
+    fn wish(&mut self, id: WindowId, wish: Wish) {
+        if !self.wishes.contains(&(id, wish)) {
+            self.wishes.push((id, wish));
+        }
+    }
+
+    pub fn owe(&mut self, id: WindowId) {
+        if !self.owed.contains(&id) {
+            self.owed.push(id);
+        }
+    }
+
+    /// Any configure event answers.
+    pub fn answered(&mut self, id: WindowId) {
+        self.owed.retain(|w| *w != id);
+    }
+
+    /// Windows without an answer, and without a wish that still waits.
+    pub fn unanswered(&mut self) -> Vec<WindowId> {
+        let wishes = &self.wishes;
+        let ready = |id: &mut WindowId| !wishes.iter().any(|(w, _)| w == id);
+        self.owed.extract_if(.., ready).collect()
     }
 
     fn forget_old_tokens(&mut self) {
@@ -79,7 +131,32 @@ impl Host {
         token.to_string()
     }
 
+    /// Not only for the user. An app can also open or change while locked.
+    fn apply_wishes(&mut self) {
+        while !self.activation.wishes.is_empty() && !self.engine.busy() {
+            if !self.managed() {
+                // A new window manager can still answer, but not a missing one.
+                if self.management == Management::Stopped {
+                    self.activation.wishes.clear();
+                }
+                break;
+            }
+            let (id, wish) = self.activation.wishes.remove(0);
+            if !self.mapped.contains_key(&id) {
+                continue;
+            }
+            match wish {
+                Wish::Maximize(on) if self.abilities.maximize => {
+                    self.dispatch(Input::Maximize(id, on));
+                }
+                Wish::Minimize if self.abilities.minimize => self.dispatch(Input::Minimize(id)),
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn apply_activation(&mut self) {
+        self.apply_wishes();
         while !self.activation.workspaces.is_empty() && !self.engine.busy() {
             if !self.managed() || self.screen.is_some() {
                 self.activation.workspaces.clear();
