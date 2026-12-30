@@ -290,6 +290,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             "minimize" => handle(args[0])?.set_minimized(),
             "maximize" => handle(args[0])?.set_maximized(),
+            "unminimize" => handle(args[0])?.unset_minimized(),
+            "unmaximize" => handle(args[0])?.unset_maximized(),
+            // Whatever comes last counts.
+            "away" => {
+                handle(args[0])?.activate(&seat);
+                handle(args[0])?.set_minimized();
+            }
+            "back" => {
+                handle(args[0])?.set_minimized();
+                handle(args[0])?.activate(&seat);
+            }
             "rectangle" => {
                 let surface = compositor.create_surface(&qh, ());
                 handle(args[0])?.set_rectangle(&surface, 0, 0, args[1].parse()?, 10);

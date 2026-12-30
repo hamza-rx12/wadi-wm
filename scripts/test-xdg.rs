@@ -52,6 +52,7 @@ struct Pane {
     normal: (u32, u32),
     resize: Resize,
     fullscreen: Option<(u32, u32)>,
+    maximized: bool,
     letterbox: bool,
     offered: Option<(u32, u32)>,
     painted: Option<(u32, u32)>,
@@ -84,6 +85,7 @@ impl Pane {
             normal,
             resize: Resize::Fixed,
             fullscreen: None,
+            maximized: false,
             letterbox: false,
             offered: None,
             painted: None,
@@ -278,13 +280,35 @@ impl Client {
                 .ok_or("missing parent")?
                 .top
                 .set_fullscreen(None),
-            "early" => {
+            "maximize" | "unmaximize" | "minimize" => {
+                let top = &self.parent.as_ref().ok_or("missing parent")?.top;
+                match command {
+                    "maximize" => top.set_maximized(),
+                    "unmaximize" => top.unset_maximized(),
+                    _ => top.set_minimized(),
+                }
+            }
+            "fixed" | "free" => {
+                let p = self.parent.as_ref().ok_or("missing parent")?;
+                let most = if command == "fixed" {
+                    (400, 300)
+                } else {
+                    (0, 0)
+                };
+                p.top.set_max_size(most.0, most.1);
+                p.surface.commit();
+            }
+            "early" | "early-maximize" => {
                 // Unmap, then ask before the next first frame.
                 let p = self.parent.as_mut().ok_or("missing parent")?;
                 p.surface.attach(None, 0, 0);
                 p.surface.commit();
                 p.painted = None;
-                p.top.set_fullscreen(None);
+                if command == "early" {
+                    p.top.set_fullscreen(None);
+                } else {
+                    p.top.set_maximized();
+                }
                 p.surface.commit();
             }
             "move" | "stale-move" | "resize-top-left" | "resize-right" => {
@@ -415,6 +439,11 @@ impl Dispatch<XdgToplevel, Role> for Client {
                             Role::Dialog => "dialog-size",
                         };
                         println!("{name} {width} {height} {}", states.contains(&resizing));
+                    }
+                    let maximized = (xdg_toplevel::State::Maximized as u32).to_ne_bytes();
+                    let maximized = states.contains(&maximized);
+                    if probe && std::mem::replace(&mut pane.maximized, maximized) != maximized {
+                        println!("maximized {maximized}");
                     }
                     pane.fullscreen = states
                         .contains(&full)

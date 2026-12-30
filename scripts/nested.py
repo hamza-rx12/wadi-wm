@@ -1,6 +1,7 @@
 """Exercise the nested host entirely inside a disposable headless Sway."""
 from contextlib import contextmanager, ExitStack, suppress
 import argparse
+import json
 import struct
 import shutil
 import signal
@@ -1421,9 +1422,13 @@ def spaces(root, outer, text):
     """A session with this configuration, a bar and a list of the windows."""
     listed, errors, config = root / "spaces", root / "errors", root / "init.lua"
     config.write_text(text)
+    # Nothing is installed here, and without them the defaults would take over.
+    for kind in ("plugins", "setups"):
+        shutil.copytree(f"share/wadi/{kind}", root / kind, dirs_exist_ok=True)
     with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), \
          ExitStack() as stack:
         packet(host, 1, 1)
+        assert "using the defaults" not in errors.read_text(), errors.read_text()
 
         def client(name, log):
             app = stack.enter_context(run(inner, f"target/release/examples/{name}", stdout=stack.enter_context(log.open("wb"))))
@@ -1705,6 +1710,182 @@ def workspaces(root, outer):
                 shows("|nested-0:1,3*")
                 assert active() == "One" and "fresh arrangement" not in desk.errors.read_text()
     print("PASS both floating window managers have workspaces on every display, also after a crash")
+
+
+MAXIMIZE = """local w = require('wadi')
+w.use(w.plugin('%s'))
+w.layout({border = 4})
+w.appearance({corner_radius = 16, shadow_size = 30, shadow_opacity = .8})
+w.bind('Super+M', w.action('toggle_maximized'))
+w.bind('Super+N', w.action('minimize'))
+w.bind('Super+Shift+N', w.action('restore_minimized'))
+"""
+
+
+def maximize(root, outer):
+    """Maximize and minimize from an app, a bar, keys and the mouse."""
+    for plugin in ("floating", "floating_rust"):
+        with spaces(root, outer, MAXIMIZE % plugin) as desk, ExitStack() as stack:
+            host, look, active = desk.host, desk.look, desk.active
+            log = root / f"app-{plugin}"
+            said = lambda: log.read_text()
+            sizes = lambda: [line for line in said().splitlines() if line.startswith("size")]
+            app = stack.enter_context(run(
+                desk.inner, "target/release/examples/test-xdg", "--seat", stdout=stack.enter_context(log.open("wb"))))
+
+            def tell(command):
+                app.stdin.write((command + "\n").encode())
+                app.stdin.flush()
+
+            def states(label="a1"):
+                look("sync")
+                found = [w for w in (root / "listed").read_text().splitlines() if w.startswith(f"window {label}|")]
+                return found[-1].rpartition("|")[2]
+
+            def is_now(expected, label="a1"):
+                try:
+                    until(lambda: states(label) == expected)
+                except RuntimeError:
+                    raise AssertionError((states(label), expected)) from None
+
+            blue = lambda: screenshot(outer).count(BLUE)
+            everything = 1280 * 720
+            until(lambda: "configured" in said())
+            offers = lambda: [line for line in said().splitlines() if line.startswith("capabilities")]
+            offered = offers()
+            # Fullscreen, maximize and minimize, in any order.
+            assert len(offered) == 1 and sorted(json.loads(offered[0].split(" ", 1)[1])) == [0] * 9 + [2, 3, 4], offered
+            tell("follow")
+            until(lambda: (b := bounds(screenshot(outer), BLUE)) and b[2:] == (320, 240))
+            desk.settled()
+            normal = screenshot(outer)
+
+            # From the app. No border, no round corner and no shadow.
+            tell("maximize")
+            is_now("maximized,active")
+            until(lambda: blue() == everything)
+            assert sizes()[-1] == "size 1280 720 false" and "maximized true" in said()
+            # It always gets an answer, also if nothing changes.
+            for command, expected in (("maximize", "size 1280 720 false"), ("unmaximize", "size 320 240 false"),
+                                      ("unmaximize", "size 320 240 false")):
+                desk.settled()
+                before = len(sizes())
+                tell(command)
+                until(lambda: len(sizes()) > before)
+                desk.settled()
+                assert sizes()[before:] == [expected], (command, sizes()[before:])
+            until(lambda: screenshot(outer) == normal)
+            # A window that cannot grow so far stays as it is.
+            tell("fixed")
+            desk.settled()
+            before = len(sizes())
+            tell("maximize")
+            until(lambda: len(sizes()) > before)
+            desk.settled()
+            assert set(sizes()[before:]) == {"size 320 240 false"} and states() == "active"
+            tell("free")
+            desk.settled()
+
+            # From a bar, and below a bar that needs room.
+            look("maximize a1")
+            is_now("maximized,active")
+            room = root / f"room-{plugin}"
+            panel = stack.enter_context(run(
+                desk.inner, "target/release/examples/test-bar", stdout=stack.enter_context(room.open("wb"))))
+            panel.stdin.write(b"add low top tlr 0 40 40 ffca5e18 0\n")
+            panel.stdin.flush()
+            until(lambda: blue() == 1280 * 680)
+            panel.kill()
+            panel.wait()
+            until(lambda: blue() == everything)
+            # Fullscreen is on top of it, and ends where it was.
+            tell("fullscreen")
+            is_now("maximized,active,full")
+            tell("restore")
+            is_now("maximized,active")
+            look("unmaximize a1")
+            is_now("active")
+            until(lambda: screenshot(outer) == normal)
+
+            # Away and back, in every way.
+            desk.terminal("Two", COLORS[0])
+            is_now("")
+            look("activate a1")
+            is_now("active")
+            both = screenshot(outer)
+            for away, back in (
+                (lambda: tell("minimize"), lambda: look("activate a1")),
+                (lambda: look("minimize a1"), lambda: look("unminimize a1")),
+                (lambda: chord(host, 125, 49), lambda: chord(host, 125, 42, 49)),
+                (lambda: look("away a1"), lambda: look("back a1")),
+            ):
+                away()
+                is_now("minimized")
+                until(lambda: active() == "Two" and blue() == 0)
+                back()
+                is_now("active")
+                until(lambda: screenshot(outer) == both)
+            # A window that is there does not take the focus.
+            look(f"unminimize {desk.label('Two')}")
+            desk.settled()
+            is_now("active")
+            # What is maximized returns so.
+            chord(host, 125, 50)
+            is_now("maximized,active")
+            chord(host, 125, 49)
+            is_now("maximized,minimized")
+            if outer.get("TEST_MODE") != "embedded":
+                desk.settled()
+                pid, = workers(host)
+                kill(pid)
+                until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[4] == 1)
+                desk.settled()
+                is_now("maximized,minimized")
+            look("activate a1")
+            is_now("maximized,active")
+            until(lambda: blue() == everything)
+
+            # The mouse takes it off the edges, in its old size below the pointer.
+            packet(host, 2, 960, 30)
+            packet(host, 0, 125, 1)
+            packet(host, 3, 0x110, 1)
+            packet(host, 2, 968, 36)
+            desk.settled()
+            assert states() == "maximized,active"
+            packet(host, 2, 960, 230)
+            is_now("active")
+            x, y, width, height = until(lambda: (b := bounds(screenshot(outer), BLUE)) and b[2] == 320 and b)
+            assert abs(x + width * 3 // 4 - 960) < 8 and abs(y + 30 - 230) < 8, (x, y, width, height)
+            packet(host, 3, 0x110)
+            packet(host, 0, 125)
+
+            # A first frame already has the size.
+            desk.settled()
+            start = len(said())
+            tell("early-maximize")
+            until(lambda: "configured" in said()[start:] and blue() == everything)
+            desk.settled()
+            assert {line for line in said()[start:].splitlines() if line.startswith("size")} == {"size 1280 720 false"}
+            assert states("a3") == "maximized,active"
+
+            # Scrolling can do neither, so nothing offers it any more.
+            desk.config.write_text("")
+            chord(host, 125, 42, 19)
+            until(lambda: offers()[-1] == "capabilities [3, 0, 0, 0]")
+            is_now("active", "a3")
+            look("minimize a3", "maximize a3")
+            tell("minimize")
+            before = len(sizes())
+            tell("maximize")
+            until(lambda: len(sizes()) > before)
+            desk.settled()
+            assert states("a3") == "active" and blue() < everything
+            # Only the crash above.
+            crashes = 0 if outer.get("TEST_MODE") == "embedded" else 1
+            assert desk.errors.read_text().count("management failed") == crashes, desk.errors.read_text()
+            app.kill()
+            until(lambda: status(root, host)[3] == 1)
+    print("PASS maximize and minimize from apps, bars, keys and the mouse, also after a crash")
 
 
 def activation(root, outer):
@@ -6669,6 +6850,7 @@ def main():
     parser.add_argument("--activation", action="store_true")
     parser.add_argument("--windows", action="store_true")
     parser.add_argument("--workspaces", action="store_true")
+    parser.add_argument("--maximize", action="store_true")
     parser.add_argument("--mouse", action="store_true")
     parser.add_argument("--drag", action="store_true")
     parser.add_argument("--edges", action="store_true")
@@ -6793,6 +6975,9 @@ def main():
                 return
             if args.windows:
                 windows(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                return
+            if args.maximize:
+                maximize(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.workspaces:
                 workspaces(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
