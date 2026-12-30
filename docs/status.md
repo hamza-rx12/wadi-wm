@@ -28,6 +28,21 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F11** — A [window list](nested.md#window-list), so bars can show, switch to, fullscreen
+  and close windows. Private sessions in both engine modes checked titles, displays, parents,
+  hidden workspaces, the lock, replugged displays, replaced window managers, an app that
+  stops reading and no work while nothing changes. The guest named the right one of two
+  heads with both renderers. The taskbars of Waybar and Quickshell worked in both modes. An
+  independent review found seven problems. Six are fixed, and each test was seen to fail
+  without its fix: fullscreen on and off at once stayed on, an app with a broken title
+  disconnected every bar, and with the worker, hidden windows could lose their display after a
+  replug and a changing bar made the active window blink. The seventh stays: a plugin can
+  refuse to show a window that a bar made fullscreen, which then is fullscreen once it shows.
+  A second review of the fixes found one more way to lose the display, also fixed.
+  The full run passed 115 of 116 checks. `vm-bars-cpu` failed because its new test missed an
+  app that closed at once. The corrected test passed on both renderers. Known and open:
+  minimize and maximize do nothing until F13, bars cannot see workspaces until F12, and the
+  owner has not tried it yet.
 - **F10** — [Popups of panels](nested.md#popups-of-panels), so a bar can have menus and
   tooltips. Private sessions in both engine modes checked places, grabs, clicks and every
   way to end, and counted the repainted pixels. The guest showed them on a rotated head

@@ -638,6 +638,38 @@ else is ignored, and so is every request during a lock. A new window still
 follows the rules of the WM. `scripts/nested.py --activation` checks this in
 both engine modes.
 
+## Window list
+
+Bars and window switchers can list the open windows, see which one is active, and switch
+to, close or fullscreen one. Wadi offers `zwlr_foreign_toplevel_manager_v1` version 3 for
+that. `ext_foreign_toplevel_list_v1` gives titles, app names and a lasting identifier only.
+
+**Every program may use both**, as the owner decided on 30 December 2026. So any app can
+read the titles of all windows.
+
+- A window is listed from its first frame until it unmaps. If it returns, it is a new one.
+- The list names the display that shows a window, or that showed it last. A bar would
+  otherwise lose the windows of hidden workspaces.
+- Only the window with the keyboard is active. None is while a panel or menu has the
+  keyboard, or behind the lock.
+- Switching works like [bringing a window forward](#bringing-windows-forward), also from
+  another workspace. A window that gets fullscreen gets the focus as well, since fullscreen
+  ends when another window has it.
+- Minimize and maximize do nothing yet, because no window manager has such states.
+- Requests during a lock are dropped. Changes still arrive.
+
+Wadi compares and sends at most once per wake, so a thousand new titles in a burst are a few
+updates. Nothing runs while nothing changes. A program that stops reading is disconnected
+once its buffers are full. Titles and app names end after 4000 bytes, because a longer
+message would disconnect everyone who listens.
+
+While a worker still thinks about a changed display, no window has the focus. The list waits
+for its answer then, so bars see the same changes in both engine modes.
+
+`--windows` checks all of this in private sessions, the guest profile `bars` checks the heads,
+and `--x11` an X11 app. The taskbar of Waybar 0.16.0 and a small one in Quickshell 0.3.2 listed,
+switched and closed windows in both engine modes.
+
 ## Screenshots
 
 [capture.rs](../src/nested/capture.rs) serves ext-image-copy-capture-v1 with
