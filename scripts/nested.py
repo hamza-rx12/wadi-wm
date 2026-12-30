@@ -1357,6 +1357,34 @@ def windows(root, outer):
         make("retitle")
         terminal.terminate()
         until(lambda: status(root, host)[3] == 1)
+    if outer.get("TEST_MODE") != "embedded":
+        # A display returns while no window manager runs. The next one goes on
+        # where the last one was, which is a workspace without windows.
+        config = root / "windows.lua"
+        config.write_text("")
+        with session(root, outer, "--config", config) as (host, inner), listed.open("wb") as out, run(
+                inner, "foot", "-d", "error", "sleep", "60"), run(
+                inner, "target/release/examples/test-windows", stdout=out) as bar:
+            packet(host, 1, 1)
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            for last in (False, False, True):
+                if last:
+                    chord(host, 125, 3)
+                    until(lambda: status(root, host)[1:3] == (0, 0))
+                pid, = workers(host)
+                os.kill(pid, signal.SIGKILL)
+                until(lambda: not Path(f"/proc/{pid}").exists())
+                until(lambda: status(root, host)[1:] == (0, 0, 1, 0 if last else 1))
+            time.sleep(.3)
+            assert not workers(host)
+            for preset in (3, 0):
+                packet(host, 7, preset)
+                time.sleep(.1)
+            config.write_text("-- Saved\n")
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            bar.stdin.write(b"outputs\nlist\n")
+            bar.stdin.flush()
+            until(lambda: "|nested-0|" in listed.read_text())
     print("PASS window list: titles, displays, parents, focus, fullscreen, close and hidden workspaces")
     print("PASS window list: several lists, the lock, unplug, a crash, a stuck program and mistakes")
 
