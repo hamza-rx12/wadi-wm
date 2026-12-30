@@ -148,7 +148,7 @@ impl Dispatch<Handle, ()> for Client {
                 window.outputs.retain(|o| *o != output);
             }
             E::State { state } => {
-                let states = state.chunks_exact(4).map(|s| match s[0] {
+                let states = state.as_chunks::<4>().0.iter().map(|s| match s[0] {
                     0 => "maximized",
                     1 => "minimized",
                     2 => "active",
