@@ -101,6 +101,10 @@ name = "test-windows"
 path = "scripts/test-windows.rs"
 
 [[example]]
+name = "test-workspaces"
+path = "scripts/test-workspaces.rs"
+
+[[example]]
 name = "test-xdg"
 path = "scripts/test-xdg.rs"
 

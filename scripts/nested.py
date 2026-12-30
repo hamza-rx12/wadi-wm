@@ -1389,6 +1389,229 @@ def windows(root, outer):
     print("PASS window list: several lists, the lock, unplug, a crash, a stuck program and mistakes")
 
 
+TAGS = """
+-- Three tags on every display. Any of them can be shown together.
+local names, shown = {"web", "chat", "mail"}, {}
+return {
+    descriptor = {id="tags", version=1, actions={"break"}},
+    initialize = function() end,
+    update = function(_, event)
+        if event.kind == "command" then shown.broken = true end
+        if event.kind ~= "workspace" then return event.kind == "command" end
+        local key = event.output .. ":" .. event.number
+        shown[key] = not shown[key]
+        return true
+    end,
+    propose = function(view)
+        local list, targets = {}, {}
+        for _, o in ipairs(view.live.outputs) do
+            for i, name in ipairs(names) do
+                list[#list+1] = {output=o.id, number=i, name=name, shown=shown[o.id .. ":" .. i]}
+            end
+        end
+        if shown.broken then list[1].number = 2 end
+        for i, w in ipairs(view.live.windows) do targets[i] = {id=w.id, hidden=true} end
+        return {targets=targets, workspaces=list, active=view.live.outputs[1] and view.live.outputs[1].id}
+    end,
+}
+"""
+
+
+def workspaces(root, outer):
+    """What a bar sees of the workspaces, and how it switches between them."""
+    listed, errors, config = root / "spaces", root / "errors", root / "init.lua"
+    config.write_text("")
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), \
+         ExitStack() as stack:
+        packet(host, 1, 1)
+        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+
+        def client(name, log):
+            app = stack.enter_context(run(inner, f"target/release/examples/{name}", stdout=stack.enter_context(log.open("wb"))))
+            until(lambda: "ready" in log.read_text())
+
+            def tell(*commands):
+                """Every line since the first command."""
+                start = len(log.read_text())
+                for command in commands:
+                    done = log.read_text().count("processed")
+                    app.stdin.write((command + "\n").encode())
+                    app.stdin.flush()
+                    until(lambda: log.read_text().count("processed") > done)
+                return [line for line in log.read_text()[start:].splitlines() if line != "processed"]
+
+            return app, tell
+
+        def terminal(title):
+            app = stack.enter_context(run(inner, "foot", "-d", "error", "-T", title, "sleep", "60"))
+            until(lambda: active() == title)
+            return app
+
+        def active():
+            """The title of the active window, as the window list tells it."""
+            now = {}
+            look("sync")
+            for line in (root / "listed").read_text().splitlines():
+                kind, _, rest = line.partition(" ")
+                if kind == "window":
+                    label, title, *_, states = rest.split("|")
+                    now[label] = title if "active" in states else None
+                elif kind == "closed":
+                    del now[rest]
+            return next((title for title in now.values() if title), None)
+
+        def shows(expected, name="a", tell=None, log=listed):
+            """The last state of a list. Groups are in the order of their display."""
+            def last():
+                (tell or bar)("sync")
+                found = [w for w in log.read_text().splitlines() if w.startswith(f"spaces {name}")]
+                return found[-1][len("spaces ?"):]
+            try:
+                until(lambda: last() == expected)
+            except RuntimeError:
+                raise AssertionError((last(), expected)) from None
+
+        _, look = client("test-windows", root / "listed")
+        look("list")
+        program, bar = client("test-workspaces", listed)
+        # A bar can learn of the workspaces first and of the displays later.
+        assert bar("list") == ["spaces a|:1*"]
+        assert bar("outputs") == ["spaces a|nested-0:1*"]
+        terminal("One")
+        settled()
+        assert bar("sync") == [], "opening a window changed the workspaces"
+        chord(host, 125, 5)
+        shows("|nested-0:1,4*")
+        two = terminal("Two")
+        bar("go a:nested-0:1")
+        shows("|nested-0:1*,4")
+        assert active() == "One"
+        # An empty workspace ends when the user leaves it, and stays gone.
+        chord(host, 125, 7)
+        shows("|nested-0:1,4,6*")
+        assert active() is None
+        chord(host, 125, 5)
+        shows("|nested-0:1,4*")
+        settled()
+        assert bar("stale") == ["asked 1"] and active() == "Two"
+        # Requests count once they are committed.
+        assert bar("ask a:nested-0:1") == [] and active() == "Two"
+        bar("commit")
+        shows("|nested-0:1*,4")
+        assert active() == "One"
+        settled()
+        assert bar("odd a:nested-0:4", "odd a:nested-0:1", "go a:nested-0:1") == []
+        # Far more than the queue of the window manager holds.
+        before = status(root, host)[4]
+        bar("flood a:nested-0:1 a:nested-0:4")
+        shows("|nested-0:1,4*")
+        assert status(root, host)[4] == before and "restoring" not in errors.read_text()
+
+        # Each display has its own, with the same numbers.
+        packet(host, 7, 1)
+        shows("|nested-0:1,4*|:1*")
+        bar("outputs")
+        shows("|nested-0:1,4*|nested-1:1*")
+        bar("go a:nested-1:1")
+        until(lambda: active() is None)
+        three = terminal("Three")
+        # Both at once, and the last one gets the focus.
+        bar("go a:nested-1:1 a:nested-0:1")
+        shows("|nested-0:1*,4|nested-1:1*")
+        until(lambda: active() == "One")
+        chord(host, 125, 24)
+        until(lambda: active() == "Three")
+        # An unplugged display hands over its workspaces in one step. A number
+        # that is taken changes.
+        settled()
+        start = listed.read_text().count("spaces")
+        packet(host, 7, 0)
+        shows("|nested-0:1,2*,4")
+        settled()
+        assert listed.read_text().count("spaces") == start + 1, listed.read_text()
+        until(lambda: active() == "Three")
+        packet(host, 7, 3)
+        shows("")
+        packet(host, 7, 0)
+        bar("outputs")
+        shows("|nested-0:1,2*,4")
+        three.terminate()
+        shows("|nested-0:1,2*,4")
+
+        # A second list of the same program has objects of its own.
+        bar("list")
+        shows("|nested-0:1,2*,4", "b")
+        bar("drop b:nested-0:4", "go b:nested-0:1")
+        for name, expected in (("a", "|nested-0:1*,4"), ("b", "|nested-0:1*")):
+            shows(expected, name)
+        assert bar("stop") == ["finished"]
+        two.terminate()
+        shows("|nested-0:1*")
+        shows("|nested-0:1*", "b")
+        assert not [w for w in listed.read_text().splitlines()[-3:] if w.startswith("spaces b")]
+        # The first list lives on.
+        program.stdin.close()
+        assert program.wait(timeout=3) == 0
+        listed.write_text("")
+        program, bar = client("test-workspaces", listed)
+        bar("outputs", "list")
+        chord(host, 125, 4)
+        two = terminal("Two")
+        shows("|nested-0:1,3*")
+
+        # The lock ignores requests, also later.
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, _):
+            assert bar("go a:nested-0:1") == []
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: active() == "Two")
+        settled()
+        assert bar("sync") == []
+
+        # A window manager that crashes changes nothing in the bar.
+        if outer.get("TEST_MODE") != "embedded":
+            start = len(listed.read_text())
+            pid, = workers(host)
+            kill(pid)
+            until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[4] == 1 and active() == "Two")
+            settled()
+            bar("sync")
+            assert "spaces" not in listed.read_text()[start:]
+            bar("go a:nested-0:1")
+            shows("|nested-0:1*,3")
+        else:
+            bar("go a:nested-0:1")
+        with measure(root, host, "workspaces", idle=True):
+            time.sleep(1)
+
+        # A plugin of the user, with names and several shown at once.
+        (root / "tags.lua").write_text(TAGS)
+        config.write_text("local w = require('wadi'); w.use(w.lua('tags.lua')); w.bind('Super+X', w.action('break'))")
+        chord(host, 125, 42, 19)
+        shows("|nested-0:web,chat,mail")
+        bar("go a:nested-0:web a:nested-0:mail")
+        shows("|nested-0:web*,chat,mail*")
+        bar("go a:nested-0:web")
+        shows("|nested-0:web,chat,mail*")
+        # It reports a number twice. Its replacement starts fresh. For a worker
+        # this is the second failure in a row, so scrolling takes over.
+        chord(host, 125, 45)
+        shows("|nested-0:web,chat,mail" if outer.get("TEST_MODE") == "embedded" else "|nested-0:1*")
+        assert "Workspace(OutputId(" in errors.read_text(), errors.read_text()
+        # One without workspaces leaves none, and scrolling brings its own back.
+        (root / "plain.lua").write_text(TAGS.replace("workspaces=list, ", ""))
+        config.write_text("local w = require('wadi'); w.use(w.lua('plain.lua'))")
+        chord(host, 125, 42, 19)
+        shows("|nested-0:")
+        config.write_text("")
+        chord(host, 125, 42, 19)
+        shows("|nested-0:1*")
+        program.kill()
+        two.terminate()
+        until(lambda: status(root, host)[3] == 1)
+    print("PASS bars show workspaces, switch between them and follow displays, reloads and crashes")
+
+
 def activation(root, outer):
     """A window comes forward for a token from recent input, and only then."""
     config, given = root / "activation.lua", root / "given-token"
@@ -6337,6 +6560,7 @@ def main():
     parser.add_argument("--x11", action="store_true")
     parser.add_argument("--activation", action="store_true")
     parser.add_argument("--windows", action="store_true")
+    parser.add_argument("--workspaces", action="store_true")
     parser.add_argument("--mouse", action="store_true")
     parser.add_argument("--drag", action="store_true")
     parser.add_argument("--edges", action="store_true")
@@ -6461,6 +6685,9 @@ def main():
                 return
             if args.windows:
                 windows(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
+                return
+            if args.workspaces:
+                workspaces(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
                 return
             if args.activation:
                 activation(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
