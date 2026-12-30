@@ -8,14 +8,25 @@ use super::{
 use wadi::desktop::OutputId;
 type Bounds = smithay::utils::Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
-    delegate_layer_shell,
-    reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    reexports::{
+        wayland_protocols_wlr::layer_shell::v1::server::{
+            zwlr_layer_shell_v1::ZwlrLayerShellV1 as Shell,
+            zwlr_layer_surface_v1::{Request, ZwlrLayerSurfaceV1 as Role},
+        },
+        wayland_server::{
+            Client, DataInit, Dispatch, DisplayHandle,
+            backend::ClientId,
+            delegate_dispatch, delegate_global_dispatch,
+            protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+        },
+    },
     utils::{Physical, Point},
     wayland::{
         compositor::with_states,
         shell::wlr_layer::{
             Anchor as A, ExclusiveZone as Zone, KeyboardInteractivity as Keys, Layer, LayerSurface,
-            LayerSurfaceCachedState as State, Margins, WlrLayerShellHandler, WlrLayerShellState,
+            LayerSurfaceCachedState as State, Margins, WlrLayerShellGlobalData,
+            WlrLayerShellHandler, WlrLayerShellState, WlrLayerSurfaceUserData,
         },
         shell::xdg::PopupSurface,
     },
@@ -348,6 +359,8 @@ impl WlrLayerShellHandler for Host {
         _: Layer,
         _: String,
     ) {
+        // An earlier panel of this surface may have left one, see `destroyed`.
+        set_size(surface.wl_surface(), 0);
         // Without a wish, it opens where the user is.
         let active = self.engine.decisions().active();
         let Some(head) = output
@@ -386,7 +399,42 @@ impl WlrLayerShellHandler for Host {
         self.refresh_panels();
     }
 }
-delegate_layer_shell!(Host);
+
+/// The size that the next commit of a surface asks for.
+fn set_size(surface: &WlSurface, side: i32) {
+    with_states(surface, |states| {
+        states.cached_state.get::<State>().pending().size = (side, side).into();
+    });
+}
+
+delegate_dispatch!(Host: [Shell: ()] => WlrLayerShellState);
+delegate_global_dispatch!(Host: [Shell: WlrLayerShellGlobalData] => WlrLayerShellState);
+impl Dispatch<Role, WlrLayerSurfaceUserData> for Host {
+    fn request(
+        host: &mut Self,
+        client: &Client,
+        role: &Role,
+        request: Request,
+        data: &WlrLayerSurfaceUserData,
+        display: &DisplayHandle,
+        init: &mut DataInit<'_, Self>,
+    ) {
+        <WlrLayerShellState as Dispatch<_, _, Self>>::request(
+            host, client, role, request, data, display, init,
+        );
+    }
+    fn destroyed(host: &mut Self, client: ClientId, role: &Role, data: &WlrLayerSurfaceUserData) {
+        let mut panels = host.layer_shell.layer_surfaces();
+        let panel = panels.find(|panel| panel.shell_surface() == role);
+        <WlrLayerShellState as Dispatch<_, _, Self>>::destroyed(host, client, role, data);
+        // Smithay 0.7.1 forgets the size here, but still refuses a commit without
+        // one, and so disconnects a program that empties the surface afterwards.
+        // Qt does that when a display is unplugged.
+        if let Some(panel) = panel {
+            set_size(panel.wl_surface(), 1);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

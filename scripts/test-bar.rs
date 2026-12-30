@@ -261,6 +261,28 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Kind::Popup(popup) => popup.destroy(),
             }
             panel.surface.destroy();
+        } else if *command == "renew" {
+            // As Qt does: the role ends first, then the surface empties. Here it
+            // becomes a panel again, which never says that its size is free.
+            let panel = client.panels.get_mut(*name).ok_or("no such panel")?;
+            panel.role().destroy();
+            panel.surface.attach(None, 0, 0);
+            panel.surface.commit();
+            panel.surface.commit();
+            queue.roundtrip(&mut client)?;
+            let role = shell.get_layer_surface(
+                &client.panels[*name].surface,
+                None,
+                layer(args[0]),
+                "wadi-test".into(),
+                &qh,
+                name.to_string(),
+            );
+            role.set_anchor(anchor("tblr"));
+            let panel = client.panels.get_mut(*name).ok_or("no such panel")?;
+            panel.surface.commit();
+            panel.size = (0, 0);
+            panel.kind = Kind::Panel(role);
         } else if *command == "sever" {
             // Its role stays behind.
             let panel = client.panels.remove(*name).ok_or("no such panel")?;

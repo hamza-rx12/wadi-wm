@@ -4769,6 +4769,18 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
         """No frame changed more than this area, and one changed all of it."""
         assert got and max(got) == want, (what, got, want)
 
+    if scales:
+        with desk() as (host, inner, client, tell, areas, terminal, settled, made):
+            red, blue = bytes.fromhex("aa3300"), bytes.fromhex("0033aa")
+            tell("add old top tlr 0 40 40 ffaa3300", "add other top blr 0 20 20 ff0033aa")
+            assert settled().count(red) == 40 * 1280
+            # The program lives on, and the surface fills the rest as a new panel.
+            tell("renew old bottom")
+            data = settled()
+            assert client.poll() is None and data.count(red) == 700 * 1280 and data.count(blue) == 20 * 1280
+            tell("close old")
+            assert red not in settled() and client.poll() is None
+
     for scale in scales:
         factor = float(scale)
         px = lambda size: round(size * factor)
