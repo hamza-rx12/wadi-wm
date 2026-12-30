@@ -137,7 +137,7 @@ the pointer until the button is released.
 Unlike fullscreen, these belong to the window manager. A plugin declares which it
 [can do](configuration.md#lua-authored-policies). `floating` does
 [both](floating.md#maximized-and-minimized-windows), scrolling neither. Wadi tells apps, which
-should then show or hide their buttons, also after a reload.
+should then show, hide or disable their buttons, also after a reload. GTK 4.24 greys them out.
 
 - Apps, bars and keys all reach the plugin, which decides. An app that asked to maximize
   always gets an answer, also when nothing changes, as the protocol demands.
@@ -147,7 +147,9 @@ should then show or hide their buttons, also after a reload.
 - Both survive a crash of the worker. Another plugin starts without them.
 - Wadi has no window menu and says so.
 
-`scripts/nested.py --maximize` checks this with both versions of `floating`.
+`scripts/nested.py --maximize` checks this with both versions of `floating`. A GTK 4
+window, by double click, buttons and dragging, and the taskbar of Waybar 0.16.0 worked in both
+engine modes.
 
 ## X11 apps
 
