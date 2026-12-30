@@ -33,6 +33,10 @@ use smithay::{
 use std::collections::BTreeMap;
 use wadi::layout::WindowId;
 
+/// A message holds 4096 bytes. Invalid text from an app grows when it is
+/// decoded, and a longer message would disconnect whoever listens.
+const TEXT: usize = 4000;
+
 /// What programs were told about a window.
 #[derive(PartialEq)]
 struct Facts {
@@ -179,7 +183,11 @@ impl Windows {
 
 impl Host {
     pub(super) fn tell_windows(&mut self) {
-        if !std::mem::take(&mut self.windows.changed) {
+        // A changed display has no focus until the window manager answers, and a
+        // new one is not active yet. Without this, the active window would seem
+        // to leave and come back.
+        let unsettled = self.engine.busy() && self.engine.decisions().focus().is_none();
+        if unsettled || !std::mem::take(&mut self.windows.changed) {
             return;
         }
         let listed = self.windows.entries.keys().copied();
@@ -220,10 +228,14 @@ impl Host {
 
     fn window_facts(&self, id: WindowId) -> Option<Facts> {
         let view = self.mapped.get(&id)?;
+        let text = |text: &Option<String>| {
+            let text = text.as_deref().unwrap_or_default();
+            text[..text.floor_char_boundary(TEXT)].to_owned()
+        };
         let (title, app_id) = with_states(view.top.wl_surface(), |states| {
             let role = states.data_map.get::<XdgToplevelSurfaceData>()?;
             let role = role.lock().ok()?;
-            Some((role.title.clone(), role.app_id.clone()))
+            Some((text(&role.title), text(&role.app_id)))
         })
         .unwrap_or_default();
         let head = |id| self.outputs.get(id).map(|head| head.output.clone());
@@ -234,8 +246,8 @@ impl Host {
                 .or_else(|| self.engine.decisions().active().and_then(head))
         });
         Some(Facts {
-            title: title.unwrap_or_default(),
-            app_id: app_id.unwrap_or_default(),
+            title,
+            app_id,
             output,
             parent: view.top.parent().and_then(|root| self.id(&root)),
             active: self.screen.is_none()
@@ -319,15 +331,16 @@ impl Dispatch<Handle, Link> for Host {
         _: &mut DataInit<'_, Self>,
     ) {
         use handle::Request as R;
+        let Some(view) = host.mapped.get(&link.id) else {
+            return;
+        };
         if let R::SetRectangle { width, height, .. } = request
             && (width < 0 || height < 0)
         {
             handle.post_error(handle::Error::InvalidRectangle, "negative size");
             return;
         }
-        let Some(top) = host.mapped.get(&link.id).map(|view| view.top.clone()) else {
-            return;
-        };
+        let (top, fullscreen) = (view.top.clone(), view.fullscreen);
         // Nothing waits for the unlock, where it would come as a surprise.
         if host.screen.is_some() {
             return;
@@ -336,6 +349,8 @@ impl Dispatch<Handle, Link> for Host {
             R::Activate { .. } => host.activation.ask(link.id, false),
             R::Close => top.send_close(),
             R::SetFullscreen { .. } => host.activation.ask(link.id, true),
+            // The app asked nothing, so it needs no answer if nothing changes.
+            R::UnsetFullscreen if !fullscreen => host.activation.not_fullscreen(link.id),
             R::UnsetFullscreen => host.request_fullscreen(&top, false),
             // No window manager knows minimized or maximized windows yet. The
             // protocol lets a compositor ignore what it cannot do.

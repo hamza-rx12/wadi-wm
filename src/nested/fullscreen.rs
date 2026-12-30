@@ -128,6 +128,9 @@ impl Host {
     /// Reply even if nothing changes, as the protocol requires.
     pub(super) fn request_fullscreen(&mut self, top: &ToplevelSurface, on: bool) {
         if let Some(id) = self.id(top.wl_surface()) {
+            if !on {
+                self.activation.not_fullscreen(id);
+            }
             self.set_fullscreen(id, on);
             self.settle_fullscreen();
             self.update_covers();

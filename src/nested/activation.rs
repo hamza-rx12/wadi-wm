@@ -42,6 +42,15 @@ impl Activation {
         self.next = Some((id, fullscreen || same.is_some_and(|(_, full)| full)));
     }
 
+    /// Whoever wants this window out of fullscreen came last.
+    pub fn not_fullscreen(&mut self, id: WindowId) {
+        if let Some((next, fullscreen)) = &mut self.next
+            && *next == id
+        {
+            *fullscreen = false;
+        }
+    }
+
     fn forget_old_tokens(&mut self) {
         self.state
             .retain_tokens(|_, data| data.timestamp.elapsed() < VALID);
@@ -80,7 +89,7 @@ impl Host {
             self.dispatch(Input::Reveal(id));
         }
         // It lasts only for the window with the focus.
-        if fullscreen {
+        if fullscreen && self.mapped.get(&id).is_some_and(|v| !v.fullscreen) {
             self.request_fullscreen(&top, true);
         }
     }
