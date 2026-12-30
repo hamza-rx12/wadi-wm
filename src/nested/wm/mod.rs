@@ -27,10 +27,13 @@ use wire::Snapshot;
 
 #[derive(Clone, Debug)]
 pub enum Input {
-    Open(wadi::wm::Window, Box<WindowInfo>),
+    /// It can ask to open maximized.
+    Open(wadi::wm::Window, Box<WindowInfo>, bool),
     Change(Change),
     Focus(WindowId),
     Reveal(WindowId),
+    Maximize(WindowId, bool),
+    Minimize(WindowId),
     /// A bar chose a workspace.
     Workspace(OutputId, u32),
     Binding(u64),
@@ -40,6 +43,7 @@ pub enum Input {
         sample: Slot,
         moving: bool,
         kind: DragKind,
+        grip: (i32, i32),
     },
     Drag {
         id: WindowId,
@@ -104,6 +108,8 @@ struct Profile {
     opacity: [u16; 2],
     shadow: (u8, u16),
     blur: u8,
+    /// To maximize and to minimize.
+    abilities: (bool, bool),
     keys: Vec<(Chord, Binding)>,
     /// Delay and interval of held shortcuts.
     repeat: (std::time::Duration, std::time::Duration),
@@ -322,6 +328,7 @@ impl Runner {
         }
         self.actions = actions;
         self.ids = ids;
+        let can = self.active.abilities();
         Profile {
             motion: self.config.animation.enabled.then_some((
                 self.config.animation.duration,
@@ -340,6 +347,7 @@ impl Runner {
             opacity: [self.config.inactive_opacity, self.config.focused_opacity],
             shadow: (self.config.shadow_size, self.config.shadow_opacity),
             blur: self.config.blur_size,
+            abilities: (can.maximize, can.minimize),
             move_window: self.config.mouse.move_window.map(Into::into),
             resize: self.config.mouse.resize.map(Into::into),
             keyboard: Some(self.config.keyboard.clone()),
@@ -464,11 +472,17 @@ impl Runner {
         let old_focus = self.active.decisions().focus();
         for input in batch.iter().cloned() {
             let event = match input {
-                Input::Open(w, info) => {
+                Input::Open(w, info, maximized) => {
                     let placement = self.config.placement(&info);
                     self.config.observe(Notification::Open, Some((w.id, &info)));
                     self.metadata.insert(w.id, *info);
-                    Event::OpenWith(w, placement)
+                    let open = Event::OpenWith(w, placement);
+                    if !maximized {
+                        open
+                    } else {
+                        self.active.push(open).map_err(|e| format!("{e:?}"))?;
+                        Event::Maximize(w.id, true)
+                    }
                 }
                 Input::Change(c) => {
                     if let Change::Update(window) = c
@@ -489,6 +503,8 @@ impl Runner {
                 }
                 Input::Focus(id) => Event::Focus(id),
                 Input::Reveal(id) => Event::Reveal(id),
+                Input::Maximize(id, on) => Event::Maximize(id, on),
+                Input::Minimize(id) => Event::Minimize(id),
                 Input::Workspace(output, number) => Event::Workspace(output, number),
                 Input::Binding(i) => {
                     if let Some(action) = self.actions.get(&i).cloned() {
@@ -500,12 +516,14 @@ impl Runner {
                     sample,
                     moving,
                     kind,
+                    grip,
                 } => {
                     self.drag = Some(sample.id);
                     Event::BeginDrag {
                         sample,
                         moving,
                         kind,
+                        grip,
                     }
                 }
                 Input::Drag { id, delta } => Event::Drag { id, delta },
@@ -558,7 +576,7 @@ use std::{
     path::Path,
     process::Child,
 };
-use wadi::wm::{Decisions, Inventory, Live};
+use wadi::wm::{Abilities, Decisions, Inventory, Live};
 
 enum Backend {
     Embedded(Box<Runner>),
@@ -584,6 +602,8 @@ pub struct Manager {
     pub shadow: (u8, u16),
     /// How far it spreads colors in logical pixels.
     pub blur: u8,
+    /// Of the window manager in use.
+    pub abilities: Abilities,
     pub stop_requested: bool,
     pub completed: Option<(u64, bool)>,
     /// About the last load, until the host takes it.
@@ -632,6 +652,7 @@ impl Manager {
             opacity: [1000; 2],
             shadow: (0, 0),
             blur: 0,
+            abilities: Abilities::default(),
             pending_profile: None,
             completed: None,
             report: None,
@@ -677,6 +698,8 @@ impl Manager {
         self.opacity = profile.opacity;
         self.shadow = profile.shadow;
         self.blur = profile.blur;
+        let (maximize, minimize) = profile.abilities;
+        self.abilities = Abilities { maximize, minimize };
         self.setup = profile.setup;
         // Only the defaults leave the host's settings alone. A reload
         // returns from them to the user's configuration.
@@ -784,7 +807,7 @@ impl Manager {
     pub fn dispatch(&mut self, event: Input) -> Result<bool, String> {
         let change = match &event {
             Input::Change(c) => Some(*c),
-            Input::Open(w, _) => Some(Change::Open(*w)),
+            Input::Open(w, ..) => Some(Change::Open(*w)),
             _ => None,
         };
         if let Some(change) = change {

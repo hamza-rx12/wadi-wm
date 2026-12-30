@@ -97,6 +97,8 @@ impl State {
             sample: slot,
             moving: window.motion.is_some(),
             kind: request.kind,
+            // River does not tell where the pointer is.
+            grip: (slot.width / 2, slot.height / 2),
         });
         if self.engine.failed() || !self.engine.dragging(request.id) {
             return;

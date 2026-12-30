@@ -58,16 +58,20 @@ impl Pair {
                 Change(c) => Change(c),
                 Focus(id) => Focus(id),
                 Reveal(id) => Reveal(id),
+                Maximize(id, on) => Maximize(id, on),
+                Minimize(id) => Minimize(id),
                 Workspace(output, number) => Workspace(output, number),
                 Navigate(d) => Navigate(d),
                 BeginDrag {
                     sample,
                     moving,
                     kind,
+                    grip,
                 } => BeginDrag {
                     sample,
                     moving,
                     kind,
+                    grip,
                 },
                 Drag { id, delta } => Drag { id, delta },
                 EndDrag(id) => EndDrag(id),
@@ -155,6 +159,7 @@ fn begin(id: u64, x: i32, origin: i32) -> Event<floating_rust::Command> {
         .unwrap(),
         moving: false,
         kind: DragKind::Move,
+        grip: (0, 0),
     }
 }
 
@@ -268,6 +273,7 @@ fn replay_overlap_and_survivors() {
             sample,
             moving: false,
             kind: DragKind::Move,
+            grip: (0, 0),
         },
         Drag {
             id: W(3),
@@ -415,6 +421,7 @@ fn generated_moves_and_focus_changes() {
                 };
                 pair.dispatch([BeginDrag {
                     sample,
+                    grip: (0, 0),
                     moving: false,
                     kind: DragKind::Resize(Edges {
                         left: bit(20),
@@ -468,6 +475,7 @@ fn navigation_compares_large_distances_without_signed_overflow() {
             sample,
             moving: false,
             kind: DragKind::Move,
+            grip: (0, 0),
         },
         Drag {
             id: W(3),
@@ -497,6 +505,7 @@ fn resize(wm: &mut Pair, id: u64, edges: Edges, deltas: &[(i32, i32)]) {
         sample,
         moving: false,
         kind: DragKind::Resize(edges),
+        grip: (0, 0),
     }]);
     for &delta in deltas {
         wm.dispatch([Drag { id: W(id), delta }]);
@@ -708,6 +717,7 @@ fn generated_workspaces_and_displays() {
             16..=17 => match pair.decisions().target(id) {
                 Some(Target::Placed(_, sample)) => BeginDrag {
                     sample,
+                    grip: (0, 0),
                     moving: false,
                     kind: match pick(3) {
                         0 => DragKind::Move,
@@ -768,6 +778,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
         let sample = sample(pair);
         pair.dispatch([BeginDrag {
             sample,
+            grip: (0, 0),
             moving: false,
             kind,
         }]);

@@ -96,6 +96,7 @@ impl Policy for Scrolling {
                 sample,
                 moving,
                 kind,
+                ..
             } => {
                 let Some(Target::Placed(output, slot)) = view.previous.target(sample.id) else {
                     return Ok(false);
@@ -155,6 +156,7 @@ impl Policy for Scrolling {
             },
             Event::Focus(id) => d.focus(id),
             Event::Reveal(id) => d.reveal(id),
+            Event::Maximize(..) | Event::Minimize(_) => false,
             Event::Workspace(output, number) => d.show(output, number),
             Event::Navigate(dir) => d.navigate(dir),
             Event::Command(command) => {

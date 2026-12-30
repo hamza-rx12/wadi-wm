@@ -692,10 +692,18 @@ impl Host {
             .mapped
             .get(&sample.id)
             .is_some_and(|v| v.slot != Some(sample));
+        let grip = sample.outer_rect().map(|r| {
+            let within = |at: f64, start: i32, length| (at as i32 - start).clamp(0, length);
+            (
+                within(start.x, r.x, r.width),
+                within(start.y, r.y, r.height),
+            )
+        });
         self.dispatch(Event::BeginDrag {
             sample,
             moving,
             kind,
+            grip: grip.unwrap_or_default(),
         });
         if self.managed() && self.engine.dragging(sample.id) {
             self.pointer.drag = Some(Drag {

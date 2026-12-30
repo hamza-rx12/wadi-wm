@@ -2,10 +2,13 @@
 use super::{array, keys, text};
 use crate::config::{fault::unknown_option, rules};
 use mlua::{Error, Result, Table, Value};
-use wadi::wm::descriptor::{Definition, Field, Kind, MAX_PRESETS, Options, Value as Setting};
+use wadi::wm::{
+    Abilities,
+    descriptor::{Definition, Field, Kind, MAX_PRESETS, Options, Value as Setting},
+};
 
-pub(super) fn definition(t: Table) -> Result<Definition<usize>> {
-    keys(&t, &["id", "version", "actions", "fields"])?;
+pub(super) fn definition(t: Table) -> Result<(Definition<usize>, Abilities)> {
+    keys(&t, &["id", "version", "actions", "fields", "can"])?;
     let id = text(t.raw_get("id")?)?;
     if matches!(id.as_str(), "scrolling" | "floating_rust") {
         return Err(Error::runtime("duplicate built-in policy ID"));
@@ -25,7 +28,22 @@ pub(super) fn definition(t: Table) -> Result<Definition<usize>> {
         Some(list) => fields(list, 0, &mut 128)?,
         None => Vec::new(),
     };
-    Definition::new(id, version, fields, actions).map_err(Error::runtime)
+    let mut can = Abilities::default();
+    if let Some(names) = t.raw_get::<Option<Table>>("can")? {
+        for i in array(&names, 2)? {
+            match text(names.raw_get(i)?)?.as_str() {
+                "maximize" => can.maximize = true,
+                "minimize" => can.minimize = true,
+                other => {
+                    return Err(Error::runtime(format!(
+                        "can expected \"maximize\" or \"minimize\", not {other:?}"
+                    )));
+                }
+            }
+        }
+    }
+    let definition = Definition::new(id, version, fields, actions).map_err(Error::runtime)?;
+    Ok((definition, can))
 }
 
 fn fields(list: Table, depth: usize, remaining: &mut usize) -> Result<Vec<Field>> {

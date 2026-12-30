@@ -3,7 +3,7 @@ use mlua::{Error, Result, Table, Value};
 use wadi::{
     desktop::OutputId,
     layout::{Rect, Slot, WindowId},
-    wm::{Live, Proposal, Target, Workspace},
+    wm::{Abilities, Live, Proposal, Target, Workspace},
 };
 
 pub(super) fn id(value: Value) -> Result<u64> {
@@ -30,16 +30,40 @@ fn flag(t: &Table, key: &str) -> Result<bool> {
     }
 }
 
-fn target(t: Table, live: &Live) -> Result<Target> {
+/// Whoever uses a state has to say so. Otherwise no button would offer it.
+fn state(t: &Table, key: &str, able: bool, ability: &str) -> Result<bool> {
+    let on = flag(t, key)?;
+    if on && !able {
+        return Err(Error::runtime(format!(
+            "{key} needs can = {{ {ability:?} }} in the descriptor"
+        )));
+    }
+    Ok(on)
+}
+
+fn target(t: Table, live: &Live, can: Abilities) -> Result<Target> {
     let window = WindowId(id(t.raw_get("id")?)?);
     if flag(&t, "hidden")? {
-        keys(&t, &["id", "hidden"])?;
-        return Ok(Target::Hidden(window));
+        keys(&t, &["id", "hidden", "minimized"])?;
+        let minimized = state(&t, "minimized", can.minimize, "minimize")?;
+        return Ok(if minimized {
+            Target::Minimized(window)
+        } else {
+            Target::Hidden(window)
+        });
     }
     keys(
         &t,
         &[
-            "id", "output", "x", "y", "width", "height", "border", "floating",
+            "id",
+            "output",
+            "x",
+            "y",
+            "width",
+            "height",
+            "border",
+            "floating",
+            "maximized",
         ],
     )?;
     let output = OutputId(id(t.raw_get("output")?)?);
@@ -59,7 +83,7 @@ fn target(t: Table, live: &Live) -> Result<Target> {
         width: number("width")?,
         height: number("height")?,
     };
-    let slot = Slot::new(
+    let mut slot = Slot::new(
         window,
         area,
         outer,
@@ -67,6 +91,7 @@ fn target(t: Table, live: &Live) -> Result<Target> {
         flag(&t, "floating")?,
     )
     .ok_or_else(|| Error::runtime("invalid target geometry"))?;
+    slot.maximized = state(&t, "maximized", can.maximize, "maximize")?;
     Ok(Target::Placed(output, slot))
 }
 
@@ -98,6 +123,7 @@ fn workspace(t: Table) -> Result<Workspace> {
 pub(super) fn decode(
     t: Table,
     live: &Live,
+    can: Abilities,
     out: &mut Proposal,
     stack: &mut Vec<WindowId>,
 ) -> Result<()> {
@@ -128,7 +154,7 @@ pub(super) fn decode(
     out.raise_focus = flag(&t, "raise_focus")?;
     if let Some(targets) = t.raw_get::<Option<Table>>("targets")? {
         for i in array(&targets, limit)? {
-            out.target(target(targets.raw_get(i)?, live)?);
+            out.target(target(targets.raw_get(i)?, live, can)?);
         }
     }
     if let Some(order) = t.raw_get::<Option<Table>>("stack")? {

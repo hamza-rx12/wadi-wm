@@ -244,6 +244,7 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
         sample,
         moving: false,
         kind: DragKind::Move,
+        grip: (0, 0),
     };
     engine.push(begin).unwrap();
     assert!(engine.policy().dragging(dialog.id));
@@ -267,6 +268,7 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
             sample,
             moving: false,
             kind: DragKind::Move,
+            grip: (0, 0),
         })
         .unwrap();
     assert!(engine.policy().dragging(dialog.id));

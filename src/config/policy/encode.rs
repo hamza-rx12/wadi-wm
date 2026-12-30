@@ -36,7 +36,7 @@ fn slot(lua: &Lua, s: Slot) -> Result<Table> {
     let r = s
         .outer_rect()
         .ok_or_else(|| Error::runtime("unrepresentable slot"))?;
-    Ok(record!(lua,
+    let t = record!(lua,
         "id" => decimal(lua, s.id.0)?,
         "x" => r.x,
         "y" => r.y,
@@ -44,7 +44,11 @@ fn slot(lua: &Lua, s: Slot) -> Result<Table> {
         "height" => r.height,
         "border" => s.border,
         "floating" => s.floating,
-    ))
+    );
+    if s.maximized {
+        t.raw_set("maximized", true)?;
+    }
+    Ok(t)
 }
 
 fn output(lua: &Lua, o: Output) -> Result<Table> {
@@ -124,6 +128,11 @@ pub(super) fn view(lua: &Lua, v: &View<'_, Settings>) -> Result<Table> {
     let targets = list(lua, p.targets(), |lua, target| {
         Ok(match target {
             Target::Hidden(id) => record!(lua, "id" => decimal(lua, id.0)?, "hidden" => true),
+            Target::Minimized(id) => record!(lua,
+                "id" => decimal(lua, id.0)?,
+                "hidden" => true,
+                "minimized" => true,
+            ),
             Target::Placed(o, s) => {
                 let t = slot(lua, s)?;
                 t.raw_set("output", decimal(lua, o.0)?)?;
@@ -182,6 +191,15 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             t.raw_set("reveal", true)?;
             "focus"
         }
+        Event::Maximize(id, on) => {
+            t.raw_set("id", decimal(lua, id.0)?)?;
+            t.raw_set("on", on)?;
+            "maximize"
+        }
+        Event::Minimize(id) => {
+            t.raw_set("id", decimal(lua, id.0)?)?;
+            "minimize"
+        }
         Event::Workspace(output, number) => {
             t.raw_set("output", decimal(lua, output.0)?)?;
             t.raw_set("number", number)?;
@@ -213,11 +231,13 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             sample,
             moving,
             kind,
+            grip,
         } => {
             let s = slot(lua, sample)?;
             s.raw_set("area", rect(lua, sample.work_area())?)?;
             t.raw_set("sample", s)?;
             t.raw_set("moving", moving)?;
+            t.raw_set("grip", record!(lua, "x" => grip.0, "y" => grip.1))?;
             if let DragKind::Resize(e) = kind {
                 t.raw_set(
                     "edges",

@@ -6,7 +6,7 @@ use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::{
     desktop::{Command, Placement, Scrolling},
     layout::WindowId,
-    wm::{Candidate, Decisions, Engine, Error, Event, Live, Policy},
+    wm::{Abilities, Candidate, Decisions, Engine, Error, Event, Live, Policy},
 };
 
 pub enum Active {
@@ -48,6 +48,8 @@ fn translate<C, P>(
         Event::Command(c) => Event::Command(command(c)?),
         Event::Focus(id) => Event::Focus(id),
         Event::Reveal(id) => Event::Reveal(id),
+        Event::Maximize(id, on) => Event::Maximize(id, on),
+        Event::Minimize(id) => Event::Minimize(id),
         Event::Workspace(output, number) => Event::Workspace(output, number),
         Event::Navigate(dir) => Event::Navigate(dir),
         Event::Change(c) => Event::Change(c),
@@ -55,10 +57,12 @@ fn translate<C, P>(
             sample,
             moving,
             kind,
+            grip,
         } => Event::BeginDrag {
             sample,
             moving,
             kind,
+            grip,
         },
         Event::Drag { id, delta } => Event::Drag { id, delta },
         Event::EndDrag(id) => Event::EndDrag(id),
@@ -81,6 +85,11 @@ impl Active {
     }
     pub fn decisions(&self) -> &Decisions {
         delegate!(self,w=>w.decisions())
+    }
+    /// River does not ask a client for these.
+    #[allow(dead_code)]
+    pub fn abilities(&self) -> Abilities {
+        delegate!(self,w=>w.policy().abilities())
     }
     pub fn dirty(&self) -> bool {
         delegate!(self,w=>w.dirty())

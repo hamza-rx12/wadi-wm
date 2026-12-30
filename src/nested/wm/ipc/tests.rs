@@ -103,9 +103,12 @@ impl Pair {
         }
         assert_eq!(local.as_ref().err(), reply.result.as_ref().err());
         for event in events.iter().cloned() {
-            if let Input::Change(change) = event {
-                self.host.apply(change).unwrap();
-            }
+            let change = match event {
+                Input::Change(change) => change,
+                Input::Open(w, ..) => Change::Open(w),
+                _ => continue,
+            };
+            self.host.apply(change).unwrap();
         }
         let snapshot = reply.result?;
         assert_eq!(snapshot.drag, self.embedded.drag.map(|id| id.0));
@@ -217,6 +220,7 @@ fn floating(path: &str) -> Vec<Decisions> {
                 sample,
                 moving: false,
                 kind: DragKind::Move,
+                grip: (0, 0),
             },
             Input::Drag {
                 id: W(3),
@@ -263,6 +267,7 @@ fn a_window_that_opens_during_a_drag_ends_it() {
             sample,
             moving: false,
             kind: DragKind::Move,
+            grip: (0, 0),
         }])
         .unwrap();
         assert_eq!(p.embedded.drag, Some(W(1)));
@@ -586,7 +591,7 @@ fn named(id: u64, app: &str) -> Input {
         app_id: Some(app.into()),
         ..WindowInfo::default()
     };
-    Input::Open(Window::new(W(id)), Box::new(info))
+    Input::Open(Window::new(W(id)), Box::new(info), false)
 }
 
 #[test]
@@ -842,6 +847,7 @@ fn worker_cost() {
                 sample,
                 moving: false,
                 kind,
+                grip: (0, 0),
             }])
             .unwrap();
             measure(&mut p, path, label, 1000, |i| Input::Drag {

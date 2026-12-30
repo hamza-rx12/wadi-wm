@@ -11,6 +11,8 @@ pub enum Event<C, Placement = ()> {
         sample: Slot,
         moving: bool,
         kind: crate::desktop::DragKind,
+        /// Where the pointer holds the window, from its outer corner.
+        grip: (i32, i32),
     },
     Drag {
         id: WindowId,
@@ -20,8 +22,13 @@ pub enum Event<C, Placement = ()> {
     Change(Change),
     /// The user chose a window that they can see.
     Focus(WindowId),
-    /// Bring a window to the user, wherever it is.
+    /// Bring a window to the user, wherever it is. It can be minimized.
     Reveal(WindowId),
+    /// Fill the usable area with a window, or return it to its old place. The
+    /// policy can refuse, for example a window that cannot grow.
+    Maximize(WindowId, bool),
+    /// Put a window away until it is revealed.
+    Minimize(WindowId),
     /// Show a workspace that the last decision reported, and go there.
     Workspace(OutputId, u32),
     Navigate(Direction),
@@ -54,6 +61,9 @@ pub trait Policy {
     type Command;
     type Placement;
     type Settings: PartialEq;
+    fn abilities(&self) -> Abilities {
+        Abilities::default()
+    }
     fn initialize(&mut self, live: &Live, settings: &Self::Settings) -> Result<(), &'static str>;
     fn update(
         &mut self,
@@ -294,14 +304,18 @@ impl<P: Policy> Engine<P> {
         if self.failed {
             return Err(Error::Failed);
         }
-        // A bar can ask for one that is gone by now.
-        if let Event::Workspace(output, number) = event
-            && !self
-                .decisions()
-                .workspaces()
-                .iter()
-                .any(|w| w.key() == (output.0, number))
-        {
+        // Bars can ask for what is gone by now, and apps for the impossible.
+        let can = self.policy.abilities();
+        let sensible = match event {
+            Event::Workspace(output, number) => {
+                let mut known = self.decisions().workspaces().iter();
+                known.any(|w| w.key() == (output.0, number))
+            }
+            Event::Maximize(id, _) => can.maximize && self.live().window(id).is_some(),
+            Event::Minimize(id) => can.minimize && self.live().window(id).is_some(),
+            _ => true,
+        };
+        if !sensible {
             return Ok(false);
         }
         let view = View {

@@ -19,7 +19,7 @@ impl Scene {
     ) -> &'a [WindowId] {
         for &target in decisions.targets() {
             match target {
-                Target::Hidden(id) => arrange(id, None),
+                Target::Hidden(id) | Target::Minimized(id) => arrange(id, None),
                 Target::Placed(_, slot) => arrange(slot.id, Some(slot)),
             }
         }

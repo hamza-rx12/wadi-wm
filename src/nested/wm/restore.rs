@@ -93,7 +93,7 @@ impl Checkpoint {
     /// Call before the inventory changes.
     pub fn record(&mut self, inventory: &Inventory, event: &Input) {
         match event {
-            Input::Open(w, info) => {
+            Input::Open(w, info, _) => {
                 self.windows.insert(w.id, (**info).clone());
             }
             Input::Change(Change::Close(id)) => {
@@ -153,7 +153,7 @@ impl Checkpoint {
                 text <= TEXT
             });
             match info {
-                Some(info) => Input::Open(w, Box::new(info.clone())),
+                Some(info) => Input::Open(w, Box::new(info.clone()), false),
                 None => Input::Change(Change::Open(w)),
             }
         });
@@ -224,7 +224,7 @@ impl Runner {
             let mut inventory = Inventory::default();
             for fact in &restore.facts {
                 let change = match fact.decode()? {
-                    Input::Open(w, info) => {
+                    Input::Open(w, info, _) => {
                         runner.metadata.insert(w.id, *info);
                         Change::Open(w)
                     }

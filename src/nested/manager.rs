@@ -115,7 +115,7 @@ impl Host {
                 },
             );
             self.windows.changed = true;
-            self.dispatch(Event::Open(window, Box::new(info)));
+            self.dispatch(Event::Open(window, Box::new(info), false));
         } else if self.engine.live().window(id) != Some(&window) {
             self.dispatch(Event::Change(Change::Update(window)));
         }

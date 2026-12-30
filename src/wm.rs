@@ -62,6 +62,8 @@ pub enum Change {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Target {
     Hidden(WindowId),
+    /// Hidden until the user brings it back, which bars and docks show.
+    Minimized(WindowId),
     /// Offscreen slots remain placed, even if clipping produces no frame.
     Placed(OutputId, Slot),
 }
@@ -69,10 +71,19 @@ pub enum Target {
 impl Target {
     pub fn id(self) -> WindowId {
         match self {
-            Self::Hidden(id) => id,
+            Self::Hidden(id) | Self::Minimized(id) => id,
             Self::Placed(_, slot) => slot.id,
         }
     }
+}
+
+/// What a policy can do with a window besides placing it. Apps and bars offer
+/// only that. The policy never hears of the rest.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Abilities {
+    pub maximize: bool,
+    /// Such a policy also brings a window back on [Event::Reveal].
+    pub minimize: bool,
 }
 
 /// A group of windows that an output can show, such as a numbered workspace

@@ -140,6 +140,8 @@ impl Rect {
 pub struct Slot {
     pub id: WindowId,
     pub floating: bool,
+    /// Fills its area on request. The app then leaves out its round corners.
+    pub maximized: bool,
     pub width: i32,
     pub height: i32,
     pub border: i32,
@@ -173,6 +175,7 @@ impl Slot {
             id,
             area,
             floating,
+            maximized: false,
             border,
             x: i64::from(outer.x) + i64::from(border),
             y: i64::from(outer.y) + i64::from(border),
@@ -235,6 +238,7 @@ impl Slot {
         Self {
             id,
             floating: true,
+            maximized: false,
             area,
             border,
             width: rect.width - 2 * border,
@@ -388,6 +392,7 @@ impl Workspace {
                 let b = i64::from(options.border.max(0)).min((w.min(h) - 1) / 2);
                 emit(Slot {
                     id,
+                    maximized: false,
                     floating: false,
                     area,
                     x: x + b,

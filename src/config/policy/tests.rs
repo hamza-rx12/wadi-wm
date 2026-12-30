@@ -294,6 +294,99 @@ fn a_wrong_workspace_from_lua_is_an_invalid_decision() {
     }
 }
 
+/// A window that the plugin places as the extra code says.
+fn able(can: &str, extra: &str) -> LuaPolicy {
+    let source = format!(
+        r#"
+        local heard = {{}}
+        return {{
+            descriptor={{id='able',version=1{can}}},
+            initialize=function() end,
+            update=function(v,e)
+                heard[#heard+1] = e.kind
+                return e.kind ~= 'maximize' or e.on
+            end,
+            propose=function(v)
+                local t = {{id='1',output='1',x=0,y=0,width=100,height=100,border=0}}
+                {extra}
+                assert(not table.concat(heard, ' '):find('never'))
+                return {{targets={{#v.live.windows > 0 and t or nil}},active='1'}}
+            end
+        }}
+    "#
+    );
+    LuaPolicy::parse(Path::new("able.lua"), source).unwrap()
+}
+
+#[test]
+fn a_plugin_hears_only_what_it_can_do_and_says_what_it_uses() {
+    let run = |can: &str, extra: &str| {
+        let policy = able(can, extra);
+        let trouble = policy.trouble();
+        let settings = Settings {
+            options: vec![],
+            border: 0,
+        };
+        let mut engine = Engine::new(policy, settings);
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+        };
+        let output = Output {
+            id: OutputId(1),
+            area,
+            usable: Some(area),
+        };
+        let first = engine.dispatch([
+            Event::Change(Change::Connect(output)),
+            Event::Change(Change::Open(Window::new(WindowId(1)))),
+        ]);
+        let failed = first.is_err();
+        let heard = [
+            Event::Maximize(WindowId(1), true),
+            Event::Maximize(WindowId(2), true),
+            Event::Minimize(WindowId(1)),
+        ]
+        .map(|event| !failed && engine.push(event).unwrap());
+        let cause = trouble.0.borrow_mut().take();
+        let target = engine.decisions().target(WindowId(1));
+        (
+            heard,
+            target,
+            cause.map(|e| e.to_string()).unwrap_or_default(),
+        )
+    };
+    let full = ",can={'maximize'}";
+    let (heard, target, error) = run("", "");
+    assert_eq!((heard, error), ([false; 3], String::new()));
+    assert!(matches!(target, Some(wadi::wm::Target::Placed(_, s)) if !s.maximized));
+    let (heard, target, _) = run(full, "t.maximized = true");
+    assert_eq!(heard, [true, false, false]);
+    assert!(matches!(target, Some(wadi::wm::Target::Placed(_, s)) if s.maximized));
+    let away = "t = {id='1',hidden=true,minimized=true}";
+    let (heard, target, _) = run(",can={'minimize','maximize'}", away);
+    assert_eq!(heard, [true, false, true]);
+    assert_eq!(target, Some(wadi::wm::Target::Minimized(WindowId(1))));
+    for (can, extra, expected) in [
+        (
+            "",
+            "t.maximized = true",
+            "maximized needs can = { \"maximize\" }",
+        ),
+        (full, away, "minimized needs can = { \"minimize\" }"),
+        (full, "t.maximized = 1", "maximized expected boolean"),
+        (full, "t.minimized = true", "unknown field minimized"),
+    ] {
+        let (.., error) = run(can, extra);
+        assert!(error.contains(expected), "{extra}: {error}");
+    }
+    let wrong = "return {descriptor={id='x',version=1,can={'fly'}}}";
+    let error = LuaPolicy::parse(Path::new("x.lua"), wrong).err().unwrap();
+    assert!(error.to_string().contains("can expected"), "{error}");
+}
+
 #[test]
 fn accept_drag_without_relayout_and_cancel_on_unplug() {
     use wadi::{
@@ -359,6 +452,7 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
             bottom: true,
             ..Edges::default()
         }),
+        grip: (0, 0),
     })
     .unwrap();
     assert!(e.policy().dragging(id) && !e.dirty());

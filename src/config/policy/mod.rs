@@ -22,7 +22,7 @@ use std::{
 use wadi::{
     layout::WindowId,
     wm::{
-        Event, Live, Policy, Proposal, View,
+        Abilities, Event, Live, Policy, Proposal, View,
         descriptor::{Definition, Options},
         state::{LIMIT, Reader, put, put_bytes, put_signed},
     },
@@ -99,6 +99,7 @@ pub struct Settings {
 
 pub struct LuaPolicy {
     pub(super) definition: Definition<usize>,
+    can: Abilities,
     pub(super) path: PathBuf,
     source: Box<str>,
     state: Option<Table>,
@@ -166,9 +167,11 @@ impl LuaPolicy {
             &module,
             &["descriptor", "initialize", "update", "propose", "state"],
         )?;
+        let (definition, can) = schema::definition(module.raw_get("descriptor")?)?;
         Ok(Self {
             trouble: Trouble::default(),
-            definition: schema::definition(module.raw_get("descriptor")?)?,
+            definition,
+            can,
             path: path.to_owned(),
             source: source.into(),
             state: module.raw_get("state")?,
@@ -261,6 +264,10 @@ impl Policy for LuaPolicy {
     type Placement = ();
     type Settings = Settings;
 
+    fn abilities(&self) -> Abilities {
+        self.can
+    }
+
     fn initialize(
         &mut self,
         live: &Live,
@@ -326,7 +333,7 @@ impl Policy for LuaPolicy {
     ) -> std::result::Result<(), &'static str> {
         self.run("propose", |p| {
             let result = p.propose.call(encode::view(&p.lua, &view)?)?;
-            decision::decode(result, view.live, out, &mut p.stack)?;
+            decision::decode(result, view.live, p.can, out, &mut p.stack)?;
             p.selected = out.focus;
             p.undecided = false;
             Ok(())

@@ -105,7 +105,7 @@ fn scrolling_replay() {
                 .targets()
                 .iter()
                 .filter_map(|t| match *t {
-                    Target::Hidden(_) => None,
+                    Target::Hidden(_) | Target::Minimized(_) => None,
                     Target::Placed(output, slot) => {
                         assert_eq!(output, OUTPUT);
                         Some(slot)

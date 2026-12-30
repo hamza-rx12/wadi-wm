@@ -123,7 +123,12 @@ fn replay<P: Policy + Default>(
                 None => continue,
             },
             7 | 8 => match r.pick(&windows) {
-                Some(w) => Event::Focus(w.id),
+                Some(w) => match r.below(6) {
+                    0 | 1 => Event::Maximize(w.id, r.below(3) != 0),
+                    2 => Event::Minimize(w.id),
+                    3 => Event::Reveal(w.id),
+                    _ => Event::Focus(w.id),
+                },
                 None => continue,
             },
             9 => {
@@ -149,6 +154,7 @@ fn replay<P: Policy + Default>(
                             ..Edges::default()
                         })
                     },
+                    grip: (0, 0),
                 }
             }
             10 | 11 if grab.is_some() => Event::Drag {
@@ -192,7 +198,8 @@ fn describe<C, P>(event: &Event<C, P>) -> &'static str {
     match event {
         Event::OpenWith(..) => "open with placement",
         Event::Change(_) => "change",
-        Event::Focus(_) => "focus",
+        Event::Focus(_) | Event::Reveal(_) => "focus",
+        Event::Maximize(..) | Event::Minimize(_) => "maximize or minimize",
         Event::Navigate(_) => "navigate",
         Event::Command(_) => "command",
         _ => "drag",

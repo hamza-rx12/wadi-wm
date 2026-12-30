@@ -569,6 +569,7 @@ impl Policy for Floating {
                     self.shown[&output] == number || self.occupied(output).contains(&number);
                 exists && self.go(output, number)
             }
+            Event::Maximize(..) | Event::Minimize(_) => false,
             Event::Navigate(dir) => focused(self)
                 .and_then(|(_, area)| self.neighbor(&view, area, dir))
                 .is_some_and(|id| self.raise(live, id)),
