@@ -97,6 +97,10 @@ name = "test-bar"
 path = "scripts/test-bar.rs"
 
 [[example]]
+name = "test-windows"
+path = "scripts/test-windows.rs"
+
+[[example]]
 name = "test-xdg"
 path = "scripts/test-xdg.rs"
 

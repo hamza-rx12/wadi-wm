@@ -121,6 +121,7 @@ struct Client {
     parent: Option<Pane>,
     dialog: Option<Pane>,
     frames: u32,
+    titles: u32,
     idle: Option<idle::Idle>,
 }
 
@@ -230,6 +231,16 @@ impl Client {
                 .ok_or("missing parent")?
                 .top
                 .set_title("Updated".into()),
+            // Many titles at once, or one that fills most of a message.
+            "flood" | "long" => {
+                let top = &self.parent.as_ref().ok_or("missing parent")?.top;
+                if command == "long" {
+                    self.titles += 1;
+                    top.set_title(format!("{} {}", self.titles, "x".repeat(3000)));
+                } else {
+                    (0..1000).for_each(|i| top.set_title(format!("Flood {i}")));
+                }
+            }
             "fullscreen" => self
                 .parent
                 .as_ref()
@@ -447,6 +458,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         parent: None,
         dialog: None,
         frames: 0,
+        titles: 0,
         idle: None,
     };
     client.input.probe = std::env::args().nth(1).as_deref() == Some("--seat");
