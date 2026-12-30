@@ -260,9 +260,21 @@ fn floating_continues_from_any_point() {
         replay::<float::Floating>(
             seed,
             settings.clone(),
-            |r| match r.below(2) {
+            |r| match r.below(6) {
                 0 => float::Command::BringToFront,
-                _ => float::Command::MoveBy(r.below(200) as i32 - 100, 40),
+                1 | 2 => float::Command::MoveBy(r.below(200) as i32 - 100, 40),
+                3 => float::Command::Workspace {
+                    number: 1 + r.below(4) as u32,
+                    carry: r.below(2) == 0,
+                },
+                4 => float::Command::CycleWorkspace {
+                    forward: r.below(2) == 0,
+                },
+                _ => {
+                    use OutputAction::*;
+                    let action = r.pick(&[Focus, MoveWindow, MoveWorkspace]);
+                    float::Command::NextOutput(action.unwrap())
+                }
             },
             |_| (),
         );

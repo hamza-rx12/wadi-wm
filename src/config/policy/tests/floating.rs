@@ -73,18 +73,10 @@ impl Pair {
                 EndDrag(id) => EndDrag(id),
                 OpenWith(w, ()) => OpenWith(w, ()),
                 Command(c) => {
-                    let name = match c {
-                        BringToFront => "bring_to_front",
-                        MoveBy(32, 0) => "move_right",
-                        MoveBy(-32, 0) => "move_left",
-                        MoveBy(0, -32) => "move_up",
-                        MoveBy(0, 32) => "move_down",
-                        ResizeBy(64, 0) => "widen",
-                        ResizeBy(-64, 0) => "narrow",
-                        ResizeBy(0, 64) => "grow",
-                        ResizeBy(0, -64) => "shrink",
-                        _ => panic!("use a drag for arbitrary displacements"),
-                    };
+                    let definition = definition().unwrap();
+                    let mut names = definition.actions();
+                    let found = names.find(|(_, command)| *command == c);
+                    let (name, _) = found.expect("use a drag for arbitrary displacements");
                     let Some(Binding::Command(index)) = self
                         .lua
                         .policy()
@@ -108,6 +100,11 @@ impl Pair {
         assert_eq!(rust.active(), lua.active(), "step {step} active output");
         assert_eq!(rust.focus(), lua.focus(), "step {step} focus");
         assert_eq!(rust.stack(), lua.stack(), "step {step} stack");
+        assert_eq!(
+            rust.workspaces(),
+            lua.workspaces(),
+            "step {step} workspaces"
+        );
         assert_eq!(
             rust.targets().len(),
             lua.targets().len(),
@@ -626,4 +623,153 @@ fn a_new_window_takes_a_share_of_the_screen_until_it_is_resized() {
     wide.usable = Some(wide.area);
     wm.dispatch([Change(wadi::wm::Change::Output(wide))]);
     assert_eq!(placed(&wm, 1), (40, 40, 600, 420));
+}
+
+/// Visit every reported workspace. Together they hold each window once.
+#[track_caller]
+fn tour(pair: &mut Pair) {
+    let mut listed = pair.decisions().workspaces().to_vec();
+    // A shown one can be empty, and ends when the tour leaves it.
+    listed.sort_by_key(|w| !w.shown);
+    let mut found = vec![];
+    for w in &listed {
+        pair.dispatch([Workspace(w.output, w.number)]);
+        let d = pair.decisions();
+        assert_eq!(d.active(), Some(w.output));
+        let shown = d.workspaces().iter().filter(|w| w.shown);
+        assert!(
+            shown
+                .map(|w| (w.output, w.number))
+                .any(|at| at == (w.output, w.number))
+        );
+        let before = found.len();
+        found.extend(d.targets().iter().filter_map(|t| match t {
+            Target::Placed(output, slot) if *output == w.output => Some(slot.id),
+            _ => None,
+        }));
+        assert!(
+            w.shown || found.len() > before,
+            "an empty one that is hidden"
+        );
+    }
+    found.sort_unstable();
+    if !listed.is_empty() {
+        let windows = pair.rust.live().windows().iter().map(|w| w.id);
+        assert!(found.into_iter().eq(windows));
+    }
+}
+
+#[test]
+fn generated_workspaces_and_displays() {
+    let definition = definition().unwrap();
+    let commands: Vec<_> = definition.actions().map(|(_, command)| command).collect();
+    let mut pair = Pair::new(12);
+    let (mut windows, mut outputs) = (0, 0);
+    let mut seed = 5_u64;
+    for step in 0..6000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let pick = |n: usize| (seed >> 33) as usize % n;
+        let live = pair.rust.live();
+        let id = match live.windows() {
+            [] => W(1),
+            all => all[pick(all.len())].id,
+        };
+        let count = live.windows().len();
+        let event = match (seed >> 57) % 32 {
+            0..=3 if count < 12 => {
+                windows += 1;
+                let mut w = Window::new(W(windows));
+                w.parent = (pick(3) == 0).then_some(id);
+                w.focusable = pick(7) != 0;
+                Change(Open(w))
+            }
+            4..=5 if count > 0 => Change(Close(id)),
+            6 if live.outputs().len() < 4 => {
+                outputs += 1;
+                Change(Connect(output(outputs, 800 * outputs as i32)))
+            }
+            7 if !live.outputs().is_empty() => {
+                Change(Disconnect(live.outputs()[pick(live.outputs().len())].id))
+            }
+            8..=9 => Focus(id),
+            10..=11 => Reveal(id),
+            12..=14 => Workspace(
+                O(1 + pick(outputs.max(1) as usize) as u64),
+                1 + pick(11) as u32,
+            ),
+            15 => Navigate([Left, Right, Up, Down][pick(4)]),
+            16..=17 => match pair.decisions().target(id) {
+                Some(Target::Placed(_, sample)) => BeginDrag {
+                    sample,
+                    moving: false,
+                    kind: DragKind::Move,
+                },
+                _ => Focus(id),
+            },
+            18 => Drag {
+                id,
+                delta: (pick(300) as i32 - 150, pick(200) as i32 - 100),
+            },
+            19 if pair.rust.policy().dragging(id) => EndDrag(id),
+            _ => Command(commands[pick(commands.len())]),
+        };
+        pair.dispatch([event]);
+        let dragged = |id: W| {
+            (
+                pair.rust.policy().dragging(id),
+                pair.lua.policy().dragging(id),
+            )
+        };
+        assert!(pair.rust.live().windows().iter().all(|w| {
+            let (rust, lua) = dragged(w.id);
+            rust == lua
+        }));
+        if step % 60 == 0 {
+            tour(&mut pair);
+        }
+    }
+    assert!(
+        windows > 300 && outputs > 60,
+        "{windows} windows, {outputs} displays"
+    );
+}
+
+#[test]
+fn unplugging_a_display_with_many_workspaces_fits_the_budget_of_lua() {
+    let mut pair = Pair::new(12);
+    pair.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Connect(output(2, 800))),
+    ]);
+    for id in 1..=9 {
+        pair.dispatch([
+            Command(floating_rust::Command::Workspace {
+                number: id,
+                carry: false,
+            }),
+            Change(Open(Window::new(W(id.into())))),
+        ]);
+    }
+    pair.dispatch([Workspace(O(2), 1)]);
+    for id in 10..=18 {
+        pair.dispatch([
+            Command(floating_rust::Command::Workspace {
+                number: id - 9,
+                carry: false,
+            }),
+            Change(Open(Window::new(W(id.into())))),
+        ]);
+    }
+    for id in 19..=200 {
+        pair.dispatch([Change(Open(Window::new(W(id))))]);
+    }
+    pair.dispatch([Change(Disconnect(O(1)))]);
+    let spaces = pair.decisions().workspaces();
+    // Those of the other display keep their numbers, and 9 is shown.
+    assert_eq!(
+        spaces.iter().map(|w| w.number).collect::<Vec<_>>(),
+        (1..=18).collect::<Vec<_>>()
+    );
+    assert!(spaces[8].shown);
+    tour(&mut pair);
 }

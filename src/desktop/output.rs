@@ -1,6 +1,6 @@
 use super::{Desktop, Direction, Rect};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct OutputId(pub u64);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

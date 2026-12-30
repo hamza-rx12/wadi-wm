@@ -1,11 +1,13 @@
--- Windows that overlap freely. Super with a mouse button moves or resizes one.
+-- Windows that overlap freely, on numbered workspaces of each display. Super
+-- with a mouse button moves or resizes one.
 -- Wadi runs this file in a Lua VM of its own, without access to files or programs.
 local min, max = math.min, math.max
 local descriptor = {
     id = "floating", version = 1,
     actions = {
         "bring_to_front", "move_left", "move_right", "move_up", "move_down",
-        "widen", "narrow", "grow", "shrink",
+        "widen", "narrow", "grow", "shrink", "next_workspace", "previous_workspace",
+        "focus_next_output", "move_to_next_output", "move_workspace_to_next_output",
     },
     fields = {{
         name = "natural_size", kind = "boolean", default = true,
@@ -30,17 +32,131 @@ local resizes = {
     widen = {64, 0}, narrow = {-64, 0}, grow = {0, 64}, shrink = {0, -64},
 }
 
--- Numeric keys store stacking order. String IDs index requested positions and
--- sizes, including values currently hidden by snapping or a smaller output.
--- A size of zero follows the app or the settings until the user resizes the window.
-local state, windows = {}, {}
-local drag
+-- "workspace_1" to "workspace_9", and the same with the focused window.
+local numbers = {}
+for number = 1, 9 do
+    for _, name in ipairs {"workspace_", "move_to_workspace_"} do
+        numbers[name .. number] = {number = number, carry = name ~= "workspace_"}
+        table.insert(descriptor.actions, name .. number)
+    end
+end
 
+-- Numeric keys store the stacking order of all windows. String IDs index requested
+-- positions and sizes, including values currently hidden by snapping or a smaller
+-- output, and the workspace. A size of zero follows the app or the settings until the
+-- user resizes the window. "shown" with the ID of an output is the number of the
+-- workspace there. Without outputs, the last one keeps its windows until another
+-- takes over.
+local state, windows = {active = "", shown = 1}, {}
+local drag
+local format = "i4i4i4i4I4s1"
+
+local function place(id)
+    return string.unpack(format, state[id])
+end
+
+local function home(id)
+    local _, _, _, _, number, output = place(id)
+    return output, number
+end
+
+local function set_home(id, output, number)
+    local x, y, width, height = place(id)
+    state[id] = string.pack(format, x, y, width, height, number, output)
+end
+
+local function here()
+    return state.active, state["shown" .. state.active]
+end
+
+local function visible(id)
+    if not state[id] then return false end
+    local output, number = home(id)
+    return state["shown" .. output] == number
+end
+
+-- The numbers with windows, in order and as a set.
+local function occupied(output)
+    local list, set = {}, {}
+    for _, id in ipairs(state) do
+        local where, number = home(id)
+        if where == output and not set[number] then
+            set[number] = true
+            list[#list + 1] = number
+        end
+    end
+    table.sort(list)
+    return list, set
+end
+
+local function go(output, number)
+    local key = "shown" .. output
+    local changed = state.active ~= output or state[key] ~= number
+    state.active, state[key] = output, number
+    return changed
+end
+
+-- Give whole workspaces a new home. A taken number becomes the lowest free one.
+local function rehome(from, list, output)
+    local _, taken = occupied(output)
+    local new, free = {}, 1
+    for _, number in ipairs(list) do
+        while taken[free] do free = free + 1 end
+        new[number] = taken[number] and free or number
+        taken[new[number]] = true
+    end
+    for _, id in ipairs(state) do
+        local where, number = home(id)
+        if where == from and new[number] then set_home(id, output, new[number]) end
+    end
+    return new
+end
+
+local function connect(live, output)
+    if #live.outputs > 1 then
+        state["shown" .. output] = 1
+        return
+    end
+    local last, number = here()
+    for _, id in ipairs(state) do
+        local _, n = home(id)
+        set_home(id, output, n)
+    end
+    state["shown" .. last] = nil
+    go(output, number)
+end
+
+local function disconnect(live, output)
+    local left = live.outputs
+    if #left == 0 then return end
+    local was_active = state.active == output
+    if was_active then
+        -- IDs grow, and a longer one is higher.
+        local function after(o)
+            return #o.id > #output or #o.id == #output and o.id > output
+        end
+        state.active = left[#left].id
+        for i = #left, 1, -1 do
+            if after(left[i]) then state.active = left[i].id end
+        end
+    end
+    local shown = state["shown" .. output]
+    state["shown" .. output] = nil
+    -- The one that was visible chooses its number first.
+    local list, set = occupied(output)
+    table.sort(list, function(a, b) return a ~= b and (a == shown or b ~= shown and a < b) end)
+    local new = rehome(output, list, state.active)
+    if was_active and set[shown] then go(state.active, new[shown]) end
+end
+
+-- A window opens beside its parent and is shown.
 local function open(w)
     windows[w.id] = w
     if not state[w.id] then
+        if w.parent and state[w.parent] then go(home(w.parent)) end
         local offset = (1 + #state % 8) * 40
-        state[w.id] = string.pack("i4i4i4i4", offset, offset, 0, 0)
+        local output, number = here()
+        state[w.id] = string.pack(format, offset, offset, 0, 0, number, output)
         state[#state + 1] = w.id
     end
 end
@@ -57,7 +173,7 @@ end
 local function focus()
     for i = #state, 1, -1 do
         local id = state[i]
-        if windows[id].focusable then return id end
+        if windows[id].focusable and home(id) == state.active and visible(id) then return id end
     end
 end
 
@@ -68,10 +184,59 @@ local function raise(id)
     return true
 end
 
-local function screen(live)
-    for _, output in ipairs(live.outputs) do
-        if output.usable then return output.usable, output.id end
+-- Go to a window and raise it.
+local function choose(id)
+    if not windows[id] or not windows[id].focusable then return false end
+    local moved = go(home(id))
+    return raise(id) or moved
+end
+
+-- Move the focused window and follow it.
+local function carry(output, number)
+    local id = focus()
+    if not id then return false end
+    set_home(id, output, number)
+    return choose(id)
+end
+
+local function cycle(forward)
+    local output, number = here()
+    local list = occupied(output)
+    local next_one, around
+    for i = 1, #list do
+        local n = list[forward and i or #list + 1 - i]
+        if n ~= number then
+            around = around or n
+            if (n > number) == forward then next_one = next_one or n end
+        end
     end
+    next_one = next_one or around
+    return next_one ~= nil and go(output, next_one)
+end
+
+local function next_output(live, action)
+    local next_one
+    for i, o in ipairs(live.outputs) do
+        if o.id == state.active then next_one = live.outputs[i % #live.outputs + 1].id end
+    end
+    if not next_one or next_one == state.active then return false end
+    local number = state["shown" .. next_one]
+    if action == "focus_next_output" then return go(next_one, number) end
+    if action == "move_to_next_output" then return carry(next_one, number) end
+    local from, shown = here()
+    local _, set = occupied(from)
+    return set[shown] ~= nil and go(next_one, rehome(from, {shown}, next_one)[shown])
+end
+
+local function usable(live, id)
+    for _, o in ipairs(live.outputs) do
+        if o.id == id then return o.usable end
+    end
+end
+
+-- Where a visible window can be.
+local function room(live, id)
+    if visible(id) then return usable(live, (home(id))) end
 end
 
 local function snap(value, limit, distance)
@@ -106,7 +271,7 @@ local function share(size, available)
 end
 
 local function rect(w, area, settings)
-    local x, y, width, height = string.unpack("i4i4i4i4", state[w.id])
+    local x, y, width, height = place(w.id)
     local own = w.hints
     if width == 0 and settings.natural_size and own.width > 0 and own.height > 0 then
         width, height = own.width + 2*settings.border, own.height + 2*settings.border
@@ -141,7 +306,7 @@ local function neighbor(view, area, direction)
     local best, high, low
     -- Live order is ascending ID, so keep the first equal distance.
     for _, w in ipairs(view.live.windows) do
-        if w.focusable then
+        if w.focusable and visible(w.id) and home(w.id) == state.active then
             local u, v = center(w)
             local dx, dy = u - x, v - y
             if (direction == "left" and dx < 0) or (direction == "right" and dx > 0)
@@ -158,8 +323,8 @@ end
 
 local function move(id, x, y)
     local function clamp(n) return min(2147483647, max(-2147483648, n)) end
-    local _, _, width, height = string.unpack("i4i4i4i4", state[id])
-    local next_place = string.pack("i4i4i4i4", clamp(x), clamp(y), width, height)
+    local _, _, width, height, number, output = place(id)
+    local next_place = string.pack(format, clamp(x), clamp(y), width, height, number, output)
     if state[id] == next_place then return false end
     state[id] = next_place
     return true
@@ -190,78 +355,141 @@ local function resize(view, area, d, dx, dy, distance)
     -- A press without a real change must not fix a size.
     local a, b, c, h = rect(w, area, s)
     if a == x and b == y and c == width and h == height then return false end
-    local place = string.pack("i4i4i4i4", x, y, width, height)
-    if state[d.id] == place then return false end
-    state[d.id] = place
+    local output, number = home(d.id)
+    local next_place = string.pack(format, x, y, width, height, number, output)
+    if state[d.id] == next_place then return false end
+    state[d.id] = next_place
     return true
+end
+
+local function command(view, name)
+    local live, target = view.live, numbers[name]
+    if target then
+        local output, shown = here()
+        if target.number == shown then return false end
+        if target.carry then return carry(output, target.number) end
+        return go(output, target.number)
+    end
+    if name == "next_workspace" or name == "previous_workspace" then
+        return cycle(name == "next_workspace")
+    end
+    if name:find("next_output", 1, true) then return next_output(live, name) end
+    local id = focus()
+    if name == "bring_to_front" then return raise(id) end
+    local area = id and room(live, id)
+    if not area then return false end
+    local x, y, width, height = rect(windows[id], area, view.settings)
+    local by = moves[name]
+    if by then return move(id, x + by[1], y + by[2]) end
+    by = resizes[name]
+    local corner = {right = by[1] ~= 0, bottom = by[2] ~= 0}
+    local from = {id=id, x=x, y=y, width=width, height=height, edges=corner}
+    return resize(view, area, from, by[1], by[2], 0)
+end
+
+-- Nobody can drag what is on another workspace now.
+local function changed(result)
+    if drag and not visible(drag.id) then
+        drag = nil
+        return result, focus(), false
+    end
+    return result, focus()
 end
 
 local function update(view, e)
     local kind, id = e.kind, e.id
-    local area = screen(view.live)
     if kind == "open" then
         open(e.window)
+        return changed(true)
     elseif kind == "update" then
         windows[e.window.id] = e.window
+        return changed(true)
     elseif kind == "close" then
         remove(id)
         windows[id], state[id] = nil, nil
-        if drag and drag.id == id then drag = nil end
+        return changed(true)
     elseif kind == "focus" then
-        return raise(id), focus()
+        return changed((e.reveal or visible(id)) and choose(id))
+    elseif kind == "workspace" then
+        local _, set = occupied(e.output)
+        local exists = state["shown" .. e.output] == e.number or set[e.number]
+        return changed(exists and go(e.output, e.number) or false)
     elseif kind == "navigate" then
-        return area ~= nil and raise(neighbor(view, area, e.direction)), focus()
+        local current = focus()
+        local area = current and room(view.live, current)
+        return changed(area ~= nil and raise(neighbor(view, area, e.direction)))
     elseif kind == "command" then
-        id = focus()
-        if e.name == "bring_to_front" then return raise(id), id end
-        if not area or not id then return false end
-        local x, y, width, height = rect(windows[id], area, view.settings)
-        local by = moves[e.name]
-        if by then return move(id, x + by[1], y + by[2]), id end
-        by = resizes[e.name]
-        local corner = {right = by[1] ~= 0, bottom = by[2] ~= 0}
-        local from = {id=id, x=x, y=y, width=width, height=height, edges=corner}
-        return resize(view, area, from, by[1], by[2], 0), id
+        return changed(command(view, e.name))
     elseif kind == "begin_drag" then
-        local s = e.sample
-        if not area or not windows[s.id] or not windows[s.id].focusable
+        local s, area = e.sample, room(view.live, e.sample.id)
+        if not area or not windows[s.id].focusable
             or s.area.x ~= area.x or s.area.y ~= area.y
             or s.area.width ~= area.width or s.area.height ~= area.height then return false end
         local x, y = s.x - area.x, s.y - area.y
         if min(x, y) < -2147483648 or max(x, y) > 2147483647 then return false end
         drag = {id=s.id, x=x, y=y, width=s.width, height=s.height, edges=e.edges}
-        return raise(s.id), s.id, true
+        return choose(s.id), s.id, true
     elseif kind == "drag" then
-        if not drag or drag.id ~= id then return false end
-        if drag.edges then return area ~= nil and resize(view, area, drag, e.dx, e.dy, view.settings.snap_distance), focus() end
+        local area = drag and drag.id == id and room(view.live, id)
+        if not area then return false end
+        if drag.edges then
+            return resize(view, area, drag, e.dx, e.dy, view.settings.snap_distance), focus()
+        end
         return move(id, drag.x + e.dx, drag.y + e.dy), focus()
     elseif kind == "end_drag" then
         if drag and drag.id == id then drag = nil end
         return false
-    else
-        -- Output lifecycle changes invalidate the submitted grab geometry.
-        drag = nil
-        return true, focus(), false
     end
-    return true, focus()
+    if kind == "connect" then connect(view.live, e.output.id) end
+    if kind == "disconnect" then disconnect(view.live, id) end
+    -- Output lifecycle changes invalidate the submitted grab geometry.
+    drag = nil
+    return true, focus(), false
 end
 
 local function propose(view)
-    local area, output = screen(view.live)
-    local result = {stack=table.move(state, 1, #state, 1, {}), hide_rest=true, active=output}
-    if not area then return result end
-    result.focus, result.targets = focus(), {}
-    for i, w in ipairs(view.live.windows) do
-        local x, y, width, height, b = rect(w, area, view.settings)
-        result.targets[i] = {id=w.id, output=output, x=x+area.x, y=y+area.y,
-                             width=width, height=height, border=b, floating=true}
+    local live, targets, workspaces = view.live, {}, {}
+    for _, o in ipairs(live.outputs) do
+        local shown = state["shown" .. o.id]
+        local function report(number)
+            -- Wadi takes no more than this.
+            if #workspaces < 128 then
+                workspaces[#workspaces + 1] = {output=o.id, number=number, shown=number == shown}
+            end
+        end
+        report(shown)
+        for _, number in ipairs(occupied(o.id)) do
+            if number ~= shown then report(number) end
+        end
     end
-    return result
+    for _, w in ipairs(live.windows) do
+        local area = room(live, w.id)
+        if area then
+            local x, y, width, height, b = rect(w, area, view.settings)
+            targets[#targets + 1] = {id=w.id, output=home(w.id), x=x+area.x, y=y+area.y,
+                                     width=width, height=height, border=b, floating=true}
+        end
+    end
+    local connected = state["shown" .. state.active] and #live.outputs > 0
+    return {
+        targets = targets, workspaces = workspaces, hide_rest = true,
+        stack = table.move(state, 1, #state, 1, {}),
+        active = connected and state.active or nil,
+        focus = usable(live, state.active) and focus() or nil,
+    }
 end
 
 return {
     descriptor = descriptor, state = state,
     initialize = function(live)
+        local first
+        for _, o in ipairs(live.outputs) do
+            state["shown" .. o.id] = state["shown" .. o.id] or 1
+            if o.usable then first = first or o.id end
+        end
+        if state.active == "" and live.outputs[1] then
+            state.active, state.shown = first or live.outputs[1].id, nil
+        end
         for _, w in ipairs(live.windows) do open(w) end
     end,
     update = update, propose = propose,

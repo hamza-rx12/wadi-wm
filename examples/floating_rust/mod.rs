@@ -1,10 +1,10 @@
 //! A local Rust policy using only Wadi's public API. See docs/floating.md.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wadi::{
-    desktop::{DragKind, Edges, resize_rect},
+    desktop::{DragKind, Edges, OutputAction, OutputId, resize_rect},
     layout::{Direction, Rect, Size, Slot, WindowId},
     wm::{
-        Change, Event, Live, Policy, Proposal, Target, View, Window,
+        Change, Event, Live, Policy, Proposal, Target, View, Window, Workspace,
         descriptor::{Definition, Field, Kind, Value},
         state,
     },
@@ -16,9 +16,59 @@ pub enum Command {
     MoveBy(i32, i32),
     /// Move the right and bottom edges.
     ResizeBy(i32, i32),
+    /// On the active output. Carrying takes the focused window along.
+    Workspace {
+        number: u32,
+        carry: bool,
+    },
+    /// The next one with windows, around the end.
+    CycleWorkspace {
+        forward: bool,
+    },
+    NextOutput(OutputAction),
 }
 
 pub fn definition() -> Result<Definition<Command>, String> {
+    let numbered = |name: &'static str, carry| {
+        (1..=9).map(move |number| {
+            (
+                format!("{name}_{number}"),
+                Command::Workspace { number, carry },
+            )
+        })
+    };
+    let mut actions: Vec<_> = [
+        ("bring_to_front", Command::BringToFront),
+        ("move_right", Command::MoveBy(32, 0)),
+        ("move_left", Command::MoveBy(-32, 0)),
+        ("move_up", Command::MoveBy(0, -32)),
+        ("move_down", Command::MoveBy(0, 32)),
+        ("widen", Command::ResizeBy(64, 0)),
+        ("narrow", Command::ResizeBy(-64, 0)),
+        ("grow", Command::ResizeBy(0, 64)),
+        ("shrink", Command::ResizeBy(0, -64)),
+        ("next_workspace", Command::CycleWorkspace { forward: true }),
+        (
+            "previous_workspace",
+            Command::CycleWorkspace { forward: false },
+        ),
+        (
+            "focus_next_output",
+            Command::NextOutput(OutputAction::Focus),
+        ),
+        (
+            "move_to_next_output",
+            Command::NextOutput(OutputAction::MoveWindow),
+        ),
+        (
+            "move_workspace_to_next_output",
+            Command::NextOutput(OutputAction::MoveWorkspace),
+        ),
+    ]
+    .map(|(name, command)| (name.to_owned(), command))
+    .into();
+    actions.extend(numbered("workspace", false));
+    actions.extend(numbered("move_to_workspace", true));
     Definition::new(
         "floating_rust",
         1,
@@ -39,17 +89,7 @@ pub fn definition() -> Result<Definition<Command>, String> {
             kind: Kind::Integer { min: 0, max: 4096 },
             default: Value::Integer(12),
         }],
-        vec![
-            ("bring_to_front".into(), Command::BringToFront),
-            ("move_right".into(), Command::MoveBy(32, 0)),
-            ("move_left".into(), Command::MoveBy(-32, 0)),
-            ("move_up".into(), Command::MoveBy(0, -32)),
-            ("move_down".into(), Command::MoveBy(0, 32)),
-            ("widen".into(), Command::ResizeBy(64, 0)),
-            ("narrow".into(), Command::ResizeBy(-64, 0)),
-            ("grow".into(), Command::ResizeBy(0, 64)),
-            ("shrink".into(), Command::ResizeBy(0, -64)),
-        ],
+        actions,
     )
 }
 
@@ -94,15 +134,40 @@ impl Settings {
     }
 }
 
-#[derive(Clone, Default)]
+/// Every workspace belongs to one output. Without outputs, the last one keeps
+/// its windows until another takes over.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct Home {
+    output: Option<OutputId>,
+    number: u32,
+}
+
+#[derive(Clone)]
 pub struct Floating {
     places: BTreeMap<WindowId, Place>,
+    /// Of all windows, bottom first.
     order: Vec<WindowId>,
+    /// The workspace that each output shows.
+    shown: BTreeMap<Option<OutputId>, u32>,
+    active: Option<OutputId>,
     drag: Option<Drag>,
+}
+
+impl Default for Floating {
+    fn default() -> Self {
+        Self {
+            places: BTreeMap::new(),
+            order: Vec::new(),
+            shown: BTreeMap::from([(None, 1)]),
+            active: None,
+            drag: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Place {
+    home: Home,
     x: i32,
     y: i32,
     /// Outer size, once the user has resized the window.
@@ -153,28 +218,131 @@ fn snap(value: i32, limit: i32, distance: i32) -> i32 {
 }
 
 impl Floating {
-    fn open(&mut self, id: WindowId) {
+    /// A window opens beside its parent and is shown.
+    fn open(&mut self, w: Window) {
+        if let Some(parent) = w.parent.and_then(|id| self.places.get(&id)) {
+            let Home { output, number } = parent.home;
+            self.go(output, number);
+        }
         let offset = (1 + (self.order.len() % 8) as i32) * 40;
         self.places.insert(
-            id,
+            w.id,
             Place {
+                home: self.here(),
                 x: offset,
                 y: offset,
                 size: None,
             },
         );
-        self.order.push(id);
+        self.order.push(w.id);
+    }
+
+    fn here(&self) -> Home {
+        Home {
+            output: self.active,
+            number: self.shown[&self.active],
+        }
+    }
+
+    fn visible(&self, id: WindowId) -> bool {
+        let place = self.places.get(&id);
+        place.is_some_and(|p| self.shown[&p.home.output] == p.home.number)
+    }
+
+    /// The numbers with windows, in order.
+    fn occupied(&self, output: Option<OutputId>) -> BTreeSet<u32> {
+        let homes = self.places.values().map(|p| p.home);
+        let homes = homes.filter(|home| home.output == output);
+        homes.map(|home| home.number).collect()
+    }
+
+    fn go(&mut self, output: Option<OutputId>, number: u32) -> bool {
+        let shown = self.shown.insert(output, number) != Some(number);
+        std::mem::replace(&mut self.active, output) != output || shown
+    }
+
+    /// Give the windows of a workspace a new home. A taken number becomes the
+    /// lowest free one.
+    fn rehome(&mut self, from: Home, output: Option<OutputId>) -> u32 {
+        let taken = self.occupied(output);
+        let number = if taken.contains(&from.number) {
+            (1..).find(|n| !taken.contains(n)).unwrap_or(from.number)
+        } else {
+            from.number
+        };
+        for place in self.places.values_mut().filter(|p| p.home == from) {
+            place.home = Home { output, number };
+        }
+        number
+    }
+
+    fn connect(&mut self, live: &Live, output: OutputId) {
+        let output = Some(output);
+        if live.outputs().iter().all(|o| Some(o.id) == output) {
+            let last = self.active;
+            let number = self.shown.remove(&last).unwrap_or(1);
+            self.shown.insert(output, number);
+            self.active = output;
+            let homes = self.places.values_mut().map(|p| &mut p.home);
+            homes
+                .filter(|h| h.output == last)
+                .for_each(|h| h.output = output);
+        } else {
+            self.shown.insert(output, 1);
+        }
+    }
+
+    fn disconnect(&mut self, live: &Live, output: OutputId) {
+        let gone = Some(output);
+        let mut left = live.outputs().iter().map(|o| o.id);
+        let Some(last) = left.clone().last() else {
+            return;
+        };
+        let was_active = self.active == gone;
+        if was_active {
+            self.active = Some(left.find(|id| *id > output).unwrap_or(last));
+        }
+        let shown = self.shown.remove(&gone).unwrap_or(1);
+        let mut numbers = self.occupied(gone);
+        // The one that was visible chooses its number first.
+        if numbers.remove(&shown) {
+            let home = Home {
+                output: gone,
+                number: shown,
+            };
+            let number = self.rehome(home, self.active);
+            if was_active {
+                self.shown.insert(self.active, number);
+            }
+        }
+        for number in numbers {
+            let home = Home {
+                output: gone,
+                number,
+            };
+            self.rehome(home, self.active);
+        }
+    }
+
+    /// Every workspace that exists, the shown one of an output first.
+    fn workspaces(&self, live: &Live) -> impl Iterator<Item = (OutputId, u32, bool)> {
+        live.outputs().iter().flat_map(|o| {
+            let shown = self.shown[&Some(o.id)];
+            let mut others = self.occupied(Some(o.id));
+            others.remove(&shown);
+            let others = others.into_iter().map(|number| (o.id, number, false));
+            std::iter::once((o.id, shown, true)).chain(others)
+        })
     }
 
     pub fn dragging(&self, id: WindowId) -> bool {
         self.drag.is_some_and(|d| d.id == id)
     }
     pub fn focus(&self, live: &Live) -> Option<WindowId> {
-        self.order
-            .iter()
-            .rev()
-            .copied()
-            .find(|&id| live.window(id).is_some_and(|w| w.focusable))
+        let here = self.here();
+        self.order.iter().rev().copied().find(|id| {
+            self.places[id].home == here && live.window(*id).is_some_and(|w| w.focusable)
+        })
     }
 
     fn raise(&mut self, live: &Live, id: WindowId) -> bool {
@@ -188,8 +356,67 @@ impl Floating {
         true
     }
 
+    /// Go to a window and raise it.
+    fn choose(&mut self, live: &Live, id: WindowId) -> bool {
+        if !live.window(id).is_some_and(|w| w.focusable) {
+            return false;
+        }
+        let Home { output, number } = self.places[&id].home;
+        self.go(output, number) | self.raise(live, id)
+    }
+
+    /// Move the focused window and follow it.
+    fn carry(&mut self, live: &Live, output: Option<OutputId>, number: u32) -> bool {
+        let Some(id) = self.focus(live) else {
+            return false;
+        };
+        if let Some(place) = self.places.get_mut(&id) {
+            place.home = Home { output, number };
+        }
+        self.choose(live, id)
+    }
+
+    fn cycle(&mut self, forward: bool) -> bool {
+        let Home { output, number } = self.here();
+        let mut others = self.occupied(output);
+        others.remove(&number);
+        let next = if forward {
+            others.range(number..).next().or(others.first())
+        } else {
+            others.range(..number).next_back().or(others.last())
+        };
+        next.copied().is_some_and(|number| self.go(output, number))
+    }
+
+    fn next_output(&mut self, live: &Live, action: OutputAction) -> bool {
+        let mut outputs = live.outputs().iter().map(|o| Some(o.id));
+        let first = outputs.next();
+        let after = outputs.find(|id| *id > self.active);
+        let Some(next) = after.or(first).filter(|id| *id != self.active) else {
+            return false;
+        };
+        let here = self.here();
+        match action {
+            OutputAction::Focus => self.go(next, self.shown[&next]),
+            OutputAction::MoveWindow => self.carry(live, next, self.shown[&next]),
+            OutputAction::MoveWorkspace => {
+                if !self.occupied(here.output).contains(&here.number) {
+                    return false;
+                }
+                let number = self.rehome(here, next);
+                self.go(next, number)
+            }
+        }
+    }
+
+    /// Where a visible window can be.
+    fn area(&self, live: &Live, id: WindowId) -> Option<Rect> {
+        let output = self.places.get(&id)?.home.output?;
+        live.output(output)?.usable.filter(|_| self.visible(id))
+    }
+
     fn rect(&self, w: &Window, area: Rect, settings: &Settings) -> Rect {
-        let Place { x, y, size } = self.places[&w.id];
+        let Place { x, y, size, .. } = self.places[&w.id];
         let own = || {
             let own = w.hints.preferred(settings.border);
             own.filter(|_| settings.natural)
@@ -219,7 +446,7 @@ impl Floating {
         view.live
             .windows()
             .iter()
-            .filter(|w| w.focusable)
+            .filter(|w| w.focusable && self.places[&w.id].home == self.here())
             .filter_map(|w| {
                 let (a, b) = center(w);
                 let (dx, dy) = (a - x, b - y);
@@ -273,6 +500,7 @@ impl Floating {
             x: next.x,
             y: next.y,
             size: Some((next.width, next.height)),
+            ..self.places[&id]
         };
         self.places.insert(id, place) != Some(place)
     }
@@ -284,8 +512,16 @@ impl Policy for Floating {
     type Settings = Settings;
 
     fn initialize(&mut self, live: &Live, _: &Settings) -> Result<(), &'static str> {
+        for o in live.outputs() {
+            self.shown.insert(Some(o.id), 1);
+        }
+        let usable = live.outputs().iter().find(|o| o.usable.is_some());
+        if let Some(o) = usable.or(live.outputs().first()) {
+            self.shown.remove(&None);
+            self.active = Some(o.id);
+        }
         for w in live.windows() {
-            self.open(w.id);
+            self.open(*w);
         }
         Ok(())
     }
@@ -296,60 +532,77 @@ impl Policy for Floating {
         event: Event<Command>,
     ) -> Result<bool, &'static str> {
         let live = view.live;
-        let area = live.outputs().iter().find_map(|o| o.usable);
-        Ok(match event {
+        let focused = |wm: &Self| {
+            let w = live.window(wm.focus(live)?)?;
+            Some((*w, wm.area(live, w.id)?))
+        };
+        let changed = match event {
             Event::Change(Change::Open(w)) | Event::OpenWith(w, ()) => {
-                self.open(w.id);
+                self.open(w);
                 true
             }
             Event::Change(Change::Close(id)) => {
                 self.places.remove(&id);
                 self.order.retain(|&w| w != id);
-                if self.dragging(id) {
-                    self.drag = None;
-                }
                 true
             }
             Event::Change(Change::Update(_)) => true,
-            Event::Change(_) => {
+            Event::Change(change) => {
+                match change {
+                    Change::Connect(o) => self.connect(live, o.id),
+                    Change::Disconnect(id) => self.disconnect(live, id),
+                    _ => {}
+                }
                 self.drag = None;
                 true
             }
-            Event::Focus(id) | Event::Reveal(id) => self.raise(live, id),
-            Event::Workspace(..) => false,
-            Event::Navigate(dir) => area
-                .and_then(|a| self.neighbor(&view, a, dir))
+            Event::Focus(id) => self.visible(id) && self.choose(live, id),
+            Event::Reveal(id) => self.choose(live, id),
+            Event::Workspace(output, number) => {
+                let output = Some(output);
+                let exists =
+                    self.shown[&output] == number || self.occupied(output).contains(&number);
+                exists && self.go(output, number)
+            }
+            Event::Navigate(dir) => focused(self)
+                .and_then(|(_, area)| self.neighbor(&view, area, dir))
                 .is_some_and(|id| self.raise(live, id)),
-            Event::Command(Command::BringToFront) => {
-                self.focus(live).is_some_and(|id| self.raise(live, id))
-            }
-            Event::Command(Command::MoveBy(dx, dy)) => {
-                let Some((w, area)) = self.focus(live).and_then(|id| live.window(id)).zip(area)
-                else {
-                    return Ok(false);
-                };
-                let rect = self.rect(w, area, view.settings);
-                self.move_to(w.id, rect.x, rect.y, (dx, dy))
-            }
-            Event::Command(Command::ResizeBy(dx, dy)) => {
-                let Some((w, area)) = self.focus(live).and_then(|id| live.window(id)).zip(area)
-                else {
-                    return Ok(false);
-                };
-                let corner = Drag {
-                    id: w.id,
-                    start: self.rect(w, area, view.settings),
-                    edges: Some(Edges {
-                        right: dx != 0,
-                        bottom: dy != 0,
-                        ..Edges::default()
-                    }),
-                };
-                self.drag_to(&view, area, corner, (dx, dy), 0)
-            }
+            Event::Command(command) => match command {
+                Command::BringToFront => self.focus(live).is_some_and(|id| self.raise(live, id)),
+                Command::Workspace { number, .. } if number == self.here().number => false,
+                Command::Workspace {
+                    number,
+                    carry: true,
+                } => self.carry(live, self.active, number),
+                Command::Workspace { number, .. } => self.go(self.active, number),
+                Command::CycleWorkspace { forward } => self.cycle(forward),
+                Command::NextOutput(action) => self.next_output(live, action),
+                Command::MoveBy(dx, dy) => {
+                    let Some((w, area)) = focused(self) else {
+                        return Ok(false);
+                    };
+                    let rect = self.rect(&w, area, view.settings);
+                    self.move_to(w.id, rect.x, rect.y, (dx, dy))
+                }
+                Command::ResizeBy(dx, dy) => {
+                    let Some((w, area)) = focused(self) else {
+                        return Ok(false);
+                    };
+                    let corner = Drag {
+                        id: w.id,
+                        start: self.rect(&w, area, view.settings),
+                        edges: Some(Edges {
+                            right: dx != 0,
+                            bottom: dy != 0,
+                            ..Edges::default()
+                        }),
+                    };
+                    self.drag_to(&view, area, corner, (dx, dy), 0)
+                }
+            },
             Event::BeginDrag { sample, kind, .. } => {
                 if !live.window(sample.id).is_some_and(|w| w.focusable)
-                    || Some(sample.work_area()) != area
+                    || self.area(live, sample.id) != Some(sample.work_area())
                 {
                     return Ok(false);
                 }
@@ -364,21 +617,22 @@ impl Policy for Floating {
                         DragKind::Resize(edges) => Some(edges),
                     },
                 });
-                self.raise(live, sample.id)
+                self.choose(live, sample.id)
             }
             Event::Drag { id, delta } => {
                 let drag = self.drag.filter(|drag| drag.id == id);
-                drag.zip(area).is_some_and(|(drag, area)| {
+                drag.zip(self.area(live, id)).is_some_and(|(drag, area)| {
                     self.drag_to(&view, area, drag, delta, view.settings.snap)
                 })
             }
             Event::EndDrag(id) => {
-                if self.dragging(id) {
-                    self.drag = None;
-                }
+                self.drag = self.drag.filter(|drag| drag.id != id);
                 false
             }
-        })
+        };
+        // Nobody can drag what is on another workspace now.
+        self.drag = self.drag.filter(|drag| self.visible(drag.id));
+        Ok(changed)
     }
 
     fn propose(
@@ -388,17 +642,25 @@ impl Policy for Floating {
     ) -> Result<(), &'static str> {
         out.restack(&self.order);
         out.hide_rest = true;
-        let Some((output, area)) = view
-            .live
-            .outputs()
-            .iter()
-            .find_map(|o| Some((o.id, o.usable?)))
-        else {
-            return Ok(());
-        };
-        out.active = Some(output);
-        out.focus = self.focus(view.live);
-        for w in view.live.windows() {
+        let live = view.live;
+        for (output, number, shown) in self.workspaces(live).take(Workspace::LIMIT) {
+            out.workspace(Workspace {
+                output,
+                number,
+                name: String::new(),
+                shown,
+            });
+        }
+        out.active = self.active.filter(|&id| live.output(id).is_some());
+        let usable = out.active.and_then(|id| live.output(id)?.usable);
+        out.focus = usable.and_then(|_| self.focus(live));
+        for w in live.windows() {
+            let Some(area) = self.area(live, w.id) else {
+                continue;
+            };
+            let Some(output) = self.places[&w.id].home.output else {
+                continue;
+            };
             let mut r = self.rect(w, area, view.settings);
             r.x += area.x;
             r.y += area.y;
@@ -411,10 +673,22 @@ impl Policy for Floating {
     }
 
     fn save(&self, out: &mut Vec<u8>) -> bool {
+        let put_output = |out: &mut Vec<u8>, id: Option<OutputId>| {
+            state::put(out, id.is_some().into());
+            state::put(out, id.map_or(0, |id| id.0));
+        };
+        put_output(out, self.active);
+        state::put(out, self.shown.len() as u64);
+        for (&output, &number) in &self.shown {
+            put_output(out, output);
+            state::put(out, number.into());
+        }
         for id in &self.order {
-            let Place { x, y, size } = self.places[id];
+            let Place { home, x, y, size } = self.places[id];
             let (width, height) = size.unwrap_or_default();
             state::put(out, id.0);
+            put_output(out, home.output);
+            state::put(out, home.number.into());
             for n in [x, y, width, height] {
                 state::put_signed(out, n.into());
             }
@@ -423,9 +697,35 @@ impl Policy for Floating {
     }
 
     fn restore(&mut self, saved: &[u8], live: &Live, _: &Settings) -> Result<(), &'static str> {
-        let mut from = state::Reader::new(saved);
-        let mut read = || {
+        self.read(state::Reader::new(saved), live)
+            .ok_or("invalid saved windows")
+    }
+}
+
+impl Floating {
+    /// Accept only state that holds exactly these windows and outputs.
+    fn read(&mut self, mut from: state::Reader, live: &Live) -> Option<()> {
+        let output = |from: &mut state::Reader| {
+            let known = from.flag()?;
+            let id = OutputId(from.number()?);
+            Some(known.then_some(id))
+        };
+        let number = |from: &mut state::Reader| {
+            let number = u32::try_from(from.number()?).ok()?;
+            (number > 0).then_some(number)
+        };
+        self.active = output(&mut from)?;
+        self.shown.clear();
+        for _ in 0..from.count()? {
+            let id = output(&mut from)?;
+            self.shown.insert(id, number(&mut from)?);
+        }
+        for _ in live.windows() {
             let id = WindowId(from.number()?);
+            let home = Home {
+                output: output(&mut from)?,
+                number: number(&mut from)?,
+            };
             let mut next = || i32::try_from(from.signed()?).ok();
             let (x, y, width, height) = (next()?, next()?, next()?, next()?);
             let size = match (width, height) {
@@ -433,17 +733,18 @@ impl Policy for Floating {
                 (1.., 1..) => Some((width, height)),
                 _ => return None,
             };
-            Some((id, Place { x, y, size }))
-        };
-        for _ in live.windows() {
-            let (id, place) = read().ok_or("invalid saved position")?;
-            if live.window(id).is_none() || self.places.insert(id, place).is_some() {
-                return Err("saved position without a window");
+            live.window(id)?;
+            self.shown.get(&home.output)?;
+            let place = Place { home, x, y, size };
+            if self.places.insert(id, place).is_some() {
+                return None;
             }
             self.order.push(id);
         }
-        from.finished()
-            .then_some(())
-            .ok_or("saved position without a window")
+        // Without outputs, the last one is still here.
+        let outputs = live.outputs().iter().map(|o| Some(o.id));
+        let same = self.shown.keys().copied().eq(outputs)
+            || live.outputs().is_empty() && self.shown.len() == 1;
+        (same && self.shown.contains_key(&self.active) && from.finished()).then_some(())
     }
 }
