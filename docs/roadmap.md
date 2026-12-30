@@ -106,7 +106,7 @@ and input recipients. Toolkit and touch coverage remain open.
 
 S09 [private clipboard](nested.md#private-clipboard) passed two-terminal transfer, slow reader and source exit checks in both modes.
 
-S10 [layer panels](nested.md#layer-panels) passed reservation, focus and exit checks across three policies in both modes. F09 repaints only the panel that changed. F10 adds [popups of panels](nested.md#popups-of-panels), so a bar can have menus and tooltips. F11 adds a [window list](nested.md#window-list) for bars and switchers, and F12 [workspaces](nested.md#workspaces-for-bars). Blur behind panels is still missing.
+S10 [layer panels](nested.md#layer-panels) passed reservation, focus and exit checks across three policies in both modes. F09 repaints only the panel that changed. F10 adds [popups of panels](nested.md#popups-of-panels), so a bar can have menus and tooltips. F11 adds a [window list](nested.md#window-list) for bars and switchers, and F12 [workspaces](nested.md#workspaces-for-bars). F13 adds [maximize and minimize](nested.md#maximize-and-minimize) to `floating`. Blur behind panels is still missing.
 
 S11 [session lock](nested.md#private-session-lock) passed private lock transitions and loss tests. Parent presentation timing remains a safety gap.
 

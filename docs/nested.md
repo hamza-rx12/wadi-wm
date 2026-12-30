@@ -130,9 +130,24 @@ that window, and never for a fullscreen window. From there it is the same as
 Super+drag, so the WM decides. Scrolling floats a dragged tile. The app loses
 the pointer until the button is released.
 
-Wadi announces fullscreen as its only window capability. Apps should hide
-buttons for maximize, minimize and the window menu.
 `scripts/nested.py --fullscreen` checks all of this in both engine modes.
+
+### Maximize and minimize
+
+Unlike fullscreen, these belong to the window manager. A plugin declares which it
+[can do](configuration.md#lua-authored-policies). `floating` does
+[both](floating.md#maximized-and-minimized-windows), scrolling neither. Wadi tells apps, which
+should then show or hide their buttons, also after a reload.
+
+- Apps, bars and keys all reach the plugin, which decides. An app that asked to maximize
+  always gets an answer, also when nothing changes, as the protocol demands.
+- An app can ask before its first frame and then opens in the full size.
+- Requests wait while the worker is busy. Of several for one window, the last counts.
+- Fullscreen lies on top. Leaving it returns to the maximized window.
+- Both survive a crash of the worker. Another plugin starts without them.
+- Wadi has no window menu and says so.
+
+`scripts/nested.py --maximize` checks this with both versions of `floating`.
 
 ## X11 apps
 
@@ -655,7 +670,9 @@ read the titles of all windows.
 - Switching works like [bringing a window forward](#bringing-windows-forward), also from
   another workspace. A window that gets fullscreen gets the focus as well, since fullscreen
   ends when another window has it.
-- Minimize and maximize do nothing yet, because no window manager has such states.
+- [Maximize and minimize](#maximize-and-minimize) show up in the list and work from it if
+  the window manager has them. Otherwise the requests do nothing. A minimized window
+  returns when it is chosen.
 - Requests during a lock are dropped. Changes still arrive.
 
 Wadi compares and sends at most once per wake, so a thousand new titles in a burst are a few

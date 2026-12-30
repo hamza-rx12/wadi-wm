@@ -116,6 +116,11 @@ draws no conclusion from it, so a plugin can mean tags or anything else by them.
 workspaces in the engine were rejected, because every window manager would have to
 follow the same idea.
 
+On the same day the owner agreed to maximized and minimized windows in floating. They
+follow the same rule: a plugin declares that it can do them and marks its targets, and the
+engine passes requests and marks on. So a plugin without them needs no change. In scrolling,
+maximize should later mean a column as wide as the display.
+
 The future `wadi-shell` is a separate project with its own configuration.
 It stays out of scope until Wadi is ready for daily use. Wadi must always
 run without it.

@@ -721,6 +721,8 @@ descriptor = {
 }
 ```
 
+`can = {"maximize", "minimize"}` names what the plugin can do with a window. Apps and
+bars then offer those buttons, and the plugin gets the events. Leave out what it cannot do.
 `actions` and `fields` are optional dense arrays. Use lowercase identifiers
 distinct from reserved names. Common directional focus is already available.
 Each field needs a name, description, kind and default. Use integer `min`
@@ -760,10 +762,12 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 | `connect`, `output` | `output` |
 | `close`, `disconnect`, `end_drag` | `id` |
 | `focus` | `id`, and `reveal=true` if the window may be out of sight, such as on another workspace |
+| `maximize` | `id`, and `on`, which is `false` to return it to its old place. Only with `can` |
+| `minimize` | `id`. Only with `can`. It comes back with `focus` and `reveal=true` |
 | `workspace` | `output` and `number` of a workspace that the last decision reported, chosen in a bar |
 | `navigate` | `direction` is `left`, `right`, `up` or `down` |
 | `command` | Declared action `name` |
-| `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags |
+| `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags. `grip` has the pointer as `x` and `y` from the outer corner of the window, on River always its middle |
 | `drag` | `id` and cumulative logical deltas `dx`, `dy` |
 
 Return the ID of the window that has the focus now as a second value, or `false` if
@@ -783,6 +787,10 @@ floating=true}`. Positions are global logical coordinates. Sizes include
 borders. Geometry requires signed 32-bit integers with representable right
 and bottom edges and positive content size. Omitted `floating` is false.
 An omitted target retains its previous placement unless `hide_rest=true`.
+Add `maximized=true` to a window that is maximized, and `minimized=true` to a hidden
+one that is minimized. Apps and bars are told, and a maximized window is drawn without
+round corners and shadow. The engine does nothing else with either, so the plugin
+chooses the place. A plugin can refuse a request by changing nothing.
 Cover every new window, including the initial inventory after replacement.
 
 Supply `active` and `focus` IDs explicitly or omit to clear. Optional
