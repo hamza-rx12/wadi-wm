@@ -81,6 +81,17 @@ def exercise(address, control, qmp, logs):
         # One of its buffers may still miss the bar.
         if painted[0] or not 0 < painted[1] - bar[1] <= 2 * 200 * 120:
             raise RuntimeError(f"{command} painted {painted}")
+    # A popup of its bar shows on that head only, and leaves nothing behind.
+    tell("popup tip right 50 0 40 20 bl br 60 40 ff402000")
+    exact()
+    # Pixman blends the outermost pixels at scale 2.
+    if bytes.fromhex("402000") * 76 not in capture(1):
+        raise RuntimeError("no popup on the second head")
+    for command in ("fill tip 80004020", "child tip 10 10 20 10 ff00ff00", "tint tip ffffff00",
+                    "popup tip right 120 0 40 20 bl br 60 40 80402000", "close tip"):
+        painted, _ = cost("right", command)
+        if painted[0] or not 0 < painted[1] - bar[1] <= 2 * 120 * 80:
+            raise RuntimeError(f"{command} painted {painted}")
     # A head that waits for its flip remembers what changes meanwhile.
     missed = lambda: [int(line.split()[2]) for line in control("look").splitlines() if line.startswith("missed ")]
     old = missed()
@@ -93,8 +104,12 @@ def exercise(address, control, qmp, logs):
     control("hold-flips")
     until("a held flip", lambda: look()[2][-1] == "true")
     tell("fill left ff102030", "fill right ff302010", "patch left 200 4 50 8 ffffffff",
-         "add note top tl 100 60 0 ff402000 1", "close note", "patch right 200 4 50 8 ffffffff")
+         "add note top tl 100 60 0 ff402000 1", "close note", "patch right 200 4 50 8 ffffffff",
+         "popup gone left 100 0 40 20 bl br 60 40 ff402000", "close gone",
+         "popup tip right 50 0 40 20 bl br 60 40 ff402000", "fill tip ff004020")
     control("release-flips")
+    exact()
+    tell("close tip")
     exact()
 
     # One window on the second head, which shows it transparent.

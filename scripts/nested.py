@@ -4051,7 +4051,7 @@ def panels(root, outer):
 
 
 
-def bars(root, outer, below):
+def bars(root, outer, below, scales=()):
     """What each change of a panel repaints, and that no pixel is missed."""
     log, trace, config = root / "bars", root / "bars-host", root / "bars.lua"
 
@@ -4122,7 +4122,7 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
         """No frame changed more than this area, and one changed all of it."""
         assert got and max(got) == want, (what, got, want)
 
-    for scale in () if below else ("1", "1.6"):
+    for scale in scales:
         factor = float(scale)
         px = lambda size: round(size * factor)
         with desk(scale=scale) as (host, inner, client, tell, areas, terminal, settled, made):
@@ -4177,6 +4177,23 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             found = areas("close note")
             assert found and max(found) <= wide(200, 100), (scale, "close", found)
 
+            # A popup of the bar, partly over it. The engine hears nothing of it.
+            engine = query(root, host, 6, "metrics")[5:]
+            pop = wide(300, 90)
+            for what, command, limit in (
+                    ("open", "popup menu bar 300 0 40 10 bl br 300 90 80402000", pop),
+                    ("content", "patch menu 10 10 30 20 ffffffff", pop),
+                    ("child", "child menu 40 40 30 20 ff00ff00", pop),
+                    ("tint", "tint menu ff0000ff", pop),
+                    ("nothing", "nothing menu", pop),
+                    ("submenu", "popup sub menu 300 20 1 1 bl br 120 60 80004020", wide(120, 60)),
+                    ("below", "fill bar ffca5e18", bar),
+                    ("close submenu", "close sub", wide(120, 60)),
+                    ("move", "popup menu bar 500 0 40 10 bl br 300 90 80402000", 2 * pop),
+                    ("close", "close menu", pop)):
+                found = areas(command)
+                assert found and max(found) <= limit, (scale, "popup", what, found, limit)
+            assert query(root, host, 6, "metrics")[5:] == engine
             # A zone moves the windows, which report their own change.
             for command in ("size bar 0 40 40", "margin bar 6 0 0 0", "size bar 0 20 20", "margin bar 0 0 0 0"):
                 areas(command)
@@ -4192,7 +4209,7 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
                 assert bytes.fromhex(color) not in shot, color
 
     if not below:
-        print("PASS panels repaint their own old and new place at scale 1 and 1.6")
+        print("PASS panels and popups repaint their own old and new place at scale", *scales)
         return
     # Windows and a popup over a panel below them.
     with desk(floating=True) as (host, inner, client, tell, areas, terminal, settled, made):
@@ -4222,6 +4239,11 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             before = made()
             only(areas("patch bar 10 4 50 8 ffffffff"), 1280 * round(20 * float(scale)), "above")
             assert made() == before, "a panel above the windows made a new picture"
+            # Neither does a popup, not even one of a panel below them.
+            tell("popup tip low 0 0 40 40 bl br 400 200 80402000")
+            areas("fill tip 80004020")
+            areas("close tip")
+            assert made() == before, "a popup above the windows made a new picture"
             old = settled()
             found = areas("fill low ffffffff")
             assert made() == before + 1, (made(), before)
@@ -5911,6 +5933,7 @@ def main():
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--panels", action="store_true")
     parser.add_argument("--bars", action="store_true")
+    parser.add_argument("--bars-scaled", action="store_true")
     parser.add_argument("--bars-below", action="store_true")
     parser.add_argument("--bar-popups", action="store_true")
     parser.add_argument("--bar-menus", action="store_true")
@@ -5972,7 +5995,10 @@ def main():
                 panels(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.bars:
-                bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=False)
+                bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=False, scales=("1",))
+                return
+            if args.bars_scaled:
+                bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=False, scales=("1.6",))
                 return
             if args.bar_popups:
                 bar_menus(root, dict(outer, WADI_NESTED_FIXTURE="1"), places=True)
