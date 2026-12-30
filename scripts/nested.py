@@ -7,6 +7,7 @@ import signal
 import socket as socketlib
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import tempfile
 import time
@@ -44,21 +45,19 @@ def screenshot(env):
     return data
 
 
+PANEL = b"/wadi/target/release/wadi-panel"
+
+
 def panels_of(host):
     """The programs that show a mistake, at most one."""
-    pids = [pid for f in Path(f"/proc/{host.pid}/task").glob("*/children") for pid in f.read_text().split()]
-    return [int(pid) for pid in pids
-            if Path(f"/proc/{pid}/cmdline").read_bytes().startswith(b"/wadi/target/release/wadi-panel")]
+    return [pid for pid, line in children(host).items() if line[0] == PANEL]
 
 
 def workers(host):
-    pids = [int(pid) for f in Path(f"/proc/{host.pid}/task").glob("*/children")
-            for pid in f.read_text().split()]
-    # It shows a mistake in a configuration.
-    pids = [pid for pid in pids if not Path(f"/proc/{pid}/cmdline").read_bytes().startswith(b"/wadi/target/release/wadi-panel")]
-    for pid in pids:
-        assert b"--internal-worker" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-    return pids
+    # A panel shows a mistake in a configuration, and can leave at any moment.
+    found = {pid: line for pid, line in children(host).items() if line[0] != PANEL}
+    assert all(b"--internal-worker" in line for line in found.values()), found
+    return list(found)
 
 
 @contextmanager
@@ -513,7 +512,7 @@ def restore(root, outer):
     errors = root / "errors"
     # A plugin command that fails, and a plugin that fails on every window.
     for name, old, new in [
-        ("faulty", 'if e.name == "bring_to_front" then', 'if e.name == "bring_to_front" then error("planted")'),
+        ("faulty", 'if name == "bring_to_front" then', 'if name == "bring_to_front" then error("planted")'),
         ("hopeless", 'if kind == "open" then', 'if kind == "open" then error("planted")')]:
         shutil.copytree("share/wadi/plugins", root / name / "plugins")
         policy = root / name / "plugins/floating/init.lua"
@@ -1417,14 +1416,14 @@ return {
 """
 
 
-def workspaces(root, outer):
-    """What a bar sees of the workspaces, and how it switches between them."""
+@contextmanager
+def spaces(root, outer, text):
+    """A session with this configuration, a bar and a list of the windows."""
     listed, errors, config = root / "spaces", root / "errors", root / "init.lua"
-    config.write_text("")
+    config.write_text(text)
     with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), \
          ExitStack() as stack:
         packet(host, 1, 1)
-        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
 
         def client(name, log):
             app = stack.enter_context(run(inner, f"target/release/examples/{name}", stdout=stack.enter_context(log.open("wb"))))
@@ -1442,38 +1441,52 @@ def workspaces(root, outer):
 
             return app, tell
 
-        def terminal(title):
-            app = stack.enter_context(run(inner, "foot", "-d", "error", "-T", title, "sleep", "60"))
-            until(lambda: active() == title)
+        def terminal(title, color="101010"):
+            app = stack.enter_context(run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
+                                          "-T", title, "sleep", "60"))
+            until(lambda: desk.active() == title)
             return app
 
-        def active():
-            """The title of the active window, as the window list tells it."""
+        def windows():
+            """The label of each window, by its title, and the active one."""
             now = {}
-            look("sync")
+            desk.look("sync")
             for line in (root / "listed").read_text().splitlines():
                 kind, _, rest = line.partition(" ")
                 if kind == "window":
                     label, title, *_, states = rest.split("|")
-                    now[label] = title if "active" in states else None
+                    now[label] = title, "active" in states
                 elif kind == "closed":
                     del now[rest]
-            return next((title for title in now.values() if title), None)
+            return {title: label for label, (title, _) in now.items()}, next((t for t, a in now.values() if a), None)
 
-        def shows(expected, name="a", tell=None, log=listed):
+        def shows(expected, name="a"):
             """The last state of a list. Groups are in the order of their display."""
             def last():
-                (tell or bar)("sync")
-                found = [w for w in log.read_text().splitlines() if w.startswith(f"spaces {name}")]
+                desk.bar("sync")
+                found = [w for w in listed.read_text().splitlines() if w.startswith(f"spaces {name}")]
                 return found[-1][len("spaces ?"):]
             try:
                 until(lambda: last() == expected)
             except RuntimeError:
                 raise AssertionError((last(), expected)) from None
 
-        _, look = client("test-windows", root / "listed")
-        look("list")
-        program, bar = client("test-workspaces", listed)
+        desk = SimpleNamespace(
+            host=host, inner=inner, client=client, terminal=terminal, shows=shows, errors=errors, config=config,
+            listed=listed, active=lambda: windows()[1], label=lambda title: windows()[0][title],
+            settled=lambda: until(lambda: status(root, host)[1:3] == (0, 0)))
+        _, desk.look = client("test-windows", root / "listed")
+        desk.look("list")
+        desk.program, desk.bar = client("test-workspaces", listed)
+        yield desk
+
+
+def workspaces(root, outer):
+    """What a bar sees of the workspaces, and how it switches between them."""
+    with spaces(root, outer, "") as desk:
+        host, inner, client, terminal, shows = desk.host, desk.inner, desk.client, desk.terminal, desk.shows
+        listed, errors, config = desk.listed, desk.errors, desk.config
+        active, settled, program, bar = desk.active, desk.settled, desk.program, desk.bar
         # A bar can learn of the workspaces first and of the displays later.
         assert bar("list") == ["spaces a|:1*"]
         assert bar("outputs") == ["spaces a|nested-0:1*"]
@@ -1553,7 +1566,8 @@ def workspaces(root, outer):
         program.stdin.close()
         assert program.wait(timeout=3) == 0
         listed.write_text("")
-        program, bar = client("test-workspaces", listed)
+        program, desk.bar = client("test-workspaces", listed)
+        bar = desk.bar
         bar("outputs", "list")
         chord(host, 125, 4)
         two = terminal("Two")
@@ -1610,6 +1624,87 @@ def workspaces(root, outer):
         two.terminate()
         until(lambda: status(root, host)[3] == 1)
     print("PASS bars show workspaces, switch between them and follow displays, reloads and crashes")
+
+    keys = """
+    for n = 1, 9 do
+        w.bind("Super+" .. n, w.action("workspace_" .. n))
+        w.bind("Super+Shift+" .. n, w.action("move_to_workspace_" .. n))
+    end
+    w.bind("Super+Shift+O", w.action("move_to_next_output"))
+    w.bind("Super+Ctrl+O", w.action("move_workspace_to_next_output"))
+    """
+    for text in ("require('wadi').setup('floating')", f"local w = require('wadi'); w.use(w.plugin('floating_rust')) {keys}"):
+        with spaces(root, outer, text) as desk:
+            host, bar, shows, active = desk.host, desk.bar, desk.shows, desk.active
+            red, green = map(bytes.fromhex, COLORS[:2])
+            sees = lambda *want: until(lambda: (data := screenshot(outer)) and [c in data for c in (red, green)] == list(want))
+            bar("outputs", "list")
+            desk.terminal("One", COLORS[0])
+            chord(host, 125, 4)
+            shows("|nested-0:1,3*")
+            sees(False, False)
+            desk.terminal("Two", COLORS[1])
+            sees(False, True)
+            bar("go a:nested-0:1")
+            shows("|nested-0:1*,3")
+            assert active() == "One"
+            sees(True, False)
+            # It takes its window along, and an empty workspace ends.
+            chord(host, 125, 42, 4)
+            shows("|nested-0:3*")
+            assert active() == "One"
+            sees(True, True)
+            # A window that the user chooses elsewhere brings its workspace.
+            chord(host, 125, 2)
+            shows("|nested-0:1*,3")
+            sees(False, False)
+            desk.look(f"activate {desk.label('Two')}")
+            shows("|nested-0:3*")
+            assert active() == "Two"
+
+            packet(host, 7, 1)
+            bar("outputs")
+            shows("|nested-0:3*|nested-1:1*")
+            chord(host, 125, 42, 24)
+            until(lambda: active() == "Two")
+            half = lambda data: b"".join(data[y*1280*3:(y*1280 + 640)*3] for y in range(0, 720, 7))
+            until(lambda: green in (data := screenshot(outer)) and green not in half(data))
+            # The whole workspace follows, and its number is free there.
+            bar("go a:nested-0:3")
+            until(lambda: active() == "One")
+            chord(host, 125, 29, 24)
+            shows("|nested-0:3*|nested-1:1,3*")
+            packet(host, 7, 0)
+            shows("|nested-0:1,3*")
+            assert active() == "One"
+
+            # The window that is being moved goes out of sight.
+            x, y, *_ = bounds(until(lambda: red in (data := screenshot(outer)) and data), red)
+            packet(host, 2, x + 60, y + 60)
+            packet(host, 0, 125, 1)
+            packet(host, 3, 0x110, 1)
+            packet(host, 2, x + 90, y + 90)
+            desk.settled()
+            bar("go a:nested-0:1")
+            shows("|nested-0:1*,3")
+            packet(host, 2, x + 200, y + 200)
+            packet(host, 3, 0x110)
+            packet(host, 0, 125)
+            sees(False, True)
+            assert "management failed" not in desk.errors.read_text(), desk.errors.read_text()
+            if outer.get("TEST_MODE") != "embedded":
+                desk.settled()
+                before, start = screenshot(outer), len(desk.listed.read_text())
+                pid, = workers(host)
+                kill(pid)
+                until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[4] == 1)
+                desk.settled()
+                until(lambda: active() == "Two")
+                assert screenshot(outer) == before and "spaces" not in desk.listed.read_text()[start:]
+                bar("go a:nested-0:3")
+                shows("|nested-0:1,3*")
+                assert active() == "One" and "fresh arrangement" not in desk.errors.read_text()
+    print("PASS both floating window managers have workspaces on every display, also after a crash")
 
 
 def activation(root, outer):
