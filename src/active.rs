@@ -99,7 +99,7 @@ impl Active {
             return self.decisions().focus();
         }
         match self {
-            Self::Lua(_) => self.selected().or_else(|| self.decisions().focus()),
+            Self::Lua(w) if w.policy().undecided => self.decisions().focus(),
             _ => self.selected(),
         }
     }

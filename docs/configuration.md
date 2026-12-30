@@ -766,6 +766,10 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 | `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags |
 | `drag` | `id` and cumulative logical deltas `dx`, `dy` |
 
+Return the ID of the window that has the focus now as a second value, or `false` if
+none has. A shortcut can use it before the next decision, such as to go fullscreen. Without
+it, the window of the last decision counts until then.
+
 Accept a host-initiated grab with a third return value of `true` on
 `begin_drag`. For instance, `return false, event.sample.id, true` accepts
 without rearranging. Return `false` in that position to cancel, for

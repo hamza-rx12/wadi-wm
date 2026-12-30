@@ -109,6 +109,8 @@ pub struct LuaPolicy {
     stack: Vec<WindowId>,
     drag: Option<WindowId>,
     pub selected: Option<WindowId>,
+    /// The plugin changed something without telling the selection.
+    pub undecided: bool,
     trouble: Trouble,
 }
 
@@ -177,6 +179,7 @@ impl LuaPolicy {
             stack: Vec::new(),
             drag: None,
             selected: None,
+            undecided: true,
         })
     }
 
@@ -283,13 +286,21 @@ impl Policy for LuaPolicy {
             let changed = changed
                 .as_boolean()
                 .ok_or_else(|| Error::runtime("update must return a boolean"))?;
-            let selection = selection.map(decision::id).transpose()?.map(WindowId);
+            // `false` says that no window has the focus. Without an answer, that
+            // is open until `propose`.
+            let none = matches!(selection, Some(Value::Boolean(false)));
+            let selection = selection
+                .filter(|_| !none)
+                .map(decision::id)
+                .transpose()?
+                .map(WindowId);
             if selection.is_some_and(|id| view.live.window(id).is_none()) {
                 return Err(Error::runtime("unknown selected window"));
             }
             if changed || selection.is_some() {
                 // Never redirect a queued close to an unconfirmed selection.
                 p.selected = selection;
+                p.undecided = selection.is_none() && !none;
             }
             // Accepting an already focused grab need not dirty the layout.
             // Only the host can initiate a grab, and it chooses the ID.
@@ -317,6 +328,7 @@ impl Policy for LuaPolicy {
             let result = p.propose.call(encode::view(&p.lua, &view)?)?;
             decision::decode(result, view.live, out, &mut p.stack)?;
             p.selected = out.focus;
+            p.undecided = false;
             Ok(())
         })
     }
