@@ -437,6 +437,8 @@ impl Host {
             return;
         }
         self.management = Management::Running;
+        // Displays may have changed while nobody could say which one is active.
+        self.windows.changed = true;
         let result = self
             .engine
             .recover(embedded, restart)
