@@ -28,6 +28,19 @@ wadi.bind("Super+equal", wadi.action("widen"))
 wadi.bind("Super+Shift+minus", wadi.action("shrink"))
 wadi.bind("Super+Shift+equal", wadi.action("grow"))
 
+-- Workspaces. With Shift, the focused window comes along.
+for number = 1, 9 do
+    wadi.bind("Super+" .. number, wadi.action("workspace_" .. number))
+    wadi.bind("Super+Shift+" .. number, wadi.action("move_to_workspace_" .. number))
+end
+wadi.bind("Super+Page_Up", wadi.action("previous_workspace"))
+wadi.bind("Super+Page_Down", wadi.action("next_workspace"))
+
+-- Displays.
+wadi.bind("Super+O", wadi.action("focus_next_output"))
+wadi.bind("Super+Shift+O", wadi.action("move_to_next_output"))
+wadi.bind("Super+Ctrl+O", wadi.action("move_workspace_to_next_output"))
+
 -- Volume, brightness and screenshots. The first two also work while locked.
 local hold = { repeating = true, locked = true }
 wadi.bind("XF86AudioRaiseVolume", { "wpctl", "set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+" }, hold)
