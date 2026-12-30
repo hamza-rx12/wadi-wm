@@ -20,8 +20,8 @@ const TOKENS: usize = 64;
 pub(super) struct Activation {
     state: XdgActivationState,
     /// The last request counts. The window manager hears of it when it is free,
-    /// so an app cannot flood it.
-    next: Option<WindowId>,
+    /// so an app cannot flood it. A window list can want fullscreen as well.
+    next: Option<(WindowId, bool)>,
 }
 
 /// Marks a token that came from input. Without it, an app can only choose
@@ -34,6 +34,12 @@ impl Activation {
             state: XdgActivationState::new::<Host>(display),
             next: None,
         }
+    }
+
+    /// Bring a window forward, once the window manager is free.
+    pub fn ask(&mut self, id: WindowId, fullscreen: bool) {
+        let same = self.next.filter(|(next, _)| *next == id);
+        self.next = Some((id, fullscreen || same.is_some_and(|(_, full)| full)));
     }
 
     fn forget_old_tokens(&mut self) {
@@ -57,18 +63,25 @@ impl Host {
         if self.activation.next.is_none() || (self.managed() && self.engine.busy()) {
             return;
         }
-        let Some(id) = self.activation.next.take() else {
+        let Some((id, fullscreen)) = self.activation.next.take() else {
             return;
         };
-        if !self.managed() || self.screen.is_some() || !self.mapped.contains_key(&id) {
+        if !self.managed() || self.screen.is_some() {
             return;
         }
+        let Some(top) = self.mapped.get(&id).map(|view| view.top.clone()) else {
+            return;
+        };
         // Like a click on the window, this ends work in a panel.
         if self.panels.selected.take().is_some() {
             self.sync_focus();
         }
         if self.engine.decisions().focus() != Some(id) {
             self.dispatch(Input::Reveal(id));
+        }
+        // It lasts only for the window with the focus.
+        if fullscreen {
+            self.request_fullscreen(&top, true);
         }
     }
 }
@@ -116,7 +129,7 @@ impl XdgActivationHandler for Host {
         }
         // A new window is not here yet. The window manager places it anyway.
         if let Some(id) = self.id(&surface) {
-            self.activation.next = Some(id);
+            self.activation.ask(id, false);
         }
     }
 }

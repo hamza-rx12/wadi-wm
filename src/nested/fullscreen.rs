@@ -47,6 +47,7 @@ impl Host {
             && view.fullscreen != on
         {
             view.fullscreen = on;
+            self.windows.changed = true;
             if on && self.pointer.dragging(id) {
                 self.end_drag();
             }

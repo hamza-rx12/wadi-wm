@@ -246,6 +246,8 @@ impl SessionLockHandler for Host {
         if self.screen.as_ref().is_some_and(|s| s.owner.is_alive()) {
             return;
         }
+        // Nobody learns which window will have the focus again.
+        self.windows.changed = true;
         self.screen = Some(Screen {
             owner: confirmation.ext_session_lock().clone(),
             pending: Some(confirmation),
@@ -276,6 +278,7 @@ impl SessionLockHandler for Host {
     fn unlock(&mut self) {
         let active = self.active;
         self.activate(false);
+        self.windows.changed = true;
         self.screen = None;
         self.unlocked();
         self.clipboard.lock(false);

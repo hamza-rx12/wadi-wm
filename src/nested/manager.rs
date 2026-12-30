@@ -41,6 +41,7 @@ impl Host {
             .find_map(|(&id, v)| (v.top.wl_surface() == root).then_some(id))
     }
     pub(super) fn update_parent(&mut self, top: &ToplevelSurface) {
+        self.windows.changed = true;
         let parent = top.parent().and_then(|root| self.id(&root));
         if parent.is_none() {
             set_parent(top, None);
@@ -113,6 +114,7 @@ impl Host {
                     revision: 0,
                 },
             );
+            self.windows.changed = true;
             self.dispatch(Event::Open(window, Box::new(info)));
         } else if self.engine.live().window(id) != Some(&window) {
             self.dispatch(Event::Change(Change::Update(window)));
@@ -144,6 +146,7 @@ impl Host {
         }
         self.dismiss_owner(&Owner::Window(id));
         self.mapped.remove(&id);
+        self.windows.changed = true;
         self.forget_pointer(id);
         self.outputs.membership(root, None);
         self.dispatch(Event::Change(Change::Close(id)));
@@ -214,6 +217,7 @@ impl Host {
                 // Ahead of the new size, so the client paints only once.
                 super::scale::announce(view.top.wl_surface(), head.projection.scale);
             }
+            self.windows.changed |= view.head != head;
             view.head = head;
             let animate = self.engine.animation.enabled && !self.pointer.dragging(id);
             if !animate {
@@ -284,11 +288,11 @@ impl Host {
                     .is_some_and(|view| view.slot.is_some() && view.top.alive())
         });
         for (&id, view) in &self.mapped {
-            view.top.with_pending_state(|s| {
+            self.windows.changed |= view.top.with_pending_state(|s| {
                 if Some(id) == focus {
-                    s.states.set(State::Activated);
+                    s.states.set(State::Activated)
                 } else {
-                    s.states.unset(State::Activated);
+                    s.states.unset(State::Activated)
                 }
             });
             if let Some(_serial) = view.top.send_pending_configure() {

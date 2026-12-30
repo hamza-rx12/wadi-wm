@@ -361,6 +361,7 @@ impl Host {
         layout: Vec<(u8, Projection, Transform)>,
     ) {
         self.cancel_pointer();
+        self.windows.changed = true;
         self.presented.clear();
         self.shadows.clear();
         self.panels.presented.clear();

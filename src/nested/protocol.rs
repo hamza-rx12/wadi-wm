@@ -3,6 +3,7 @@ use smithay::{
     backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state},
     delegate_compositor, delegate_output, delegate_seat, delegate_shm, delegate_xdg_shell,
     input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
+    output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
@@ -216,6 +217,12 @@ impl XdgShellHandler for Host {
     fn toplevel_destroyed(&mut self, top: ToplevelSurface) {
         self.unmap(top.wl_surface());
     }
+    fn title_changed(&mut self, _: ToplevelSurface) {
+        self.windows.changed = true;
+    }
+    fn app_id_changed(&mut self, _: ToplevelSurface) {
+        self.windows.changed = true;
+    }
     fn parent_changed(&mut self, top: ToplevelSurface) {
         self.update_parent(&top);
     }
@@ -248,7 +255,11 @@ impl ShmHandler for Host {
         &self.shm
     }
 }
-impl OutputHandler for Host {}
+impl OutputHandler for Host {
+    fn output_bound(&mut self, output: Output, bound: WlOutput) {
+        self.announce_output(&output, &bound);
+    }
+}
 impl SeatHandler for Host {
     type KeyboardFocus = WlSurface;
     type PointerFocus = WlSurface;
