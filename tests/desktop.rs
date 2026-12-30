@@ -10,6 +10,13 @@ use wadi::{
     layout::{Direction, Options, Rect, SizeHints, WindowId as Id},
 };
 
+const AREA: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 800,
+    height: 600,
+};
+
 #[test]
 fn restore_viewports_and_focus_independently() {
     let mut d = Desktop::default();
@@ -236,6 +243,29 @@ fn vertical_navigation_stops_after_one_empty_space_and_keeps_numbers_stable() {
     assert_eq!(d.number(), u32::MAX);
 }
 
+/// Visit every reported workspace. Together they hold each window once, and
+/// only a shown one is empty.
+fn check_workspaces(d: &Desktop, windows: &BTreeSet<Id>, outputs: &BTreeSet<u64>) {
+    let listed: Vec<_> = d.workspaces().collect();
+    let shown: Vec<_> = listed.iter().filter(|w| w.2).map(|w| w.0.0).collect();
+    assert_eq!(shown.len(), outputs.len());
+    assert_eq!(&shown.into_iter().collect::<BTreeSet<_>>(), outputs);
+    let mut found = Vec::new();
+    for (output, number, shown) in listed {
+        let mut d = d.clone();
+        let here = d.active_output() == Some(output) && d.number() == number;
+        assert_eq!(d.show(output, number), !here);
+        assert_eq!((d.active_output(), d.number()), (Some(output), number));
+        let before = found.len();
+        d.arrange(output, AREA, Options::default(), |slot| found.push(slot.id));
+        assert!(shown || found.len() > before);
+    }
+    if !outputs.is_empty() {
+        found.sort_unstable();
+        assert!(found.iter().eq(windows));
+    }
+}
+
 #[test]
 fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
     let mut d = Desktop::default();
@@ -306,7 +336,33 @@ fn arbitrary_hotplug_and_movement_preserve_exact_membership() {
         if let Some(id) = d.focused() {
             assert!(windows.contains(&id));
         }
+        if step % 8 == 0 {
+            check_workspaces(&d, &windows, &outputs);
+        }
     }
+}
+
+#[test]
+fn a_bar_cannot_reach_a_workspace_that_is_gone() {
+    let mut d = Desktop::default();
+    d.connect(Out(1));
+    d.connect(Out(2));
+    d.insert(Id(1));
+    d.select(4, false);
+    let all = |d: &Desktop| d.workspaces().collect::<Vec<_>>();
+    let before = [(Out(1), 4, true), (Out(1), 1, false), (Out(2), 1, true)];
+    assert_eq!(all(&d), before);
+    for (output, number) in [(1, 4), (1, 3), (1, 0), (2, 4), (3, 1)] {
+        assert!(!d.show(Out(output), number));
+    }
+    assert_eq!(all(&d), before);
+    // Already shown, but on the other display.
+    assert!(d.show(Out(2), 1));
+    assert_eq!(d.active_output(), Some(Out(2)));
+    // Workspace 4 was empty, so leaving it ends it.
+    assert!(d.show(Out(1), 1));
+    assert_eq!(d.focused(), Some(Id(1)));
+    assert_eq!(all(&d), [(Out(1), 1, true), (Out(2), 1, true)]);
 }
 
 #[test]

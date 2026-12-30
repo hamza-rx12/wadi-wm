@@ -164,6 +164,7 @@ impl Host {
             Event::Open(..)
                 | Event::Focus(_)
                 | Event::Reveal(_)
+                | Event::Workspace(..)
                 | Event::BeginDrag { .. }
                 | Event::Change(wadi::wm::Change::Close(_))
         ) {

@@ -75,6 +75,29 @@ impl Target {
     }
 }
 
+/// A group of windows that an output can show, such as a numbered workspace
+/// or a tag. A policy reports these for bars. The engine only passes them on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Workspace {
+    pub output: OutputId,
+    /// Not zero, and unique on this output.
+    pub number: u32,
+    /// Empty for a workspace that has just a number.
+    pub name: String,
+    /// One output can show several.
+    pub shown: bool,
+}
+
+impl Workspace {
+    /// The most that a decision can hold, and the bytes of a name.
+    pub const LIMIT: usize = 128;
+    pub const NAME: usize = 64;
+
+    fn key(&self) -> (u64, u32) {
+        (self.output.0, self.number)
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Invalid {
     Window(WindowId),
@@ -85,6 +108,8 @@ pub enum Invalid {
     Focus(WindowId),
     Stack,
     TooManyTargets,
+    Workspace(OutputId, u32),
+    TooManyWorkspaces,
 }
 
 #[derive(Clone, Default)]
@@ -122,6 +147,7 @@ pub struct Decisions {
     stack: Vec<WindowId>,
     active: Option<OutputId>,
     focus: Option<WindowId>,
+    workspaces: Vec<Workspace>,
 }
 
 impl Decisions {
@@ -136,6 +162,10 @@ impl Decisions {
     }
     pub fn focus(&self) -> Option<WindowId> {
         self.focus
+    }
+    /// By output and number. Empty if the policy has none.
+    pub fn workspaces(&self) -> &[Workspace] {
+        &self.workspaces
     }
     pub fn target(&self, id: WindowId) -> Option<Target> {
         self.targets
@@ -156,6 +186,7 @@ pub struct Inventory {
     committed: usize,
     scratch: Vec<Target>,
     seen: Vec<bool>,
+    spare: Vec<Workspace>,
 }
 
 fn check_output(output: Output) -> Result<(), Invalid> {
@@ -247,6 +278,7 @@ impl Inventory {
                     .position(|p| p.id == id)
                     .ok_or(Invalid::Output(id))?;
                 live.outputs.remove(i);
+                accepted.workspaces.retain(|w| w.output != id);
                 if accepted.active == Some(id) {
                     accepted.active = None;
                 }
@@ -270,7 +302,7 @@ impl Inventory {
     }
 
     /// An omitted existing target retains its placement. Omit the entire stack
-    /// to keep its lifecycle-adjusted order. Focus and active output are explicit.
+    /// to keep its lifecycle-adjusted order. The rest is explicit.
     /// The host can still deny keyboard focus e.g. during a lock.
     pub fn publish(
         &mut self,
@@ -278,9 +310,33 @@ impl Inventory {
         stack: Option<&[WindowId]>,
         active: Option<OutputId>,
         focus: Option<WindowId>,
+        workspaces: &[Workspace],
     ) -> Result<&Decisions, Invalid> {
         self.stage(targets, false)?;
-        self.commit(stack, active, focus)
+        // Reuse the last list, including the memory of its names.
+        let mut next = std::mem::take(&mut self.spare);
+        workspaces.clone_into(&mut next);
+        let result = self.commit(stack, active, focus, &mut next).map(|_| ());
+        self.spare = next;
+        result.map(|()| &self.accepted)
+    }
+
+    fn check_workspaces(&self, sorted: &[Workspace]) -> Result<(), Invalid> {
+        if sorted.len() > Workspace::LIMIT {
+            return Err(Invalid::TooManyWorkspaces);
+        }
+        let mut previous = None;
+        for w in sorted {
+            if w.number == 0
+                || w.name.len() > Workspace::NAME
+                || w.name.chars().any(char::is_control)
+                || previous.replace(w.key()) == Some(w.key())
+                || self.live.output(w.output).is_none()
+            {
+                return Err(Invalid::Workspace(w.output, w.number));
+            }
+        }
+        Ok(())
     }
 
     // Normalize partial or unordered input into one target per live ID.
@@ -320,15 +376,18 @@ impl Inventory {
         Ok(())
     }
 
-    // Scratch is complete and ordered. Check all geometry, focus and
-    // stacking before swapping any part of the accepted decision.
+    // Scratch is complete and ordered. Check everything before swapping any
+    // part of the accepted decision. The old workspaces are left in the list.
     fn commit(
         &mut self,
         stack: Option<&[WindowId]>,
         active: Option<OutputId>,
         focus: Option<WindowId>,
+        workspaces: &mut Vec<Workspace>,
     ) -> Result<&Decisions, Invalid> {
         let n = self.live.windows.len();
+        workspaces.sort_unstable_by_key(Workspace::key);
+        self.check_workspaces(workspaces)?;
         if let Some(id) = active
             && self.live.output(id).is_none()
         {
@@ -373,6 +432,7 @@ impl Inventory {
         std::mem::swap(&mut self.accepted.targets, &mut self.scratch);
         self.accepted.focus = focus;
         self.accepted.active = active;
+        std::mem::swap(&mut self.accepted.workspaces, workspaces);
         self.committed = n;
         Ok(&self.accepted)
     }

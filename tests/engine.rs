@@ -1,5 +1,5 @@
 use wadi::{
-    desktop::{OutputId, Scrolling, Settings},
+    desktop::{Command, OutputId, Scrolling, Settings},
     layout::{Direction, Rect, WindowId},
     wm::{
         Change, Engine, Error, Event, Invalid, Live, Output, Policy, Proposal, Target, View, Window,
@@ -94,6 +94,60 @@ fn coalesce_changes_and_quarantine_a_failed_policy() {
         engine.into_inventory(),
     );
     assert_eq!(fresh.dispatch([]).unwrap().focus(), Some(WindowId(2)));
+}
+
+fn connect<C, P>(n: u64) -> Event<C, P> {
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    Event::Change(Change::Connect(Output {
+        id: OutputId(n),
+        area,
+        usable: Some(area),
+    }))
+}
+
+#[test]
+fn only_a_reported_workspace_reaches_the_policy() {
+    let mut silent = Engine::new(Probe::default(), false);
+    silent.dispatch([connect(1)]).unwrap();
+    assert_eq!(silent.policy().updates, 1);
+    silent.dispatch([Event::Workspace(OutputId(1), 1)]).unwrap();
+    assert_eq!((silent.policy().updates, silent.dirty()), (1, false));
+
+    let mut engine = Engine::new(Scrolling::default(), Settings::default());
+    let open = |n| Event::Change(Change::Open(Window::new(WindowId(n))));
+    let go = |number| {
+        Event::Command(Command::Workspace {
+            number,
+            carry: false,
+        })
+    };
+    engine
+        .dispatch([connect(1), connect(2), open(1), go(5), open(2)])
+        .unwrap();
+    let list = |e: &Engine<Scrolling>| -> Vec<_> {
+        let spaces = e.decisions().workspaces().iter();
+        spaces.map(|w| (w.output.0, w.number, w.shown)).collect()
+    };
+    assert_eq!(list(&engine), [(1, 1, false), (1, 5, true), (2, 1, true)]);
+    assert!(!engine.push(Event::Workspace(OutputId(1), 5)).unwrap());
+    assert!(!engine.push(Event::Workspace(OutputId(1), 2)).unwrap());
+    engine.dispatch([Event::Workspace(OutputId(2), 1)]).unwrap();
+    assert_eq!(engine.decisions().active(), Some(OutputId(2)));
+    engine.dispatch([Event::Workspace(OutputId(1), 1)]).unwrap();
+    assert_eq!(engine.decisions().focus(), Some(WindowId(1)));
+    assert_eq!(list(&engine), [(1, 1, true), (1, 5, false), (2, 1, true)]);
+    // Every window on a workspace of its own must never break the layout.
+    let mut events = vec![];
+    for n in 3..200 {
+        events.extend([go(n as u32 + 10), open(n)]);
+    }
+    engine.dispatch(events).unwrap();
+    assert_eq!(list(&engine).len(), wadi::wm::Workspace::LIMIT);
 }
 
 #[test]

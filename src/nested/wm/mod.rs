@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use wadi::layout::motion::{Animation, Easing};
 use wadi::{
-    desktop::DragKind,
+    desktop::{DragKind, OutputId},
     layout::{Slot, WindowId},
     wm::{Change, Event},
 };
@@ -31,6 +31,8 @@ pub enum Input {
     Change(Change),
     Focus(WindowId),
     Reveal(WindowId),
+    /// A bar chose a workspace.
+    Workspace(OutputId, u32),
     Binding(u64),
     /// A file of the configuration was saved.
     Saved,
@@ -487,6 +489,7 @@ impl Runner {
                 }
                 Input::Focus(id) => Event::Focus(id),
                 Input::Reveal(id) => Event::Reveal(id),
+                Input::Workspace(output, number) => Event::Workspace(output, number),
                 Input::Binding(i) => {
                     if let Some(action) = self.actions.get(&i).cloned() {
                         self.action(action)?;
@@ -600,6 +603,15 @@ pub struct Manager {
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
     drag: Option<WindowId>,
+}
+
+/// Take over what the runner decided.
+fn adopt(inventory: &mut Inventory, d: &Decisions) -> Result<(), String> {
+    let (stack, spaces) = (Some(d.stack()), d.workspaces());
+    inventory
+        .publish(d.targets(), stack, d.active(), d.focus(), spaces)
+        .map(|_| ())
+        .map_err(|e| format!("{e:?}"))
 }
 
 impl Manager {
@@ -791,9 +803,7 @@ impl Manager {
                 result?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
                 let d = runner.active.decisions();
-                self.inventory
-                    .publish(d.targets(), Some(d.stack()), d.active(), d.focus())
-                    .map_err(|e| format!("{e:?}"))?;
+                adopt(&mut self.inventory, d)?;
                 self.checkpoint.accept();
                 self.drag = runner.drag;
                 self.stop_requested = runner.stop;
@@ -881,9 +891,7 @@ impl Manager {
                 runner.apply(&batch)?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
                 let d = runner.active.decisions();
-                self.inventory
-                    .publish(d.targets(), Some(d.stack()), d.active(), d.focus())
-                    .map_err(|e| format!("{e:?}"))?;
+                adopt(&mut self.inventory, d)?;
                 self.checkpoint.accept();
                 if let Some(profile) = runner.profile.take() {
                     self.install(profile);

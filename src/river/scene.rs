@@ -95,7 +95,7 @@ mod tests {
             Target::Placed(output, outside),
         ];
         let batch = inventory
-            .publish(&targets, Some(&[d, c, a, b]), Some(output), Some(a))
+            .publish(&targets, Some(&[d, c, a, b]), Some(output), Some(a), &[])
             .unwrap();
         let mut slots = Vec::new();
         let raises = scene.apply(batch, |id, slot| slots.push((id, slot)));
@@ -112,11 +112,13 @@ mod tests {
         assert!(scene.apply(batch, |_, _| {}).is_empty());
 
         let batch = inventory
-            .publish(&[], Some(&[d, c, b, a]), Some(output), Some(a))
+            .publish(&[], Some(&[d, c, b, a]), Some(output), Some(a), &[])
             .unwrap();
         assert_eq!(scene.apply(batch, |_, _| {}), &[a]);
         inventory.apply(Change::Close(b)).unwrap();
-        let batch = inventory.publish(&[], None, Some(output), Some(a)).unwrap();
+        let batch = inventory
+            .publish(&[], None, Some(output), Some(a), &[])
+            .unwrap();
         assert!(scene.apply(batch, |id, _| assert_ne!(id, b)).is_empty());
         assert_eq!(scene.submitted, [d, c, a]);
         for id in [a, c, d] {

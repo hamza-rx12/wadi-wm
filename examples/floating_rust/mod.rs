@@ -316,6 +316,7 @@ impl Policy for Floating {
                 true
             }
             Event::Focus(id) | Event::Reveal(id) => self.raise(live, id),
+            Event::Workspace(..) => false,
             Event::Navigate(dir) => area
                 .and_then(|a| self.neighbor(&view, a, dir))
                 .is_some_and(|id| self.raise(live, id)),

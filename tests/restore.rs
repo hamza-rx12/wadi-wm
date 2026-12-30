@@ -42,6 +42,7 @@ fn copy(live: &Live, decisions: &Decisions) -> Inventory {
             Some(decisions.stack()),
             decisions.active(),
             decisions.focus(),
+            decisions.workspaces(),
         )
         .unwrap();
     inventory

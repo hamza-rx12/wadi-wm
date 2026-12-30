@@ -58,6 +58,7 @@ impl Pair {
                 Change(c) => Change(c),
                 Focus(id) => Focus(id),
                 Reveal(id) => Reveal(id),
+                Workspace(output, number) => Workspace(output, number),
                 Navigate(d) => Navigate(d),
                 BeginDrag {
                     sample,

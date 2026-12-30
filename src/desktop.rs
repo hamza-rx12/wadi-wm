@@ -339,6 +339,31 @@ impl Desktop {
         place.is_some_and(|(i, number)| self.switch_to(i, number, false))
     }
 
+    /// Those with windows and the shown ones, with their output and whether
+    /// they are shown.
+    pub fn workspaces(&self) -> impl Iterator<Item = (OutputId, u32, bool)> + '_ {
+        self.screens.iter().flat_map(|screen| {
+            let hidden = screen.hidden.keys().map(|&number| (number, false));
+            let numbers = std::iter::once((screen.number, true)).chain(hidden);
+            screen
+                .output
+                .into_iter()
+                .flat_map(move |output| numbers.clone().map(move |(n, shown)| (output, n, shown)))
+        })
+    }
+
+    /// Go to a workspace that exists, on any output.
+    pub fn show(&mut self, output: OutputId, number: u32) -> bool {
+        let Some(index) = self.screens.iter().position(|s| s.output == Some(output)) else {
+            return false;
+        };
+        let screen = &self.screens[index];
+        if screen.number == number {
+            return std::mem::replace(&mut self.active, index) != index;
+        }
+        screen.hidden.contains_key(&number) && self.switch_to(index, number, false)
+    }
+
     /// Select a positive workspace number on the active output. Carrying
     /// follows the focused window and fails if there is no selection.
     pub fn select(&mut self, number: u32, carry: bool) -> bool {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use wadi::{
     desktop::{DragKind, Edges, OutputId},
     layout::{Rect, SizeHints, Slot, WindowId},
-    wm::{Change, Decisions, Inventory, Output, Target, Window},
+    wm::{Change, Decisions, Inventory, Output, Target, Window, Workspace},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +111,7 @@ enum Body {
     Disconnect(u64),
     Focus(u64),
     Reveal(u64),
+    Workspace(u64, u32),
     Binding(u64),
     Saved,
     Begin {
@@ -151,6 +152,7 @@ impl Message {
             },
             Input::Focus(id) => Body::Focus(id.0),
             Input::Reveal(id) => Body::Reveal(id.0),
+            Input::Workspace(output, number) => Body::Workspace(output.0, number),
             Input::Binding(index) => Body::Binding(index),
             Input::Saved => Body::Saved,
             Input::BeginDrag {
@@ -232,6 +234,7 @@ impl Message {
             Body::Disconnect(id) => Input::Change(Change::Disconnect(OutputId(id))),
             Body::Focus(id) => Input::Focus(WindowId(id)),
             Body::Reveal(id) => Input::Reveal(WindowId(id)),
+            Body::Workspace(output, number) => Input::Workspace(OutputId(output), number),
             Body::Binding(index) => Input::Binding(index),
             Body::Saved => Input::Saved,
             Body::Begin {
@@ -267,6 +270,8 @@ pub struct Snapshot {
     active: Option<u64>,
     focus: Option<u64>,
     pub drag: Option<u64>,
+    /// Output, number, name, and whether it is shown.
+    workspaces: Vec<(u64, u32, String, bool)>,
 }
 impl Snapshot {
     pub fn focus(&self) -> Option<WindowId> {
@@ -289,6 +294,11 @@ impl Snapshot {
             active: d.active().map(|o| o.0),
             focus: d.focus().map(|w| w.0),
             drag: drag.map(|w| w.0),
+            workspaces: d
+                .workspaces()
+                .iter()
+                .map(|w| (w.output.0, w.number, w.name.clone(), w.shown))
+                .collect(),
         })
     }
 
@@ -308,12 +318,22 @@ impl Snapshot {
             });
         }
         let stack: Vec<_> = self.stack.into_iter().map(WindowId).collect();
+        let workspaces = self.workspaces.into_iter();
+        let workspaces: Vec<_> = workspaces
+            .map(|(output, number, name, shown)| Workspace {
+                output: OutputId(output),
+                number,
+                name,
+                shown,
+            })
+            .collect();
         inventory
             .publish(
                 &targets,
                 Some(&stack),
                 self.active.map(OutputId),
                 self.focus.map(WindowId),
+                &workspaces,
             )
             .map_err(|e| format!("invalid worker decision: {e:?}"))?;
         Ok(())
@@ -350,10 +370,16 @@ mod tests {
                 Some(&[id]),
                 Some(output),
                 Some(id),
+                &[Workspace {
+                    output,
+                    number: 1,
+                    name: String::new(),
+                    shown: true,
+                }],
             )
             .unwrap()
             .clone();
-        for fault in 0..6 {
+        for fault in 0..11 {
             let mut bad = Snapshot::encode(&accepted, None).unwrap();
             match fault {
                 0 => bad.focus = Some(2),
@@ -361,7 +387,13 @@ mod tests {
                 2 => bad.targets.clear(),
                 3 => bad.targets[0].1.as_mut().unwrap().1.border = i32::MAX,
                 4 => bad.targets[0].1.as_mut().unwrap().1.area.0 = 1,
-                _ => bad.drag = Some(2),
+                5 => bad.drag = Some(2),
+                6 => bad.workspaces[0].0 = 2,
+                7 => bad.workspaces[0].1 = 0,
+                8 => bad.workspaces.push(bad.workspaces[0].clone()),
+                // Wayland text cannot carry this one.
+                9 => bad.workspaces[0].2 = "a\0".into(),
+                _ => bad.workspaces[0].2 = "a".repeat(Workspace::NAME + 1),
             }
             assert!(bad.publish(&mut inventory).is_err());
             assert_eq!(inventory.decisions(), &accepted);

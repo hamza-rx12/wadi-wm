@@ -182,6 +182,11 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
             t.raw_set("reveal", true)?;
             "focus"
         }
+        Event::Workspace(output, number) => {
+            t.raw_set("output", decimal(lua, output.0)?)?;
+            t.raw_set("number", number)?;
+            "workspace"
+        }
         Event::Navigate(d) => {
             t.raw_set(
                 "direction",

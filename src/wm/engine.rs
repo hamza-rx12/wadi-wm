@@ -22,6 +22,8 @@ pub enum Event<C, Placement = ()> {
     Focus(WindowId),
     /// Bring a window to the user, wherever it is.
     Reveal(WindowId),
+    /// Show a workspace that the last decision reported, and go there.
+    Workspace(OutputId, u32),
     Navigate(Direction),
     Command(C),
 }
@@ -85,7 +87,8 @@ pub trait Policy {
 }
 
 /// Reused, bounded output for a single proposal. By default omitted targets
-/// and stack order are retained. Explicitly set active output and focus.
+/// and stack order are retained. Set active output, focus and workspaces
+/// each time.
 #[derive(Default)]
 pub struct Proposal {
     pub active: Option<OutputId>,
@@ -95,6 +98,7 @@ pub struct Proposal {
     pub raise_focus: bool,
     targets: Vec<Target>,
     stack: Vec<WindowId>,
+    workspaces: Vec<Workspace>,
     replace_stack: bool,
     limit: usize,
     invalid: Option<Invalid>,
@@ -105,11 +109,13 @@ impl Proposal {
         *self = Self {
             targets: std::mem::take(&mut self.targets),
             stack: std::mem::take(&mut self.stack),
+            workspaces: std::mem::take(&mut self.workspaces),
             limit,
             ..Self::default()
         };
         self.targets.clear();
         self.stack.clear();
+        self.workspaces.clear();
     }
 
     pub fn target(&mut self, target: Target) {
@@ -117,6 +123,15 @@ impl Proposal {
             self.invalid = Some(Invalid::TooManyTargets);
         } else {
             self.targets.push(target);
+        }
+    }
+
+    /// The order does not matter.
+    pub fn workspace(&mut self, workspace: Workspace) {
+        if self.workspaces.len() == Workspace::LIMIT {
+            self.invalid = Some(Invalid::TooManyWorkspaces);
+        } else {
+            self.workspaces.push(workspace);
         }
     }
 
@@ -279,6 +294,16 @@ impl<P: Policy> Engine<P> {
         if self.failed {
             return Err(Error::Failed);
         }
+        // A bar can ask for one that is gone by now.
+        if let Event::Workspace(output, number) = event
+            && !self
+                .decisions()
+                .workspaces()
+                .iter()
+                .any(|w| w.key() == (output.0, number))
+        {
+            return Ok(false);
+        }
         let view = View {
             live: self.inventory.live(),
             previous: self.inventory.decisions(),
@@ -348,6 +373,7 @@ impl<P: Policy> Engine<P> {
                 out.replace_stack.then_some(&out.stack),
                 out.active,
                 out.focus,
+                &mut out.workspaces,
             )
             .map_err(Error::Invalid)?;
         if ordered {

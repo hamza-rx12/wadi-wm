@@ -155,6 +155,7 @@ impl Policy for Scrolling {
             },
             Event::Focus(id) => d.focus(id),
             Event::Reveal(id) => d.reveal(id),
+            Event::Workspace(output, number) => d.show(output, number),
             Event::Navigate(dir) => d.navigate(dir),
             Event::Command(command) => {
                 let cached = if view.dirty {
@@ -192,6 +193,16 @@ impl Policy for Scrolling {
                 && view.live.window(*id).is_some_and(|w| w.focusable)
         });
         out.raise_focus = true;
+        // A bar can do without the rest. The layout must never fail for it.
+        let workspaces = self.desktop.workspaces().take(crate::wm::Workspace::LIMIT);
+        for (output, number, shown) in workspaces {
+            out.workspace(crate::wm::Workspace {
+                output,
+                number,
+                name: String::new(),
+                shown,
+            });
+        }
         for o in view.live.outputs() {
             if let Some(area) = o.usable {
                 self.desktop.arrange_with_hints(

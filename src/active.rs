@@ -48,6 +48,7 @@ fn translate<C, P>(
         Event::Command(c) => Event::Command(command(c)?),
         Event::Focus(id) => Event::Focus(id),
         Event::Reveal(id) => Event::Reveal(id),
+        Event::Workspace(output, number) => Event::Workspace(output, number),
         Event::Navigate(dir) => Event::Navigate(dir),
         Event::Change(c) => Event::Change(c),
         Event::BeginDrag {

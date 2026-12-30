@@ -1,7 +1,7 @@
 use wadi::{
     desktop::OutputId as O,
     layout::{Rect, Slot, WindowId as W},
-    wm::{Change::*, Invalid, Inventory, Output as Screen, Target, Window},
+    wm::{Change::*, Invalid, Inventory, Output as Screen, Target, Window, Workspace},
 };
 
 const AREA: Rect = Rect {
@@ -34,6 +34,66 @@ fn tile(n: u64, x: i32) -> Slot {
 }
 
 #[test]
+fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
+    let mut inv = Inventory::default();
+    for n in 1..=2 {
+        inv.apply(Connect(screen(n))).unwrap();
+    }
+    inv.apply(Open(Window::new(W(1)))).unwrap();
+    let space = |output, number, name: &str| Workspace {
+        output: O(output),
+        number,
+        name: name.into(),
+        shown: number == 1,
+    };
+    let target = Target::Placed(O(1), tile(1, -700));
+    let long = "a".repeat(Workspace::NAME);
+    // The same number on two outputs is fine, in any order.
+    let good = [space(2, 1, ""), space(1, 7, &long), space(1, 1, "web")];
+    let sorted = [good[2].clone(), good[1].clone(), good[0].clone()];
+    let result = inv.publish(&[target], None, Some(O(1)), Some(W(1)), &good);
+    assert_eq!(result.unwrap().workspaces(), sorted);
+    let hidden = [Target::Hidden(W(1))];
+    for (bad, number) in [
+        (space(1, 7, "again"), 7),
+        (space(1, 0, ""), 0),
+        (space(1, 2, &format!("{long}a")), 2),
+        (space(1, 2, "a\0"), 2),
+    ] {
+        let list = [good[1].clone(), bad];
+        assert_eq!(
+            inv.publish(&hidden, None, Some(O(2)), None, &list),
+            Err(Invalid::Workspace(O(1), number))
+        );
+    }
+    assert_eq!(
+        inv.publish(&hidden, None, None, None, &[space(3, 1, "")]),
+        Err(Invalid::Workspace(O(3), 1))
+    );
+    let many: Vec<_> = (0..=Workspace::LIMIT as u32)
+        .map(|n| space(1, n + 1, ""))
+        .collect();
+    assert_eq!(
+        inv.publish(&hidden, None, None, None, &many),
+        Err(Invalid::TooManyWorkspaces)
+    );
+    let kept = inv.decisions();
+    assert_eq!(
+        (kept.workspaces(), kept.targets()),
+        (&sorted[..], &[target][..])
+    );
+    // Without a report there are none, and an output takes its own along.
+    inv.apply(Disconnect(O(1))).unwrap();
+    assert_eq!(inv.decisions().workspaces(), &sorted[2..]);
+    assert!(
+        inv.publish(&[], None, None, None, &[])
+            .unwrap()
+            .workspaces()
+            .is_empty()
+    );
+}
+
+#[test]
 fn partial_updates_validate_the_whole_scene_before_publication() {
     use Target::*;
     let mut inv = Inventory::default();
@@ -50,11 +110,12 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
     let active = Some(O(1));
     let focus = Some(W(2));
     assert_eq!(
-        inv.publish(&targets[..2], None, active, focus),
+        inv.publish(&targets[..2], None, active, focus, &[]),
         Err(Invalid::Missing(W(3)))
     );
-    inv.publish(&targets, Some(&order), active, focus).unwrap();
-    inv.publish(&[], None, active, focus).unwrap();
+    inv.publish(&targets, Some(&order), active, focus, &[])
+        .unwrap();
+    inv.publish(&[], None, active, focus, &[]).unwrap();
     let edit = Hidden(W(1));
     let mut bad = tile(2, -650);
     bad.width = i32::MAX;
@@ -67,24 +128,27 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
         Placed(O(1), bad),
         Placed(O(1), zero),
     ] {
-        assert!(inv.publish(&[edit, end], None, active, focus).is_err());
+        assert!(inv.publish(&[edit, end], None, active, focus, &[]).is_err());
         assert_eq!(inv.decisions().targets(), targets);
     }
     for stack in [&[W(1), W(2)][..], &[W(1), W(2), W(1)], &[W(1), W(2), W(4)]] {
-        assert!(inv.publish(&[edit], Some(stack), active, focus).is_err());
+        assert!(
+            inv.publish(&[edit], Some(stack), active, focus, &[])
+                .is_err()
+        );
         assert_eq!(inv.decisions().stack(), order);
         assert_eq!(inv.decisions().targets(), targets);
     }
-    assert!(inv.publish(&[edit], None, active, Some(W(1))).is_err());
-    assert!(inv.publish(&[], None, active, Some(W(3))).is_err());
+    assert!(inv.publish(&[edit], None, active, Some(W(1)), &[]).is_err());
+    assert!(inv.publish(&[], None, active, Some(W(3)), &[]).is_err());
     assert_eq!(inv.decisions().focus(), focus);
     inv.apply(Update(Window {
         focusable: false,
         ..Window::new(W(2))
     }))
     .unwrap();
-    assert!(inv.publish(&[], None, active, focus).is_err());
-    inv.publish(&[edit], None, active, None).unwrap();
+    assert!(inv.publish(&[], None, active, focus, &[]).is_err());
+    inv.publish(&[edit], None, active, None, &[]).unwrap();
     assert_eq!(inv.decisions().targets(), [edit, targets[1], targets[2]]);
     assert!(
         Slot::new(
@@ -138,7 +202,10 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
                 output = Some(O(n));
             }
         }
-        assert!(inv.publish(&[Hidden(W(0))], None, output, None).is_err());
+        assert!(
+            inv.publish(&[Hidden(W(0))], None, output, None, &[])
+                .is_err()
+        );
         assert_eq!(inv.live().windows().len(), wires.iter().flatten().count());
         for id in inv.decisions().stack() {
             assert!(wires.contains(&Some(*id)));
@@ -154,6 +221,6 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
             assert!(inv.live().window(id).is_some());
             proposals.push(output.map_or(Hidden(id), |o| Placed(o, tile(id.0, -500))));
         }
-        inv.publish(&proposals, None, output, None).unwrap();
+        inv.publish(&proposals, None, output, None, &[]).unwrap();
     }
 }
