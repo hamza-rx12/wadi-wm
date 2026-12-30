@@ -91,25 +91,30 @@ def exercise(address, mode, control, qmp, logs, resume=False, console=False):
     failures = 0
     inspected = 0
 
+    # The last log read. Reading it takes 0.2 s, and Wadi replaces a held
+    # worker after 2 s.
+    seen = ""
+
     def activate(active):
+        nonlocal seen
         marker = "seat active" if active else "seat inactive"
-        previous = control("snapshot").count(marker)
+        previous = (seen or control("snapshot")).count(marker)
         control("resume" if active else "pause")
         for _ in range(40):
-            text = control("snapshot")
-            if text.count(marker) == previous + 1:
+            seen = control("snapshot")
+            if seen.count(marker) == previous + 1:
                 return
             time.sleep(.02)
         raise RuntimeError(f"missing {marker}")
 
     def state(mask, count=3, *, busy=False, drag=False, pending=False):
-        nonlocal inspected
+        nonlocal inspected, seen
         deadline = time.monotonic() + 3
         latest = ""
         while time.monotonic() < deadline:
             control("inspect")
             time.sleep(.04)
-            text = control("snapshot")
+            text = seen = control("snapshot")
             if text.count("management failed") != failures:
                 raise RuntimeError("unexpected worker failure")
             states = [s for s in text.splitlines() if s.startswith("state ")]
