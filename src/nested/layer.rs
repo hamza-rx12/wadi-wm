@@ -17,6 +17,7 @@ use smithay::{
             Anchor as A, ExclusiveZone as Zone, KeyboardInteractivity as Keys, Layer, LayerSurface,
             LayerSurfaceCachedState as State, Margins, WlrLayerShellHandler, WlrLayerShellState,
         },
+        shell::xdg::PopupSurface,
     },
 };
 use wadi::layout::Rect;
@@ -32,7 +33,7 @@ pub(super) struct Panel {
     pub bounds: Bounds,
 }
 
-/// A panel as one frame shows it. Comparing two frames finds what changed,
+/// A panel or its popup as one frame shows it. Comparing two frames finds what changed,
 /// also for a panel that moved or is gone.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Sheet {
@@ -184,16 +185,19 @@ fn reserve(area: &mut Rect, s: State) {
     }
 }
 impl Panels {
-    pub fn focus(&self) -> Option<WlSurface> {
-        let active = || {
-            self.items
-                .iter()
-                .rev()
-                .filter(|p| p.visible() && p.keyboard())
-        };
-        active()
+    fn active(&self) -> impl Iterator<Item = &Panel> {
+        let panels = self.items.iter().rev();
+        panels.filter(|p| p.visible() && p.keyboard())
+    }
+    /// The one that takes the keyboard from everything else.
+    pub fn exclusive(&self) -> Option<&Panel> {
+        self.active()
             .find(|p| p.above() && p.state.keyboard_interactivity == Keys::Exclusive)
-            .or_else(|| active().find(|p| Some(p.surface.wl_surface()) == self.selected.as_ref()))
+    }
+    pub fn focus(&self) -> Option<WlSurface> {
+        let selected = |p: &&Panel| Some(p.surface.wl_surface()) == self.selected.as_ref();
+        self.exclusive()
+            .or_else(|| self.active().find(selected))
             .map(|p| p.surface.wl_surface().clone())
     }
     pub fn arrange(&mut self, head: OutputId, area: Rect) -> Option<Rect> {
@@ -265,10 +269,19 @@ impl Host {
         true
     }
 
-    /// The panels that a frame shows now.
+    /// The panels and their popups that a frame shows now.
     pub fn sheets(&self) -> Vec<Sheet> {
         let panels = self.panels.items.iter().filter(|p| self.panel_shown(p));
-        panels.filter_map(|p| p.sheet(&self.outputs)).collect()
+        let popups = self.panel_popups().map(|shown| Sheet {
+            head: shown.head.id,
+            surface: shown.popup.surface.wl_surface().clone(),
+            revision: shown.popup.revision,
+            // Above the windows, wherever the panel is.
+            layer: Layer::Overlay,
+            pixels: shown.pixels.unwrap_or_default(),
+        });
+        let panels = panels.filter_map(|p| p.sheet(&self.outputs));
+        panels.chain(popups).collect()
     }
 
     pub fn panel_commit(&mut self, root: &WlSurface, buffer: bool) -> bool {
@@ -356,6 +369,13 @@ impl WlrLayerShellHandler for Host {
             revision: 0,
             bounds: Bounds::default(),
         });
+    }
+    /// The second step of a panel's popup. Without a parent it was left alone.
+    fn new_popup(&mut self, _: LayerSurface, popup: PopupSurface) {
+        if !self.popups.items.iter().any(|p| p.surface == popup) {
+            let positioner = popup.with_pending_state(|state| state.positioner);
+            self.add_popup(popup, positioner);
+        }
     }
     fn layer_destroyed(&mut self, surface: LayerSurface) {
         self.panels.items.retain(|p| p.surface != surface);

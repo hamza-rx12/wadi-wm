@@ -1,18 +1,24 @@
-//! Popups belong to a mapped window, never to the WM inventory. Creation
+//! Popups belong to a mapped window or panel, never to the WM inventory. Creation
 //! order keeps a parent before every descendant, including during teardown.
-use super::{Host, render::Placement};
+use super::{
+    Host,
+    layer::Panel,
+    outputs::Head,
+    render::{Bounds, Placement, geometry},
+};
 use smithay::{
+    desktop::utils::bbox_from_surface_tree,
     reexports::wayland_server::{
         Resource,
         protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
     },
-    utils::{Logical, Rectangle, Serial},
+    utils::{Logical, Physical, Point, Rectangle, Serial},
     wayland::{
         compositor::with_states,
         shell::xdg::{PopupSurface, PositionerState, XdgPopupSurfaceData},
     },
 };
-use wadi::layout::WindowId;
+use wadi::{desktop::OutputId, layout::WindowId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -21,13 +27,21 @@ enum Phase {
     Mapped,
 }
 
+/// Where a popup starts, also through other popups.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Owner {
+    Window(WindowId),
+    Panel(WlSurface),
+}
+
 pub(super) struct Popup {
     pub id: u64,
-    pub owner: WindowId,
+    pub owner: Owner,
     pub parent: Option<u64>,
     pub surface: PopupSurface,
     phase: Phase,
     pub damaged: bool,
+    /// Another number after every commit, never used by two popups.
     pub revision: u64,
     grabbed: bool,
     positioner: PositionerState,
@@ -79,8 +93,19 @@ impl Popup {
 #[derive(Default)]
 pub(super) struct Popups {
     pub items: Vec<Popup>,
-    next: u64,
-    press: Option<(Serial, WindowId)>,
+    /// The last number given to a popup or to its content.
+    last: u64,
+    press: Option<(Serial, Owner)>,
+}
+
+/// A popup of a panel, where it shows now.
+pub(super) struct PanelPopup<'a> {
+    pub panel: &'a Panel,
+    pub popup: &'a Popup,
+    pub head: &'a Head,
+    /// The pixel where its surface tree starts, and all that can show of it.
+    pub start: Point<i32, Physical>,
+    pub pixels: Option<Bounds>,
 }
 
 impl Popups {
@@ -90,8 +115,33 @@ impl Popups {
     pub fn grabbed(&self) -> Option<&Popup> {
         self.items.iter().rev().find(|p| p.grabbed)
     }
-    pub fn pressed(&mut self, serial: Serial, owner: WindowId) {
+    pub fn pressed(&mut self, serial: Serial, owner: Owner) {
         self.press = Some((serial, owner));
+    }
+    /// A panel's menu that has the keyboard.
+    pub fn panel_menu(&self) -> Option<&Popup> {
+        self.grabbed()
+            .filter(|p| p.mapped() && matches!(p.owner, Owner::Panel(_)))
+    }
+    /// The popup or one of its subsurfaces has new content.
+    pub fn touch(&mut self, index: usize) {
+        self.last += 1;
+        self.items[index].revision = self.last;
+        self.items[index].damaged = true;
+    }
+    /// Where the window geometry of a popup starts, from that of its owner.
+    fn anchor(&self, popup: &Popup, owner: (i32, i32)) -> Option<(i32, i32)> {
+        let (mut x, mut y) = owner;
+        let mut next = Some(popup);
+        while let Some(popup) = next {
+            let at = popup.geometry()?.loc;
+            (x, y) = (x.saturating_add(at.x), y.saturating_add(at.y));
+            next = match popup.parent {
+                Some(id) => Some(self.get(id)?),
+                None => None,
+            };
+        }
+        Some((x, y))
     }
     pub fn allows(&self, surface: &WlSurface) -> bool {
         self.grabbed()
@@ -114,21 +164,23 @@ impl Host {
         }
         let parent = surface.get_parent_surface();
         let Some((owner, parent)) = parent.and_then(|root| {
-            self.id(&root).map(|id| (id, None)).or_else(|| {
-                self.popups
-                    .items
-                    .iter()
-                    .find(|p| p.surface.wl_surface() == &root && p.mapped())
-                    .map(|p| (p.owner, Some(p.id)))
-            })
+            if let Some(id) = self.id(&root) {
+                return Some((Owner::Window(id), None));
+            }
+            let mut popups = self.popups.items.iter();
+            if let Some(p) = popups.find(|p| p.surface.wl_surface() == &root) {
+                return p.mapped().then(|| (p.owner.clone(), Some(p.id)));
+            }
+            self.shown_panel(&root)?;
+            Some((Owner::Panel(root), None))
         }) else {
             surface.send_popup_done();
             return;
         };
         let root = surface.wl_surface().clone();
-        self.popups.next += 1;
+        self.popups.last += 1;
         self.popups.items.push(Popup {
-            id: self.popups.next,
+            id: self.popups.last,
             owner,
             parent,
             surface,
@@ -160,7 +212,7 @@ impl Host {
             && !p.grabbed
             && p.parent == current.map(|g| g.id)
             && current.is_none_or(|g| g.owner == p.owner)
-            && self.popups.press == Some((serial, p.owner));
+            && matches!(&self.popups.press, Some((s, owner)) if (s, owner) == (&serial, &p.owner));
         if allowed {
             self.popups.items[index].grabbed = true;
         } else {
@@ -170,15 +222,20 @@ impl Host {
 
     fn configure_popup(&mut self, index: usize, token: Option<u32>) {
         let popup = &self.popups.items[index];
-        let parent = self
-            .presented
-            .iter()
-            .find(|p| p.slot.id == popup.owner && p.popup == popup.parent);
-        if let Some(parent) = parent
-            && let Some(head) = self.outputs.get(parent.head)
+        let place = match &popup.owner {
+            Owner::Window(id) => self
+                .presented
+                .iter()
+                .find(|p| p.slot.id == *id && p.popup == popup.parent)
+                .map(|p| (p.anchor, p.head)),
+            // Nothing has to be shown first.
+            Owner::Panel(root) => self.beside_panel(popup, root),
+        };
+        if let Some((anchor, head)) = place
+            && let Some(head) = self.outputs.get(head)
         {
-            popup.configure(parent.anchor, head.projection.bounds(), token);
-        } else if token.is_some() {
+            popup.configure(anchor, head.projection.bounds(), token);
+        } else if token.is_some() || matches!(popup.owner, Owner::Panel(_)) {
             self.remove_popup(index, true);
             self.sync_focus();
         } else {
@@ -213,10 +270,14 @@ impl Host {
             if p.surface.ensure_configured() {
                 let first = !p.mapped();
                 p.phase = Phase::Mapped;
-                p.damaged = true;
+                let grabbed = p.grabbed;
+                self.popups.touch(i);
                 self.dirty = true;
-                if first && p.grabbed {
-                    self.sync_focus();
+                if first {
+                    self.enter_popup(i);
+                    if grabbed {
+                        self.sync_focus();
+                    }
                 }
             }
         } else if p.mapped() {
@@ -254,17 +315,107 @@ impl Host {
         self.dirty = true;
     }
 
-    pub(super) fn dismiss_owner(&mut self, owner: WindowId) {
-        while let Some(i) = self.popups.items.iter().rposition(|p| p.owner == owner) {
+    pub(super) fn dismiss_owner(&mut self, owner: &Owner) {
+        while let Some(i) = self.popups.items.iter().rposition(|p| p.owner == *owner) {
             self.remove_popup(i, true);
         }
-        if self.popups.press.is_some_and(|(_, id)| id == owner) {
+        if matches!(&self.popups.press, Some((_, o)) if o == owner) {
             self.popups.press = None;
         }
     }
 
+    /// A mapped panel that no fullscreen window or lock hides.
+    fn shown_panel(&self, root: &WlSurface) -> Option<&Panel> {
+        let mut panels = self.panels.items.iter();
+        let panel = panels.find(|p| p.surface.wl_surface() == root)?;
+        (self.screen.is_none() && self.panel_shown(panel)).then_some(panel)
+    }
+
+    /// Where the parent of a panel's popup starts.
+    fn beside_panel(&self, popup: &Popup, root: &WlSurface) -> Option<((i32, i32), OutputId)> {
+        let panel = self.shown_panel(root)?;
+        let start = panel.bounds.loc.into();
+        let anchor = match popup.parent {
+            Some(id) => self.popups.anchor(self.popups.get(id)?, start)?,
+            None => start,
+        };
+        Some((anchor, panel.head))
+    }
+
+    /// A window's popup learns its display when it is drawn.
+    fn enter_popup(&self, index: usize) {
+        let popup = &self.popups.items[index];
+        if let Owner::Panel(root) = &popup.owner
+            && let Some(panel) = self.shown_panel(root)
+        {
+            let root = popup.surface.wl_surface();
+            self.outputs.membership(root, Some(panel.head));
+        }
+    }
+
+    /// The popups of panels, the lowest first. They lie above everything else.
+    pub(super) fn panel_popups(&self) -> impl DoubleEndedIterator<Item = PanelPopup<'_>> {
+        self.popups.items.iter().filter_map(|popup| {
+            let Owner::Panel(root) = &popup.owner else {
+                return None;
+            };
+            let panel = self.shown_panel(root)?;
+            if !popup.mapped() || !popup.surface.alive() {
+                return None;
+            }
+            let head = self.outputs.get(panel.head)?;
+            let (x, y) = self.popups.anchor(popup, panel.bounds.loc.into())?;
+            let root = popup.surface.wl_surface();
+            let inner = geometry(root).loc;
+            let origin = (x.saturating_sub(inner.x), y.saturating_sub(inner.y));
+            // With its shadow, which lies outside of its window geometry.
+            let all = bbox_from_surface_tree(root, (0, 0));
+            let (start, content) = head.projection.surface(origin, all);
+            let shown = content.intersection(head.projection.pixels);
+            Some(PanelPopup {
+                panel,
+                popup,
+                head,
+                start,
+                pixels: shown.filter(|r| !r.is_empty()),
+            })
+        })
+    }
+
+    /// Panels were arranged. Popups follow, and some want another place then.
+    pub(super) fn follow_panels(&self) {
+        for popup in &self.popups.items {
+            if let Owner::Panel(root) = &popup.owner
+                && popup.mapped()
+                && popup.needs_configure()
+                && let Some((anchor, head)) = self.beside_panel(popup, root)
+                && let Some(head) = self.outputs.get(head)
+            {
+                popup.configure(anchor, head.projection.bounds(), None);
+            }
+        }
+    }
+
+    /// Close what cannot stay open beside its panel.
+    pub(super) fn close_panel_popups(&mut self) {
+        while let Some(i) = self.popups.items.iter().rposition(
+            |p| matches!(&p.owner, Owner::Panel(root) if self.shown_panel(root).is_none()),
+        ) {
+            self.remove_popup(i, true);
+        }
+        // Another panel wants the keyboard for itself.
+        if let Some(taker) = self.panels.exclusive()
+            && let Some(owner @ Owner::Panel(root)) = self.popups.grabbed().map(|p| &p.owner)
+            && root != taker.surface.wl_surface()
+        {
+            self.dismiss_owner(&owner.clone());
+        }
+    }
+
     pub(super) fn popup_focus(&mut self, focus: Option<WindowId>) -> Option<WlSurface> {
-        if self.popups.press.is_some_and(|(_, id)| Some(id) != focus) && !self.engine.busy() {
+        // The focus of the WM says nothing about panels.
+        let lost = |owner: &Owner| matches!(owner, Owner::Window(id) if Some(*id) != focus);
+        if matches!(&self.popups.press, Some((_, o)) if lost(o)) && !self.engine.busy() {
             self.popups.press = None;
         }
         if !self.active || !self.managed() {
@@ -272,17 +423,17 @@ impl Host {
             while let Some(i) = self.popups.items.len().checked_sub(1) {
                 self.remove_popup(i, true);
             }
-        } else if let Some(owner) = self.popups.grabbed().map(|g| g.owner)
-            && Some(owner) != focus
+        } else if let Some(owner) = self.popups.grabbed().map(|g| g.owner.clone())
+            && lost(&owner)
             && !self.engine.busy()
         {
-            self.dismiss_owner(owner);
+            self.dismiss_owner(&owner);
         }
         self.popups
             .items
             .iter()
             .rev()
-            .find(|p| p.grabbed && p.mapped() && Some(p.owner) == focus && p.surface.alive())
+            .find(|p| p.grabbed && p.mapped() && !lost(&p.owner) && p.surface.alive())
             .map(|p| p.surface.wl_surface().clone())
     }
 }

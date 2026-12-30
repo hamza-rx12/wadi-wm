@@ -497,6 +497,7 @@ impl Host {
             };
             self.dispatch(Input::Change(change));
         }
+        self.follow_panels();
     }
 }
 #[cfg(test)]

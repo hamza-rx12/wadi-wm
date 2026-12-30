@@ -5,6 +5,7 @@ use super::{
     effects::{Brush, Effects, Shape, View, faded},
     layer::{Sheet, altered},
     outputs::Projection,
+    popup::Owner,
 };
 use wadi::desktop::OutputId;
 type Region = Rectangle<i32, smithay::utils::Logical>;
@@ -378,7 +379,7 @@ impl super::popup::Popups {
         for popup in self
             .items
             .iter_mut()
-            .filter(|p| p.owner == place.slot.id && p.surface.alive())
+            .filter(|p| p.owner == Owner::Window(place.slot.id) && p.surface.alive())
         {
             let Some(parent) = layers
                 .iter()
@@ -417,7 +418,6 @@ impl super::popup::Popups {
             };
             outputs.membership(root, Some(place.head));
             if std::mem::take(&mut popup.damaged) {
-                popup.revision += 1;
                 *changed = Some(pixels.merge(changed.unwrap_or(pixels)));
             }
             layers.push(Placement {
@@ -590,6 +590,9 @@ impl Host {
             };
             visit(p.surface.wl_surface(), &head.output);
         }
+        for shown in self.panel_popups() {
+            visit(shown.popup.surface.wl_surface(), &shown.head.output);
+        }
         self.cursor_root(visit);
     }
 
@@ -670,7 +673,7 @@ impl Host {
                 || self
                     .popups
                     .grabbed()
-                    .is_some_and(|p| p.owner == *id && p.mapped());
+                    .is_some_and(|p| p.owner == Owner::Window(*id) && p.mapped());
             place.color = if covering {
                 // Whatever the window leaves open is black.
                 place.pixels = head.projection.pixels;
@@ -703,7 +706,8 @@ impl Host {
             );
         }
         for p in self.popups.items.iter().filter(|p| p.mapped()) {
-            if !layers.iter().any(|l| l.popup == Some(p.id)) {
+            let window = matches!(p.owner, Owner::Window(_));
+            if window && !layers.iter().any(|l| l.popup == Some(p.id)) {
                 self.outputs.membership(p.surface.wl_surface(), None);
             }
         }
@@ -963,6 +967,22 @@ impl Host {
                     outer.extend(corner);
                 }
                 draws.push(Draw::Image((outer, color, content, round, alpha)));
+            }
+        }
+        for shown in self.panel_popups().filter(|_| panels_above) {
+            if let Some(clip) = shown.pixels.and_then(clipped) {
+                let scale = shown.head.projection.scale.factor();
+                let elements: Vec<WaylandSurfaceRenderElement<R>> =
+                    render_elements_from_surface_tree(
+                        renderer,
+                        shown.popup.surface.wl_surface(),
+                        shown.start - full.loc,
+                        scale,
+                        1.,
+                        Kind::Unspecified,
+                    );
+                let content = Some((clip, scale, elements));
+                draws.push(Draw::Image((Vec::new(), None, content, None, 1.)));
             }
         }
         let mut cursors = Vec::new();

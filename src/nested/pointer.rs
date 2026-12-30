@@ -1,6 +1,6 @@
 //! Input uses the last successful submission, including its content clips.
 //! Smithay owns client click grabs. Only compositor bindings enter the engine.
-use super::{Host, wm::Input as Event};
+use super::{Host, popup::Owner, wm::Input as Event};
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _, InputEvent,
@@ -33,6 +33,8 @@ type Focus = (WlSurface, Position);
 
 struct Hit {
     slot: Option<Slot>,
+    /// The panel that was hit, also through one of its popups.
+    panel: Option<WlSurface>,
     focus: Option<Focus>,
     grip: Option<Edges>,
 }
@@ -82,7 +84,8 @@ pub(super) struct Pointer {
     /// The edges that a press would drag, which the cursor shows.
     grip: Option<Edges>,
     forwarded: Vec<u32>,
-    owner: Option<WindowId>,
+    /// What received the press that is still held.
+    owner: Option<Owner>,
     drag: Option<Drag>,
     time: u32,
     /// An app has asked to capture the mouse, ever.
@@ -220,17 +223,36 @@ impl Host {
             )?;
             return Some(Hit {
                 slot: None,
+                panel: None,
                 focus: Some((s, origin.to_f64())),
                 grip: None,
             });
         }
-        self.panel_hit(at, true)
+        self.panel_popup_hit(at)
+            .or_else(|| self.panel_hit(at, true))
             .or_else(|| self.window_hit(at, grips))
             .or_else(|| self.panel_hit(at, false))
+            .filter(|hit| self.reachable(hit))
     }
     /// An open menu keeps clicks to itself, but not what is dragged out of it.
-    fn reachable(&self, root: &WlSurface) -> bool {
-        self.clipboard.dragging() || self.popups.allows(root)
+    fn reachable(&self, hit: &Hit) -> bool {
+        let window = || Some(self.mapped.get(&hit.slot?.id)?.top.wl_surface());
+        let root = hit.panel.as_ref().or_else(window);
+        self.clipboard.dragging() || root.is_none_or(|root| self.popups.allows(root))
+    }
+    fn panel_popup_hit(&self, at: Position) -> Option<Hit> {
+        self.panel_popups().rev().find_map(|shown| {
+            let projection = shown.head.projection;
+            let root = shown.popup.surface.wl_surface();
+            let inside = shown.pixels?.contains(projection.pixel(at));
+            let focus = inside.then(|| surface_at(root, projection, at, shown.start))??;
+            Some(Hit {
+                slot: None,
+                panel: Some(shown.panel.surface.wl_surface().clone()),
+                focus: Some(focus),
+                grip: None,
+            })
+        })
     }
     fn panel_hit(&self, at: Position, above: bool) -> Option<Hit> {
         for p in self
@@ -251,11 +273,11 @@ impl Host {
             let pixel = head.projection.pixel(at);
             if content.contains(pixel)
                 && head.projection.pixels.contains(pixel)
-                && self.reachable(root)
                 && let focus @ Some(_) = surface_at(root, head.projection, at, start)
             {
                 return Some(Hit {
                     slot: None,
+                    panel: Some(root.clone()),
                     focus,
                     grip: None,
                 });
@@ -303,9 +325,6 @@ impl Host {
             let Some(root) = self.layer_surface(place) else {
                 continue;
             };
-            if !self.reachable(root) {
-                return None;
-            }
             let focus = if place.content.is_some_and(|clip| clip.contains(pixel)) {
                 let focus @ Some(_) = surface_at(root, head.projection, at, place.start) else {
                     continue;
@@ -316,6 +335,7 @@ impl Host {
             }; // Host border, never pass a click through to a covered client.
             return Some(Hit {
                 slot: Some(place.slot),
+                panel: None,
                 focus,
                 grip: edges,
             });
@@ -534,8 +554,8 @@ impl Host {
                 let mods = self.keyboard.modifier_state();
                 let plain = !(mods.logo || mods.shift || mods.alt || mods.ctrl);
                 let Some(hit) = self.hit_with(at, button == BTN_LEFT && plain) else {
-                    if let Some(owner) = self.popups.grabbed().map(|p| p.owner) {
-                        self.dismiss_owner(owner);
+                    if let Some(owner) = self.popups.grabbed().map(|p| p.owner.clone()) {
+                        self.dismiss_owner(&owner);
                         self.sync_focus();
                         self.refresh_pointer();
                     }
@@ -543,10 +563,11 @@ impl Host {
                 };
                 let Some(slot) = hit.slot else {
                     if self.screen.is_none() {
-                        self.panels.selected = hit.focus.as_ref().map(|f| f.0.clone());
+                        self.panels.selected = hit.panel.clone();
                     }
                     self.sync_focus();
                     self.point(at, hit.focus);
+                    self.pointer.owner = hit.panel.map(Owner::Panel);
                     self.pointer.forwarded.push(button);
                     self.forward_button(button, state, time);
                     return;
@@ -601,7 +622,7 @@ impl Host {
                 if self.pointer.hover != hit.focus {
                     self.point(at, hit.focus);
                 }
-                self.pointer.owner = Some(slot.id);
+                self.pointer.owner = Some(Owner::Window(slot.id));
             }
             self.pointer.forwarded.push(button);
         }
@@ -622,9 +643,9 @@ impl Host {
             self.clipboard.button(&target, serial, pastes);
         }
         if state == ButtonState::Pressed
-            && let Some(id) = self.pointer.owner
+            && let Some(owner) = self.pointer.owner.clone()
         {
-            self.popups.pressed(serial, id);
+            self.popups.pressed(serial, owner);
         }
         pointer.button(
             self,
@@ -651,7 +672,7 @@ impl Host {
         if self.screen.is_some()
             || !self.active
             || !self.managed()
-            || self.pointer.owner != Some(id)
+            || self.pointer.owner != Some(Owner::Window(id))
             || self.popups.grabbed().is_some()
             || self.covers.iter().any(|&(_, cover)| cover == id)
             || !pointer.has_grab(serial)
@@ -774,7 +795,7 @@ impl Host {
         if self.pointer.drag.is_some_and(|d| d.id == id) {
             self.end_drag();
         }
-        if self.pointer.owner == Some(id) {
+        if self.pointer.owner == Some(Owner::Window(id)) {
             let position = self.pointer.position;
             self.cancel_pointer();
             self.pointer.position = position;

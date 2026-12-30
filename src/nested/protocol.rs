@@ -130,13 +130,9 @@ impl CompositorHandler for Host {
                 self.dirty = true;
                 return;
             }
-            if let Some(popup) = self
-                .popups
-                .items
-                .iter_mut()
-                .find(|p| p.surface.wl_surface() == &ancestor)
-            {
-                popup.damaged = true;
+            let mut popups = self.popups.items.iter();
+            if let Some(i) = popups.position(|p| p.surface.wl_surface() == &ancestor) {
+                self.popups.touch(i);
                 self.dirty = true;
             }
             if let Some(view) = self
@@ -216,7 +212,10 @@ impl XdgShellHandler for Host {
         self.update_parent(&top);
     }
     fn new_popup(&mut self, popup: PopupSurface, positioner: PositionerState) {
-        self.add_popup(popup, positioner);
+        // The parent of a panel's popup follows in the next request.
+        if popup.get_parent_surface().is_some() {
+            self.add_popup(popup, positioner);
+        }
     }
     fn popup_destroyed(&mut self, popup: PopupSurface) {
         if let Some(i) = self.popups.items.iter().position(|p| p.surface == popup) {

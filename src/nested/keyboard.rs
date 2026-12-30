@@ -1,4 +1,4 @@
-use super::Host;
+use super::{Host, popup::Owner};
 use crate::{
     input::Key,
     wm::{Binding, Input, Shortcut},
@@ -299,10 +299,12 @@ impl Host {
         let serial = SERIAL_COUNTER.next_serial();
         // A modifier alone asks for nothing. It is often part of a shortcut.
         self.clipboard.key(serial, !changed);
+        let menu = || Some(self.popups.panel_menu()?.owner.clone());
+        let panel = || self.panels.focus().map(Owner::Panel);
+        let window = || self.engine.decisions().focus().map(Owner::Window);
         if state == KeyState::Pressed
-            && self.panels.focus().is_none()
             && self.keyboard.current_focus().is_some()
-            && let Some(owner) = self.engine.decisions().focus()
+            && let Some(owner) = menu().or_else(panel).or_else(window)
         {
             self.popups.pressed(serial, owner);
         }

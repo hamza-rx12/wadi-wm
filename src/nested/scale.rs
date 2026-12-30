@@ -4,6 +4,7 @@
 use super::{
     Host,
     outputs::{Outputs, Scale},
+    popup::Owner,
 };
 use smithay::{
     delegate_fractional_scale, delegate_viewporter,
@@ -45,27 +46,24 @@ impl Host {
     /// The scale of the output that shows a surface, or most likely will.
     fn scale_of(&self, surface: &WlSurface) -> Option<Scale> {
         let root = top(surface);
-        let panel = self
-            .panels
-            .items
-            .iter()
-            .find(|p| p.surface.wl_surface() == &root)
-            .map(|p| p.head);
-        let owner = || {
-            self.id(&root).or_else(|| {
-                let popups = self.popups.items.iter();
-                popups
-                    .filter(|p| p.surface.wl_surface() == &root)
-                    .map(|p| p.owner)
-                    .next()
-            })
+        let panel = |root: &WlSurface| {
+            let mut panels = self.panels.items.iter();
+            Some(panels.find(|p| p.surface.wl_surface() == root)?.head)
         };
-        let window = || self.mapped.get(&owner()?)?.head;
+        let window = |id| self.mapped.get(&id)?.head;
+        let popup = || {
+            let mut popups = self.popups.items.iter();
+            match &popups.find(|p| p.surface.wl_surface() == &root)?.owner {
+                Owner::Window(id) => window(*id),
+                Owner::Panel(root) => panel(root),
+            }
+        };
         let cover = || self.screen.as_ref()?.head_of(&root);
         // The focused window's output usually receives the next one.
         let likely = || self.mapped.get(&self.engine.decisions().focus()?)?.head;
-        panel
-            .or_else(window)
+        panel(&root)
+            .or_else(|| window(self.id(&root)?))
+            .or_else(popup)
             .or_else(cover)
             .or_else(likely)
             .and_then(|id| self.outputs.get(id))

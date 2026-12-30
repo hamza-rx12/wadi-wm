@@ -1,5 +1,6 @@
 use super::{
     Host, Management,
+    popup::Owner,
     wm::{Input as Event, Restart},
 };
 use smithay::{
@@ -141,7 +142,7 @@ impl Host {
             set_parent(&child, parent.clone());
             self.update_parent(&child);
         }
-        self.dismiss_owner(id);
+        self.dismiss_owner(&Owner::Window(id));
         self.mapped.remove(&id);
         self.forget_pointer(id);
         self.outputs.membership(root, None);
@@ -269,9 +270,12 @@ impl Host {
             self.lock_focus();
             return;
         }
+        self.close_panel_popups();
         let panel = self.panels.focus().filter(|_| self.active);
+        // A menu of a panel has the keyboard like the panel itself.
+        let busy = panel.is_some() || self.popups.panel_menu().is_some();
         let focus = self.engine.decisions().focus().filter(|id| {
-            panel.is_none()
+            !busy
                 && self.active
                 && self.managed()
                 && self
