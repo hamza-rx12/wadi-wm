@@ -387,13 +387,19 @@ local function command(view, name)
     return resize(view, area, from, by[1], by[2], 0)
 end
 
--- Nobody can drag what is on another workspace now.
+-- The result of an event. A drag ends when its window leaves, since where it
+-- started belongs to the area there.
 local function changed(result)
-    if drag and not visible(drag.id) then
-        drag = nil
-        return result, focus(), false
+    local selected = focus() or false
+    if drag then
+        local output, number
+        if visible(drag.id) then output, number = home(drag.id) end
+        if output ~= drag.output or number ~= drag.number then
+            drag = nil
+            return result, selected, false
+        end
     end
-    return result, focus()
+    return result, selected
 end
 
 local function update(view, e)
@@ -427,7 +433,9 @@ local function update(view, e)
             or s.area.width ~= area.width or s.area.height ~= area.height then return false end
         local x, y = s.x - area.x, s.y - area.y
         if min(x, y) < -2147483648 or max(x, y) > 2147483647 then return false end
-        drag = {id=s.id, x=x, y=y, width=s.width, height=s.height, edges=e.edges}
+        local output, number = home(s.id)
+        drag = {id=s.id, x=x, y=y, width=s.width, height=s.height, edges=e.edges,
+                output=output, number=number}
         return choose(s.id), s.id, true
     elseif kind == "drag" then
         local area = drag and drag.id == id and room(view.live, id)
@@ -444,22 +452,20 @@ local function update(view, e)
     if kind == "disconnect" then disconnect(view.live, id) end
     -- Output lifecycle changes invalidate the submitted grab geometry.
     drag = nil
-    return true, focus(), false
+    return true, focus() or false, false
 end
 
 local function propose(view)
     local live, targets, workspaces = view.live, {}, {}
     for _, o in ipairs(live.outputs) do
-        local shown = state["shown" .. o.id]
-        local function report(number)
-            -- Wadi takes no more than this.
-            if #workspaces < 128 then
-                workspaces[#workspaces + 1] = {output=o.id, number=number, shown=number == shown}
-            end
-        end
-        report(shown)
+        workspaces[#workspaces + 1] = {output=o.id, number=state["shown" .. o.id], shown=true}
+    end
+    for _, o in ipairs(live.outputs) do
         for _, number in ipairs(occupied(o.id)) do
-            if number ~= shown then report(number) end
+            -- Wadi takes no more than this.
+            if number ~= state["shown" .. o.id] and #workspaces < 128 then
+                workspaces[#workspaces + 1] = {output=o.id, number=number, shown=false}
+            end
         end
     end
     for _, w in ipairs(live.windows) do

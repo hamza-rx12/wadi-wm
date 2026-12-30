@@ -2,7 +2,7 @@ use super::LuaPolicy;
 use crate::{config::Config, floating_rust};
 use floating_rust::{Command::*, Floating, Settings, definition};
 use wadi::{
-    desktop::{DragKind, Edges, OutputId as O, scrolling_definition},
+    desktop::{DragKind, Edges, OutputAction, OutputId as O, scrolling_definition},
     layout::{Direction::*, Rect, Size, WindowId as W},
     wm::{
         Change::*,
@@ -664,7 +664,7 @@ fn generated_workspaces_and_displays() {
     let definition = definition().unwrap();
     let commands: Vec<_> = definition.actions().map(|(_, command)| command).collect();
     let mut pair = Pair::new(12);
-    let (mut windows, mut outputs) = (0, 0);
+    let (mut windows, mut outputs, mut drags) = (0, 0, 0);
     let mut seed = 5_u64;
     for step in 0..6000 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -675,6 +675,8 @@ fn generated_workspaces_and_displays() {
             all => all[pick(all.len())].id,
         };
         let count = live.windows().len();
+        let mut all = live.windows().iter().map(|w| w.id);
+        let held = all.find(|id| pair.rust.policy().dragging(*id));
         let event = match (seed >> 57) % 32 {
             0..=3 if count < 12 => {
                 windows += 1;
@@ -686,7 +688,12 @@ fn generated_workspaces_and_displays() {
             4..=5 if count > 0 => Change(Close(id)),
             6 if live.outputs().len() < 4 => {
                 outputs += 1;
-                Change(Connect(output(outputs, 800 * outputs as i32)))
+                let mut o = output(outputs, 800 * outputs as i32);
+                o.usable = o.usable.map(|area| Rect {
+                    width: 800 - 150 * pick(5) as i32,
+                    ..area
+                });
+                Change(Connect(o))
             }
             7 if !live.outputs().is_empty() => {
                 Change(Disconnect(live.outputs()[pick(live.outputs().len())].id))
@@ -702,15 +709,23 @@ fn generated_workspaces_and_displays() {
                 Some(Target::Placed(_, sample)) => BeginDrag {
                     sample,
                     moving: false,
-                    kind: DragKind::Move,
+                    kind: match pick(3) {
+                        0 => DragKind::Move,
+                        side => DragKind::Resize(Edges {
+                            left: side == 1,
+                            right: side == 2,
+                            top: false,
+                            bottom: true,
+                        }),
+                    },
                 },
                 _ => Focus(id),
             },
-            18 => Drag {
-                id,
+            18..=20 => Drag {
+                id: held.unwrap_or(id),
                 delta: (pick(300) as i32 - 150, pick(200) as i32 - 100),
             },
-            19 if pair.rust.policy().dragging(id) => EndDrag(id),
+            21 => held.map_or(Focus(id), EndDrag),
             _ => Command(commands[pick(commands.len())]),
         };
         pair.dispatch([event]);
@@ -720,18 +735,91 @@ fn generated_workspaces_and_displays() {
                 pair.lua.policy().dragging(id),
             )
         };
-        assert!(pair.rust.live().windows().iter().all(|w| {
+        for w in pair.rust.live().windows() {
             let (rust, lua) = dragged(w.id);
-            rust == lua
-        }));
+            assert_eq!(rust, lua, "step {step}, window {:?}", w.id);
+            drags += usize::from(rust);
+        }
         if step % 60 == 0 {
             tour(&mut pair);
         }
     }
-    assert!(
-        windows > 300 && outputs > 60,
-        "{windows} windows, {outputs} displays"
+    let counts = (windows, outputs, drags);
+    assert!(windows > 300 && outputs > 60 && drags > 100, "{counts:?}");
+}
+
+#[test]
+fn a_resize_ends_when_its_window_goes_to_another_display() {
+    let mut pair = Pair::new(12);
+    let mut narrow = output(2, 800);
+    narrow.usable.as_mut().unwrap().width = 400;
+    pair.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Connect(narrow)),
+        Change(Open(Window::new(W(1)))),
+        Command(floating_rust::Command::MoveBy(32, 0)),
+    ]);
+    // Far right on the wide display.
+    let sample = |pair: &Pair| match pair.decisions().target(W(1)) {
+        Some(Target::Placed(_, sample)) => sample,
+        _ => panic!("hidden window"),
+    };
+    let grab = |pair: &mut Pair, kind| {
+        let sample = sample(pair);
+        pair.dispatch([BeginDrag {
+            sample,
+            moving: false,
+            kind,
+        }]);
+        assert!(pair.rust.policy().dragging(W(1)) && pair.lua.policy().dragging(W(1)));
+    };
+    grab(&mut pair, DragKind::Move);
+    pair.dispatch([
+        Drag {
+            id: W(1),
+            delta: (380, 0),
+        },
+        EndDrag(W(1)),
+    ]);
+    grab(
+        &mut pair,
+        DragKind::Resize(Edges {
+            right: true,
+            bottom: true,
+            ..Edges::default()
+        }),
     );
+    pair.dispatch([Command(floating_rust::Command::NextOutput(
+        OutputAction::MoveWindow,
+    ))]);
+    let before = placed(&pair, 1);
+    // The old start is right of everything here.
+    pair.dispatch([Drag {
+        id: W(1),
+        delta: (6, 6),
+    }]);
+    assert_eq!(placed(&pair, 1), before);
+    assert!(!pair.rust.policy().dragging(W(1)) && !pair.lua.policy().dragging(W(1)));
+}
+
+#[test]
+fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
+    let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
+    let schema = config.lua.as_ref().unwrap().0.definition.schema().clone();
+    let go = schema.actions().iter().position(|a| *a == "workspace_3");
+    let mut active = crate::active::Active::new(&mut config);
+    for event in [
+        Change(Connect(output(1, 0))),
+        Change(Open(Window::new(W(1)))),
+    ] {
+        active.push(event).unwrap();
+    }
+    active.finish().unwrap();
+    assert_eq!(active.focus_before_actions(), Some(W(1)));
+    let go = crate::active::Action::Lua(go.unwrap());
+    active.push(Command(go)).unwrap();
+    assert!(active.dirty());
+    assert_eq!(active.focus_before_actions(), None);
 }
 
 #[test]

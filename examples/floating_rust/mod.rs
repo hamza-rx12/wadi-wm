@@ -177,6 +177,8 @@ struct Place {
 #[derive(Clone, Copy)]
 struct Drag {
     id: WindowId,
+    /// It ends when the window leaves, since the start belongs to this area.
+    home: Home,
     start: Rect,
     /// None moves the window.
     edges: Option<Edges>,
@@ -324,15 +326,16 @@ impl Floating {
         }
     }
 
-    /// Every workspace that exists, the shown one of an output first.
+    /// Every workspace that exists, those on a screen first.
     fn workspaces(&self, live: &Live) -> impl Iterator<Item = (OutputId, u32, bool)> {
-        live.outputs().iter().flat_map(|o| {
-            let shown = self.shown[&Some(o.id)];
-            let mut others = self.occupied(Some(o.id));
-            others.remove(&shown);
-            let others = others.into_iter().map(|number| (o.id, number, false));
-            std::iter::once((o.id, shown, true)).chain(others)
-        })
+        let outputs = live.outputs().iter().map(|o| o.id);
+        let shown = |id| self.shown[&Some(id)];
+        let hidden = outputs.clone().flat_map(move |id| {
+            let numbers = self.occupied(Some(id)).into_iter();
+            let others = numbers.filter(move |number| *number != shown(id));
+            others.map(move |number| (id, number, false))
+        });
+        outputs.map(move |id| (id, shown(id), true)).chain(hidden)
     }
 
     pub fn dragging(&self, id: WindowId) -> bool {
@@ -478,7 +481,9 @@ impl Floating {
         &mut self,
         view: &View<'_, Settings>,
         area: Rect,
-        Drag { id, start, edges }: Drag,
+        Drag {
+            id, start, edges, ..
+        }: Drag,
         delta: (i32, i32),
         snap: i32,
     ) -> bool {
@@ -590,6 +595,7 @@ impl Policy for Floating {
                     };
                     let corner = Drag {
                         id: w.id,
+                        home: self.here(),
                         start: self.rect(&w, area, view.settings),
                         edges: Some(Edges {
                             right: dx != 0,
@@ -611,6 +617,7 @@ impl Policy for Floating {
                 };
                 self.drag = Some(Drag {
                     id: sample.id,
+                    home: self.places[&sample.id].home,
                     start,
                     edges: match kind {
                         DragKind::Move => None,
@@ -632,8 +639,10 @@ impl Policy for Floating {
                 false
             }
         };
-        // Nobody can drag what is on another workspace now.
-        self.drag = self.drag.filter(|drag| self.visible(drag.id));
+        self.drag = self.drag.filter(|drag| {
+            let place = self.places.get(&drag.id);
+            place.is_some_and(|p| p.home == drag.home) && self.visible(drag.id)
+        });
         Ok(changed)
     }
 
