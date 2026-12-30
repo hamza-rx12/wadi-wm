@@ -67,6 +67,18 @@ def until(label, ready, seconds=5):
     raise RuntimeError(f"missing guest evidence for {label}")
 
 
+def animated(control, done):
+    """The end of an animation. A busy computer may need long, but not stand still."""
+    steps, since = None, time.monotonic()
+    while (text := control("snapshot")).count("animated") == done:
+        now, seen = time.monotonic(), text.count("animation ")
+        if seen != steps:
+            steps, since = seen, now
+        elif now - since > 15:
+            raise RuntimeError(f"an animation stands still after {steps} steps")
+        time.sleep(.05)
+
+
 def busy(control, qmp):
     """Switch while an application draws without a pause."""
     def seen(text):
@@ -86,7 +98,7 @@ def busy(control, qmp):
             heads.check_idle(first, first, heads.resources(control))
         chord(qmp, 1)
         until("return", lambda: seen("seat active") == active + i + 1)
-    until("animation end", lambda: seen("animated") == done + 1, 30)
+    animated(control, done)
     time.sleep(.5)
     return heads.resources(control)
 

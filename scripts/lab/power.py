@@ -113,7 +113,7 @@ def exercise(address, mode, control, qmp, logs):
         key("shift", True)
         key("shift", False)
         shows(True, True)
-    until("animation end", lambda: control("snapshot").count("animated") == done + 1, 30)
+    console.animated(control, done)
     # Off and on again before the frame in flight has finished.
     control("hold-flips")
     time.sleep(.1)

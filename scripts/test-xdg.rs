@@ -135,6 +135,10 @@ impl Client {
         if self.frames == 0 {
             println!("animated");
         } else if let Some(parent) = &mut self.parent {
+            // Tells a slow animation from one that stands still.
+            if self.frames.is_multiple_of(50) {
+                println!("animation {}", self.frames);
+            }
             parent.surface.frame(qh, ());
             parent.color ^= 0x10;
             parent.painted = None;
