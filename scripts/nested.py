@@ -4226,6 +4226,11 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             until(lambda: "popup" in menu.read_text())
             only(areas("fill under ff1890ca"), 600_000, "under")
             only(areas("patch under 300 200 400 300 ffffff00"), 600_000, "under")
+            def pop():
+                app.stdin.write(b"pop\n")
+                app.stdin.flush()
+                until(lambda: query(root, host, 12, "resources")[3] == 0)
+            only(areas(action=pop), 144 * 84, "closed popup of a window")
             areas("size under 700 300 0")
         areas("close under")
 
@@ -4394,8 +4399,15 @@ w.output('nested-0', {{ scale = {scale} }})
             tell(f"margin note {height - 90} 0 0 300", "sync all")
             shows(pink, at(300, height - 150, 140, 80))
             check_repaint(root, outer, host)
+            # So does a submenu whose menu moves.
+            tell("close tip", "popup tip bar 100 0 40 20 bl br 140 80 ffd42ab1",
+                 "popup sub tip 0 0 140 80 tr br 60 40 ff29d7a3 reactive slide")
+            shows(green, at(240, 20, 60, 40))
+            tell(f"popup tip bar {width - 170} 0 40 20 bl br 140 80 ffd42ab1", "sync all")
+            shows(green, at(width - 60, 20, 60, 40))
+            check_repaint(root, outer, host)
             client.kill()
-            until(lambda: pink not in screenshot(outer))
+            until(lambda: pink not in screenshot(outer) and green not in screenshot(outer))
             check_repaint(root, outer, host)
         print(f"PASS popups of a panel at scale {scale}: place, edges, shadow, child, reposition and crash")
 
@@ -4407,6 +4419,8 @@ w.output('nested-0', {{ scale = {scale} }})
         tell("popup tip bar 100 0 40 20 bl br 140 80 ffd42ab1")
         assert "key 30 parent" in key()[1]
         tell("close tip")
+        # Without a panel or window it can never open.
+        assert "done lost" in tell("popup lost bar 100 0 40 20 bl br 140 80 ffd42ab1 orphan")
         # A grab needs the last press on this panel.
         assert "done menu" in tell("popup menu bar 100 0 40 20 bl br 140 80 ffd42ab1 bad")
         tell("add dock bottom blr 0 30 30 ff405060")
@@ -4419,6 +4433,15 @@ w.output('nested-0', {{ scale = {scale} }})
             opened = tell(" ".join(("popup menu bar 100 0 40 20 bl br 140 80 ffd42ab1 grab", *flags)))
             assert "focus menu" in opened and "done menu" not in opened, opened
             shows(pink, (100, 20, 140, 80))
+
+        # Asked for before the panel is named, which is allowed too.
+        said(lambda: click(host, 110, 10))
+        opened = tell("popup menu bar 100 0 40 20 bl br 140 80 ffd42ab1 grab early", "sync all")
+        assert "focus menu" in opened and "repositioned menu 8" in opened, opened
+        shows(pink, (130, 20, 140, 80))
+        assert "key 30 menu" in key()[0]
+        tell("close menu")
+        assert "key 30 parent" in key()[1]
 
         open_menu()
         assert key() == [["key 30 menu", "processed"], []]
@@ -4433,6 +4456,12 @@ w.output('nested-0', {{ scale = {scale} }})
         assert box(green) and box(pink)
         assert "focus menu" in tell("close sub")
         assert "key 30 menu" in key()[0]
+        # A submenu that brings no picture yet changes nothing about the keyboard.
+        tell("popup slow menu 0 10 140 20 tr br 100 60 ff29d7a3 grab empty")
+        chord(host, 125, 13)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        assert "key 30 menu" in key()[0]
+        tell("close slow")
         # A key press may open one too.
         assert "focus sub" in tell("popup sub menu 0 10 140 20 tr br 100 60 ff29d7a3 grab")
         # Nothing wakes the host while they are open and still.
@@ -4441,6 +4470,16 @@ w.output('nested-0', {{ scale = {scale} }})
         time.sleep(.3)
         after = query(root, host, 6, "metrics")
         assert after[1:5] == before[1:5] and after[0] - before[0] <= 2, (before, after)
+
+        # One click on the bar can change from this menu to another, and so can
+        # the pointer without a click, as in the menu bar of an app.
+        for go in (lambda: said(lambda: click(host, 600, 10)), lambda: None):
+            go()
+            tell("close sub", "close menu")
+            opened = tell("popup menu bar 300 0 40 20 bl br 140 80 ffd42ab1 grab",
+                          "popup sub menu 0 10 140 20 tr br 100 60 ff29d7a3 grab")
+            assert "focus sub" in opened and "done menu" not in opened, opened
+            shows(green, (440, 30, 100, 60))
 
         # A click on another program closes them all, and does nothing else.
         x, y, w, h = box(blue)
@@ -4473,6 +4512,12 @@ w.output('nested-0', {{ scale = {scale} }})
             assert "key 30 parent" in key()[1]
 
         ends(lambda: chord(host, 125, 33), lambda: chord(host, 125, 33))
+        ends(lambda: tell("close bar"), lambda: tell("add bar top tlr 0 20 20 ffca5e18"))
+        ends(lambda: tell("sever bar", "sync all"), lambda: tell("add bar top tlr 0 20 20 ffca5e18"))
+        if outer.get("TEST_MODE") != "embedded":
+            ends(lambda: (os.kill(workers(host)[0], signal.SIGKILL), until(
+                lambda: "done menu" in tell("sync all") or "done menu" in log.read_text()[-400:])),
+                 lambda: until(lambda: status(root, host)[4] == 1))
         ends(lambda: tell("add taker top tl 100 100 0 ff29d7a3", "keys taker exclusive"),
              lambda: tell("close taker"))
         ends(lambda: packet(host, 1, 0), lambda: packet(host, 1, 1))
@@ -4502,6 +4547,11 @@ w.output('nested-0', {{ scale = {scale} }})
         tell("add bar top tlr 0 20 20 ffca5e18")
         open_menu()
         check_repaint(root, outer, host)
+        client.kill()
+        until(lambda: pink not in screenshot(outer))
+        start = len(trace.read_text())
+        chord(host, 30)
+        until(lambda: "key 30 parent" in trace.read_text()[start:])
     print("PASS popups of a panel: grabs, submenus, clicks outside, and every way to end")
 
     with desk() as (host, inner, client, app, tell, said):

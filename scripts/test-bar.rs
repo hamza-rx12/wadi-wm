@@ -261,6 +261,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Kind::Popup(popup) => popup.destroy(),
             }
             panel.surface.destroy();
+        } else if *command == "sever" {
+            // Its role stays behind.
+            let panel = client.panels.remove(*name).ok_or("no such panel")?;
+            panel.surface.destroy();
         } else if *command == "listen" {
             client.listen(&globals, &qh)?;
         } else if *command == "sync" {

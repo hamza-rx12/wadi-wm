@@ -25,6 +25,8 @@ pub(super) struct Popup {
     pub popup: XdgPopup,
     size: (i32, i32),
     shadow: bool,
+    /// It asks for a picture and never brings one.
+    empty: bool,
 }
 
 pub(super) struct Input {
@@ -116,19 +118,37 @@ impl Client {
         let surface = compositor.create_surface(qh, ());
         let xdg = base.get_xdg_surface(&surface, qh, name.to_string());
         let parent = self.panels.get(args[0]).ok_or("no such parent")?;
+        let grab = |popup: &XdgPopup| {
+            if (has("grab") || has("bad"))
+                && let Some(input) = &self.input
+            {
+                popup.grab(&input.seat, if has("bad") { 0 } else { input.serial });
+            }
+        };
         let popup = match &parent.kind {
-            Kind::Popup(p) => xdg.get_popup(Some(&p.xdg), &pos, qh, name.to_string()),
+            Kind::Popup(p) => {
+                let popup = xdg.get_popup(Some(&p.xdg), &pos, qh, name.to_string());
+                grab(&popup);
+                popup
+            }
             Kind::Panel(role) => {
                 let popup = xdg.get_popup(None, &pos, qh, name.to_string());
-                role.get_popup(&popup);
+                // Some toolkits ask for everything before they name the panel.
+                if has("early") {
+                    grab(&popup);
+                    pos.set_offset(30, 0);
+                    popup.reposition(&pos, 8);
+                }
+                if !has("orphan") {
+                    role.get_popup(&popup);
+                }
+                if !has("early") {
+                    grab(&popup);
+                }
                 popup
             }
         };
         pos.destroy();
-        if has("grab") || has("bad") {
-            let input = self.input.as_ref().ok_or("nobody listens")?;
-            popup.grab(&input.seat, if has("bad") { 0 } else { input.serial });
-        }
         if has("shadow") {
             // Clicks on the shadow belong to what is below it.
             let region = compositor.create_region(qh, ());
@@ -143,6 +163,7 @@ impl Client {
                 popup,
                 size: (0, 0),
                 shadow: has("shadow"),
+                empty: has("empty"),
             }),
             surface,
             size: (0, 0),
@@ -231,6 +252,9 @@ impl Dispatch<XdgSurface, String> for Client {
             && let Kind::Popup(popup) = &panel.kind
             && popup.xdg == *xdg
         {
+            if popup.empty {
+                return;
+            }
             xdg.ack_configure(serial);
             let (w, h) = popup.size;
             panel.size = (w, h);
