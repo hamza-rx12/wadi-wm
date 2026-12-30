@@ -20,7 +20,10 @@ use smithay::{
         output::OutputHandler,
         shell::{
             wlr_layer::LAYER_SURFACE_ROLE,
-            xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+            xdg::{
+                PopupSurface, PositionerState, ToplevelSurface, XDG_POPUP_ROLE, XdgShellHandler,
+                XdgShellState,
+            },
         },
         shm::{ShmHandler, ShmState},
     },
@@ -61,8 +64,8 @@ impl CompositorHandler for Host {
             self.sync_focus();
         } else if !self.unmap(root) && !cursor {
             // A subsurface disappears without a commit from its window. The
-            // next frame finds a missing panel by itself.
-            self.frames.full |= role != Some(LAYER_SURFACE_ROLE);
+            // next frame finds a missing panel or popup by itself.
+            self.frames.full |= !matches!(role, Some(LAYER_SURFACE_ROLE | XDG_POPUP_ROLE));
             self.dirty = true;
         }
     }
