@@ -805,7 +805,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
 #[test]
 fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
     let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
-    let schema = config.lua.as_ref().unwrap().0.definition.schema().clone();
+    let schema = config.lua.as_ref().unwrap().0.definition.schema();
     let go = schema.actions().iter().position(|a| *a == "workspace_3");
     let mut active = crate::active::Active::new(&mut config);
     for event in [
