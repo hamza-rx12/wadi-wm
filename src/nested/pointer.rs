@@ -241,7 +241,7 @@ impl Host {
         self.clipboard.dragging() || root.is_none_or(|root| self.popups.allows(root))
     }
     fn panel_popup_hit(&self, at: Position) -> Option<Hit> {
-        self.panel_popups().rev().find_map(|shown| {
+        self.panel_popups().into_iter().rev().find_map(|shown| {
             let projection = shown.head.projection;
             let root = shown.popup.surface.wl_surface();
             let inside = shown.pixels?.contains(projection.pixel(at));

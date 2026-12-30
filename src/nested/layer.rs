@@ -41,6 +41,7 @@ pub(super) struct Sheet {
     surface: WlSurface,
     revision: u64,
     layer: Layer,
+    start: Point<i32, Physical>,
     /// Empty for one that hides beyond the edge. It still waits for frames.
     pub pixels: Pixels,
 }
@@ -106,13 +107,14 @@ impl Panel {
         (start, shown.filter(|r| !r.is_empty()))
     }
     fn sheet(&self, outputs: &Outputs) -> Option<Sheet> {
-        let projection = outputs.get(self.head)?.projection;
+        let (start, pixels) = self.place(outputs.get(self.head)?.projection);
         Some(Sheet {
             head: self.head,
             surface: self.surface.wl_surface().clone(),
             revision: self.revision,
             layer: self.state.layer,
-            pixels: self.place(projection).1.unwrap_or_default(),
+            start,
+            pixels: pixels.unwrap_or_default(),
         })
     }
 }
@@ -272,12 +274,13 @@ impl Host {
     /// The panels and their popups that a frame shows now.
     pub fn sheets(&self) -> Vec<Sheet> {
         let panels = self.panels.items.iter().filter(|p| self.panel_shown(p));
-        let popups = self.panel_popups().map(|shown| Sheet {
+        let popups = self.panel_popups().into_iter().map(|shown| Sheet {
             head: shown.head.id,
             surface: shown.popup.surface.wl_surface().clone(),
             revision: shown.popup.revision,
             // Above the windows, wherever the panel is.
             layer: Layer::Overlay,
+            start: shown.start,
             pixels: shown.pixels.unwrap_or_default(),
         });
         let panels = panels.filter_map(|p| p.sheet(&self.outputs));
@@ -370,12 +373,8 @@ impl WlrLayerShellHandler for Host {
             bounds: Bounds::default(),
         });
     }
-    /// The second step of a panel's popup. Without a parent it was left alone.
     fn new_popup(&mut self, _: LayerSurface, popup: PopupSurface) {
-        if !self.popups.items.iter().any(|p| p.surface == popup) {
-            let positioner = popup.with_pending_state(|state| state.positioner);
-            self.add_popup(popup, positioner);
-        }
+        self.adopt_popup(&popup);
     }
     fn layer_destroyed(&mut self, surface: LayerSurface) {
         self.panels.items.retain(|p| p.surface != surface);

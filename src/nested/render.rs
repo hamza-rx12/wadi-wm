@@ -969,7 +969,12 @@ impl Host {
                 draws.push(Draw::Image((outer, color, content, round, alpha)));
             }
         }
-        for shown in self.panel_popups().filter(|_| panels_above) {
+        let popups = if panels_above {
+            self.panel_popups()
+        } else {
+            Vec::new()
+        };
+        for shown in popups {
             if let Some(clip) = shown.pixels.and_then(clipped) {
                 let scale = shown.head.projection.scale.factor();
                 let elements: Vec<WaylandSurfaceRenderElement<R>> =

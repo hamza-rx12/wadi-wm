@@ -53,6 +53,7 @@ impl CompositorHandler for Host {
         if self.retire_lock_root(root) {
             return;
         }
+        self.popups.forget_orphan(root);
         // Disconnect can destroy wl_surface before its role resource.
         if let Some(i) = self
             .popups
@@ -67,6 +68,10 @@ impl CompositorHandler for Host {
             // next frame finds a missing panel or popup by itself.
             self.frames.full |= !matches!(role, Some(LAYER_SURFACE_ROLE | XDG_POPUP_ROLE));
             self.dirty = true;
+            if role == Some(LAYER_SURFACE_ROLE) {
+                // Its role can outlive it, but not its menu.
+                self.sync_focus();
+            }
         }
     }
     fn commit(&mut self, root: &WlSurface) {
@@ -215,12 +220,14 @@ impl XdgShellHandler for Host {
         self.update_parent(&top);
     }
     fn new_popup(&mut self, popup: PopupSurface, positioner: PositionerState) {
-        // The parent of a panel's popup follows in the next request.
         if popup.get_parent_surface().is_some() {
             self.add_popup(popup, positioner);
+        } else {
+            self.await_parent(popup, positioner);
         }
     }
     fn popup_destroyed(&mut self, popup: PopupSurface) {
+        self.popups.forget_orphan(popup.wl_surface());
         if let Some(i) = self.popups.items.iter().position(|p| p.surface == popup) {
             self.remove_popup(i, false);
             self.sync_focus();

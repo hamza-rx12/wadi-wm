@@ -90,9 +90,19 @@ impl Popup {
     }
 }
 
+/// A popup that will learn its parent from another protocol. Some programs
+/// ask for a grab or another place before that.
+struct Orphan {
+    surface: PopupSurface,
+    positioner: PositionerState,
+    grab: Option<(WlSeat, Serial)>,
+    token: Option<u32>,
+}
+
 #[derive(Default)]
 pub(super) struct Popups {
     pub items: Vec<Popup>,
+    orphans: Vec<Orphan>,
     /// The last number given to a popup or to its content.
     last: u64,
     press: Option<(Serial, Owner)>,
@@ -103,6 +113,8 @@ pub(super) struct PanelPopup<'a> {
     pub panel: &'a Panel,
     pub popup: &'a Popup,
     pub head: &'a Head,
+    /// Where its window geometry starts.
+    anchor: (i32, i32),
     /// The pixel where its surface tree starts, and all that can show of it.
     pub start: Point<i32, Physical>,
     pub pixels: Option<Bounds>,
@@ -120,8 +132,9 @@ impl Popups {
     }
     /// A panel's menu that has the keyboard.
     pub fn panel_menu(&self) -> Option<&Popup> {
-        self.grabbed()
-            .filter(|p| p.mapped() && matches!(p.owner, Owner::Panel(_)))
+        // A submenu can still wait for its first picture.
+        let mut menus = self.items.iter().rev().filter(|p| p.grabbed && p.mapped());
+        menus.find(|p| matches!(p.owner, Owner::Panel(_)))
     }
     /// The popup or one of its subsurfaces has new content.
     pub fn touch(&mut self, index: usize) {
@@ -129,19 +142,12 @@ impl Popups {
         self.items[index].revision = self.last;
         self.items[index].damaged = true;
     }
-    /// Where the window geometry of a popup starts, from that of its owner.
-    fn anchor(&self, popup: &Popup, owner: (i32, i32)) -> Option<(i32, i32)> {
-        let (mut x, mut y) = owner;
-        let mut next = Some(popup);
-        while let Some(popup) = next {
-            let at = popup.geometry()?.loc;
-            (x, y) = (x.saturating_add(at.x), y.saturating_add(at.y));
-            next = match popup.parent {
-                Some(id) => Some(self.get(id)?),
-                None => None,
-            };
-        }
-        Some((x, y))
+    fn orphan(&mut self, surface: &PopupSurface) -> Option<&mut Orphan> {
+        self.orphans.iter_mut().find(|o| o.surface == *surface)
+    }
+    /// It is gone, or has its parent now.
+    pub fn forget_orphan(&mut self, root: &WlSurface) {
+        self.orphans.retain(|o| o.surface.wl_surface() != root);
     }
     pub fn allows(&self, surface: &WlSurface) -> bool {
         self.grabbed()
@@ -155,6 +161,31 @@ impl Host {
             return Some(self.popups.get(id)?.surface.wl_surface());
         }
         Some(self.mapped.get(&place.slot.id)?.top.wl_surface())
+    }
+
+    pub(super) fn await_parent(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        self.popups.orphans.push(Orphan {
+            surface,
+            positioner,
+            grab: None,
+            token: None,
+        });
+    }
+
+    /// Its parent is known. Do what was asked for before.
+    pub(super) fn adopt_popup(&mut self, surface: &PopupSurface) {
+        let mut orphans = self.popups.orphans.iter();
+        let Some(i) = orphans.position(|o| o.surface == *surface) else {
+            return;
+        };
+        let orphan = self.popups.orphans.remove(i);
+        self.add_popup(orphan.surface.clone(), orphan.positioner);
+        if let Some((seat, serial)) = orphan.grab {
+            self.grab_popup(orphan.surface.clone(), seat, serial);
+        }
+        if let Some(token) = orphan.token {
+            self.reposition(orphan.surface, orphan.positioner, token);
+        }
     }
 
     pub(super) fn add_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
@@ -195,6 +226,9 @@ impl Host {
 
     pub(super) fn grab_popup(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
         let Some(index) = self.popups.items.iter().position(|p| p.surface == surface) else {
+            if let Some(orphan) = self.popups.orphan(&surface) {
+                orphan.grab = Some((seat, serial));
+            }
             return;
         };
         let p = &self.popups.items[index];
@@ -253,6 +287,8 @@ impl Host {
         if let Some(i) = self.popups.items.iter().position(|p| p.surface == surface) {
             self.popups.items[i].positioner = positioner;
             self.configure_popup(i, Some(token));
+        } else if let Some(orphan) = self.popups.orphan(&surface) {
+            (orphan.positioner, orphan.token) = (positioner, Some(token));
         }
     }
 
@@ -263,7 +299,13 @@ impl Host {
             .iter()
             .position(|p| p.surface.wl_surface() == root)
         else {
-            return false;
+            // It needed a parent before its first commit.
+            let mut orphans = self.popups.orphans.iter();
+            let Some(i) = orphans.position(|o| o.surface.wl_surface() == root) else {
+                return false;
+            };
+            self.popups.orphans.remove(i).surface.send_popup_done();
+            return true;
         };
         let p = &mut self.popups.items[i];
         if buffer {
@@ -279,6 +321,8 @@ impl Host {
                         self.sync_focus();
                     }
                 }
+                // Its own popups start from its new place.
+                self.follow_panels();
             }
         } else if p.mapped() {
             self.remove_popup(i, false);
@@ -303,9 +347,6 @@ impl Host {
                 continue;
             }
             let p = self.popups.items.remove(i);
-            if p.grabbed && self.popups.grabbed().is_none() {
-                self.popups.press = None;
-            }
             self.forget_surface_pointer(p.surface.wl_surface());
             self.outputs.membership(p.surface.wl_surface(), None);
             if (notify || i != index) && p.surface.alive() {
@@ -336,7 +377,10 @@ impl Host {
         let panel = self.shown_panel(root)?;
         let start = panel.bounds.loc.into();
         let anchor = match popup.parent {
-            Some(id) => self.popups.anchor(self.popups.get(id)?, start)?,
+            Some(id) => {
+                let popups = self.panel_popups();
+                popups.iter().rev().find(|p| p.popup.id == id)?.anchor
+            }
             None => start,
         };
         Some((anchor, panel.head))
@@ -354,31 +398,48 @@ impl Host {
     }
 
     /// The popups of panels, the lowest first. They lie above everything else.
-    pub(super) fn panel_popups(&self) -> impl DoubleEndedIterator<Item = PanelPopup<'_>> {
-        self.popups.items.iter().filter_map(|popup| {
-            let Owner::Panel(root) = &popup.owner else {
-                return None;
-            };
-            let panel = self.shown_panel(root)?;
-            if !popup.mapped() || !popup.surface.alive() {
-                return None;
-            }
-            let head = self.outputs.get(panel.head)?;
-            let (x, y) = self.popups.anchor(popup, panel.bounds.loc.into())?;
-            let root = popup.surface.wl_surface();
-            let inner = geometry(root).loc;
-            let origin = (x.saturating_sub(inner.x), y.saturating_sub(inner.y));
-            // With its shadow, which lies outside of its window geometry.
-            let all = bbox_from_surface_tree(root, (0, 0));
-            let (start, content) = head.projection.surface(origin, all);
-            let shown = content.intersection(head.projection.pixels);
-            Some(PanelPopup {
-                panel,
-                popup,
-                head,
-                start,
-                pixels: shown.filter(|r| !r.is_empty()),
-            })
+    pub(super) fn panel_popups(&self) -> Vec<PanelPopup<'_>> {
+        let mut shown: Vec<PanelPopup<'_>> = Vec::new();
+        for popup in &self.popups.items {
+            shown.extend(self.panel_popup(popup, &shown));
+        }
+        shown
+    }
+
+    /// Its parent is among those before it.
+    fn panel_popup<'a>(
+        &'a self,
+        popup: &'a Popup,
+        before: &[PanelPopup<'a>],
+    ) -> Option<PanelPopup<'a>> {
+        let Owner::Panel(root) = &popup.owner else {
+            return None;
+        };
+        if !popup.mapped() || !popup.surface.alive() {
+            return None;
+        }
+        let panel = self.shown_panel(root)?;
+        let head = self.outputs.get(panel.head)?;
+        let parent = match popup.parent {
+            Some(id) => before.iter().rev().find(|p| p.popup.id == id)?.anchor,
+            None => panel.bounds.loc.into(),
+        };
+        let at = popup.geometry()?.loc;
+        let (x, y) = (parent.0.saturating_add(at.x), parent.1.saturating_add(at.y));
+        let root = popup.surface.wl_surface();
+        let inner = geometry(root).loc;
+        let origin = (x.saturating_sub(inner.x), y.saturating_sub(inner.y));
+        // With its shadow, which lies outside of its window geometry.
+        let all = bbox_from_surface_tree(root, (0, 0));
+        let (start, content) = head.projection.surface(origin, all);
+        let shown = content.intersection(head.projection.pixels);
+        Some(PanelPopup {
+            panel,
+            popup,
+            head,
+            anchor: (x, y),
+            start,
+            pixels: shown.filter(|r| !r.is_empty()),
         })
     }
 
