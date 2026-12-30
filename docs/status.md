@@ -28,6 +28,15 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F10** — [Popups of panels](nested.md#popups-of-panels), so a bar can have menus and
+  tooltips. Private sessions in both engine modes checked places, grabs, clicks and every
+  way to end, and counted the repainted pixels. The guest showed them on a rotated head
+  with both renderers. GTK 4 and Quickshell opened theirs. An independent review found
+  that a grab sent before the panel is named was lost, which is what Qt does, and that one
+  click could not change from one menu to the next, also in apps. Both are fixed with
+  tests, together with six smaller findings. Closing any popup no longer repaints the
+  whole screen. Known and open: popups of windows lose their shadow, and a menu bar can
+  only be tried for real once `wadi-shell` has one. The owner has not tried it yet.
 - **F09** — A [panel that changes](nested.md#layer-panels) repaints only itself, on its
   own display, instead of everything. Private sessions in both engine modes and the
   guest with two heads and both renderers counted the pixels and compared them with

@@ -496,12 +496,14 @@ stable xdg-shell XML for set_parent, set_window_geometry, ack_configure,
 xdg_popup.grab and reposition (version 3 and later).
 
 An explicit grab requires the nested seat and the most recent forwarded
-key or button press for that owner. The top mapped grabbing menu receives
-keyboard focus while its owner is focused. Pointer events stay within the
-owning client. Clicking empty space or another client dismisses the chain
-youngest first and consumes that press. Clicking another surface of the
-same client is delivered to that client. An ungrabbed tooltip leaves
-keyboard focus alone. Deactivating the host clears the grab.
+key or button press for that owner. It stays valid until Wadi closes the
+menu or another press, so an app can change from one menu to the next.
+The top mapped grabbing menu receives keyboard focus while its owner is
+focused. Pointer events stay within the owning client. Clicking empty
+space or another client dismisses the chain youngest first and consumes
+that press. Clicking another surface of the same client is delivered to
+that client. An ungrabbed tooltip leaves keyboard focus alone.
+Deactivating the host clears the grab.
 
 ### Reproduce the xdg checks
 
@@ -534,9 +536,9 @@ and acknowledges the newest one.
 
 River handles its own popup grabs. These
 menu checks use the nested host only. This host defaults to one seat and one
-scale-one output. It lacks touch grabs, modal dialog enforcement
-and shell-owned popup parents. It clips away drawing outside
-popup window geometry, including shadows. The fixture covers explicit
+scale-one output. It lacks touch grabs and modal dialog enforcement.
+It clips away drawing outside the window geometry of a window's popup,
+including shadows. [Popups of panels](#popups-of-panels) keep theirs. The fixture covers explicit
 repositioning. Reactive repositioning during interactive parent resizing
 and application toolkit behavior still need broader testing.
 
@@ -686,8 +688,8 @@ Run the fixture build with `python3 -B scripts/nested.py --panels` and
 again with `--mode embedded`. The shared test-shell example maps a 48 px
 panel, then requests 64 px plus 4 px margin. The probe checks application
 pixels, unchanged policy counters, exclusive and click focus, orderly
-removal and abrupt exit for all three policies. Panel popups and v5
-explicit edges are absent.
+removal and abrupt exit for all three policies. The explicit edges of v5
+are absent.
 
 A commit that changes only what a panel shows repaints that panel's rectangle,
 on its own display. It arranges nothing and the engine hears nothing. A new size,
@@ -709,9 +711,38 @@ that waits for its flip keeps the list of its last frame.
   an app destroys only the `wl_subsurface` object. Its pixels then stay until that
   window or panel changes again.
 
-`--bars` and `--bars-below` count the repainted pixels of each kind of change and
+`--bars`, `--bars-scaled` and `--bars-below` count the repainted pixels of each kind of change and
 compare every picture with a complete repaint. The guest profile `--bars` does this
 on two heads, one rotated. See the [measured cost](performance.md#panel-updates).
+
+### Popups of panels
+
+Menus, calendars and tooltips of a bar are popups with a panel as their parent. A
+client creates the popup without one and names the panel in a second request,
+`zwlr_layer_surface_v1.get_popup`. Qt asks for the grab before that, so Wadi keeps such
+requests until the parent is known. One that never gets a parent is dismissed with its
+first commit. The engine hears nothing about popups.
+
+- They show above all windows and panels, also when their panel is below the windows,
+  and stay on its display. They can lie over the panel. Shadows around them show, and
+  clicks there go to what is below if the client says so with its input region.
+- They follow a panel or a menu that moves. A reactive one is placed again.
+- A tooltip leaves the keyboard alone. A menu with a grab gets it, also from a panel
+  that never takes it, and no window is active meanwhile. The grab needs the last press
+  of a button or key on that panel or its popups.
+- A click on another program or on nothing closes the whole menu and is not delivered.
+  One on the same program is, as the protocol says, so it closes its menu itself. It can
+  open another with the same click, or without one while nothing else was pressed.
+- They close with their panel, behind a fullscreen window, on a lock, when their display
+  goes, when Wadi loses the focus, and while the window manager is replaced. A grab also
+  ends when another panel takes the keyboard exclusively.
+- A popup that changes repaints itself only. Blurred windows do not notice it.
+
+`--bar-popups` checks places, edges and shadows at scale 1 and 1.6, and `--bar-menus`
+grabs, submenus, clicks and every way to end. `--bars` and the guest profile of the same
+name count the repainted pixels. In private sessions in both engine modes, the menus,
+entries and tooltips of `gtk4-layer-demo` 1.3 worked by mouse and keyboard, and so did two
+grabbing popups of a small Quickshell 0.3.2 bar.
 
 ## Private session lock
 
