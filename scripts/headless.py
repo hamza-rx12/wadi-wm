@@ -415,7 +415,8 @@ class Session:
         print("stack, resize and split passed")
         offset = self.key("space", shift=True)
         self.expect("propose WindowId(3) 764x428", offset)
-        self.expect("place WindowId(3)", offset)
+        # The placement of the split before can arrive late.
+        self.expect("content_width: 762,", offset)
         x = self.last_x(3)
         self.expect(
             f"place WindowId(3) Frame {{ x: {x - 32},", self.key("h", shift=True)
