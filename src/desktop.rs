@@ -342,14 +342,13 @@ impl Desktop {
     /// Those with windows and the shown ones, with their output and whether
     /// they are shown.
     pub fn workspaces(&self) -> impl Iterator<Item = (OutputId, u32, bool)> + '_ {
-        self.screens.iter().flat_map(|screen| {
-            let hidden = screen.hidden.keys().map(|&number| (number, false));
-            let numbers = std::iter::once((screen.number, true)).chain(hidden);
-            screen
-                .output
-                .into_iter()
-                .flat_map(move |output| numbers.clone().map(move |(n, shown)| (output, n, shown)))
-        })
+        let screens = || self.screens.iter().filter_map(|s| Some((s.output?, s)));
+        let hidden = screens().flat_map(|(output, screen)| {
+            let numbers = screen.hidden.keys();
+            numbers.map(move |&number| (output, number, false))
+        });
+        let shown = screens().map(|(output, screen)| (output, screen.number, true));
+        shown.chain(hidden)
     }
 
     /// Go to a workspace that exists, on any output.

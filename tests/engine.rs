@@ -148,6 +148,9 @@ fn only_a_reported_workspace_reaches_the_policy() {
     }
     engine.dispatch(events).unwrap();
     assert_eq!(list(&engine).len(), wadi::wm::Workspace::LIMIT);
+    // What the displays show is part of the list, whatever is left out.
+    let shown = list(&engine).into_iter().filter(|w| w.2);
+    assert!(shown.map(|w| (w.0, w.1)).eq([(1, 209), (2, 1)]));
 }
 
 #[test]

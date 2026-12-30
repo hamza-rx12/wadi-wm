@@ -350,7 +350,7 @@ fn a_bar_cannot_reach_a_workspace_that_is_gone() {
     d.insert(Id(1));
     d.select(4, false);
     let all = |d: &Desktop| d.workspaces().collect::<Vec<_>>();
-    let before = [(Out(1), 4, true), (Out(1), 1, false), (Out(2), 1, true)];
+    let before = [(Out(1), 4, true), (Out(2), 1, true), (Out(1), 1, false)];
     assert_eq!(all(&d), before);
     for (output, number) in [(1, 4), (1, 3), (1, 0), (2, 4), (3, 1)] {
         assert!(!d.show(Out(output), number));
