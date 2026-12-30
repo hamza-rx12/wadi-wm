@@ -37,6 +37,13 @@ explained this. Keep those draws and recheck if output batching changes.
   tests, together with six smaller findings. Closing any popup no longer repaints the
   whole screen. Known and open: popups of windows lose their shadow, and a menu bar can
   only be tried for real once `wadi-shell` has one. The owner has not tried it yet.
+  The full run passed 112 of 114 checks, and `river` and `vm-seat-gpu` only alone. Both
+  tests are older than F10 and had timing faults. The first read a window's position too
+  early. The second held a worker for up to 1.9 s, and Wadi replaces it after 2 s. It now
+  takes at most 1.2 s. That this was the cause is likely, not certain: a longer hold gave
+  the same failure, but the log of the failed run was lost. `check.py` now keeps those.
+  They showed a third old fault in the next run: `vm-loss` started a session before the
+  new seat manager listened. A late manager failed on purpose, and passes with the fix.
 - **F09** — A [panel that changes](nested.md#layer-panels) repaints only itself, on its
   own display, instead of everything. Private sessions in both engine modes and the
   guest with two heads and both renderers counted the pixels and compared them with
