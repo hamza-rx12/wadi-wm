@@ -8,7 +8,6 @@ busy computer from a broken test: the result stays a failure.
 import argparse
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -78,7 +77,9 @@ def main():
 
     def run(job, suffix=""):
         name, command, limit = job
-        shutil.rmtree(logs / f"{name}.d", ignore_errors=True)
+        if suffix and (logs / f"{name}.d").exists():
+            # The second run needs the place, and the first one shows what failed.
+            (logs / f"{name}.d").rename(logs / f"{name}-failed.d")
         begin = time.monotonic()
         with (logs / f"{name}{suffix}.txt").open("wb") as log:
             try:
