@@ -146,8 +146,9 @@ def exercise(address, control, qmp, logs):
     if sorted(places().values()) != ["Virtual-1"] * 2 + ["Virtual-2"]:
         raise RuntimeError(f"windows on wrong heads: {said}")
     moved = next(w.split()[1] for w, head in places().items() if head == "Virtual-2")
-    said += control(f"list-close_{moved}")
-    until("a closed window", lambda: f"closed {moved}" in control("list-sync"))
+    # A quick app is gone before the first answer.
+    answers = [control(f"list-close_{moved}")]
+    until("a closed window", lambda: answers.append(control("list-sync")) or f"closed {moved}" in "".join(answers))
     control("bar-kill")
     exact()
     if any(bytes.fromhex(color) * 8 in capture(port) for port in (0, 1) for color in ("1890ca", "102030")):
