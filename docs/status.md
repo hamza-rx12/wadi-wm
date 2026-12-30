@@ -44,6 +44,9 @@ explained this. Keep those draws and recheck if output batching changes.
   the same failure, but the log of the failed run was lost. `check.py` now keeps those.
   They showed a third old fault in the next run: `vm-loss` started a session before the
   new seat manager listened. A late manager failed on purpose, and passes with the fix.
+  CI of `master` at `9d34fd6` [failed once](https://github.com/hamza-rx12/wadi-wm/actions/runs/52203255161)
+  in `panel` with the worker. The test counted workers while Wadi replaced that of a broken
+  plugin, which leaves none for up to 16 ms. It waits for the new one now.
 - **F09** — A [panel that changes](nested.md#layer-panels) repaints only itself, on its
   own display, instead of everything. Private sessions in both engine modes and the
   guest with two heads and both renderers counted the pixels and compared them with
