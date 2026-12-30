@@ -28,6 +28,30 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F12** — [Workspaces for bars](nested.md#workspaces-for-bars). A window manager can report
+  its workspaces, and a bar shows and switches them. `floating` has [numbered workspaces on every
+  display](floating.md#shared-behavior) now, in Lua and Rust. Until now it used the first
+  display only. Private sessions in both engine modes checked two displays, tags, reloads, the
+  lock and a crash. Both versions of `floating` agreed through 6,000 random steps with up to four
+  displays. Workspace buttons in Quickshell worked with scrolling and floating in both modes.
+  Navigation in scrolling costs the same as before within about 1%. An event in the Lua
+  `floating` takes 9–12% longer, 0.19 ms with ten windows, and it holds up to 355 windows
+  instead of 543.
+  An independent review found that a window resized with the mouse while a key sent it to a
+  smaller display could stop the plugin. That is fixed with a test, together with two smaller
+  findings. Known and open: with the worker, two workspaces chosen in one request
+  follow each other instead of changing at once, Quickshell can miss a new display until the next
+  change, Waybar was not tried, and the owner has not tried it yet.
+  The trials also found two older bugs, both fixed with tests. A Quickshell bar quit
+  when a display was unplugged, because Smithay 0.7.1 disconnects a program that empties
+  the surface of a panel it has destroyed. And in `floating`, a window that opened during a drag
+  made the worker fail and restart.
+  The first full run passed 116 of 118 checks, the second all of them. `drag-ipc` failed because
+  its test did not wait for the second app, which is fixed. `vm-seat-gpu` failed because an
+  animation had not ended 30 s after five console switches. **Its cause is unknown.** That run took
+  almost twice as long as the second, so it may only have been slow, but its log cannot rule
+  out a frozen app. The test now reports progress and fails only if nothing moves for 15 s.
+  Since then 44 boots with 440 switches showed no freeze.
 - **F11** — A [window list](nested.md#window-list), so bars can show, switch to, fullscreen
   and close windows. Private sessions in both engine modes checked titles, displays, parents,
   hidden workspaces, the lock, replugged displays, replaced window managers, an app that
