@@ -184,6 +184,24 @@ fn scrolling_replay_in_child() {
     assert_eq!(left.frame((596, 696)).unwrap().clip.width, 190);
 }
 
+#[test]
+fn workspaces_and_requests_cross_the_boundary() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("init.lua");
+    std::fs::write(&path, "require('wadi')").unwrap();
+    let mut p = Pair::new(&path);
+    let two = p.binding("Super+2");
+    // The pair compares every decision, with its workspaces.
+    p.step(&[connect(1, -800), connect(2, 0), open(1)]).unwrap();
+    p.step(&[two, open(2)]).unwrap();
+    let show = |output, number| Input::Workspace(OutputId(output), number);
+    let d = p.step(&[show(1, 1)]).unwrap();
+    assert_eq!((d.workspaces().len(), d.focus()), (3, Some(W(1))));
+    assert_eq!(p.step(&[show(1, 5), show(3, 1)]).unwrap(), d);
+    let d = p.step(&[show(2, 1)]).unwrap();
+    assert_eq!((d.active(), d.focus()), (Some(OutputId(2)), None));
+}
+
 fn floating(path: &str) -> Vec<Decisions> {
     let mut p = Pair::new(Path::new(path));
     let mut log = vec![p.step(&[connect(1, -800), connect(2, 0)]).unwrap()];

@@ -1,9 +1,9 @@
-use super::{array, keys};
+use super::{array, keys, text};
 use mlua::{Error, Result, Table, Value};
 use wadi::{
     desktop::OutputId,
     layout::{Rect, Slot, WindowId},
-    wm::{Live, Proposal, Target},
+    wm::{Live, Proposal, Target, Workspace},
 };
 
 pub(super) fn id(value: Value) -> Result<u64> {
@@ -70,6 +70,31 @@ fn target(t: Table, live: &Live) -> Result<Target> {
     Ok(Target::Placed(output, slot))
 }
 
+fn workspace(t: Table) -> Result<Workspace> {
+    keys(&t, &["output", "number", "name", "shown"])?;
+    let number = t.raw_get::<Value>("number")?.as_integer();
+    let number = number
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n > 0)
+        .ok_or_else(|| Error::runtime("number expected an integer from 1 to 4294967295"))?;
+    let name = match t.raw_get("name")? {
+        Value::Nil => String::new(),
+        name => text(name)?,
+    };
+    if name.len() > Workspace::NAME || name.chars().any(char::is_control) {
+        return Err(Error::runtime(format!(
+            "name expected up to {} bytes without control characters",
+            Workspace::NAME
+        )));
+    }
+    Ok(Workspace {
+        output: OutputId(id(t.raw_get("output")?)?),
+        number,
+        name,
+        shown: flag(&t, "shown")?,
+    })
+}
+
 pub(super) fn decode(
     t: Table,
     live: &Live,
@@ -85,6 +110,7 @@ pub(super) fn decode(
             "active",
             "hide_rest",
             "raise_focus",
+            "workspaces",
         ],
     )?;
     let limit = live.windows().len();
@@ -111,6 +137,11 @@ pub(super) fn decode(
             stack.push(WindowId(id(order.raw_get(i)?)?));
         }
         out.restack(stack);
+    }
+    if let Some(list) = t.raw_get::<Option<Table>>("workspaces")? {
+        for i in array(&list, Workspace::LIMIT)? {
+            out.workspace(workspace(list.raw_get(i)?)?);
+        }
     }
     Ok(())
 }

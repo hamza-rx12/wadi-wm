@@ -181,6 +181,119 @@ fn policy_settings_share_validation_and_do_not_expose_config_capabilities() {
     Engine::new(policy, options).finish().unwrap();
 }
 
+/// Two tags that can be shown together, and whatever `extra` adds.
+fn tags(extra: &str) -> Engine<LuaPolicy> {
+    let policy = LuaPolicy::parse(
+        Path::new("tags.lua"),
+        format!(
+            r#"
+        local shown, seen = {{web=true}}, 0
+        return {{
+            descriptor={{id='tags',version=1}},
+            initialize=function() end,
+            update=function(_, e)
+                if e.kind ~= 'workspace' then return false end
+                assert(e.output == '1')
+                local name = ({{'web', 'chat'}})[e.number]
+                shown[name] = not shown[name]
+                return true
+            end,
+            propose=function(view)
+                seen = seen + 1
+                local list = {{
+                    {{output='1', number=2, name='chat', shown=shown.chat}},
+                    {{output='1', number=1, name='web', shown=shown.web}},
+                    {{output='1', number=9}},
+                }}
+                {extra}
+                return {{hide_rest=true, active='1', workspaces=list}}
+            end
+        }}
+    "#
+        ),
+    )
+    .unwrap();
+    let options = policy.lua.create_table().unwrap();
+    let settings = policy.settings(options, 2).unwrap();
+    let mut engine = Engine::new(policy, settings);
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    let output = Output {
+        id: OutputId(1),
+        area,
+        usable: Some(area),
+    };
+    engine.push(Event::Change(Change::Connect(output))).unwrap();
+    engine
+}
+
+#[test]
+fn a_lua_policy_reports_workspaces_and_shows_the_chosen_one() {
+    let mut engine = tags("");
+    let list = |d: &wadi::wm::Decisions| -> Vec<(u32, String, bool)> {
+        let spaces = d.workspaces().iter();
+        spaces
+            .map(|w| (w.number, w.name.clone(), w.shown))
+            .collect()
+    };
+    let expected = |web, chat| {
+        [
+            (1, "web".into(), web),
+            (2, "chat".into(), chat),
+            (9, String::new(), false),
+        ]
+    };
+    assert_eq!(list(engine.finish().unwrap()), expected(true, false));
+    // Several at once, as with the tags of dwm.
+    let both = engine.dispatch([Event::Workspace(OutputId(1), 2)]);
+    assert_eq!(list(both.unwrap()), expected(true, true));
+    let one = engine.dispatch([Event::Workspace(OutputId(1), 1)]);
+    assert_eq!(list(one.unwrap()), expected(false, true));
+}
+
+#[test]
+fn a_wrong_workspace_from_lua_is_an_invalid_decision() {
+    let said = |extra: &str| {
+        let mut engine = tags(extra);
+        let trouble = engine.policy().trouble();
+        let error = format!("{:?}", engine.finish().unwrap_err());
+        let cause = trouble.0.borrow_mut().take();
+        assert!(engine.decisions().workspaces().is_empty());
+        format!(
+            "{error} {}",
+            cause.map(|e| e.to_string()).unwrap_or_default()
+        )
+    };
+    for (extra, expected) in [
+        ("list[1].number = 1", "Workspace(OutputId(1), 1)"),
+        ("list[1].output = '2'", "Workspace(OutputId(2), 2)"),
+        ("list[1].output = 1", "expected canonical decimal u64 ID"),
+        ("list[1].number = 0", "number expected"),
+        ("list[1].number = 1.5", "number expected"),
+        ("list[1].number = 1 << 32", "number expected"),
+        ("list[1].name = 3", "expected UTF-8 string"),
+        ("list[1].name = 'a\\0b'", "name expected up to 64 bytes"),
+        (
+            "list[1].name = ('a'):rep(65)",
+            "name expected up to 64 bytes",
+        ),
+        ("list[1].shown = 1", "shown expected boolean"),
+        ("list[1].active = true", "unknown field active"),
+        ("list[5] = {}", "expected dense policy array"),
+        (
+            "for i=1, 129 do list[i] = {} end",
+            "policy array exceeds limit",
+        ),
+    ] {
+        let error = said(extra);
+        assert!(error.contains(expected), "{extra}: {error}");
+    }
+}
+
 #[test]
 fn accept_drag_without_relayout_and_cancel_on_unplug() {
     use wadi::{

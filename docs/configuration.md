@@ -760,6 +760,7 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 | `connect`, `output` | `output` |
 | `close`, `disconnect`, `end_drag` | `id` |
 | `focus` | `id`, and `reveal=true` if the window may be out of sight, such as on another workspace |
+| `workspace` | `output` and `number` of a workspace that the last decision reported, chosen in a bar |
 | `navigate` | `direction` is `left`, `right`, `up` or `down` |
 | `command` | Declared action `name` |
 | `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags |
@@ -785,6 +786,23 @@ Supply `active` and `focus` IDs explicitly or omit to clear. Optional
 Omit it to preserve order. `raise_focus=true` raises the validated focus
 last. The engine validates the entire proposal before publication. Seat
 and lock rules still govern keyboard focus.
+
+A window manager with workspaces or tags can also report them, so that bars show
+them. Leave `workspaces` out if there are none.
+
+```lua
+workspaces = {
+    { output = "1", number = 1, name = "web", shown = true },
+    { output = "1", number = 4, shown = false },
+}
+```
+
+Each has a positive `number` that is unique on its output. `name` can be left out,
+and bars then show the number. It takes up to 64 bytes without control characters.
+Several can be `shown` at once. A decision holds up to 128, and one without the
+list clears it. When the user chooses one in a bar, `update` gets a `workspace` event.
+Show it and move the focus there, or return `false` to refuse. The engine passes
+workspaces on and does nothing else with them.
 
 The separate policy VM has no configuration, file, package, process or
 compositor APIs. The source must be regular UTF-8 text up to 1 MiB.
