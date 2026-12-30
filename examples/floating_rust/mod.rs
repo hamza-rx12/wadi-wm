@@ -294,13 +294,13 @@ impl Floating {
 
     fn disconnect(&mut self, live: &Live, output: OutputId) {
         let gone = Some(output);
-        let mut left = live.outputs().iter().map(|o| o.id);
-        let Some(last) = left.clone().last() else {
+        let Some(last) = live.outputs().last() else {
             return;
         };
         let was_active = self.active == gone;
         if was_active {
-            self.active = Some(left.find(|id| *id > output).unwrap_or(last));
+            let next = live.outputs().iter().find(|o| o.id > output);
+            self.active = Some(next.unwrap_or(last).id);
         }
         let shown = self.shown.remove(&gone).unwrap_or(1);
         let mut numbers = self.occupied(gone);
@@ -626,7 +626,9 @@ impl Policy for Floating {
                 })
             }
             Event::EndDrag(id) => {
-                self.drag = self.drag.filter(|drag| drag.id != id);
+                if self.dragging(id) {
+                    self.drag = None;
+                }
                 false
             }
         };
