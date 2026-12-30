@@ -51,10 +51,13 @@ seated() {
         ./wadi-nested "${place[@]}" --renderer="$renderer" --wm-mode="$mode"
 }
 start_manager() {
-    seatd -u wadi >/run/seatd 2>&1 &
+    # It says when it listens. The socket of a killed one stays behind.
+    [[ -p /run/ready ]] || mkfifo /run/ready
+    exec 20<>/run/ready
+    seatd -u wadi -n 20 >/run/seatd 2>&1 &
     manager=$!
-    for ((i=0; i<100; ++i)); do [[ -S /run/seatd.sock ]] && return; sleep .02; done
-    return 1
+    read -rt 5 -u 20
+    exec 20>&-
 }
 if [[ -f seat ]]; then
     # The kernel ignores Ctrl+Alt+F2 while nothing holds that console. Logins
