@@ -2,6 +2,8 @@
 //! Every command ends with "processed", after the host answered it.
 #[path = "test-connection.rs"]
 mod connection;
+#[path = "test-bar-menu.rs"]
+mod menu;
 use std::{collections::BTreeMap, error::Error, io, io::Write, os::fd::AsFd};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
@@ -21,13 +23,21 @@ use wayland_client::{
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1 as Shell},
-    zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1 as Role},
+    zwlr_layer_surface_v1::{
+        self, Anchor, KeyboardInteractivity as Keys, ZwlrLayerSurfaceV1 as Role,
+    },
 };
 
 type Patch = ([i32; 4], u32);
 
+enum Kind {
+    Panel(Role),
+    Popup(menu::Popup),
+}
+
+/// A panel, or a popup that belongs to one.
 struct Panel {
-    role: Role,
+    kind: Kind,
     surface: WlSurface,
     size: (i32, i32),
     color: u32,
@@ -39,6 +49,7 @@ struct Client {
     shm: WlShm,
     panels: BTreeMap<String, Panel>,
     frames: usize,
+    input: Option<menu::Input>,
 }
 
 delegate_noop!(Client: ignore WlOutput);
@@ -147,6 +158,13 @@ fn image(
 }
 
 impl Panel {
+    fn role(&self) -> &Role {
+        match &self.kind {
+            Kind::Panel(role) => role,
+            Kind::Popup(_) => panic!("a popup is no panel"),
+        }
+    }
+
     fn paint(&self, shm: &WlShm, [x, y, w, h]: [i32; 4], qh: &QueueHandle<Client>) {
         let buffer = image(shm, self.size, self.color, &self.patches, qh);
         self.surface.attach(Some(&buffer), 0, 0);
@@ -189,6 +207,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         shm: globals.bind(&qh, 1..=1, ())?,
         panels: BTreeMap::new(),
         frames: 0,
+        input: None,
     };
     println!("ready");
     for line in io::stdin().lines() {
@@ -222,7 +241,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             role.set_exclusive_zone(number(4));
             surface.commit();
             let panel = Panel {
-                role,
+                kind: Kind::Panel(role),
                 surface,
                 size: (0, 0),
                 color: color(5),
@@ -237,8 +256,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                 panel.surface.commit();
                 queue.roundtrip(&mut client)?;
             }
-            panel.role.destroy();
+            match &panel.kind {
+                Kind::Panel(role) => role.destroy(),
+                Kind::Popup(popup) => popup.destroy(),
+            }
             panel.surface.destroy();
+        } else if *command == "listen" {
+            client.listen(&globals, &qh)?;
+        } else if *command == "sync" {
+            // Only takes what the host has sent.
+        } else if *command == "popup" {
+            client.popup(&globals, &compositor, name, args, &qh)?;
         } else {
             let shm = client.shm.clone();
             let panel = client.panels.get_mut(*name).ok_or("no such panel")?;
@@ -284,17 +312,26 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 "size" => {
                     let size = (number(0) as u32, number(1) as u32);
-                    panel.role.set_size(size.0, size.1);
-                    panel.role.set_exclusive_zone(number(2));
+                    panel.role().set_size(size.0, size.1);
+                    panel.role().set_exclusive_zone(number(2));
                     panel.surface.commit();
                 }
                 "margin" => {
                     let [top, right, bottom, left] = [0, 1, 2, 3].map(number);
-                    panel.role.set_margin(top, right, bottom, left);
+                    panel.role().set_margin(top, right, bottom, left);
                     panel.surface.commit();
                 }
                 "layer" => {
-                    panel.role.set_layer(layer(args[0]));
+                    panel.role().set_layer(layer(args[0]));
+                    panel.surface.commit();
+                }
+                "keys" => {
+                    panel.role().set_keyboard_interactivity(match args[0] {
+                        "none" => Keys::None,
+                        "demand" => Keys::OnDemand,
+                        "exclusive" => Keys::Exclusive,
+                        other => panic!("unknown keyboard use {other}"),
+                    });
                     panel.surface.commit();
                 }
                 // Nothing new, but the client waits for the next frame.

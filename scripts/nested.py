@@ -4251,6 +4251,253 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
     print("PASS panels repaint their own area below windows, a popup and blur")
 
 
+def bar_menus(root, outer, places):
+    """Popups of a panel: where they open, or who gets the input and how they end."""
+    log, trace, config = root / "bar-menus", root / "bar-menus-app", root / "bar-menus.lua"
+    blue, pink, green = map(bytes.fromhex, ("2266aa", "d42ab1", "29d7a3"))
+
+    @contextmanager
+    def desk(scale="1"):
+        config.write_text(f"""
+local w = require('wadi')
+w.layout {{ gaps = 0, margin = 0 }}
+w.output('nested-0', {{ scale = {scale} }})
+""")
+        with session(root, outer, "--config", config) as (host, inner), log.open("wb") as out, trace.open(
+                "wb") as events, run(inner, "target/release/examples/test-bar", stdout=out) as client, run(
+                    inner, "target/release/examples/test-xdg", "--menu", stdout=events) as app:
+            packet(host, 1, 1)
+
+            def said(action):
+                """What both clients print meanwhile, the owner of the bar first."""
+                starts = [len(f.read_text()) for f in (log, trace)]
+                action()
+                status(root, host)
+                # A round trip of each client takes what the host has sent it.
+                tell("sync all")
+                time.sleep(.05)
+                return [f.read_text()[at:].splitlines() for f, at in zip((log, trace), starts)]
+
+            def tell(*commands):
+                start = len(log.read_text())
+                for command in commands:
+                    done = log.read_text().count("processed")
+                    client.stdin.write((command + "\n").encode())
+                    client.stdin.flush()
+                    until(lambda: log.read_text().count("processed") > done)
+                return log.read_text()[start:].splitlines()
+
+            tell("listen all", "add bar top tlr 0 20 20 ffca5e18")
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1) and blue in screenshot(outer))
+            yield host, inner, client, app, tell, said
+
+    def box(color):
+        """The place of a color, which has to fill its whole box."""
+        data = screenshot(outer)
+        found = data.find(color)
+        while found % 3 and found >= 0:
+            found = data.find(color, found + 1)
+        if found < 0:
+            return None
+        y, x = divmod(found // 3, 1280)
+        row = data[found:(y + 1) * 1280 * 3]
+        w = next((i for i in range(len(row) // 3) if row[3*i:3*i+3] != color), len(row) // 3)
+        h = 0
+        while data[found + 3840 * h:][:3 * w] == color * w:
+            h += 1
+        assert data.count(color) == w * h, (x, y, w, h, data.count(color))
+        return x, y, w, h
+
+    def click(host, x, y):
+        packet(host, 2, x, y)
+        packet(host, 3, 0x110, 1)
+        packet(host, 3, 0x110)
+
+    def shows(color, want):
+        until(lambda: box(color) == want)
+
+    # Places, with an edge of the screen in the way, and nothing but the popup.
+    for scale in ("1", "1.6") if places else ():
+        factor = float(scale)
+        width, height = round(1280 / factor), round(720 / factor)
+
+        def at(x, y, w, h):
+            near, far = [(round(a * factor), round(b * factor)) for a, b in ((x, y), (x + w, y + h))]
+            return *near, far[0] - near[0], far[1] - near[1]
+        with desk(scale) as (host, inner, client, app, tell, said):
+            tell("add dock bottom blr 0 30 30 ff405060")
+            for command, place in (
+                    ("tip bar 100 0 40 20 bl br 140 80", (100, 20, 140, 80)),
+                    # Its panel is below the windows, but the popup is not.
+                    ("tip dock 100 0 40 30 tl tr 140 80", (100, height - 110, 140, 80)),
+                    ("tip dock 100 0 40 30 bl br 140 80 ffd42ab1 flip", (100, height - 110, 140, 80)),
+                    (f"tip bar {width - 50} 0 40 20 bl br 140 80 ffd42ab1 slide", (width - 140, 20, 140, 80)),
+                    # Over the panel itself, and past the edge.
+                    ("tip bar 10 5 1 1 tl br 140 80", (10, 5, 140, 80)),
+                    ("tip bar 0 0 10 20 bl bl 140 80", (0, 20, 0, 0))):
+                words = command.split()
+                command = " ".join(["popup", *words, *(["ffd42ab1"] if len(words) == 10 else [])])
+                assert not any(line.startswith("done") for line in tell(command)), command
+                if place[2]:
+                    shows(pink, at(*place))
+                else:
+                    time.sleep(.1)
+                    assert pink not in screenshot(outer)
+                check_repaint(root, outer, host)
+                tell("close tip")
+                until(lambda: pink not in screenshot(outer))
+                check_repaint(root, outer, host)
+
+            # A shadow around it shows, but does not take clicks.
+            tell("popup tip bar 100 0 40 20 bl br 140 80 ffd42ab1 shadow")
+            shows(pink, at(90, 10, 160, 100))
+            pointed = said(lambda: packet(host, 2, round(110 * factor), round(40 * factor)))
+            x, y = (float(v) for v in next(l for l in pointed[0] if l.startswith("enter tip")).split()[2:])
+            assert abs(x - 20) < 1 and abs(y - 30) < 1, pointed
+            pointed = said(lambda: packet(host, 2, round(95 * factor), round(12 * factor)))
+            assert any(l.startswith("enter bar") for l in pointed[0]), pointed
+            # A child of the popup changes alone, and its popup moves.
+            tell("child tip 20 20 30 20 ff29d7a3")
+            shows(green, at(110, 30, 30, 20))
+            moved = tell("popup tip bar 200 0 40 20 bl br 100 60 ffd42ab1")
+            assert "repositioned tip 7" in moved, moved
+            shows(green, at(210, 30, 30, 20))
+            check_repaint(root, outer, host)
+            # Popups follow their panel. One that asked for it keeps off the edge.
+            tell("close tip", "add note top tl 60 40 0 ff405060", "margin note 80 0 0 100",
+                 "popup tip note 0 0 60 40 bl br 140 80 ffd42ab1 reactive flip")
+            shows(pink, at(100, 140, 140, 80))
+            tell("margin note 180 0 0 300")
+            shows(pink, at(300, 240, 140, 80))
+            tell(f"margin note {height - 90} 0 0 300", "sync all")
+            shows(pink, at(300, height - 150, 140, 80))
+            check_repaint(root, outer, host)
+            client.kill()
+            until(lambda: pink not in screenshot(outer))
+            check_repaint(root, outer, host)
+        print(f"PASS popups of a panel at scale {scale}: place, edges, shadow, child, reposition and crash")
+
+    if places:
+        return
+    with desk() as (host, inner, client, app, tell, said):
+        key = lambda: said(lambda: chord(host, 30))
+        # A tooltip leaves the keyboard alone.
+        tell("popup tip bar 100 0 40 20 bl br 140 80 ffd42ab1")
+        assert "key 30 parent" in key()[1]
+        tell("close tip")
+        # A grab needs the last press on this panel.
+        assert "done menu" in tell("popup menu bar 100 0 40 20 bl br 140 80 ffd42ab1 bad")
+        tell("add dock bottom blr 0 30 30 ff405060")
+        assert "click dock" in said(lambda: click(host, 50, 710))[0]
+        assert "done menu" in tell("popup menu bar 100 0 40 20 bl br 140 80 ffd42ab1 grab")
+        assert "key 30 parent" in key()[1]
+
+        def open_menu(*flags):
+            assert "click bar" in said(lambda: click(host, 110, 10))[0]
+            opened = tell(" ".join(("popup menu bar 100 0 40 20 bl br 140 80 ffd42ab1 grab", *flags)))
+            assert "focus menu" in opened and "done menu" not in opened, opened
+            shows(pink, (100, 20, 140, 80))
+
+        open_menu()
+        assert key() == [["key 30 menu", "processed"], []]
+        clicked = said(lambda: click(host, 110, 30))[0]
+        assert "click menu" in clicked, clicked
+        opened = tell("popup sub menu 0 10 140 20 tr br 100 60 ff29d7a3 grab")
+        assert "focus sub" in opened, opened
+        shows(green, (240, 30, 100, 60))
+        assert "key 30 sub" in key()[0]
+        # Its own program still gets clicks, and nothing closes by itself.
+        assert "click bar" in said(lambda: click(host, 600, 10))[0]
+        assert box(green) and box(pink)
+        assert "focus menu" in tell("close sub")
+        assert "key 30 menu" in key()[0]
+        # A key press may open one too.
+        assert "focus sub" in tell("popup sub menu 0 10 140 20 tr br 100 60 ff29d7a3 grab")
+        # Nothing wakes the host while they are open and still.
+        time.sleep(.2)
+        before = query(root, host, 6, "metrics")
+        time.sleep(.3)
+        after = query(root, host, 6, "metrics")
+        assert after[1:5] == before[1:5] and after[0] - before[0] <= 2, (before, after)
+
+        # A click on another program closes them all, and does nothing else.
+        x, y, w, h = box(blue)
+        bar, other = said(lambda: click(host, x + w // 2, y + h // 2))
+        assert [l for l in bar if l.startswith("done")] == ["done sub", "done menu"], bar
+        assert not any(l.startswith("click") for l in other), other
+        until(lambda: pink not in screenshot(outer) and green not in screenshot(outer))
+        assert "key 30 parent" in key()[1]
+        assert "click parent" in said(lambda: click(host, x + w // 2, y + h // 2))[1]
+        # So does one on nothing.
+        open_menu()
+        assert "done menu" in said(lambda: click(host, 1270, 400))[0]
+        # The other way round, a click on the bar closes the menu of a window.
+        said(lambda: click(host, x + w // 2, y + h // 2))
+        app.stdin.write(b"menu\n")
+        app.stdin.flush()
+        until(lambda: "popup 0" in trace.read_text())
+        bar, other = said(lambda: click(host, 110, 10))
+        assert "done 0" in other and not any(l.startswith("click") for l in bar), (bar, other)
+        assert "click bar" in said(lambda: click(host, 110, 10))[0]
+        check_repaint(root, outer, host)
+
+        # Every other way in which it ends.
+        def ends(action, back=lambda: None):
+            open_menu()
+            assert "done menu" in said(action)[0]
+            until(lambda: pink not in screenshot(outer))
+            back()
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            assert "key 30 parent" in key()[1]
+
+        ends(lambda: chord(host, 125, 33), lambda: chord(host, 125, 33))
+        ends(lambda: tell("add taker top tl 100 100 0 ff29d7a3", "keys taker exclusive"),
+             lambda: tell("close taker"))
+        ends(lambda: packet(host, 1, 0), lambda: packet(host, 1, 1))
+        # The menu of a panel that has the keyboard itself.
+        tell("keys bar exclusive")
+        open_menu()
+        assert "key 30 menu" in key()[0]
+        assert "focus bar" in tell("close menu")
+        assert "key 30 bar" in key()[0]
+        tell("keys bar none")
+        assert "key 30 parent" in key()[1]
+        open_menu()
+        with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
+            assert "done menu" in tell("sync all")
+            request("show")
+            # None can open under a lock.
+            assert "done tip" in tell("popup tip bar 100 0 40 20 bl br 140 80 ffd42ab1")
+            assert pink not in screenshot(outer)
+            locker.stdin.close()
+            assert locker.wait(timeout=3) == 0
+        until(lambda: blue in screenshot(outer))
+        assert "key 30 parent" in key()[1]
+        open_menu()
+        assert "done menu" in tell("unmap bar", "sync all")
+        until(lambda: pink not in screenshot(outer))
+        # Without a panel there is no popup.
+        tell("add bar top tlr 0 20 20 ffca5e18")
+        open_menu()
+        check_repaint(root, outer, host)
+    print("PASS popups of a panel: grabs, submenus, clicks outside, and every way to end")
+
+    with desk() as (host, inner, client, app, tell, said):
+        packet(host, 7, 1)
+        until(lambda: status(root, host)[1:3] == (0, 0))
+        # On the second display, at scale 2 and rotated, and not beyond it.
+        tell("sync all")
+        tell("add side top tlr 0 20 20 ff405060 1", "popup tip side 0 0 10 20 bl bl 40 30 ffd42ab1 slide")
+        shows(pink, (640, 40, 80, 60))
+        check_repaint(root, outer, host)
+        packet(host, 7, 0)
+        until(lambda: pink not in screenshot(outer))
+        tell("sync all")
+        assert "closed side" in log.read_text()
+        assert "done tip" in log.read_text()
+    print("PASS popups of a panel on the second display, until it goes")
+
+
 def locked_bar(root, outer):
     """A bar that ticks under a lock costs no frame and is up to date afterwards."""
     log = root / "locked-bar"
@@ -5665,6 +5912,8 @@ def main():
     parser.add_argument("--panels", action="store_true")
     parser.add_argument("--bars", action="store_true")
     parser.add_argument("--bars-below", action="store_true")
+    parser.add_argument("--bar-popups", action="store_true")
+    parser.add_argument("--bar-menus", action="store_true")
     parser.add_argument("--lock-unavailable", action="store_true")
     parser.add_argument("--presentation-trace", choices=("pixman", "gles2"),
                         help="trace host requests on a private parent during the unsupported lock check")
@@ -5724,6 +5973,12 @@ def main():
                 return
             if args.bars:
                 bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=False)
+                return
+            if args.bar_popups:
+                bar_menus(root, dict(outer, WADI_NESTED_FIXTURE="1"), places=True)
+                return
+            if args.bar_menus:
+                bar_menus(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"), places=False)
                 return
             if args.bars_below:
                 bars(root, dict(outer, WADI_NESTED_FIXTURE="1"), below=True)
