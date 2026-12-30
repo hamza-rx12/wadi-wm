@@ -540,7 +540,11 @@ impl Runner {
             );
         }
         self.config.dispatch_observers(true);
-        self.drag = self.drag.filter(|&id| self.active.dragging(id));
+        // A window that just opened can have the focus now. The host accepts no
+        // grab of another one.
+        self.drag = self
+            .drag
+            .filter(|&id| focus == Some(id) && self.active.dragging(id));
         self.report_state();
         Ok(())
     }

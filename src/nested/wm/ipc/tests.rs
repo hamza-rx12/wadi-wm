@@ -252,6 +252,27 @@ fn floating(path: &str) -> Vec<Decisions> {
     log
 }
 #[test]
+fn a_window_that_opens_during_a_drag_ends_it() {
+    for path in ["examples/floating-rust.lua", "examples/floating.lua"] {
+        let mut p = Pair::new(Path::new(path));
+        p.step(&[connect(1, 0), open(1)]).unwrap();
+        let Some(Target::Placed(_, sample)) = p.host.decisions().target(W(1)) else {
+            panic!()
+        };
+        p.step(&[Input::BeginDrag {
+            sample,
+            moving: false,
+            kind: DragKind::Move,
+        }])
+        .unwrap();
+        assert_eq!(p.embedded.drag, Some(W(1)));
+        // The host never accepts a grab of a window without the focus.
+        let d = p.step(&[open(2)]).unwrap();
+        assert_eq!((d.focus(), p.embedded.drag), (Some(W(2)), None));
+    }
+}
+
+#[test]
 fn floating_overlap_and_survivors_in_child() {
     assert_eq!(
         floating("examples/floating-rust.lua"),
