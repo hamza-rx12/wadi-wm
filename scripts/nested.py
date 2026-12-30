@@ -1084,19 +1084,22 @@ def windows(root, outer):
         def app(*cmd, log=None):
             return stack.enter_context(run(inner, *cmd, stdout=stack.enter_context(log.open("wb")) if log else None))
 
+        # The last character can still be incomplete.
+        read = lambda log: log.read_text(errors="ignore")
+
         def lister(log):
             client = app("target/release/examples/test-windows", log=log)
-            until(lambda: "ready" in log.read_text())
+            until(lambda: "ready" in read(log))
 
             def tell(*commands):
                 """Every line since the first command."""
-                start = len(log.read_text())
+                start = len(read(log))
                 for command in commands:
-                    done = log.read_text().count("processed")
+                    done = read(log).count("processed")
                     client.stdin.write((command + "\n").encode())
                     client.stdin.flush()
-                    until(lambda: log.read_text().count("processed") > done)
-                return [w for w in log.read_text()[start:].splitlines() if w != "processed"]
+                    until(lambda: read(log).count("processed") > done)
+                return [w for w in read(log)[start:].splitlines() if w != "processed"]
 
             tells[log] = tell
             return client, tell
@@ -1105,7 +1108,7 @@ def windows(root, outer):
             """The last state of each window that is not closed, by its label."""
             now = {}
             tells[log]("sync")
-            for line in log.read_text().splitlines():
+            for line in read(log).splitlines():
                 kind, _, rest = line.partition(" ")
                 assert kind not in ("late", "event"), line
                 if kind == "window":
@@ -1174,14 +1177,38 @@ def windows(root, outer):
         until(lambda: BLUE not in screenshot(outer))
         tell("unfull a3")
         shows({"a1": here(), "a3": term("active")})
-        tell("activate a1", "full a1", "activate a1")
+        tell("raise a1")
         shows({"a1": here(states="active,full"), "a3": term()})
         until(lambda: screenshot(outer).count(BLUE) == 1280 * 720)
         tell("unfull a1")
         shows({"a1": here(states="active"), "a3": term()})
-        # No window manager knows these yet.
+        # On and off at once is off, with the focus on that window or another.
+        for label in ("a1", "a3", "a1"):
+            tell(f"blink {label}")
+            settled()
+            assert not any("full" in f[4] for f in known().values())
+        tell("activate a1")
+        shows({"a1": here(states="active"), "a3": term()})
+        # No window manager knows these yet. A closed window ignores everything,
+        # and no app hears of what is so already.
         settled()
-        assert tell("minimize a1", "maximize a1", "rectangle a1 5") == []
+        heard = xdg.read_text()
+        assert tell("minimize a1", "maximize a1", "rectangle a1 5", "rectangle a2 -1", "unfull a1") == []
+        assert xdg.read_text() == heard
+        # A bar that needs more room changes nothing in the list.
+        room = root / "room"
+        panel = app("target/release/examples/test-bar", log=room)
+        for i, size in enumerate((20, 40, 20, 60)):
+            command = f"size low 0 {size} {size}" if i else "add low top tlr 0 20 20 ffca5e18 0"
+            panel.stdin.write((command + "\n").encode())
+            panel.stdin.flush()
+            until(lambda: room.read_text().count("processed") > i)
+            settled()
+            assert tell("sync") == []
+        panel.kill()
+        panel.wait()
+        settled()
+        assert tell("sync") == []
 
         # A second list of the same program has handles of its own.
         make("dialog")
@@ -1204,13 +1231,33 @@ def windows(root, outer):
         other.terminate()
         until(lambda: "a5" not in known())
 
-        # The oldest version knows neither fullscreen nor parents.
-        old_log = root / "listed-old"
-        old, ask = lister(old_log)
-        ask("outputs", "list 1")
-        shows({"a1": here(), "a2": term("active")}, old_log)
-        old.kill()
-        shows({**known(), "a3": term("active")})
+        # Older versions do not know fullscreen, or parents.
+        make("dialog")
+        until(lambda: known().get("a6") == here("", "a1", "active"))
+        tell("full a6")
+        until(lambda: known()["a6"] == here("", "a1", "active,full"))
+        for version, states in ((1, "active"), (2, "active,full")):
+            old_log = root / f"listed-{version}"
+            old, ask = lister(old_log)
+            ask("outputs", f"list {version}")
+            shows({"a1": here(), "a2": term(), "a3": here("", "-", states)}, old_log)
+            old.kill()
+        tell("unfull a6")
+        # A dialog can stand alone later, or lose its window. A new name counts.
+        for command, parent in (("orphan", "-"), ("adopt", "a1")):
+            make(command)
+            until(lambda: known()["a6"] == here("", parent, "active"))
+        make("rename")
+        until(lambda: known()["a1"] == here(app="renamed"))
+        make("close-parent")
+        until(lambda: "a1" not in known() and known()["a6"] == here("", "-", "active"))
+        tell("close a6", "sync")
+        window.stdin.close()
+        window.wait(timeout=3)
+        window = app("target/release/examples/test-xdg", "--seat", log=xdg)
+        until(lambda: "a7" in known())
+        make("retitle")
+        until(lambda: known()["a7"] == here(states="active"))
 
         # The plain list. A window that comes back is a new one.
         plain, names = lister(root / "plain")
@@ -1219,12 +1266,12 @@ def windows(root, outer):
         ids = {w.split("|")[1]: w.split()[1].split("|")[0] for w in lines}
         assert len(set(ids.values())) == 2
         make("unmap")
-        until(lambda: "a1" not in known())
+        until(lambda: "a7" not in known())
         assert names("sync") == [f"unnamed {ids['Updated']}"]
         # Unmapping also forgets the title and the app, as xdg-shell says.
         back = lambda title="", states="": here(title, states=states, app="")
         make("map")
-        until(lambda: known().get("a6") == back(states="active"))
+        until(lambda: known().get("a8") == back(states="active"))
         again = names("sync")
         assert len(again) == 1 and again[0].endswith("||") and ids["Updated"] not in again[0]
         assert names("names-stop") == ["names finished"]
@@ -1234,12 +1281,12 @@ def windows(root, outer):
         with probe(root, inner, "lock", **lock) as (locker, _):
             until(lambda: not any("active" in f[4] for f in known().values()))
             make("flood")
-            until(lambda: known()["a6"] == back("Flood 999"))
-            assert tell("activate a3", "close a3", "full a3", "unfull a6") == []
+            until(lambda: known()["a8"] == back("Flood 999"))
+            assert tell("activate a3", "close a3", "full a3", "unfull a8") == []
             locker.stdin.close()
             assert locker.wait(timeout=3) == 0
         make("retitle")
-        until(lambda: known()["a6"] == back("Updated", "active"))
+        until(lambda: known()["a8"] == back("Updated", "active"))
         settled()
         assert tell("sync") == [] and known()["a3"] == term()
 
@@ -1248,9 +1295,9 @@ def windows(root, outer):
         settled()
         chord(host, 125, 42, 24)
         # The bar has not bound this one yet, so it cannot be named.
-        until(lambda: known()["a6"][2] == "")
-        assert tell("outputs") == ["window a6|Updated||nested-1|-|active"]
-        on = lambda: [known()[w][2] for w in ("a3", "a6")]
+        until(lambda: known()["a8"][2] == "")
+        assert tell("outputs") == ["window a8|Updated||nested-1|-|active"]
+        on = lambda: [known()[w][2] for w in ("a3", "a8")]
         assert on() == ["nested-0", "nested-1"]
         for preset, expected in ((2, "nested-1"), (3, "")):
             packet(host, 7, preset)
@@ -1259,6 +1306,16 @@ def windows(root, outer):
         settled()
         tell("outputs")
         until(lambda: on() == ["nested-0"] * 2)
+        # Also windows that nobody saw at that moment.
+        chord(host, 125, 3)
+        settled()
+        for preset, expected in ((3, ""), (0, "nested-0")):
+            packet(host, 7, preset)
+            settled()
+            tell("outputs")
+            until(lambda: on() == [expected] * 2)
+        chord(host, 125, 2)
+        until(lambda: known()["a8"][4] == "active")
 
         # A window manager that crashes takes no window from the list.
         if outer.get("TEST_MODE") != "embedded":
@@ -1281,7 +1338,12 @@ def windows(root, outer):
         stuck.send_signal(signal.SIGSTOP)
         for i in range(1, 200):
             make("long")
-            until(lambda: known()["a6"][0].startswith(f"{i} "))
+            until(lambda: known()["a8"][0].startswith(f"{i} "))
+        # A title that is no text grows on its way, and must fit for everyone.
+        make("garbage")
+        until(lambda: known()["a8"][0].startswith("\ufffd"))
+        make("retitle")
+        until(lambda: known()["a8"] == back("Updated", "active"))
         stuck.stdin.write(b"sync\n")
         stuck.stdin.flush()
         stuck.send_signal(signal.SIGCONT)

@@ -279,6 +279,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             "close" => handle(args[0])?.close(),
             "full" => handle(args[0])?.set_fullscreen(None),
             "unfull" => handle(args[0])?.unset_fullscreen(),
+            // Two requests that arrive together.
+            "blink" => {
+                handle(args[0])?.set_fullscreen(None);
+                handle(args[0])?.unset_fullscreen();
+            }
+            "raise" => {
+                handle(args[0])?.set_fullscreen(None);
+                handle(args[0])?.activate(&seat);
+            }
             "minimize" => handle(args[0])?.set_minimized(),
             "maximize" => handle(args[0])?.set_maximized(),
             "rectangle" => {

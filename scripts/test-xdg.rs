@@ -225,12 +225,39 @@ impl Client {
                 dialog.surface.commit();
             }
             "close-parent" => self.parent.take().ok_or("missing parent")?.destroy(),
+            "orphan" | "adopt" => {
+                let parent = self.parent.as_ref().filter(|_| command == "adopt");
+                let dialog = self.dialog.as_ref().ok_or("missing dialog")?;
+                dialog.top.set_parent(parent.map(|parent| &parent.top));
+            }
             "retitle" => self
                 .parent
                 .as_ref()
                 .ok_or("missing parent")?
                 .top
                 .set_title("Updated".into()),
+            "rename" => self
+                .parent
+                .as_ref()
+                .ok_or("missing parent")?
+                .top
+                .set_app_id("renamed".into()),
+            // A title that is no text, which a String could not hold.
+            "garbage" => {
+                use wayland_client::{
+                    Proxy,
+                    backend::{protocol, smallvec::smallvec},
+                };
+                let top = &self.parent.as_ref().ok_or("missing parent")?.top;
+                let title = std::ffi::CString::new(vec![0xff; 3000])?;
+                let message = protocol::Message {
+                    sender_id: top.id(),
+                    opcode: 2, // set_title
+                    args: smallvec![protocol::Argument::Str(Some(Box::new(title)))],
+                };
+                let backend = top.backend().upgrade().ok_or("no connection")?;
+                backend.send_request(message, None, None)?;
+            }
             // Many titles at once, or one that fills most of a message.
             "flood" | "long" => {
                 let top = &self.parent.as_ref().ok_or("missing parent")?.top;
