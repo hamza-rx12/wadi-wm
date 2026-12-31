@@ -91,8 +91,8 @@ def exercise(address, mode, control, qmp, logs, resume=False, console=False):
     failures = 0
     inspected = 0
 
-    # The last log read. Reading it takes 0.2 s, and Wadi replaces a held
-    # worker after 2 s.
+    # The last log read. Reading it takes 0.2 s, and a held worker has to
+    # answer in time. The lab allows 20 s instead of 2 s.
     seen = ""
 
     def activate(active):
