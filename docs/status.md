@@ -39,6 +39,17 @@ explained this. Keep those draws and recheck if output batching changes.
   `floating` agreed with scrolling in over 100 generated switches. Private sessions in both engine modes switched
   between scrolling, both versions of `floating` and a plugin without workspaces, on two displays.
   Sizes, positions and minimized windows are still not carried over.
+  An independent review found two placement mistakes, both fixed with a test: a new window could land on
+  the workspace of a dialog that opened before it, and a plugin that has workspaces but no working `homes`,
+  or the reverse, brought back older facts. A switch without any display still puts all windows on workspace 1.
+  All 120 live and unit checks passed in one run, next to three more virtual machines as load.
+- **A slow return to the console no longer restarts the window manager.** Wadi called its worker late if
+  opening displays and input devices took over 2 seconds, although the answer was there. A forced delay
+  of 2.5 s restarted it on an ordinary return before the fix, and not after it. No one has seen this on a real
+  computer. The virtual machine check that freezes the worker had 2 seconds for several steps and failed
+  on a busy computer, so test builds in the lab wait up to 20 s.
+- **CI of `master` failed on `6aefd16`** although every check passed. The compositor step had grown from 5
+  to 8 minutes, its limit. Two computers per engine mode share the profiles now.
 - **CI of `master` failed once on `91375e4`**, in the embedded `locking` check. The test bar takes and
   sends Wayland messages only during a command, so its picture for the final display size could stay
   unsent. Under CPU pressure this came back in both engine modes, and one more command always released
