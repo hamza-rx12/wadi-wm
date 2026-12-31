@@ -896,8 +896,10 @@ w.bind('Super+A', function() w.spawn({term(COLORS[0])}, [==[{record}]==], 'recor
 w.bind('Super+B', function() w.spawn('foot', '-d', 'error', '-o', 'colors-dark.background={COLORS[1]}', 'sleep', '60') end)
 w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {root}/x11-display') end)
 """
-    setting = lambda on: config.write_text(f"local w = require('wadi')\nw.x11({str(on).lower()})\n" + body)
+    setting = lambda on, more="": config.write_text(
+        f"local w = require('wadi')\nw.x11({str(on).lower()})\n{more}" + body)
     setting(True)
+    shutil.copytree("share/wadi/plugins", root / "plugins")
 
     def xservers():
         # Nothing in the container collects orphans, so ignore zombies.
@@ -933,9 +935,9 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
             chord(host, 125, 46)
             return until(lambda: found.exists() and found.read_text().strip())
 
-        def reload(on):
+        def reload(on, more=""):
             done = errors.read_text().count("configuration reloaded")
-            setting(on)
+            setting(on, more)
             chord(host, 125, 42, 19)
             until(lambda: errors.read_text().count("configuration reloaded") > done)
 
@@ -956,6 +958,25 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
             until(lambda: "window " in listed.read_text())
             line = listed.read_text().split("window ")[-1].splitlines()[0]
             assert line.split("|")[2:] == ["XTerm", "nested-0", "-", "active"], line
+
+        # Another setup draws title bars. That must not end the X11 apps, also
+        # not those on another workspace.
+        chord(host, 125, 5)
+        until(lambda: widths(outer)[0] == 0)
+        for more in ("w.appearance({title_bars = true}) w.use(w.plugin('floating'))\n", "",
+                     "w.appearance({title_bars = true})\n", ""):
+            reload(True, more)
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            time.sleep(.2)
+            assert servers(host) == [server] and status(root, host)[3] == 1, errors.read_text()
+            until(lambda: widths(outer)[0] > 0)
+        # Neither must a display that comes and goes.
+        for plugged in (1, 0):
+            packet(host, 7, plugged)
+            until(lambda: status(root, host)[1:3] == (0, 0))
+            time.sleep(.2)
+            assert servers(host) == [server] and status(root, host)[3] == 1, errors.read_text()
+        until(lambda: widths(outer)[0] > 560)
 
         until(log.exists)
         chord(host, 16)
