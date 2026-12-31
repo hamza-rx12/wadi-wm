@@ -556,7 +556,7 @@ fn main() -> Result<()> {
         state.run_away();
         // After input and replies, so a release always comes first.
         state.repeat_held();
-        if state.engine.timeout().is_some_and(|time| time.is_zero()) {
+        if state.engine.overdue() {
             state.failed("worker reply timed out");
         }
         if let Management::Replacing(restart) = state.management {

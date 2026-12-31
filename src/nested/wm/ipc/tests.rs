@@ -414,6 +414,34 @@ fn queue_preserves_lifecycle_and_bounds_cumulative_motion() {
     assert!(w.submit(open(3)).is_err());
 }
 #[test]
+fn an_answer_that_waits_to_be_read_is_not_late() {
+    let (mut w, mut peer) = test_socket();
+    assert!(!w.overdue());
+    w.submit(open(1)).unwrap();
+    assert!(!w.overdue());
+    // The host comes back after the limit.
+    w.deadline = Some(Instant::now());
+    assert!(w.overdue());
+    let request: Request = peer.recv().unwrap();
+    peer.send(&Reply {
+        report: None,
+        state: Default::default(),
+        fullscreen: Vec::new(),
+        #[cfg(feature = "nested-fixture")]
+        calls: [0; 3],
+        stop: false,
+        launches: Vec::new(),
+        asks: Vec::new(),
+        stamp: request.stamp,
+        result: Err("test".into()),
+        profile: None,
+    })
+    .unwrap();
+    assert!(!w.overdue());
+    assert!(w.receive().unwrap().is_some());
+    assert!(!w.overdue());
+}
+#[test]
 fn rejects_stale_session_sequence_and_excess_data() {
     for stamp in [
         Stamp {

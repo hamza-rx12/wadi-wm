@@ -783,6 +783,9 @@ impl Manager {
             _ => None,
         }
     }
+    pub fn overdue(&self) -> bool {
+        matches!(&self.backend, Backend::Ipc(w) if w.overdue())
+    }
     pub fn busy(&self) -> bool {
         matches!(&self.backend, Backend::Ipc(w) if w.busy())
     }

@@ -6,7 +6,10 @@ use super::{
     wire::{Message, Reply, Request, Stamp},
 };
 use crate::config::Setup;
-use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    net::{AddressFamily, SocketFlags, SocketType, socketpair},
+};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     collections::VecDeque,
@@ -231,6 +234,15 @@ impl Worker {
     pub fn remaining(&self) -> Option<Duration> {
         self.deadline
             .map(|at| at.saturating_duration_since(Instant::now()))
+    }
+    /// Whether the answer is late. One that waits to be read is not: opening
+    /// displays and input devices can keep the host away for longer than that.
+    pub fn overdue(&self) -> bool {
+        let answered = || {
+            let mut fds = [PollFd::new(&self.channel.socket, PollFlags::IN)];
+            poll(&mut fds, Some(&Timespec::default())).is_ok_and(|ready| ready > 0)
+        };
+        self.remaining().is_some_and(|left| left.is_zero()) && !answered()
     }
     pub fn send(&mut self, batch: &[Input]) -> Result<(), String> {
         self.request(None, batch)
