@@ -1438,6 +1438,30 @@ return {
 """
 
 
+PLAIN = """
+-- One window at a time on the first display, and no workspaces.
+local focus
+return {
+    descriptor = {id="plain", version=1, actions={}},
+    initialize = function() end,
+    update = function(_, event)
+        if event.kind == "focus" then focus = event.id end
+        if event.kind == "open" then focus = event.window.id end
+        if event.kind == "close" and event.id == focus then focus = nil end
+        return true
+    end,
+    propose = function(view)
+        local o, targets = view.live.outputs[1], {}
+        local at = o.usable
+        for i, w in ipairs(view.live.windows) do
+            targets[i] = {id=w.id, output=o.id, x=at.x, y=at.y, width=at.width, height=at.height, border=0}
+        end
+        return {targets=targets, active=o.id, focus=focus, raise_focus=true}
+    end,
+}
+"""
+
+
 @contextmanager
 def spaces(root, outer, text):
     """A session with this configuration, a bar and a list of the windows."""
@@ -1638,7 +1662,7 @@ def workspaces(root, outer):
         chord(host, 125, 45)
         shows("|nested-0:web,chat,mail" if outer.get("TEST_MODE") == "embedded" else "|nested-0:1*")
         assert "Workspace(OutputId(" in errors.read_text(), errors.read_text()
-        # One without workspaces leaves none, and scrolling brings its own back.
+        # One without workspaces shows none, and scrolling has its own.
         (root / "plain.lua").write_text(TAGS.replace("workspaces=list, ", ""))
         config.write_text("local w = require('wadi'); w.use(w.lua('plain.lua'))")
         chord(host, 125, 42, 19)
@@ -1650,6 +1674,58 @@ def workspaces(root, outer):
         two.terminate()
         until(lambda: status(root, host)[3] == 1)
     print("PASS bars show workspaces, switch between them and follow displays, reloads and crashes")
+
+    # Windows stay on their workspaces, whichever window manager takes over.
+    with spaces(root, outer, "") as desk:
+        host, shows, active = desk.host, desk.shows, desk.active
+        (root / "one.lua").write_text(PLAIN)
+        plugin = lambda name: f"local w = require('wadi'); w.use(w.plugin('{name}'))"
+        managers = {"scrolling": "", "floating": plugin("floating"), "floating_rust": plugin("floating_rust"),
+                    "plain": "local w = require('wadi'); w.use(w.lua('one.lua'))"}
+        sees = lambda *want: until(lambda: (data := screenshot(outer)) and
+                                   [bytes.fromhex(c) in data for c in COLORS[:3]] == list(want))
+
+        def use(name):
+            count = desk.errors.read_text().count("configuration reloaded")
+            desk.config.write_text(managers[name])
+            chord(host, 125, 42, 19)
+            until(lambda: desk.errors.read_text().count("configuration reloaded") > count)
+            desk.settled()
+
+        desk.terminal("One", COLORS[0])
+        chord(host, 125, 5)
+        desk.terminal("Two", COLORS[1])
+        packet(host, 7, 1)
+        desk.bar("outputs", "list")
+        desk.bar("go a:nested-1:1")
+        until(lambda: active() is None)
+        chord(host, 125, 7)
+        desk.terminal("Three", COLORS[2])
+        desk.bar("go a:nested-0:4")
+        until(lambda: active() == "Two")
+        everywhere = "|nested-0:1,4*|nested-1:6*"
+        shows(everywhere)
+        for name in ("floating", "scrolling", "floating_rust", "floating", "plain", "scrolling", "plain", "floating"):
+            use(name)
+            shows("|nested-0:|nested-1:" if name == "plain" else everywhere)
+            assert active() == "Two", name
+            if name != "plain":
+                sees(False, True, True)
+        # The same after a crash of the window manager.
+        if outer.get("TEST_MODE") != "embedded":
+            pid, = workers(host)
+            kill(pid)
+            until(lambda: status(root, host)[4] == 1 and active() == "Two")
+            use("scrolling")
+            shows(everywhere)
+        # The window that has the focus brings its workspace.
+        use("plain")
+        desk.look(f"activate {desk.label('One')}")
+        use("scrolling")
+        shows("|nested-0:1*,4|nested-1:6*")
+        assert active() == "One"
+        sees(True, False, True)
+    print("PASS windows keep their workspaces from one window manager to the next, also without any in between")
 
     keys = """
     for n = 1, 9 do

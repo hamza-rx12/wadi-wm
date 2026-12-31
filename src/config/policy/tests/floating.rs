@@ -2,13 +2,14 @@ use super::LuaPolicy;
 use crate::{config::Config, floating_rust};
 use floating_rust::{Command::*, Floating, Settings, definition};
 use wadi::{
-    desktop::{DragKind, Edges, OutputAction, OutputId as O, scrolling_definition},
+    desktop::{DragKind, Edges, OutputAction, OutputId as O, Scrolling, scrolling_definition},
     layout::{Direction::*, Rect, Size, WindowId as W},
     wm::{
+        Candidate,
         Change::*,
         Decisions, Engine, Event,
         Event::{Minimize, *},
-        Output, Target, Window,
+        Home, Output, Policy, Target, Window,
         descriptor::{Binding, Source, Value, lookup},
     },
 };
@@ -20,7 +21,7 @@ struct Pair {
 }
 
 impl Pair {
-    fn new(distance: i64) -> Self {
+    fn parts(distance: i64) -> (Settings, LuaPolicy, super::super::Settings) {
         let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
         let (policy, settings) = *config.lua.take().unwrap();
         assert_eq!(policy.definition.schema().id(), "floating");
@@ -38,11 +39,60 @@ impl Pair {
         options.set("snap_distance", distance).unwrap();
         let settings = policy.settings(options, settings.border).unwrap();
         let rust = Settings::new(&settings.options, settings.border).unwrap();
+        (rust, policy, settings)
+    }
+
+    fn new(distance: i64) -> Self {
+        let (rust, policy, settings) = Self::parts(distance);
         Self {
             rust: Engine::new(Floating::default(), rust),
             lua: Engine::new(policy, settings),
             step: 0,
         }
+    }
+
+    /// Every window keeps its workspace while scrolling is in use.
+    fn through_scrolling(&mut self, distance: i64) {
+        let step = self.step;
+        let native = |from| Candidate::new(Default::default(), from);
+        let (scrolling, _) = native(1).switch(&self.rust, Scrolling::default()).unwrap();
+        let (same, _) = native(2).switch(&self.lua, Scrolling::default()).unwrap();
+        assert_eq!(scrolling.decisions(), same.decisions(), "step {step}");
+        let (rust, policy, settings) = Self::parts(distance);
+        let rust = Candidate::new(rust, ()).switch(&scrolling, Floating::default());
+        let lua = Candidate::new(settings, ()).switch(&scrolling, policy);
+        let next = Self {
+            rust: rust.unwrap().0,
+            lua: lua.unwrap().0,
+            step,
+        };
+        let sorted = |mut homes: Vec<Home>| {
+            homes.sort_by_key(|h| h.window);
+            homes
+        };
+        let homes = sorted(self.rust.policy().homes());
+        assert_eq!(homes.len(), self.rust.live().windows().len());
+        let old = self.decisions();
+        let minimized = |t: &Target| matches!(t, Target::Minimized(_));
+        let away = old.targets().iter().any(minimized);
+        for d in [scrolling.decisions(), next.decisions()] {
+            assert_eq!(d.workspaces(), old.workspaces(), "step {step}");
+            assert_eq!(d.active(), old.active(), "step {step}");
+            // Scrolling shows a minimized window, which can take a free focus.
+            if old.focus().is_some() || !away {
+                assert_eq!(d.focus(), old.focus(), "step {step}");
+            }
+        }
+        for found in [
+            self.lua.policy().homes(),
+            scrolling.policy().homes(),
+            next.rust.policy().homes(),
+            next.lua.policy().homes(),
+        ] {
+            assert_eq!(sorted(found), homes, "step {step}");
+        }
+        *self = next;
+        self.dispatch([]);
     }
 
     fn decisions(&self) -> &Decisions {
@@ -692,6 +742,29 @@ fn tour(pair: &mut Pair) {
 
 #[test]
 fn generated_workspaces_and_displays() {
+    let (windows, outputs, drags, full, away) = generate(|_, _| {});
+    let counts = (windows, outputs, drags, full, away);
+    let enough = windows > 300 && outputs > 60 && drags > 100 && full > 1000 && away > 1000;
+    assert!(enough, "{counts:?}");
+}
+
+#[test]
+fn generated_workspaces_survive_other_window_managers() {
+    let mut switches = 0;
+    let (windows, outputs, _, full, away) = generate(|pair, step| {
+        if step % 40 == 39 && !pair.rust.live().outputs().is_empty() {
+            pair.through_scrolling(12);
+            switches += 1;
+        }
+    });
+    let counts = (windows, outputs, full, away, switches);
+    let enough = windows > 300 && outputs > 60 && full > 200 && away > 1000 && switches > 100;
+    assert!(enough, "{counts:?}");
+}
+
+/// Returns how many windows and displays came, and how often a window was
+/// dragged, maximized and minimized.
+fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, usize) {
     let definition = definition().unwrap();
     let commands: Vec<_> = definition.actions().map(|(_, command)| command).collect();
     let mut pair = Pair::new(12);
@@ -788,10 +861,9 @@ fn generated_workspaces_and_displays() {
         if step % 60 == 0 {
             tour(&mut pair);
         }
+        then(&mut pair, step);
     }
-    let counts = (windows, outputs, drags, full, away);
-    let enough = windows > 300 && outputs > 60 && drags > 100 && full > 1000 && away > 1000;
-    assert!(enough, "{counts:?}");
+    (windows, outputs, drags, full, away)
 }
 
 #[test]
@@ -1088,6 +1160,25 @@ fn a_chosen_window_shows_itself_or_its_own_dialog() {
     placed(&pair, 1);
     pair.dispatch([Minimize(W(1)), Reveal(W(2))]);
     assert_eq!(focus(&pair), Some(W(2)));
+}
+
+#[test]
+fn taking_over_many_windows_fits_the_budget_of_lua() {
+    let mut pair = Pair::new(12);
+    pair.dispatch([Change(Connect(output(1, 0)))]);
+    for id in 1..=300 {
+        let mut w = Window::new(W(id));
+        w.parent = (id % 3 == 0).then(|| W(id - 1));
+        pair.dispatch([Change(Open(w))]);
+        if id % 5 == 0 {
+            let number = 1 + (id / 5 % 9) as u32;
+            pair.dispatch([Command(floating_rust::Command::Workspace {
+                number,
+                carry: false,
+            })]);
+        }
+    }
+    pair.through_scrolling(12);
 }
 
 #[test]
