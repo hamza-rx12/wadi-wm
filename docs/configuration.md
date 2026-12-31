@@ -846,7 +846,7 @@ and stacking and ends any grab on a settings change.
 In Wadi's own compositor the same table also survives
 [a crash of the WM](nested.md#failure-handling). Wadi copies it after each
 decision without running plugin code, so keep it small. More than 16 KiB is
-not kept. Raise the descriptor `version` when the table's meaning changes.
+not kept.
 
 Without this table, a settings edit starts fresh. Changing the selected
 implementation, policy path, descriptor or policy source (including
