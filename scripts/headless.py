@@ -1351,7 +1351,7 @@ def policy_selection(env, root):
         position(content_offset + 152, session.key("l", shift=True))
         for bad, x in [
             ("return {", 184),
-            (original.replace("initialize = function(live)", "initialize = function(live) error('bad init')"), 216),
+            (original.replace("initialize = initialize,", "initialize = function() error('bad init') end,"), 216),
         ]:
             alternate.write_text(bad)
             session.config.write_text(snapped.replace("Super+Shift+L", "Super+Shift+J"))

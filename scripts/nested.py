@@ -969,13 +969,13 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
             until(lambda: status(root, host)[1:3] == (0, 0))
             time.sleep(.2)
             assert servers(host) == [server] and status(root, host)[3] == 1, errors.read_text()
-            until(lambda: widths(outer)[0] > 0)
         # Neither must a display that comes and goes.
         for plugged in (1, 0):
             packet(host, 7, plugged)
             until(lambda: status(root, host)[1:3] == (0, 0))
             time.sleep(.2)
             assert servers(host) == [server] and status(root, host)[3] == 1, errors.read_text()
+        chord(host, 125, 2)
         until(lambda: widths(outer)[0] > 560)
 
         until(log.exists)
