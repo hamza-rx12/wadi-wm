@@ -27,7 +27,11 @@ use std::cell::Cell;
 pub(super) struct Decorations {
     /// Apps draw their own title bars.
     title_bars: bool,
-    kde: KdeDecorationState,
+    /// Without and with title bars. Smithay tells each app that asks the
+    /// default of the one in use. The first is also what apps can see, for
+    /// good: xwayland-satellite 0.8.3 crashes when a global that it does not
+    /// know goes away, and takes every X11 app with it.
+    kde: [KdeDecorationState; 2],
 }
 
 impl Decorations {
@@ -35,19 +39,14 @@ impl Decorations {
         XdgDecorationState::new::<Host>(display);
         Self {
             title_bars,
-            kde: kde(display, title_bars),
+            kde: [
+                KdeDecorationState::new::<Host>(display, KdeDefault::Server),
+                KdeDecorationState::new_with_filter::<Host, _>(display, KdeDefault::Client, |_| {
+                    false
+                }),
+            ],
         }
     }
-}
-
-// An app reads this default only once, when it starts.
-fn kde(display: &DisplayHandle, title_bars: bool) -> KdeDecorationState {
-    let mode = if title_bars {
-        KdeDefault::Client
-    } else {
-        KdeDefault::Server
-    };
-    KdeDecorationState::new::<Host>(display, mode)
 }
 
 /// What a window with a decoration object asked for, if anything.
@@ -101,10 +100,6 @@ impl Host {
             return;
         }
         self.decorations.title_bars = new;
-        let display = &self.outputs.display;
-        // An app may still be binding the old one, so only hide it.
-        display.disable_global::<Host>(self.decorations.kde.global());
-        self.decorations.kde = kde(display, new);
         for top in self.shell.toplevel_surfaces() {
             self.decorate(top);
             if top.is_initial_configure_sent() {
@@ -137,7 +132,7 @@ impl XdgDecorationHandler for Host {
 
 impl KdeDecorationHandler for Host {
     fn kde_decoration_state(&self) -> &KdeDecorationState {
-        &self.decorations.kde
+        &self.decorations.kde[usize::from(self.decorations.title_bars)]
     }
     fn request_mode(
         &mut self,
