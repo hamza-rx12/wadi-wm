@@ -6,7 +6,7 @@ use wadi::{
     desktop::DragKind,
     layout::{Direction, Rect, Size, Slot},
     wm::{
-        Change, Event, Live, Output, Target, View, Window,
+        Change, Event, Live, Output, Past, Target, View, Window,
         descriptor::{Options, Value},
     },
 };
@@ -93,6 +93,23 @@ pub(super) fn live(lua: &Lua, l: &Live) -> Result<Table> {
     Ok(record!(lua,
         "windows" => list(lua, l.windows(), window)?,
         "outputs" => list(lua, l.outputs(), output)?,
+    ))
+}
+
+pub(super) fn past(lua: &Lua, p: &Past) -> Result<Table> {
+    let shown = lua.create_table()?;
+    for &(output, number) in p.shown() {
+        shown.raw_set(decimal(lua, output.0)?, number)?;
+    }
+    let homes = lua.create_table_with_capacity(0, p.homes().len())?;
+    for h in p.homes() {
+        let home = record!(lua, "output" => decimal(lua, h.output.0)?, "number" => h.number);
+        homes.raw_set(decimal(lua, h.window.0)?, home)?;
+    }
+    Ok(record!(lua,
+        "active" => p.active().map(|o| decimal(lua, o.0)).transpose()?,
+        "shown" => shown,
+        "homes" => homes,
     ))
 }
 

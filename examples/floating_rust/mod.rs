@@ -4,7 +4,8 @@ use wadi::{
     desktop::{DragKind, Edges, OutputAction, OutputId, resize_rect},
     layout::{Direction, Rect, Size, Slot, WindowId},
     wm::{
-        Abilities, Change, Event, Live, Policy, Proposal, Target, View, Window, Workspace,
+        self, Abilities, Change, Event, Live, Past, Policy, Proposal, Target, View, Window,
+        Workspace,
         descriptor::{Definition, Field, Kind, Value},
         state,
     },
@@ -654,19 +655,42 @@ impl Policy for Floating {
         }
     }
 
-    fn initialize(&mut self, live: &Live, _: &Settings) -> Result<(), &'static str> {
+    fn initialize(&mut self, live: &Live, past: &Past, _: &Settings) -> Result<(), &'static str> {
         for o in live.outputs() {
-            self.shown.insert(Some(o.id), 1);
+            let number = past.shown_on(o.id).unwrap_or(1);
+            self.shown.insert(Some(o.id), number);
         }
         let usable = live.outputs().iter().find(|o| o.usable.is_some());
-        if let Some(o) = usable.or(live.outputs().first()) {
+        let first = usable.or(live.outputs().first()).map(|o| o.id);
+        if let Some(id) = past.active().or(first) {
             self.shown.remove(&None);
-            self.active = Some(o.id);
+            self.active = Some(id);
         }
+        let (here, shown) = (self.here(), self.shown.clone());
         for w in live.windows() {
             self.open(live, *w);
+            if let (Some(home), Some(place)) = (past.home(w.id), self.places.get_mut(&w.id)) {
+                place.home = Home {
+                    output: Some(home.output),
+                    number: home.number,
+                };
+            }
+            // It may have gone to the parent.
+            self.go(here.output, here.number);
         }
+        self.shown = shown;
         Ok(())
+    }
+
+    fn homes(&self) -> Vec<wm::Home> {
+        let homes = self.places.iter().filter_map(|(&window, place)| {
+            Some(wm::Home {
+                window,
+                output: place.home.output?,
+                number: place.home.number,
+            })
+        });
+        homes.collect()
     }
 
     fn update(

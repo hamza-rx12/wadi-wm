@@ -622,18 +622,40 @@ local function propose(view)
     }
 end
 
+-- Windows stay on the workspaces that another window manager had them on.
+local function initialize(live, _, past)
+    local first, shown = past.active, {}
+    for _, o in ipairs(live.outputs) do
+        local key = "shown" .. o.id
+        shown[key] = state[key] or past.shown[o.id] or 1
+        state[key] = shown[key]
+        if o.usable then first = first or o.id end
+    end
+    if state.active == "" and live.outputs[1] then
+        state.active, state.shown = first or live.outputs[1].id, nil
+    end
+    local output, number = here()
+    for _, w in ipairs(live.windows) do
+        local new = not state[w.id]
+        open(w)
+        if new and past.homes[w.id] then put(w.id, past.homes[w.id]) end
+        -- It may have gone to the parent.
+        go(output, number)
+    end
+    for key, last in pairs(shown) do state[key] = last end
+end
+
+-- For the next window manager. Without outputs, windows have no place.
+local function homes()
+    local list = {}
+    for _, id in ipairs(state) do
+        local output, number = home(id)
+        if output ~= "" then list[id] = {output=output, number=number} end
+    end
+    return list
+end
+
 return {
-    descriptor = descriptor, state = state,
-    initialize = function(live)
-        local first
-        for _, o in ipairs(live.outputs) do
-            state["shown" .. o.id] = state["shown" .. o.id] or 1
-            if o.usable then first = first or o.id end
-        end
-        if state.active == "" and live.outputs[1] then
-            state.active, state.shown = first or live.outputs[1].id, nil
-        end
-        for _, w in ipairs(live.windows) do open(w) end
-    end,
+    descriptor = descriptor, state = state, initialize = initialize, homes = homes,
     update = update, propose = propose,
 }

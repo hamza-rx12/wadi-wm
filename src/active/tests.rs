@@ -73,7 +73,7 @@ impl Policy for Probe {
     type Placement = Placement;
     type Settings = ();
 
-    fn initialize(&mut self, live: &Live, _: &()) -> Result<(), &'static str> {
+    fn initialize(&mut self, live: &Live, _: &Past, _: &()) -> Result<(), &'static str> {
         assert!(live.windows().is_empty() && live.outputs().is_empty());
         self.0.push("initialize");
         Ok(())
@@ -466,4 +466,100 @@ fn settings_trial_cannot_mutate_running_lua_state() {
     move_window(&mut active, 3);
     assert!(!active.reload(&mut config, candidate(3)).unwrap().0);
     move_window(&mut active, 4);
+}
+
+#[test]
+fn homes_of_a_plugin_are_checked_and_a_mistake_costs_only_them() {
+    let profile = Profile::new();
+    let (one, two) = (FIRST.0, SECOND.0);
+    let output = OUTPUT.id.0;
+    let home = |id, number: &str| format!("['{id}']={{output='{output}',number={number}}}");
+    let good = format!("return {{{}, {}}}", home(one, "3"), home(two, "9"));
+    for (body, expected) in [
+        (good.clone(), [Some(3), Some(9)]),
+        (format!("return {{{}}}", home(two, "9")), [Some(1), Some(9)]),
+        // Not live, so it does not count.
+        (
+            format!(
+                "return {{['7']={{output='{output}',number=2}}, {}}}",
+                home(two, "9")
+            ),
+            [Some(1), Some(9)],
+        ),
+        (
+            good.replace(&format!("output='{output}'"), "output='5'"),
+            [Some(3), Some(9)],
+        ),
+        ("return {}".into(), [Some(1), Some(1)]),
+        ("return nil".into(), [Some(1), Some(1)]),
+        ("error('no')".into(), [Some(1), Some(1)]),
+        ("while true do end".into(), [Some(1), Some(1)]),
+        (format!("return {{{}}}", home(two, "0")), [Some(1), Some(1)]),
+        (
+            format!("return {{{}}}", home(two, "1.5")),
+            [Some(1), Some(1)],
+        ),
+        (format!("return {{[{}]={{}}}}", 1), [Some(1), Some(1)]),
+        (
+            format!("return {{['{two}']={{output='{output}',number=2,x=1}}}}"),
+            [Some(1), Some(1)],
+        ),
+    ] {
+        let source = policy("", "").replace(
+            "propose =",
+            &format!("homes = function() {body} end, propose ="),
+        );
+        let mut config = profile.load(&source);
+        let mut active = Active::new(&mut config);
+        populate(&mut active);
+        active.finish().unwrap();
+        active.reload(&mut config, Config::default()).unwrap();
+        let Active::Native(wm) = &active else {
+            panic!()
+        };
+        let homes = wm.policy().homes();
+        let number = |id| homes.iter().find(|h| h.window == id).map(|h| h.number);
+        assert_eq!([number(FIRST), number(SECOND)], expected, "{body}");
+        assert!(!active.failed());
+        assert_eq!(active.decisions().focus(), Some(FIRST), "{body}");
+    }
+}
+
+#[test]
+fn a_plugin_finds_the_workspaces_of_the_one_before() {
+    let profile = Profile::new();
+    let mut config = Config::default();
+    let mut active = Active::new(&mut config);
+    populate(&mut active);
+    let command = wadi::desktop::Command::Workspace {
+        number: 4,
+        carry: true,
+    };
+    active
+        .push(Event::Command(Action::Scroll(command)))
+        .unwrap();
+    active.finish().unwrap();
+    let check = format!(
+        "initialize = function(_, _, past)
+            local o = '{}'
+            assert(past.active == o and past.shown[o] == 4)
+            local a, b = past.homes['{}'], past.homes['{}']
+            assert(a.output == o and a.number == 1 and b.output == o and b.number == 4)
+        end,",
+        OUTPUT.id.0, FIRST.0, SECOND.0
+    );
+    let source = policy("", "").replace("initialize = function() end,", &check);
+    active.reload(&mut config, profile.load(&source)).unwrap();
+    // It has none itself, and passes on what it found.
+    active.reload(&mut config, Config::default()).unwrap();
+    let Active::Native(wm) = &active else {
+        panic!()
+    };
+    assert_eq!(
+        wm.policy().workspace(),
+        1,
+        "the plugin focused the first window"
+    );
+    let numbers: Vec<_> = wm.policy().homes().iter().map(|h| h.number).collect();
+    assert_eq!(numbers, [1, 4]);
 }

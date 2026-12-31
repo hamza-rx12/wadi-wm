@@ -2,7 +2,7 @@ use wadi::{
     desktop::{OutputId as O, Placement, Scrolling, Settings},
     layout::{Rect, Slot, WindowId as W},
     wm::{
-        Change::*, Engine, Error, Event, Event::*, Invalid, Live, Output as Screen, Policy,
+        Change::*, Engine, Error, Event, Event::*, Invalid, Live, Output as Screen, Past, Policy,
         Proposal, Target, View, Window,
     },
 };
@@ -37,7 +37,7 @@ impl Policy for Broken {
     type Settings = ();
     type Command = ();
     type Placement = ();
-    fn initialize(&mut self, _: &Live, _: &()) -> Result<(), &'static str> {
+    fn initialize(&mut self, _: &Live, _: &Past, _: &()) -> Result<(), &'static str> {
         Ok(())
     }
     fn update(&mut self, _: View<'_, ()>, _: Event<()>) -> Result<bool, &'static str> {

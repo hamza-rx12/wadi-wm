@@ -3,7 +3,7 @@ use mlua::{Error, Result, Table, Value};
 use wadi::{
     desktop::OutputId,
     layout::{Rect, Slot, WindowId},
-    wm::{Abilities, Live, Proposal, Target, Workspace},
+    wm::{Abilities, Home, Live, Proposal, Target, Workspace},
 };
 
 pub(super) fn id(value: Value) -> Result<u64> {
@@ -95,13 +95,32 @@ fn target(t: Table, live: &Live, can: Abilities) -> Result<Target> {
     Ok(Target::Placed(output, slot))
 }
 
-fn workspace(t: Table) -> Result<Workspace> {
-    keys(&t, &["output", "number", "name", "shown"])?;
+fn number(t: &Table) -> Result<u32> {
     let number = t.raw_get::<Value>("number")?.as_integer();
-    let number = number
+    number
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n > 0)
-        .ok_or_else(|| Error::runtime("number expected an integer from 1 to 4294967295"))?;
+        .ok_or_else(|| Error::runtime("number expected an integer from 1 to 4294967295"))
+}
+
+/// The engine leaves out what is not live.
+pub(super) fn homes(t: Table) -> Result<Vec<Home>> {
+    let mut homes = Vec::new();
+    for pair in t.pairs::<Value, Table>() {
+        let (window, home) = pair?;
+        keys(&home, &["output", "number"])?;
+        homes.push(Home {
+            window: WindowId(id(window)?),
+            output: OutputId(id(home.raw_get("output")?)?),
+            number: number(&home)?,
+        });
+    }
+    Ok(homes)
+}
+
+fn workspace(t: Table) -> Result<Workspace> {
+    keys(&t, &["output", "number", "name", "shown"])?;
+    let number = number(&t)?;
     let name = match t.raw_get("name")? {
         Value::Nil => String::new(),
         name => text(name)?,

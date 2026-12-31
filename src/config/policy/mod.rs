@@ -22,7 +22,7 @@ use std::{
 use wadi::{
     layout::WindowId,
     wm::{
-        Abilities, Event, Live, Policy, Proposal, View,
+        Abilities, Event, Home, Live, Past, Policy, Proposal, View,
         descriptor::{Definition, Options},
         state::{LIMIT, Reader, put, put_bytes, put_signed},
     },
@@ -106,6 +106,7 @@ pub struct LuaPolicy {
     initialize: Function,
     update: Function,
     propose: Function,
+    homes: Option<Function>,
     lua: Lua,
     stack: Vec<WindowId>,
     drag: Option<WindowId>,
@@ -165,7 +166,14 @@ impl LuaPolicy {
             .eval()?;
         keys(
             &module,
-            &["descriptor", "initialize", "update", "propose", "state"],
+            &[
+                "descriptor",
+                "initialize",
+                "update",
+                "propose",
+                "homes",
+                "state",
+            ],
         )?;
         let (definition, can) = schema::definition(module.raw_get("descriptor")?)?;
         Ok(Self {
@@ -178,6 +186,7 @@ impl LuaPolicy {
             initialize: module.raw_get("initialize")?,
             update: module.raw_get("update")?,
             propose: module.raw_get("propose")?,
+            homes: module.raw_get("homes")?,
             lua,
             stack: Vec::new(),
             drag: None,
@@ -271,13 +280,34 @@ impl Policy for LuaPolicy {
     fn initialize(
         &mut self,
         live: &Live,
+        past: &Past,
         settings: &Settings,
     ) -> std::result::Result<(), &'static str> {
         self.run("initialize", |p| {
             p.initialize.call((
                 encode::live(&p.lua, live)?,
                 encode::settings(&p.lua, settings)?,
+                encode::past(&p.lua, past)?,
             ))
+        })
+    }
+
+    // The one call into a running VM that may still stay in use. A plugin that
+    // fails here only loses the workspaces.
+    fn homes(&self) -> Vec<Home> {
+        let Some(homes) = &self.homes else {
+            return Vec::new();
+        };
+        let result = budget(&self.lua, 100)
+            .and_then(|()| homes.call(()))
+            .and_then(decision::homes);
+        result.unwrap_or_else(|error| {
+            diagnostic!(
+                "wadi: Lua policy {} homes: {}",
+                self.definition.schema().id(),
+                diagnostic_text(error)
+            );
+            Vec::new()
         })
     }
 
@@ -404,6 +434,6 @@ impl Policy for LuaPolicy {
             }
             Ok(())
         })?;
-        self.initialize(live, settings)
+        self.initialize(live, &Past::default(), settings)
     }
 }

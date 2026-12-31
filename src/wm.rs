@@ -109,6 +109,84 @@ impl Workspace {
     }
 }
 
+/// The workspace of a window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Home {
+    pub window: WindowId,
+    pub output: OutputId,
+    /// Not zero.
+    pub number: u32,
+}
+
+/// What a policy finds when it takes over from another one. It names only live
+/// windows and outputs, and is empty at a start or after a failure. A policy
+/// without workspaces in between passes on what it found.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Past {
+    active: Option<OutputId>,
+    shown: Vec<(OutputId, u32)>,
+    homes: Vec<Home>,
+}
+
+impl Past {
+    pub fn active(&self) -> Option<OutputId> {
+        self.active
+    }
+    /// The lowest number, if the output showed several.
+    pub fn shown(&self) -> &[(OutputId, u32)] {
+        &self.shown
+    }
+    pub fn shown_on(&self, id: OutputId) -> Option<u32> {
+        let mut shown = self.shown.iter();
+        shown.find(|(output, _)| *output == id).map(|(_, n)| *n)
+    }
+    /// By window. New windows are missing.
+    pub fn homes(&self) -> &[Home] {
+        &self.homes
+    }
+    pub fn home(&self, id: WindowId) -> Option<Home> {
+        let i = self.homes.binary_search_by_key(&id, |h| h.window).ok()?;
+        Some(self.homes[i])
+    }
+
+    /// Leave this behind, with what the policy in use says now. The windows of
+    /// an output that is gone keep their number on the active one.
+    fn after(&self, live: &Live, last: &Decisions, homes: Vec<Home>) -> Self {
+        let active = last.active();
+        let mut shown: Vec<_> = if last.workspaces().is_empty() {
+            self.shown.clone()
+        } else {
+            let shown = last.workspaces().iter().filter(|w| w.shown);
+            shown
+                .map(Workspace::key)
+                .map(|(o, n)| (OutputId(o), n))
+                .collect()
+        };
+        shown.dedup_by_key(|(output, _)| *output);
+        shown.retain(|(output, _)| live.output(*output).is_some());
+        let mut homes = if homes.is_empty() {
+            self.homes.clone()
+        } else {
+            homes
+        };
+        homes.sort_by_key(|h| h.window);
+        homes.dedup_by_key(|h| h.window);
+        homes.retain_mut(|h| {
+            if live.output(h.output).is_none()
+                && let Some(output) = active
+            {
+                h.output = output;
+            }
+            h.number > 0 && live.window(h.window).is_some() && live.output(h.output).is_some()
+        });
+        Self {
+            active,
+            shown,
+            homes,
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Invalid {
     Window(WindowId),

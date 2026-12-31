@@ -6,7 +6,7 @@ use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::{
     desktop::{Command, Placement, Scrolling},
     layout::WindowId,
-    wm::{Abilities, Candidate, Decisions, Engine, Error, Event, Live, Policy},
+    wm::{Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, Policy},
 };
 
 pub enum Active {
@@ -198,7 +198,10 @@ impl Active {
                     current,
                     |old, live, settings| {
                         policy.adopt(old).map_err(Error::Policy)?;
-                        policy.initialize(live, settings).map_err(Error::Policy)?;
+                        let past = Past::default(); // Its own state knows more.
+                        policy
+                            .initialize(live, &past, settings)
+                            .map_err(Error::Policy)?;
                         Ok(policy)
                     },
                 );

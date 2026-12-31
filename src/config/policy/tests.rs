@@ -20,9 +20,10 @@ impl Policy for CountedNative {
     fn initialize(
         &mut self,
         l: &Live,
+        p: &Past,
         s: &Self::Settings,
     ) -> std::result::Result<(), &'static str> {
-        self.scrolling.initialize(l, s)
+        self.scrolling.initialize(l, p, s)
     }
     fn update(
         &mut self,

@@ -1,7 +1,7 @@
 //! Workspace ownership and focus across logical outputs.
 use crate::layout::{Direction, Options, Rect, Size, SizeHints, Slot, WindowId, Workspace};
 use crate::wm::{
-    Live,
+    Home, Live,
     state::{Reader, put},
 };
 use std::collections::BTreeMap;
@@ -222,6 +222,11 @@ impl Desktop {
     pub fn windows(&self) -> impl Iterator<Item = WindowId> + '_ {
         self.screens.iter().flat_map(Screen::windows)
     }
+    /// Whether a window is on the workspace that has the focus.
+    pub fn has_here(&self, id: WindowId) -> bool {
+        let mut windows = self.screens[self.active].current.windows();
+        windows.any(|w| w == id)
+    }
 
     pub fn connect(&mut self, output: OutputId) -> bool {
         if self.screens.iter().any(|s| s.output == Some(output)) {
@@ -349,6 +354,55 @@ impl Desktop {
         });
         let shown = screens().map(|(output, screen)| (output, screen.number, true));
         shown.chain(hidden)
+    }
+
+    /// The workspace of each window. Without an output there is none.
+    pub fn homes(&self) -> impl Iterator<Item = Home> + '_ {
+        let screens = self.screens.iter().filter_map(|s| Some((s.output?, s)));
+        screens.flat_map(|(output, screen)| {
+            let shown = std::iter::once((screen.number, &screen.current));
+            let spaces = shown.chain(screen.hidden.iter().map(|(&n, space)| (n, space)));
+            spaces.flat_map(move |(number, space)| {
+                space.windows().map(move |window| Home {
+                    window,
+                    output,
+                    number,
+                })
+            })
+        })
+    }
+
+    /// Show a workspace of an output, which may be empty.
+    pub fn choose(&mut self, output: OutputId, number: u32) {
+        let mut screens = self.screens.iter_mut();
+        if let Some(screen) = screens.find(|s| s.output == Some(output)) {
+            screen.select(number);
+        }
+    }
+
+    /// Take over a window from another policy without showing its workspace.
+    /// A dialog of a window here floats.
+    pub fn settle(&mut self, home: Home, parent: Option<WindowId>) -> bool {
+        let known = |id| self.windows().any(|w| w == id);
+        let floating = parent.is_some_and(known);
+        if home.number == 0 || known(home.window) {
+            return false;
+        }
+        let mut screens = self.screens.iter_mut();
+        let Some(screen) = screens.find(|s| s.output == Some(home.output)) else {
+            return false;
+        };
+        let space = if screen.number == home.number {
+            &mut screen.current
+        } else {
+            screen.hidden.entry(home.number).or_default()
+        };
+        if floating {
+            space.insert_float(home.window);
+        } else {
+            space.insert(home.window);
+        }
+        true
     }
 
     /// Go to a workspace that exists, on any output.

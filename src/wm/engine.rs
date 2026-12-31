@@ -64,7 +64,14 @@ pub trait Policy {
     fn abilities(&self) -> Abilities {
         Abilities::default()
     }
-    fn initialize(&mut self, live: &Live, settings: &Self::Settings) -> Result<(), &'static str>;
+    /// Begin with these facts. A policy with workspaces leaves each window
+    /// where the `past` has it.
+    fn initialize(
+        &mut self,
+        live: &Live,
+        past: &Past,
+        settings: &Self::Settings,
+    ) -> Result<(), &'static str>;
     fn update(
         &mut self,
         view: View<'_, Self::Settings>,
@@ -75,6 +82,12 @@ pub trait Policy {
         view: View<'_, Self::Settings>,
         out: &mut Proposal,
     ) -> Result<(), &'static str>;
+
+    /// The workspace of each window, for another policy that takes over. It
+    /// may still be refused, so change nothing. Empty without workspaces.
+    fn homes(&self) -> Vec<Home> {
+        Vec::new()
+    }
 
     /// Append everything a fresh policy needs to continue from here. Leave
     /// out active grabs, which end with the process. Called after each
@@ -181,6 +194,7 @@ pub struct Engine<P: Policy> {
     policy: P,
     settings: P::Settings,
     proposal: Proposal,
+    past: Past,
     dirty: bool,
     failed: bool,
     initialized: bool,
@@ -199,6 +213,7 @@ impl<P: Policy> Engine<P> {
             policy,
             settings,
             proposal: Proposal::default(),
+            past: Past::default(),
             dirty: false,
             failed: false,
             initialized: false,
@@ -211,7 +226,7 @@ impl<P: Policy> Engine<P> {
         }
         self.failed = true;
         self.policy
-            .initialize(self.inventory.live(), &self.settings)
+            .initialize(self.inventory.live(), &self.past, &self.settings)
             .map_err(Error::Policy)?;
         self.dirty |= !self.live().windows().is_empty() || !self.live().outputs().is_empty();
         self.initialized = true;
@@ -486,6 +501,7 @@ impl<P: Policy, B> Candidate<P, B> {
             };
             let policy = copy(&active.policy, &inventory.live, &self.settings)?;
             let mut trial = Engine::from_inventory(policy, self.settings, inventory);
+            trial.past = active.past.clone();
             trial.initialized = true;
             trial.dirty = true;
             trial.finish()?;
@@ -507,10 +523,14 @@ impl<P: Policy, B> Candidate<P, B> {
             inventory.accepted.targets.push(Target::Hidden(w.id));
             inventory.accepted.stack.push(w.id);
         }
+        let homes = active.policy.homes();
+        let past = active.past.after(active.live(), active.decisions(), homes);
         let mut trial = Engine::from_inventory(policy, self.settings, inventory);
+        trial.past = past;
         trial.dirty = true;
         if let Some(id) = active.decisions().focus() {
-            trial.push(Event::Focus(id))?;
+            // It may have had its workspace before the policy in use.
+            trial.push(Event::Reveal(id))?;
         }
         trial.finish()?;
         Ok((trial, self.bundle))

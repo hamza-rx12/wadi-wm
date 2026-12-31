@@ -1,6 +1,6 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
-use crate::wm::{Change, Event, Live, Policy, Proposal, Target, View, state::Reader};
+use crate::wm::{Change, Event, Home, Live, Past, Policy, Proposal, Target, View, state::Reader};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -56,25 +56,43 @@ impl Policy for Scrolling {
     type Placement = Placement;
     type Settings = Settings;
 
-    fn initialize(&mut self, live: &Live, _: &Settings) -> Result<(), &'static str> {
+    fn initialize(&mut self, live: &Live, past: &Past, _: &Settings) -> Result<(), &'static str> {
         for o in live.outputs() {
             self.desktop.connect(o.id);
         }
-        if let Some(o) = live.outputs().iter().find(|o| o.usable.is_some()) {
-            self.desktop.switch_output(o.id, OutputAction::Focus);
-        }
+        let usable = live.outputs().iter().find(|o| o.usable.is_some());
+        let active = past.active().or(usable.map(|o| o.id));
+        let show = |desktop: &mut Desktop| {
+            for &(output, number) in past.shown() {
+                desktop.choose(output, number);
+            }
+            if let Some(id) = active {
+                desktop.switch_output(id, OutputAction::Focus);
+            }
+        };
+        show(&mut self.desktop);
         for w in live.windows() {
-            if !self.desktop.open(w.id, w.parent, Placement::default()) {
+            let placed = match past.home(w.id) {
+                Some(home) => self.desktop.settle(home, w.parent),
+                None => self.desktop.open(w.id, w.parent, Placement::default()),
+            };
+            if !placed {
                 return Err("could not restore live window");
             }
         }
+        // A dialog without a place of its own has gone to its parent.
+        show(&mut self.desktop);
         let preferred = self
             .restore
             .take()
             .and_then(|id| live.window(id))
             .filter(|w| w.focusable);
-        if let Some(w) = preferred.or_else(|| live.windows().iter().rev().find(|w| w.focusable)) {
-            self.desktop.focus(w.id);
+        let newest = || {
+            let mut windows = live.windows().iter().rev();
+            windows.find(|w| w.focusable && self.desktop.has_here(w.id))
+        };
+        if let Some(id) = preferred.or_else(newest).map(|w| w.id) {
+            self.desktop.focus(id);
         }
         Ok(())
     }
@@ -217,6 +235,10 @@ impl Policy for Scrolling {
             }
         }
         Ok(())
+    }
+
+    fn homes(&self) -> Vec<Home> {
+        self.desktop.homes().collect()
     }
 
     fn save(&self, out: &mut Vec<u8>) -> bool {

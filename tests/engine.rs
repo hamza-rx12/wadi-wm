@@ -2,7 +2,8 @@ use wadi::{
     desktop::{Command, OutputId, Scrolling, Settings},
     layout::{Direction, Rect, WindowId},
     wm::{
-        Change, Engine, Error, Event, Invalid, Live, Output, Policy, Proposal, Target, View, Window,
+        Change, Engine, Error, Event, Invalid, Live, Output, Past, Policy, Proposal, Target, View,
+        Window,
     },
 };
 
@@ -15,7 +16,7 @@ impl Policy for Probe {
     type Command = ();
     type Placement = ();
     type Settings = bool;
-    fn initialize(&mut self, _: &Live, _: &bool) -> Result<(), &'static str> {
+    fn initialize(&mut self, _: &Live, _: &Past, _: &bool) -> Result<(), &'static str> {
         Ok(())
     }
     fn update(&mut self, _: View<'_, bool>, event: Event<()>) -> Result<bool, &'static str> {
