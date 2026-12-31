@@ -265,7 +265,8 @@ The default build has no Smithay code, so two more jobs cover it.
 **compositor** lints every feature combination people build and runs the
 unit tests with `direct-input,nested-fixture`. **nested** runs
 [nested-suite.sh](../scripts/nested-suite.sh) against Wadi's own compositor,
-once with the engine embedded and once over IPC. A headless Sway is the
+once with the engine embedded and once over IPC, each split over two
+computers. A headless Sway is the
 private parent and Mesa renders in software. The container has no network,
 no capabilities and no host display.
 
@@ -273,7 +274,7 @@ CI does not run the VM tests, real hardware, a GPU or the ordinary nested
 build that withholds locking. Software timings say nothing about speed.
 
 To repeat a nested job with Docker or rootless Podman, run this from the
-repository root. Each mode takes about 80 seconds.
+repository root. Add `1/2` or `2/2` for one half of the profiles.
 
 ```sh
 cargo build --release --locked --features nested-fixture,panel --bin wadi-nested --bin wadi-panel
