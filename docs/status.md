@@ -34,6 +34,10 @@ explained this. Keep those draws and recheck if output batching changes.
   now. `--x11` reproduced the crash in both engine modes and passes since, also with a display that comes
   and goes. The next release of xwayland-satellite should not crash either. Known and open: a switch of
   setups puts all windows on workspace 1.
+- **CI of `master` failed once on `91375e4`**, in the embedded `locking` check. The test bar takes and
+  sends Wayland messages only during a command, so its picture for the final display size could stay
+  unsent. Under CPU pressure this came back in both engine modes, and one more command always released
+  it. The test asks again now, and passed 321 times under the same pressure. Wadi was not at fault.
 - **F13** — [Maximize and minimize](nested.md#maximize-and-minimize) in `floating`, from an app's
   title bar, bars and [keys](floating.md#maximized-and-minimized-windows). A plugin declares
   that it can do them, so others need no change, and scrolling offers neither. Private sessions in both
