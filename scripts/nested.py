@@ -5477,7 +5477,14 @@ def locked_bar(root, outer):
             return before
 
         tell("add bar top tlr 0 20 20 ffca5e18")
-        until(lambda: screenshot(outer).count(bytes.fromhex("ca5e18")) == 1280 * 20)
+
+        def wide():
+            # The display can get its size after the bar. This client hears of
+            # it, and sends its new picture, only during a command.
+            tell("sync all")
+            return screenshot(outer).count(bytes.fromhex("ca5e18")) == 1280 * 20
+
+        until(wide)
         with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
             request("show")
             cover = bytes.fromhex("8721ad")
