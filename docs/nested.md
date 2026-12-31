@@ -120,7 +120,8 @@ only its border, never a title bar. Some keep their own anyway:
 - An app that supports neither protocol or builds its buttons into its header,
   such as most GNOME apps.
 
-`title_bars = true` asks every app to draw one. A reload changes open windows,
+`title_bars = true` asks every app to draw one. The setting changes only the answer.
+Withdrawing a global would crash xwayland-satellite 0.8.3. A reload changes open windows,
 except those of GTK apps, which read the setting once at their start.
 `scripts/nested.py --titles` checks this in both engine modes, also with foot.
 

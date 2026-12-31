@@ -28,6 +28,12 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **X11 apps survive a change of title bars.** The owner lost VLC twice when switching to a setup with
+  another `title_bars` value. Wadi withdrew the KDE decoration global and offered it again, and
+  xwayland-satellite 0.8.3 crashes when a global that it does not know goes away. Wadi keeps the global
+  now. `--x11` reproduced the crash in both engine modes and passes since, also with a display that comes
+  and goes. The next release of xwayland-satellite should not crash either. Known and open: a switch of
+  setups puts all windows on workspace 1.
 - **F13** — [Maximize and minimize](nested.md#maximize-and-minimize) in `floating`, from an app's
   title bar, bars and [keys](floating.md#maximized-and-minimized-windows). A plugin declares
   that it can do them, so others need no change, and scrolling offers neither. Private sessions in both
