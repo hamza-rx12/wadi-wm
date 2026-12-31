@@ -9,6 +9,8 @@ use wadi::{
     wm::{Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, Policy},
 };
 
+// There is only one, and it never moves on a busy path.
+#[allow(clippy::large_enum_variant)]
 pub enum Active {
     Native(Engine<Scrolling>),
     Lua(Engine<LuaPolicy>),
