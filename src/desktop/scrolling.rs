@@ -63,8 +63,8 @@ impl Policy for Scrolling {
         let usable = live.outputs().iter().find(|o| o.usable.is_some());
         let active = past.active().or(usable.map(|o| o.id));
         let show = |desktop: &mut Desktop| {
-            for &(output, number) in past.shown() {
-                desktop.choose(output, number);
+            for o in live.outputs() {
+                desktop.choose(o.id, past.shown_on(o.id).unwrap_or(1));
             }
             if let Some(id) = active {
                 desktop.switch_output(id, OutputAction::Focus);

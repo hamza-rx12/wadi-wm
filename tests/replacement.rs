@@ -9,8 +9,8 @@ use wadi::{
     desktop::{Command as Scroll, OutputId, Scrolling},
     layout::{Direction, Rect, WindowId as W},
     wm::{
-        Candidate, Change, Engine, Error, Event, Invalid, Live, Output, Past, Policy, Proposal,
-        Target, View, Window,
+        Candidate, Change, Engine, Error, Event, Home, Invalid, Live, Output, Past, Policy,
+        Proposal, Target, View, Window,
         descriptor::{Binding, Definition, Source::*, Value},
     },
 };
@@ -263,10 +263,20 @@ fn trial_failure_leaves_active_state_and_keys_untouched() {
     assert_eq!(fresh.finish().unwrap().targets().len(), 2);
 }
 
-/// Every window fills the active display. It has no workspaces, or says only
-/// that this is number 5.
+/// What a policy says of its workspaces.
+#[derive(Default, PartialEq)]
+enum Says {
+    #[default]
+    Nothing,
+    /// The active output shows number 5.
+    Shown,
+    /// Window 1 is on number 4 of the first output.
+    Homes,
+}
+
+/// Every window fills the active display.
 #[derive(Default)]
-struct Plain(Option<OutputId>, Option<W>, bool);
+struct Plain(Option<OutputId>, Option<W>, Says);
 
 impl Policy for Plain {
     type Command = ();
@@ -275,6 +285,15 @@ impl Policy for Plain {
     fn initialize(&mut self, _: &Live, past: &Past, _: &()) -> Result<(), &'static str> {
         self.0 = past.active();
         Ok(())
+    }
+    fn homes(&self) -> Vec<Home> {
+        let home = Home {
+            window: W(1),
+            output: OutputId(1),
+            number: 4,
+        };
+        let says = self.2 == Says::Homes;
+        says.then_some(home).into_iter().collect()
     }
     fn update(&mut self, view: View<'_, ()>, event: Event<()>) -> Result<bool, &'static str> {
         match event {
@@ -291,7 +310,7 @@ impl Policy for Plain {
         out.focus = self.1;
         let output = self.0.ok_or("no output")?;
         let area = view.live.output(output).ok_or("unknown output")?.area;
-        if self.2 {
+        if self.2 == Says::Shown {
             out.workspace(wadi::wm::Workspace {
                 output,
                 number: 5,
@@ -308,6 +327,10 @@ impl Policy for Plain {
 }
 
 fn second<C, P>() -> Event<C, P> {
+    beside(2)
+}
+
+fn beside<C, P>(id: u64) -> Event<C, P> {
     let area = Rect {
         x: 1200,
         y: 0,
@@ -315,7 +338,7 @@ fn second<C, P>() -> Event<C, P> {
         height: 600,
     };
     Event::Change(Change::Connect(Output {
-        id: OutputId(2),
+        id: OutputId(id),
         area,
         usable: Some(area),
     }))
@@ -396,11 +419,31 @@ fn workspaces_pass_through_a_window_manager_without_any() {
     assert_eq!(homes(&back), [(1, 1, 1), (2, 1, 4), (3, 1, 7)]);
     assert_eq!(shown(&back), [(1, 7)]);
 
-    // One that does not say where its windows are brings no older places back.
-    let plan = Candidate::new((), ());
-    let silent = plan.switch(&wm, Plain(None, None, true)).unwrap().0;
-    let back = scrolling(&silent);
+    // So it is with a new display. The window after a dialog is not beside it.
+    let mut between = plain(&wm);
+    let mut dialog = Window::new(W(5));
+    dialog.parent = Some(W(2));
+    let gone = |id| Event::Change(Change::Disconnect(OutputId(id)));
+    let open_dialog = Event::Change(Change::Open(dialog));
+    between
+        .dispatch([beside(3), gone(2), gone(1), open_dialog, open(6)])
+        .unwrap();
+    let back = scrolling(&between);
+    let expected = [(1, 3, 1), (2, 3, 4), (3, 3, 7), (5, 3, 4), (6, 3, 1)];
+    assert_eq!(homes(&back), expected);
+    assert_eq!(shown(&back), [(3, 1)]);
+
+    // One that says only a part brings no older facts back.
+    let partly = |says| {
+        let plan = Candidate::new((), ());
+        let between = plan.switch(&wm, Plain(None, None, says)).unwrap().0;
+        scrolling(&between)
+    };
+    let back = partly(Says::Shown);
     assert_eq!(homes(&back), [(1, 2, 5), (2, 2, 5), (3, 2, 5)]);
+    let back = partly(Says::Homes);
+    assert_eq!(homes(&back), [(1, 1, 4), (2, 2, 1), (3, 2, 1)]);
+    assert_eq!(shown(&back), [(1, 1), (2, 1)]);
 
     // Recovery starts over, so that every window can be seen.
     let mut fresh = wm.into_recovery(Default::default());

@@ -153,7 +153,9 @@ impl Past {
     /// an output that is gone keep their number on the active one.
     fn after(&self, live: &Live, last: &Decisions, homes: Vec<Home>) -> Self {
         let active = last.active();
-        let mut shown: Vec<_> = if last.workspaces().is_empty() {
+        // Without an answer, older facts count only if there are no newer ones.
+        let silent = homes.is_empty() && last.workspaces().is_empty();
+        let mut shown: Vec<_> = if silent {
             self.shown.clone()
         } else {
             let shown = last.workspaces().iter().filter(|w| w.shown);
@@ -164,12 +166,7 @@ impl Past {
         };
         shown.dedup_by_key(|(output, _)| *output);
         shown.retain(|(output, _)| live.output(*output).is_some());
-        // Without an answer, older places count only if there are no newer ones.
-        let mut homes = if homes.is_empty() && last.workspaces().is_empty() {
-            self.homes.clone()
-        } else {
-            homes
-        };
+        let mut homes = if silent { self.homes.clone() } else { homes };
         homes.sort_by_key(|h| h.window);
         homes.dedup_by_key(|h| h.window);
         homes.retain_mut(|h| {
