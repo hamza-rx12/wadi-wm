@@ -6,7 +6,7 @@ use smithay::{
     reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{State, WmCapabilities},
     wayland::shell::xdg::ToplevelSurface,
 };
-use wadi::wm::Abilities;
+use wadi::{layout::WindowId, wm::Abilities};
 
 pub(super) fn capabilities(can: Abilities) -> impl Iterator<Item = WmCapabilities> {
     let optional = [
@@ -40,10 +40,7 @@ impl Host {
             return;
         }
         // Not mapped yet. The first frame can already have the right size.
-        let decisions = self.engine.decisions();
-        let live = self.engine.live();
-        let output = decisions.active().and_then(|id| live.output(id));
-        let area = output.or(live.outputs().first()).and_then(|o| o.usable);
+        let area = self.full_size();
         let on = on && self.abilities.maximize;
         top.with_pending_state(|s| {
             if on {
@@ -52,11 +49,27 @@ impl Host {
                 s.states.unset(State::Maximized);
             }
             if !s.states.contains(State::Fullscreen) {
-                s.size = area.filter(|_| on).map(|a| (a.width, a.height).into());
+                s.size = area.filter(|_| on).map(Into::into);
             }
         });
         if top.is_initial_configure_sent() {
             top.send_configure();
+        }
+    }
+
+    /// The size of a maximized window that has no place yet.
+    pub(super) fn full_size(&self) -> Option<(i32, i32)> {
+        let live = self.engine.live();
+        let active = self.engine.decisions().active();
+        let output = active.and_then(|id| live.output(id));
+        let area = output.or(live.outputs().first())?.usable?;
+        Some((area.width, area.height))
+    }
+
+    pub(super) fn request_minimized(&mut self, id: WindowId) {
+        // It would replace a request to see the window.
+        if self.abilities.minimize {
+            self.activation.minimize(id);
         }
     }
 

@@ -209,7 +209,7 @@ impl XdgShellHandler for Host {
     // There is nothing to answer, and no way for an app to come back.
     fn minimize_request(&mut self, top: ToplevelSurface) {
         if let Some(id) = self.id(top.wl_surface()) {
-            self.activation.minimize(id);
+            self.request_minimized(id);
         }
     }
 

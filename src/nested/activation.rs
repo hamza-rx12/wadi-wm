@@ -35,6 +35,8 @@ pub(super) struct Activation {
 enum Wish {
     Maximize(bool),
     Minimize,
+    /// Only if it is minimized once the window manager has answered.
+    Return,
 }
 
 /// Marks a token that came from input. Without it, an app can only choose
@@ -83,10 +85,16 @@ impl Activation {
     /// Whatever came last counts, so this replaces a wish to see the window.
     pub fn minimize(&mut self, id: WindowId) {
         self.next = self.next.filter(|(next, _)| *next != id);
+        self.wishes.retain(|w| *w != (id, Wish::Return));
         self.wish(id, Wish::Minimize);
     }
 
-    pub fn not_minimized(&mut self, id: WindowId) {
+    pub fn unminimize(&mut self, id: WindowId) {
+        self.not_minimized(id);
+        self.wish(id, Wish::Return);
+    }
+
+    fn not_minimized(&mut self, id: WindowId) {
         self.wishes.retain(|w| *w != (id, Wish::Minimize));
     }
 
@@ -142,14 +150,18 @@ impl Host {
                 break;
             }
             let (id, wish) = self.activation.wishes.remove(0);
-            if !self.mapped.contains_key(&id) {
+            let Some(view) = self.mapped.get(&id) else {
                 continue;
-            }
+            };
             match wish {
                 Wish::Maximize(on) if self.abilities.maximize => {
                     self.dispatch(Input::Maximize(id, on));
                 }
                 Wish::Minimize if self.abilities.minimize => self.dispatch(Input::Minimize(id)),
+                Wish::Return if view.minimized && self.screen.is_none() => {
+                    self.leave_panel();
+                    self.dispatch(Input::Reveal(id));
+                }
                 _ => {}
             }
         }

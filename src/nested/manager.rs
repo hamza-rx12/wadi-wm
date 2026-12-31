@@ -34,6 +34,8 @@ pub(super) struct View {
     pub fullscreen: bool,
     pub maximized: bool,
     pub minimized: bool,
+    /// Of the last place, which a hidden window returns to.
+    pub size: Option<(i32, i32)>,
 }
 
 impl Host {
@@ -106,6 +108,7 @@ impl Host {
             let asked = |state| top.with_pending_state(|s| s.states.contains(state));
             let fullscreen = asked(State::Fullscreen);
             let maximized = asked(State::Maximized);
+            let full_size = self.full_size().filter(|_| maximized);
             self.mapped.insert(
                 id,
                 View {
@@ -114,6 +117,7 @@ impl Host {
                     fullscreen,
                     maximized,
                     minimized: false,
+                    size: full_size,
                     head: None,
                     slot: None,
                     motion: None,
@@ -265,8 +269,9 @@ impl Host {
                     // A hidden window keeps the state it will return to.
                     self.windows.changed |= view.maximized != s.maximized;
                     view.maximized = s.maximized;
+                    view.size = Some((s.width, s.height));
                     view.top.with_pending_state(|state| {
-                        state.size = Some((s.width, s.height).into());
+                        state.size = view.size.map(Into::into);
                         if s.maximized {
                             state.states.set(State::Maximized);
                         } else {

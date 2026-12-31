@@ -119,7 +119,7 @@ impl Host {
                         s.size = Some((area.width, area.height).into());
                     }
                 } else if s.states.unset(State::Fullscreen) {
-                    s.size = view.slot.map(|slot| (slot.width, slot.height).into());
+                    s.size = view.size.map(Into::into);
                 }
             });
         }
@@ -148,13 +148,15 @@ impl Host {
                 .and_then(|id| self.outputs.get(id))
                 .or(self.outputs.heads.first())
                 .map(|head| head.projection.area);
+            let full_size = self.full_size();
             top.with_pending_state(|s| {
                 if on {
                     s.states.set(State::Fullscreen);
                     s.size = area.map(|a| (a.width, a.height).into());
                 } else {
                     s.states.unset(State::Fullscreen);
-                    s.size = None;
+                    let maximized = s.states.contains(State::Maximized);
+                    s.size = full_size.filter(|_| maximized).map(Into::into);
                 }
             });
             if !top.is_initial_configure_sent() {

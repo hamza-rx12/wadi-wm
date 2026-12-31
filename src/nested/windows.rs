@@ -368,9 +368,9 @@ impl Dispatch<Handle, Link> for Host {
             R::UnsetFullscreen => host.request_fullscreen(&top, false),
             R::SetMaximized => host.activation.maximize(link.id, true),
             R::UnsetMaximized => host.activation.maximize(link.id, false),
-            R::SetMinimized => host.activation.minimize(link.id),
+            R::SetMinimized => host.request_minimized(link.id),
             R::UnsetMinimized if minimized => host.activation.ask(link.id, false),
-            R::UnsetMinimized => host.activation.not_minimized(link.id),
+            R::UnsetMinimized => host.activation.unminimize(link.id),
             _ => {}
         }
     }
