@@ -642,7 +642,8 @@ fn tour(pair: &mut Pair) {
     // A shown one can be empty, and ends when the tour leaves it.
     listed.sort_by_key(|w| !w.shown);
     let mut found = vec![];
-    // These do not say where they were.
+    let mut empty = vec![];
+    // These say where they are only when they return.
     let targets = pair.decisions().targets().iter();
     let away: Vec<_> = targets
         .filter(|t| matches!(t, Target::Minimized(_)))
@@ -663,10 +664,23 @@ fn tour(pair: &mut Pair) {
             Target::Placed(output, slot) if *output == w.output => Some(slot.id),
             _ => None,
         }));
-        assert!(
-            w.shown || found.len() > before || !away.is_empty(),
-            "an empty one that is hidden"
-        );
+        if !w.shown && found.len() == before {
+            empty.push((w.output, w.number));
+        }
+    }
+    for id in &away {
+        pair.dispatch([Reveal(*id)]);
+        let d = pair.decisions();
+        let mut shown = d.workspaces().iter().filter(|w| w.shown);
+        let here = shown
+            .find(|w| Some(w.output) == d.active())
+            .map(|w| (w.output, w.number));
+        empty.retain(|w| Some(*w) != here);
+    }
+    // One that takes no focus stays away.
+    let live = pair.rust.live();
+    if !away.iter().any(|id| !live.window(*id).unwrap().focusable) {
+        assert_eq!(empty, [], "hidden ones without any window");
     }
     found.extend(away);
     found.sort_unstable();
@@ -978,6 +992,117 @@ fn a_maximized_window_follows_the_pointer_in_its_old_size() {
         pair.dispatch([drag((0, 0)), EndDrag(W(1))]);
         assert!(!is_maximized(&pair, 1));
     }
+}
+
+#[test]
+fn a_change_of_size_ends_the_drag() {
+    let mut pair = Pair::new(12);
+    pair.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Open(Window::new(W(1)))),
+        Change(Open(Window::new(W(2)))),
+    ]);
+    let drag = |delta| Drag { id: W(2), delta };
+    for (first, event) in [
+        ((50, 0), Command(ToggleMaximized)),
+        ((5, 0), Maximize(W(2), false)),
+        ((50, 0), Maximize(W(2), true)),
+    ] {
+        let Some(Target::Placed(_, sample)) = pair.decisions().target(W(2)) else {
+            panic!("hidden window")
+        };
+        pair.dispatch([BeginDrag {
+            sample,
+            moving: false,
+            kind: DragKind::Move,
+            grip: (sample.width * 9 / 10, 5),
+        }]);
+        // The other window does not matter to it.
+        pair.dispatch([drag(first), Maximize(W(1), true), Maximize(W(1), false)]);
+        let dragging = |pair: &Pair| {
+            let both = [
+                pair.rust.policy().dragging(W(2)),
+                pair.lua.policy().dragging(W(2)),
+            ];
+            assert_eq!(both[0], both[1]);
+            both[0]
+        };
+        assert!(dragging(&pair));
+        pair.dispatch([event]);
+        assert!(!dragging(&pair));
+        let now = placed(&pair, 2);
+        pair.dispatch([drag((first.0 + 1, 0)), EndDrag(W(2))]);
+        assert_eq!(placed(&pair, 2), now, "it jumps");
+    }
+}
+
+#[test]
+fn a_maximized_window_that_no_longer_fits_has_its_normal_place() {
+    let mut pair = Pair::new(12);
+    let mut window = Window::new(W(1));
+    pair.dispatch([Change(Connect(output(1, 0))), Change(Open(window))]);
+    let old = placed(&pair, 1);
+    pair.dispatch([Maximize(W(1), true)]);
+    let full = placed(&pair, 1);
+    window.hints.max_width = 500;
+    pair.dispatch([Change(Update(window))]);
+    assert_eq!((is_maximized(&pair, 1), placed(&pair, 1)), (false, old));
+    // It moves like any other meanwhile.
+    pair.dispatch([Command(floating_rust::Command::MoveBy(32, 0))]);
+    assert_eq!(placed(&pair, 1).0, old.0 + 32);
+    window.hints.max_width = 0;
+    pair.dispatch([Change(Update(window))]);
+    assert_eq!((is_maximized(&pair, 1), placed(&pair, 1)), (true, full));
+}
+
+#[test]
+fn a_chosen_window_shows_itself_or_its_own_dialog() {
+    let mut pair = Pair::new(12);
+    let dialog = |id, parent| {
+        let mut window = Window::new(W(id));
+        window.parent = Some(W(parent));
+        Change(Open(window))
+    };
+    pair.dispatch([
+        Change(Connect(output(1, 0))),
+        Change(Open(Window::new(W(1)))),
+        dialog(2, 1),
+        dialog(3, 1),
+    ]);
+    let focus = |pair: &Pair| pair.decisions().focus();
+    // Both dialogs return, but the user wants this one.
+    pair.dispatch([Minimize(W(1)), Reveal(W(2))]);
+    assert_eq!(focus(&pair), Some(W(2)));
+    pair.dispatch([Minimize(W(1)), Reveal(W(1))]);
+    assert_eq!(focus(&pair), Some(W(2)), "the dialog in use");
+    // One of them is on another workspace.
+    pair.dispatch([
+        Command(floating_rust::Command::Workspace {
+            number: 2,
+            carry: true,
+        }),
+        Minimize(W(2)),
+        Reveal(W(1)),
+    ]);
+    assert_eq!(focus(&pair), Some(W(3)));
+    placed(&pair, 1);
+    pair.dispatch([Minimize(W(1)), Reveal(W(2))]);
+    assert_eq!(focus(&pair), Some(W(2)));
+}
+
+#[test]
+fn many_nested_dialogs_fit_the_budget_of_lua() {
+    let mut pair = Pair::new(12);
+    pair.dispatch([Change(Connect(output(1, 0)))]);
+    for id in 1..=150 {
+        let mut window = Window::new(W(id));
+        window.parent = (id > 1).then(|| W(id - 1));
+        pair.dispatch([Change(Open(window))]);
+    }
+    pair.dispatch([Minimize(W(150))]);
+    assert_eq!(pair.decisions().focus(), None);
+    pair.dispatch([Reveal(W(75))]);
+    assert_eq!(pair.decisions().focus(), Some(W(150)));
 }
 
 #[test]

@@ -53,6 +53,8 @@ end
 -- outputs, the last one keeps its windows until another takes over.
 local state, windows = {active = "", shown = 1}, {}
 local drag
+-- Whether a dialog is away with its window. Forgotten when that can change.
+local gone = {}
 local format = "i4i4i4i4I4s1BI2"
 
 local function place(id)
@@ -71,6 +73,7 @@ local function put(id, new)
         new.height or height, new.number or number, new.output or output,
         new.maximized or maximized, new.minimized or minimized)
     if state[id] == packed then return false end
+    if new.minimized then gone = {} end
     state[id] = packed
     return true
 end
@@ -100,11 +103,23 @@ local function minimized(id)
     return away
 end
 
+-- The same as a yes or no. Many dialogs in a row are walked only once.
+local function away(id)
+    local _, _, _, _, _, _, _, order = place(id)
+    local parent = windows[id].parent
+    if order > 0 or not parent or not state[parent] then return order > 0 end
+    if gone[id] == nil then
+        gone[id] = false
+        gone[id] = away(parent)
+    end
+    return gone[id]
+end
+
 local function visible(id)
     if not state[id] then return false end
     local _, _, _, _, number, output, _, order = place(id)
     if state["shown" .. output] ~= number or order > 0 then return false end
-    return not windows[id].parent or not minimized(id)
+    return not windows[id].parent or not away(id)
 end
 
 -- The numbers with windows, in order and as a set.
@@ -212,23 +227,32 @@ local function minimize(id)
     return put(root, {minimized=min(last + 1, 65535)})
 end
 
--- Bring a window back with its dialogs, above all others. Returns the one that
--- was in use.
+-- Bring a window back with its family, above all others. Returns the window, or
+-- the dialog of it there that was used last.
 local function restore(id)
-    local away, top = minimized(id), id
-    if not away then return end
-    for w in family(id) do put(w, {minimized=0}) end
-    for _, other in ipairs(table.move(state, 1, #state, 1, {})) do
-        local back = false
-        for w in family(other) do back = back or w == away end
-        if back and not minimized(other) and raise(other) then top = other end
+    if not away(id) then return end
+    local back = {}
+    for _, other in ipairs(state) do
+        if away(other) then back[#back + 1] = other end
     end
-    return top
+    for w in family(id) do put(w, {minimized=0}) end
+    for _, other in ipairs(back) do
+        if not away(other) then raise(other) end
+    end
+    local output, number = home(id)
+    for i = #state, 1, -1 do
+        local where, there = home(state[i])
+        if where == output and there == number then
+            for w in family(state[i]) do
+                if w == id then return state[i] end
+            end
+        end
+    end
 end
 
 -- A window opens beside its parent and is shown.
 local function open(w)
-    windows[w.id] = w
+    windows[w.id], gone = w, {}
     if not state[w.id] then
         if w.parent and state[w.parent] then
             go(home(w.parent))
@@ -329,23 +353,32 @@ local function share(size, available)
     return available * math.floor(size * 1000 + 0.5) // 1000
 end
 
+local function fits(w, area)
+    local width, height = fit_size(w, area.width, area.height, area, 0)
+    return width == area.width and height == area.height
+end
+
 -- Fill the screen or return. A window that cannot grow so far stays as it is.
 local function maximize(live, id, on)
     local area = usable(live, (home(id)))
-    if on and area then
-        local width, height = fit_size(windows[id], area.width, area.height, area, 0)
-        if width ~= area.width or height ~= area.height then return false end
-    end
-    return put(id, {maximized=on and 1 or 0})
+    if on and area and not fits(windows[id], area) then return false end
+    if not put(id, {maximized=on and 1 or 0}) then return false end
+    -- Where a drag started belongs to the other size.
+    if drag and drag.id == id then drag.over = true end
+    return true
+end
+
+-- Whether a window is maximized, and fits. The app can set a limit later, and
+-- another screen can be larger. It has its normal place meanwhile.
+local function filling(w, area)
+    local _, _, _, _, _, _, maximized = place(w.id)
+    return maximized == 1 and fits(w, area)
 end
 
 -- Position, outer size, border, and whether the window is maximized.
 local function rect(w, area, settings)
     local x, y, width, height, _, _, maximized = place(w.id)
-    if maximized == 1 then
-        width, height = fit_size(w, area.width, area.height, area, 0)
-        return 0, 0, width, height, 0, true
-    end
+    if maximized == 1 and fits(w, area) then return 0, 0, area.width, area.height, 0, true end
     local own = w.hints
     if width == 0 and settings.natural_size and own.width > 0 and own.height > 0 then
         width, height = own.width + 2*settings.border, own.height + 2*settings.border
@@ -395,24 +428,18 @@ local function neighbor(view, area, direction)
     return best
 end
 
-local function filling(id)
-    local _, _, _, _, _, _, maximized = place(id)
-    return maximized == 1
-end
-
 local function move(id, x, y)
     local function clamp(n) return min(2147483647, max(-2147483648, n)) end
-    return not filling(id) and put(id, {x=clamp(x), y=clamp(y)})
+    return put(id, {x=clamp(x), y=clamp(y)})
 end
 
 -- Take a maximized window off the edges. It returns to its old size and stays below
 -- the pointer.
 local function pull(area, d, settings)
     local w, grip = windows[d.id], d.grip
-    local _, _, full = rect(w, area, settings)
     put(d.id, {maximized=0})
     local _, _, width, height = rect(w, area, settings)
-    d.x = d.x + grip.x - grip.x * width // full
+    d.x = d.x + grip.x - grip.x * width // area.width
     d.y = d.y + grip.y - min(grip.y, height // 2)
 end
 
@@ -469,28 +496,30 @@ local function command(view, name)
     local id = focus()
     if name == "minimize" then return id ~= nil and minimize(id) end
     if name == "toggle_maximized" then
-        return id ~= nil and maximize(live, id, not filling(id))
+        if not id then return false end
+        local _, _, _, _, _, _, maximized = place(id)
+        return maximize(live, id, maximized == 0)
     end
     if name == "bring_to_front" then return raise(id) end
     local area = id and room(live, id)
     if not area then return false end
     local x, y, width, height = rect(windows[id], area, view.settings)
     local by = moves[name]
-    if by then return move(id, x + by[1], y + by[2]) end
+    if by then return not filling(windows[id], area) and move(id, x + by[1], y + by[2]) end
     by = resizes[name]
     local corner = {right = by[1] ~= 0, bottom = by[2] ~= 0}
     local from = {id=id, x=x, y=y, width=width, height=height, edges=corner}
     return resize(view, area, from, by[1], by[2], 0)
 end
 
--- The result of an event. A drag ends when its window leaves, since where it
+-- The result of an event. A drag also ends when its window leaves, since where it
 -- started belongs to the area there.
 local function changed(result)
     local selected = focus() or false
     if drag then
         local output, number
         if visible(drag.id) then output, number = home(drag.id) end
-        if output ~= drag.output or number ~= drag.number then
+        if drag.over or output ~= drag.output or number ~= drag.number then
             drag = nil
             return result, selected, false
         end
@@ -504,11 +533,11 @@ local function update(view, e)
         open(e.window)
         return changed(true)
     elseif kind == "update" then
-        windows[e.window.id] = e.window
+        windows[e.window.id], gone = e.window, {}
         return changed(true)
     elseif kind == "close" then
         remove(id)
-        windows[id], state[id] = nil, nil
+        windows[id], state[id], gone = nil, nil, {}
         return changed(true)
     elseif kind == "focus" then
         return changed((e.reveal or visible(id)) and choose(id))
@@ -543,8 +572,9 @@ local function update(view, e)
         if drag.edges then
             return resize(view, area, drag, e.dx, e.dy, view.settings.snap_distance), focus()
         end
-        local away = max(math.abs(e.dx), math.abs(e.dy))
-        if filling(id) and away > view.settings.snap_distance then
+        if filling(windows[id], area) then
+            local far = max(math.abs(e.dx), math.abs(e.dy)) > view.settings.snap_distance
+            if not far then return false, focus() end
             pull(area, drag, view.settings)
         end
         return move(id, drag.x + e.dx, drag.y + e.dy), focus()
@@ -579,7 +609,7 @@ local function propose(view)
             targets[#targets + 1] = {id=w.id, output=home(w.id), x=x+area.x, y=y+area.y,
                                      width=width, height=height, border=b, floating=true,
                                      maximized=maximized}
-        elseif minimized(w.id) then
+        elseif away(w.id) then
             targets[#targets + 1] = {id=w.id, hidden=true, minimized=true}
         end
     end

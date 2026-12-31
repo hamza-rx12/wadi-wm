@@ -154,7 +154,7 @@ fn replay<P: Policy + Default>(
                             ..Edges::default()
                         })
                     },
-                    grip: (0, 0),
+                    grip: (r.below(400) as i32, r.below(300) as i32),
                 }
             }
             10 | 11 if grab.is_some() => Event::Drag {

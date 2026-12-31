@@ -221,6 +221,11 @@ fn stop(delta: i32, start: i32, length: i32, limit: i32, leading: bool, distance
     }
 }
 
+/// Whether a window can fill an area.
+fn fits(w: &Window, area: Rect) -> bool {
+    w.hints.fit(area.width, area.height, area, 0) == (area.width, area.height)
+}
+
 fn snap(value: i32, limit: i32, distance: i32) -> i32 {
     let pos = value.clamp(0, limit);
     if pos.min(limit - pos) > distance {
@@ -299,8 +304,8 @@ impl Floating {
             .is_some()
     }
 
-    /// Bring a window back with its dialogs, above all others. Returns the one
-    /// that was in use.
+    /// Bring a window back with its family, above all others. Returns the
+    /// window, or the dialog of it there that was used last.
     fn restore(&mut self, live: &Live, id: WindowId) -> Option<WindowId> {
         let away = self.minimized(live, id)?;
         let up: Vec<_> = self.family(live, id).collect();
@@ -309,14 +314,16 @@ impl Floating {
                 place.minimized = 0;
             }
         }
-        let mut top = id;
         for id in self.order.clone() {
             let back = self.family(live, id).any(|w| w == away);
-            if back && self.minimized(live, id).is_none() && self.raise(live, id) {
-                top = id;
+            if back && self.minimized(live, id).is_none() {
+                self.raise(live, id);
             }
         }
-        Some(top)
+        let home = self.places[&id].home;
+        self.order.iter().rev().copied().find(|other| {
+            self.places[other].home == home && self.family(live, *other).any(|w| w == id)
+        })
     }
 
     fn maximize(&mut self, live: &Live, id: WindowId, on: bool) -> bool {
@@ -325,14 +332,19 @@ impl Floating {
         };
         let area = place.home.output.and_then(|o| live.output(o)?.usable);
         // A window that cannot fill the screen stays as it is.
-        let fits = |area: Rect| {
-            let hints = live.window(id).map(|w| w.hints).unwrap_or_default();
-            hints.fit(area.width, area.height, area, 0) == (area.width, area.height)
-        };
-        if place.maximized == on || on && !area.is_none_or(fits) {
+        let small = area.zip(live.window(id)).is_some_and(|(a, w)| !fits(w, a));
+        if place.maximized == on || on && small {
             return false;
         }
+        // Where a drag started belongs to the other size.
+        self.drag = self.drag.filter(|drag| drag.id != id);
         self.places.get_mut(&id).map(|p| p.maximized = on).is_some()
+    }
+
+    /// Whether a window is maximized, and fits. The app can set a limit later,
+    /// and another screen can be larger. It has its normal place meanwhile.
+    fn filling(&self, w: &Window, area: Rect) -> bool {
+        self.places[&w.id].maximized && fits(w, area)
     }
 
     /// The numbers with windows, in order.
@@ -509,22 +521,10 @@ impl Floating {
     }
 
     fn rect(&self, w: &Window, area: Rect, settings: &Settings) -> Rect {
-        let Place {
-            x,
-            y,
-            size,
-            maximized,
-            ..
-        } = self.places[&w.id];
-        if maximized {
-            let (width, height) = w.hints.fit(area.width, area.height, area, 0);
-            return Rect {
-                x: 0,
-                y: 0,
-                width,
-                height,
-            };
+        if self.filling(w, area) {
+            return Rect { x: 0, y: 0, ..area };
         }
+        let Place { x, y, size, .. } = self.places[&w.id];
         let own = || {
             let own = w.hints.preferred(settings.border);
             own.filter(|_| settings.natural)
@@ -572,7 +572,7 @@ impl Floating {
     }
 
     fn move_to(&mut self, id: WindowId, x: i32, y: i32, delta: (i32, i32)) -> bool {
-        let Some(place) = self.places.get_mut(&id).filter(|p| !p.maximized) else {
+        let Some(place) = self.places.get_mut(&id) else {
             return false;
         };
         let next = Place {
@@ -585,19 +585,15 @@ impl Floating {
 
     /// Take a maximized window off the edges. It returns to its old size and
     /// stays below the pointer.
-    fn pull(&mut self, view: &View<'_, Settings>, area: Rect, id: WindowId) {
-        let Some(w) = view.live.window(id) else {
-            return;
-        };
-        let full = self.rect(w, area, view.settings);
-        if let Some(place) = self.places.get_mut(&id) {
+    fn pull(&mut self, w: &Window, area: Rect, settings: &Settings) {
+        if let Some(place) = self.places.get_mut(&w.id) {
             place.maximized = false;
         }
-        let rect = self.rect(w, area, view.settings);
+        let rect = self.rect(w, area, settings);
         if let Some(drag) = &mut self.drag {
             let (x, y) = drag.grip;
             let share = i64::from(x) * i64::from(rect.width);
-            let share = share.div_euclid(i64::from(full.width));
+            let share = share.div_euclid(i64::from(area.width));
             drag.start.x += x - share as i32;
             drag.start.y += y - y.min(rect.height / 2);
         }
@@ -613,16 +609,19 @@ impl Floating {
         delta: (i32, i32),
         snap: i32,
     ) -> bool {
+        let Some(w) = view.live.window(id) else {
+            return false;
+        };
         let Some(edges) = edges else {
-            let away = delta.0.unsigned_abs().max(delta.1.unsigned_abs());
-            if self.places[&id].maximized && away > snap.unsigned_abs() {
-                self.pull(view, area, id);
+            if self.filling(w, area) {
+                let away = delta.0.unsigned_abs().max(delta.1.unsigned_abs());
+                if away <= snap.unsigned_abs() {
+                    return false;
+                }
+                self.pull(w, area, view.settings);
             }
             let start = self.drag.map_or(start, |drag| drag.start);
             return self.move_to(id, start.x, start.y, delta);
-        };
-        let Some(w) = view.live.window(id) else {
-            return false;
         };
         let border = view.settings.border;
         let dx = stop(delta.0, start.x, start.width, area.width, edges.left, snap);
@@ -739,7 +738,7 @@ impl Policy for Floating {
                         return Ok(false);
                     };
                     let rect = self.rect(&w, area, view.settings);
-                    self.move_to(w.id, rect.x, rect.y, (dx, dy))
+                    !self.filling(&w, area) && self.move_to(w.id, rect.x, rect.y, (dx, dy))
                 }
                 Command::ResizeBy(dx, dy) => {
                     let Some((w, area)) = focused(self) else {
@@ -835,7 +834,7 @@ impl Policy for Floating {
             let mut r = self.rect(w, area, view.settings);
             r.x += area.x;
             r.y += area.y;
-            let maximized = self.places[&w.id].maximized;
+            let maximized = self.filling(w, area);
             let border = if maximized { 0 } else { view.settings.border };
             let border = border.min((r.width.min(r.height) - 1) / 2);
             let mut slot =
