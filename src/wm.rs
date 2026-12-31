@@ -164,7 +164,8 @@ impl Past {
         };
         shown.dedup_by_key(|(output, _)| *output);
         shown.retain(|(output, _)| live.output(*output).is_some());
-        let mut homes = if homes.is_empty() {
+        // Without an answer, older places count only if there are no newer ones.
+        let mut homes = if homes.is_empty() && last.workspaces().is_empty() {
             self.homes.clone()
         } else {
             homes

@@ -263,9 +263,10 @@ fn trial_failure_leaves_active_state_and_keys_untouched() {
     assert_eq!(fresh.finish().unwrap().targets().len(), 2);
 }
 
-/// No workspaces: every window fills the active display.
+/// Every window fills the active display. It has no workspaces, or says only
+/// that this is number 5.
 #[derive(Default)]
-struct Plain(Option<OutputId>, Option<W>);
+struct Plain(Option<OutputId>, Option<W>, bool);
 
 impl Policy for Plain {
     type Command = ();
@@ -290,6 +291,14 @@ impl Policy for Plain {
         out.focus = self.1;
         let output = self.0.ok_or("no output")?;
         let area = view.live.output(output).ok_or("unknown output")?.area;
+        if self.2 {
+            out.workspace(wadi::wm::Workspace {
+                output,
+                number: 5,
+                name: String::new(),
+                shown: true,
+            });
+        }
         for w in view.live.windows() {
             let slot = wadi::layout::Slot::new(w.id, area, area, 0, true).ok_or("bad area")?;
             out.target(Target::Placed(output, slot));
@@ -367,10 +376,11 @@ fn workspaces_pass_through_a_window_manager_without_any() {
     dialog.parent = Some(W(1));
     let open_dialog = Event::Change(Change::Open(dialog));
     between
-        .dispatch([close(2), open(4), open_dialog, Event::Reveal(W(4))])
+        .dispatch([close(2), open(4), open_dialog, open(6), Event::Reveal(W(4))])
         .unwrap();
     let back = scrolling(&between);
-    assert_eq!(homes(&back), [(1, 1, 1), (3, 2, 7), (4, 2, 7), (5, 1, 1)]);
+    let expected = [(1, 1, 1), (3, 2, 7), (4, 2, 7), (5, 1, 1), (6, 2, 7)];
+    assert_eq!(homes(&back), expected);
     assert_eq!(shown(&back), [(1, 5), (2, 7)]);
     between.dispatch([Event::Reveal(W(5))]).unwrap();
     let back = scrolling(&between);
@@ -385,6 +395,12 @@ fn workspaces_pass_through_a_window_manager_without_any() {
     let back = scrolling(&between);
     assert_eq!(homes(&back), [(1, 1, 1), (2, 1, 4), (3, 1, 7)]);
     assert_eq!(shown(&back), [(1, 7)]);
+
+    // One that does not say where its windows are brings no older places back.
+    let plan = Candidate::new((), ());
+    let silent = plan.switch(&wm, Plain(None, None, true)).unwrap().0;
+    let back = scrolling(&silent);
+    assert_eq!(homes(&back), [(1, 2, 5), (2, 2, 5), (3, 2, 5)]);
 
     // Recovery starts over, so that every window can be seen.
     let mut fresh = wm.into_recovery(Default::default());

@@ -74,14 +74,17 @@ impl Policy for Scrolling {
         for w in live.windows() {
             let placed = match past.home(w.id) {
                 Some(home) => self.desktop.settle(home, w.parent),
-                None => self.desktop.open(w.id, w.parent, Placement::default()),
+                None => {
+                    let opened = self.desktop.open(w.id, w.parent, Placement::default());
+                    // A dialog goes to its parent, but the next window does not.
+                    show(&mut self.desktop);
+                    opened
+                }
             };
             if !placed {
                 return Err("could not restore live window");
             }
         }
-        // A dialog without a place of its own has gone to its parent.
-        show(&mut self.desktop);
         let preferred = self
             .restore
             .take()
