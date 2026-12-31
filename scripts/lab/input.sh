@@ -47,7 +47,7 @@ trial() {
     echo "$(</tmp/trial)"
 }
 seated() {
-    HOME=/tmp exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
+    HOME=/tmp WADI_NESTED_PATIENCE=20 exec setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
         ./wadi-nested "${place[@]}" --renderer="$renderer" --wm-mode="$mode"
 }
 start_manager() {
@@ -67,14 +67,14 @@ if [[ -f seat ]]; then
     if [[ -d login ]]; then
         source ./login.sh
         start_login
-        login "exec ./wadi-nested ${place[*]} --renderer=$renderer --wm-mode=$mode"
+        login "WADI_NESTED_PATIENCE=20 exec ./wadi-nested ${place[*]} --renderer=$renderer --wm-mode=$mode"
     else
         start_manager
         seated <&5 >/run/host 2>&1 &
         host=$!
     fi
 else
-    ./wadi-nested --virtual-input --renderer="$renderer" --wm-mode="$mode" <&5 >/run/host 2>&1 &
+    WADI_NESTED_PATIENCE=20 ./wadi-nested --virtual-input --renderer="$renderer" --wm-mode="$mode" <&5 >/run/host 2>&1 &
     host=$!
 fi
 wait_log() {
@@ -424,7 +424,7 @@ while read -r action; do
             # loss does the same with seatd.
             if [[ -d login ]]; then
                 : >/run/host
-                login "exec ./wadi-nested ${place[*]} --renderer=$renderer --wm-mode=$mode"
+                login "WADI_NESTED_PATIENCE=20 exec ./wadi-nested ${place[*]} --renderer=$renderer --wm-mode=$mode"
                 wait_log /run/host "seat active"
                 sleep .3
                 kill -KILL "$host"

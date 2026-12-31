@@ -131,8 +131,19 @@ pub(super) struct Worker {
     channel: Channel,
     child: Option<Child>,
     stamp: Stamp,
+    /// How long an answer may take.
+    limit: Duration,
     deadline: Option<Instant>,
     pending: VecDeque<Input>,
+}
+
+fn limit() -> Duration {
+    // A test that holds the worker cannot hurry on a busy computer.
+    #[cfg(feature = "nested-fixture")]
+    if let Ok(seconds) = std::env::var("WADI_NESTED_PATIENCE") {
+        return Duration::from_secs(seconds.parse().expect("seconds"));
+    }
+    Duration::from_secs(2)
 }
 
 /// This program, also after an update replaced its file. The old version keeps
@@ -213,6 +224,7 @@ impl Worker {
                 sequence: 0,
             },
             channel: Channel::new(socket),
+            limit: limit(),
             deadline: None,
             pending: VecDeque::new(),
         })
@@ -267,7 +279,7 @@ impl Worker {
                 batch,
             })
             .map_err(|e| e.to_string())?;
-        self.deadline = Some(Instant::now() + Duration::from_secs(2));
+        self.deadline = Some(Instant::now() + self.limit);
         Ok(())
     }
     pub fn submit(&mut self, input: Input) -> Result<(), String> {

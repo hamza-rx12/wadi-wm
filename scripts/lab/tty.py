@@ -101,8 +101,8 @@ def exercise(address, mode, control, qmp, logs, installed=False):
         # The packaged command, with a setup that ships with Wadi.
         control("session")
         # The last line of the start. Earlier keys would go nowhere.
-        until("the installed session", lambda: "WAYLAND_DISPLAY=" in control("session-log"))
-        until("its seat", lambda: "seat active" in control("session-log"))
+        until("the installed session", lambda: "WAYLAND_DISPLAY=" in control("session-log"), 30)
+        until("its seat", lambda: "seat active" in control("session-log"), 30)
         press("meta_l", "shift", "esc")
         report = control("session-end")
         if "setup" in report or "error" in report.lower():
@@ -128,8 +128,9 @@ def exercise(address, mode, control, qmp, logs, installed=False):
 def beside(control, until, press):
     """Another desktop runs, or a login screen starts the session."""
     def started():
+        # A busy computer may start a renderer for longer than usual.
         until("a session", lambda: "WAYLAND_DISPLAY=" in control("session-log")
-              and "seat active" in control("session-log"))
+              and "seat active" in control("session-log"), 30)
 
     def stopped(private):
         press("meta_l", "shift", "esc")

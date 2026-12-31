@@ -350,6 +350,7 @@ fn test_socket() -> (Worker, Channel) {
                 session: 22,
                 sequence: 0,
             },
+            limit: limit(),
             deadline: None,
             pending: VecDeque::new(),
         },
