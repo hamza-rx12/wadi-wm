@@ -133,10 +133,14 @@ has only the keys.
 - Dragging it by more than `snap_distance` takes it off, in its old size below the pointer.
   Resizing it with keys or its edges starts from the full area. The keys that move a window
   leave it alone.
-- A window whose app sets a maximum size below the usable area cannot be maximized.
+- A window whose app sets a maximum size below the usable area cannot be maximized. If that
+  changes later, or a larger output shows it, it has its normal place until it fits again.
+- Maximizing or returning a window ends a drag of it.
 - **A minimized window** is out of sight on its own workspace until it is brought back. Its
   dialogs go and return with it, and so does the whole family if a dialog is minimized.
   A dialog that opens meanwhile brings it back.
+- Choosing a window focuses the dialog of it that was used last, if that is on the same
+  workspace.
 - A bar lists it and brings it back to its workspace. `restore_minimized` does the same
   without a bar. A workspace with nothing but minimized windows stays in the list.
 

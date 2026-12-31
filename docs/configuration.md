@@ -721,6 +721,7 @@ descriptor = {
 }
 ```
 
+`version` is the version of this format, so it is always 1.
 `can = {"maximize", "minimize"}` names what the plugin can do with a window. Apps and
 bars then offer those buttons, and the plugin gets the events. Leave out what it cannot do.
 `actions` and `fields` are optional dense arrays. Use lowercase identifiers

@@ -307,7 +307,9 @@ impl Client {
                 if command == "early" {
                     p.top.set_fullscreen(None);
                 } else {
+                    // The size has to stay, although the second changes nothing.
                     p.top.set_maximized();
+                    p.top.unset_fullscreen();
                 }
                 p.surface.commit();
             }

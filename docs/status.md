@@ -28,6 +28,24 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **F13** — [Maximize and minimize](nested.md#maximize-and-minimize) in `floating`, from an app's
+  title bar, bars and [keys](floating.md#maximized-and-minimized-windows). A plugin declares
+  that it can do them, so others need no change, and scrolling offers neither. Private sessions in both
+  engine modes checked both versions of `floating`: every way in and out, an answer for each app
+  request, a bar that needs room, fullscreen on top, dragging a maximized window off, a crash of the
+  worker and a reload to scrolling. A GTK 4 window and the taskbar of Waybar worked in both
+  modes. Both versions of `floating` agreed in all generated runs. Scrolling costs the same as
+  before. An event in the Lua `floating` takes up to 2% longer, and it holds up to 352
+  windows instead of 355.
+  An independent review found eight problems. Seven are fixed, each with a test that fails without
+  its fix: a window jumped when it was maximized during a drag, choosing a window could lead
+  to the workspace of its dialog, a request to return a window could get lost with the
+  worker, a maximized app could be told to choose its own size, a request to
+  minimize could cancel one to see a window under scrolling, a maximized window could stay smaller than a
+  larger display, and about 70 nested dialogs exceeded the budget of Lua. The
+  eighth stays: bars hear of a change to a window on a hidden workspace once it is visible.
+  Known and open: scrolling has no full-width column yet, a dock is planned for `wadi-shell`, and
+  the owner has not tried it yet.
 - **F12** — [Workspaces for bars](nested.md#workspaces-for-bars). A window manager can report
   its workspaces, and a bar shows and switches them. `floating` has [numbered workspaces on every
   display](floating.md#shared-behavior) now, in Lua and Rust. Until now it used the first
@@ -41,7 +59,8 @@ explained this. Keep those draws and recheck if output batching changes.
   smaller display could stop the plugin. That is fixed with a test, together with two smaller
   findings. Known and open: with the worker, two workspaces chosen in one request
   follow each other instead of changing at once, Quickshell can miss a new display until the next
-  change, Waybar was not tried, and the owner has not tried it yet.
+  change, and the owner has not tried it yet. The workspace buttons of Waybar worked later, with
+  scrolling and floating.
   The trials also found two older bugs, both fixed with tests. A Quickshell bar quit
   when a display was unplugged, because Smithay 0.7.1 disconnects a program that empties
   the surface of a panel it has destroyed. And in `floating`, a window that opened during a drag
@@ -65,8 +84,7 @@ explained this. Keep those draws and recheck if output batching changes.
   A second review of the fixes found one more way to lose the display, also fixed.
   The full run passed 115 of 116 checks. `vm-bars-cpu` failed because its new test missed an
   app that closed at once. The corrected test passed on both renderers. Known and open:
-  minimize and maximize do nothing until F13, bars cannot see workspaces until F12, and the
-  owner has not tried it yet.
+  the owner has not tried it yet.
 - **F10** — [Popups of panels](nested.md#popups-of-panels), so a bar can have menus and
   tooltips. Private sessions in both engine modes checked places, grabs, clicks and every
   way to end, and counted the repainted pixels. The guest showed them on a rotated head

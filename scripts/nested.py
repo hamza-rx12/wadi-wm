@@ -1829,8 +1829,30 @@ def maximize(root, outer):
             look(f"unminimize {desk.label('Two')}")
             desk.settled()
             is_now("active")
+            if outer.get("TEST_MODE") != "embedded":
+                # The worker has not answered the first when the second arrives.
+                desk.settled()
+                pid, = workers(host)
+                os.kill(pid, signal.SIGSTOP)
+                look("minimize a1")
+                look("unminimize a1")
+                os.kill(pid, signal.SIGCONT)
+                desk.settled()
+                is_now("active")
             # What is maximized returns so.
             chord(host, 125, 50)
+            is_now("maximized,active")
+            # Its size stays known while it is away, also after fullscreen.
+            tell("fullscreen")
+            is_now("maximized,active,full")
+            look("minimize a1")
+            until(lambda: "minimized" in states())
+            desk.settled()
+            before = len(sizes())
+            tell("restore")
+            until(lambda: len(sizes()) > before)
+            assert set(sizes()[before:]) == {"size 1280 720 false"}, sizes()[before:]
+            look("activate a1")
             is_now("maximized,active")
             chord(host, 125, 49)
             is_now("maximized,minimized")
@@ -1880,6 +1902,11 @@ def maximize(root, outer):
             until(lambda: len(sizes()) > before)
             desk.settled()
             assert states("a3") == "active" and blue() < everything
+            # Such a request does not take back the one before.
+            look(f"activate {desk.label('Two')}")
+            until(lambda: active() == "Two")
+            look("away a3")
+            is_now("active", "a3")
             # Only the crash above.
             crashes = 0 if outer.get("TEST_MODE") == "embedded" else 1
             assert desk.errors.read_text().count("management failed") == crashes, desk.errors.read_text()

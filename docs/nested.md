@@ -142,6 +142,7 @@ should then show, hide or disable their buttons, also after a reload. GTK 4.24 g
 - Apps, bars and keys all reach the plugin, which decides. An app that asked to maximize
   always gets an answer, also when nothing changes, as the protocol demands.
 - An app can ask before its first frame and then opens in the full size.
+- Bars hear of a change to a window on a hidden workspace once it is visible.
 - Requests wait while the worker is busy. Of several for one window, the last counts.
 - Fullscreen lies on top. Leaving it returns to the maximized window.
 - Both survive a crash of the worker. Another plugin starts without them.
@@ -709,7 +710,8 @@ Choosing a workspace takes the keyboard back from a panel.
 
 `--workspaces` checks this in private sessions, with a plugin that has tags, a crash of the
 worker and both versions of `floating`. Workspace buttons in Quickshell 0.3.2 worked
-with scrolling and floating in both engine modes. One limit is known: Quickshell misses the
+with scrolling and floating in both engine modes. Those of Waybar 0.16.0 worked with scrolling
+in a worker and with floating embedded. One limit is known: Quickshell misses the
 workspaces of a display that was just plugged in until the next change, if they arrive before
 it knows the display. That happened in the embedded mode.
 
