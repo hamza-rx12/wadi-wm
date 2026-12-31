@@ -32,8 +32,13 @@ explained this. Keep those draws and recheck if output batching changes.
   another `title_bars` value. Wadi withdrew the KDE decoration global and offered it again, and
   xwayland-satellite 0.8.3 crashes when a global that it does not know goes away. Wadi keeps the global
   now. `--x11` reproduced the crash in both engine modes and passes since, also with a display that comes
-  and goes. The next release of xwayland-satellite should not crash either. Known and open: a switch of
-  setups puts all windows on workspace 1.
+  and goes. The next release of xwayland-satellite should not crash either.
+- **Windows keep their workspace in another setup.** The owner asked for it on 31 December 2026, since
+  every switch put all windows on workspace 1. The [plugin contract](configuration.md#workspaces-of-a-plugin)
+  has an optional `homes` function and a third argument of `initialize` for it. Both versions of
+  `floating` agreed with scrolling in over 100 generated switches. Private sessions in both engine modes switched
+  between scrolling, both versions of `floating` and a plugin without workspaces, on two displays.
+  Sizes, positions and minimized windows are still not carried over.
 - **CI of `master` failed once on `91375e4`**, in the embedded `locking` check. The test bar takes and
   sends Wayland messages only during a command, so its picture for the final display size could stay
   unsent. Under CPU pressure this came back in both engine modes, and one more command always released

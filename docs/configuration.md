@@ -740,12 +740,13 @@ All IDs are canonical unsigned decimal **strings**. Keep them as strings
 even when they look small. Lua numbers cannot represent every 64-bit ID.
 Each callback gets fresh snapshots. Mutating one cannot change host state.
 
-- `initialize(live, settings)` receives all current facts. `live.windows`
+- `initialize(live, settings, past)` receives all current facts. `live.windows`
   contains `id`, optional `parent`, `focusable` and `hints` with
   `min_width`, `min_height`, `max_width` and `max_height`. Its `width` and
   `height` are the size that the app chose for its first frame. Zero means
   unknown, as always on River.
   `live.outputs` contains `id`, full `area` and optional `usable` rectangles.
+  `past` says what the last window manager had, see [workspaces](#workspaces-of-a-plugin).
 - `update(view, event)` runs in delivery order. The view contains `live`,
   `settings`, `dirty`, lifecycle-adjusted `previous` decisions and, for
   window updates and closes, `old_window`. Return a boolean requesting
@@ -800,6 +801,8 @@ Omit it to preserve order. `raise_focus=true` raises the validated focus
 last. The engine validates the entire proposal before publication. Seat
 and lock rules still govern keyboard focus.
 
+#### Workspaces of a plugin
+
 A window manager with workspaces or tags can also report them, so that bars show
 them. Leave `workspaces` out if there are none.
 
@@ -816,6 +819,35 @@ Several can be `shown` at once. A decision holds up to 128, and one without the
 list clears it. When the user chooses one in a bar, `update` gets a `workspace` event.
 Show it and move the focus there, or return `false` to refuse. The engine passes
 workspaces on and does nothing else with them.
+
+Windows can keep their workspaces when the user switches to another window manager.
+Both sides are optional. The old one says where its windows are, in a function next to
+`propose`:
+
+```lua
+homes = function()
+    return { ["12"] = { output = "1", number = 4 } }  -- by window ID
+end
+```
+
+The new one gets the same table as `past.homes` in `initialize`, along with
+`past.shown`, the number shown on each output ID, and `past.active`, the output that had
+the focus:
+
+```lua
+initialize = function(live, settings, past)
+    for _, w in ipairs(live.windows) do
+        local home = past.homes[w.id]  -- nil for a new window
+    end
+end
+```
+
+`past` names only live windows and outputs. After that the new one gets a `focus` event
+with `reveal` for the window that had the focus. A window manager without workspaces
+needs neither part. Wadi keeps what it found for the next one. `past` is empty at the
+start, after a crash and when a plugin with a `state` table gets new settings.
+Wadi calls `homes` once per switch and never otherwise. The switch may still fail, so
+`homes` must change nothing. If it fails, only the workspaces are lost.
 
 The separate policy VM has no configuration, file, package, process or
 compositor APIs. The source must be regular UTF-8 text up to 1 MiB.
@@ -851,8 +883,9 @@ not kept.
 
 Without this table, a settings edit starts fresh. Changing the selected
 implementation, policy path, descriptor or policy source (including
-comments) also starts fresh. The new policy receives the live inventory
-and a chance to honor the previous focus. A failed candidate keeps the
+comments) also starts fresh. The new policy receives the live inventory,
+the [workspaces](#workspaces-of-a-plugin) of the old one and a chance to honor
+the previous focus. A failed candidate keeps the
 old policy and bindings. A failed active callback or invalid
 decision triggers [native recovery](#native-recovery), removing direct Lua
 policy commands and restoring available scrolling defaults.

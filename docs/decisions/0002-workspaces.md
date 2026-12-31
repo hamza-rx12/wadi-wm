@@ -39,6 +39,18 @@ the final output parks the desktop until another logical output arrives.
 Wadi has no persistent hardware identity map, so reconnecting a monitor
 does not send workspaces back automatically.
 
+## Another window manager takes over
+
+Windows stay on their workspaces, and each display keeps showing the same one. The
+engine still knows no workspaces. It asks the outgoing policy once where each window
+belongs and gives the answer to the next one. Reporting this with every decision would
+also survive a crash, but costs time on each event for something rarely needed.
+
+A policy without workspaces passes on what it found. A window that opened meanwhile goes
+to the shown workspace, or to its parent. Positions, sizes, column order and minimized
+windows are not carried over. Recovery after a failure still puts everything on
+workspace 1, where the user can see it.
+
 Run `cargo test --test desktop` for focus, sizing and collision cases.
 The [output scenarios](../testing.md) also cover scale, rotation and a
 window opening without a connected output.
