@@ -44,6 +44,7 @@ explained this. Keep those draws and recheck if output batching changes.
   minimize could cancel one to see a window under scrolling, a maximized window could stay smaller than a
   larger display, and about 70 nested dialogs exceeded the budget of Lua. The
   eighth stays: bars hear of a change to a window on a hidden workspace once it is visible.
+  The full run passed all 120 live checks.
   Known and open: scrolling has no full-width column yet, a dock is planned for `wadi-shell`, and
   the owner has not tried it yet.
 - **F12** — [Workspaces for bars](nested.md#workspaces-for-bars). A window manager can report
