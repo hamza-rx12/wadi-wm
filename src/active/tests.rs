@@ -563,3 +563,33 @@ fn a_plugin_finds_the_workspaces_of_the_one_before() {
     let numbers: Vec<_> = wm.policy().homes().iter().map(|h| h.number).collect();
     assert_eq!(numbers, [1, 4]);
 }
+
+#[test]
+fn new_settings_of_a_plugin_with_state_keep_what_it_passes_on() {
+    let profile = Profile::new();
+    let mut config = Config::default();
+    let mut active = Active::new(&mut config);
+    populate(&mut active);
+    let command = wadi::desktop::Command::Workspace {
+        number: 4,
+        carry: true,
+    };
+    active
+        .push(Event::Command(Action::Scroll(command)))
+        .unwrap();
+    active.finish().unwrap();
+    let source = policy("", "").replace("descriptor =", "state = {}, descriptor =");
+    for border in [2, 3] {
+        let init = format!(
+            "local w=require('wadi'); w.use(w.lua('policy.lua')); w.layout{{border={border}}}"
+        );
+        fs::write(profile.0.join("init.lua"), init).unwrap();
+        assert!(active.reload(&mut config, profile.load(&source)).unwrap().0);
+    }
+    active.reload(&mut config, Config::default()).unwrap();
+    let Active::Native(wm) = &active else {
+        panic!()
+    };
+    let numbers: Vec<_> = wm.policy().homes().iter().map(|h| h.number).collect();
+    assert_eq!(numbers, [1, 4]);
+}

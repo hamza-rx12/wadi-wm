@@ -844,8 +844,9 @@ end
 
 `past` names only live windows and outputs. After that the new one gets a `focus` event
 with `reveal` for the window that had the focus. A window manager without workspaces
-needs neither part. Wadi keeps what it found for the next one. `past` is empty at the
-start, after a crash and when a plugin with a `state` table gets new settings.
+needs neither part. Wadi keeps what it found for the next one, but not through a crash.
+`past` is empty at the start, after a crash and when a plugin with a `state` table gets new
+settings.
 Wadi calls `homes` once per switch and never otherwise. The switch may still fail, so
 `homes` must change nothing. If it fails, only the workspaces are lost.
 
