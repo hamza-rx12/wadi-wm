@@ -930,10 +930,10 @@ def bounds(data, color):
 
 
 @contextmanager
-def window(root, outer, *flags, name="window"):
+def window(root, outer, *flags, name="window", **options):
     """One client that reports its input and follows its configured size."""
     log = root / name
-    with session(root, outer, *flags) as (host, inner), log.open("wb") as out, run(
+    with session(root, outer, *flags, **options) as (host, inner), log.open("wb") as out, run(
             inner, "target/release/examples/test-xdg", "--seat", stdout=out) as client:
         packet(host, 1, 1)
         until(lambda: "configured" in log.read_text())
@@ -947,6 +947,216 @@ def window(root, outer, *flags, name="window"):
 
         tell("follow")
         yield host, inner, client, log, tell, size
+
+
+def scripts(root, outer):
+    """What a configuration in Lua does to real windows."""
+    errors = root / "errors"
+    folder = root / "my setup"  # A path can have spaces.
+    folder.mkdir()
+    config = folder / "init.lua"
+    red, green = (bytes.fromhex(c) for c in COLORS[:2])
+    head = "local w = require('wadi')\n"
+
+    @contextmanager
+    def desk(text, **options):
+        """A window that tells its exact size, and a function to open terminals."""
+        config.write_text(head + text)
+        with errors.open("wb") as err, ExitStack() as stack, window(
+                root, outer, "--config", config, stderr=options.pop("stderr", err)) as (host, inner, client, _, tell, size):
+            def add(color, *flags):
+                app = stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={color.hex()}", *flags, "sleep", "300"))
+                until(lambda: color in screenshot(outer) and calm(root, host))
+                return app
+
+            def press(*keys):
+                chord(host, *keys)
+                until(lambda: calm(root, host))
+
+            def says(text, *keys):
+                """Press a shortcut that leads to this message."""
+                before = errors.read_text().count(text)
+                chord(host, *keys)
+                until(lambda: errors.read_text().count(text) > before and calm(root, host))
+
+            until(lambda: calm(root, host))
+            yield SimpleNamespace(host=host, client=client, size=size, add=add, press=press, says=says, tell=tell)
+
+    def box(color):
+        return bounds(screenshot(outer), color)
+
+    def chosen(d, color):
+        """Only the window with the focus fills the screen."""
+        d.press(125, 33)
+        found = box(color)
+        d.press(125, 33)
+        return found is not None and found[2] > 1250
+
+    reload = (125, 42, 19)
+    with desk("""
+w.rule { app_id = "wadi-test", floating = true, workspace = 3, width = 0.5 }
+w.rule { app_id = "wadi-test", title = "Summary", height_px = 300 }
+""") as d:
+        ruled = d.add(red, "-a", "wadi-test", "-T", "Summary")
+        x, y, width, height = box(red)
+        assert width in range(616, 637) and height in range(265, 297), (width, height)
+        assert abs(2 * x + width - 1280) < 24 and box(BLUE) is None
+        # A rule is only for opening. What the user does later stays.
+        d.press(125, 42, 3)
+        d.says("configuration reloaded", *reload)
+        assert box(red)
+        d.press(125, 4)
+        assert box(red) is None
+        d.press(125, 3)
+        assert box(red)
+        d.press(125, 16)
+        until(lambda: ruled.poll() is not None)
+        d.press(125, 2)
+        assert box(BLUE)
+    print("PASS rules choose the workspace, layer and size of a window by app and title, once")
+
+    with desk("""
+local first, opened, closed
+w.on("focus_changed", function(window) if window then first = first or window.id end end)
+w.on("window_open", function(window) if window.app_id == "wadi-event" then opened = window.id end end)
+w.on("window_close", function(window) closed = window.id == opened; w.close_window() end)
+w.bind("Super+T", function() w.focus_window(first) end)
+w.bind("Super+U", function() w.focus_window(opened) end)
+w.bind("Super+N", function() if closed then w.spawn("/dev/null/closed") end end)
+""") as d:
+        observed = d.add(red, "-a", "wadi-event")
+        d.press(125, 20)
+        assert chosen(d, BLUE)
+        d.press(125, 22)
+        assert chosen(d, red)
+        # An observer may not act. Nothing else closes.
+        d.says("window_close observer failed", 125, 16)
+        until(lambda: observed.poll() is not None)
+        d.press(125, 22)  # The window of this ID is gone.
+        assert chosen(d, BLUE) and d.client.poll() is None
+        d.says("/dev/null/closed", 125, 49)
+    print("PASS observers hear of windows, a shortcut focuses one by its ID, and an old ID does nothing")
+
+    (folder / "keys.lua").write_text("return 'Super+U'")
+    source = """
+w.auto_reload(false)
+w.layout { column_width_px = 500 }
+w.bind(require('keys'), function() w.focus_left() end)
+w.bind('Super+M', function() w.column_width_px(400) w.widen() w.widen() end)
+w.bind('Super+Z', function() w.focus_right() w.close_window() end)
+w.bind('Super+Y', function() w.close_window() error('oops') end)
+w.bind('Super+N', function() w.spawn('/dev/null/wadi-test-command', 'secret-sentinel') end)
+w.bind('Super+B', function()
+    w.close_window()
+    while true do pcall(function() while true do end end) end
+end)
+"""
+    with desk(source) as d:
+        right = d.add(red)
+        assert d.size() == "size 496 696 false", d.size()
+        d.press(125, 22)
+        sizes = (root / "window").read_text().count("size ")
+        d.press(125, 50)
+        # Both steps count from what the first one set, and the app hears only of the end.
+        assert d.size() == "size 524 696 false", d.size()
+        assert (root / "window").read_text().count("size ") == sizes + 1
+        d.press(125, 11)
+        assert d.size() == "size 496 696 false", d.size()
+        # To close a window, the user must have seen that it has the focus.
+        d.press(125, 44)
+        assert chosen(d, red)
+        d.press(125, 22)
+        d.says("callback failed", 125, 21)
+        d.says("Lua instruction budget exceeded", 125, 48)
+        d.says("/dev/null/wadi-test-command", 125, 49)
+        assert "secret-sentinel" not in errors.read_text()
+        assert d.client.poll() is None and right.poll() is None and chosen(d, BLUE)
+        # Reading this one would wait for a writer forever.
+        (folder / "keys.lua").unlink()
+        os.mkfifo(folder / "keys.lua")
+        d.press(125, 38)
+        d.says("expected a regular file", *reload)
+        d.press(125, 22)
+        assert chosen(d, BLUE)
+        assert "restoring the" not in errors.read_text()
+        (folder / "keys.lua").unlink()
+    print("PASS a callback acts as one step, its mistakes close nothing, and a module must be a file")
+
+    example = Path("examples/arrows.lua").read_text()
+    alt, ctrl, shift, west, east, north, south = 56, 29, 42, 105, 106, 103, 108
+    with desk(example) as d:
+        d.add(red)
+        d.press(125, ctrl, west)
+        for keys, want in (((27,), "621 341"), ((26,), "621 696"), ((19,), "748 696"), ((shift, 19), "557 696"),
+                           ((shift, 19), "1256 696"), ((19,), "557 696"), ((11,), "621 696")):
+            d.press(125, *keys)
+            assert d.size() == f"size {want} false", (keys, d.size())
+        for _ in range(2):  # Below the last workspace there is nothing more.
+            d.press(125, ctrl, south)
+            assert box(BLUE) is None and box(red) is None
+        d.press(125, ctrl, north)
+        assert box(BLUE) and box(red)
+        d.press(125, ctrl, shift, south)
+        assert box(BLUE) and not box(red)
+        d.press(125, ctrl, shift, north)
+        assert box(BLUE) and box(red)
+
+        packet(d.host, 7, 4)  # Two displays beside each other.
+        until(lambda: calm(root, d.host))
+
+        def sides(color):
+            data = screenshot(outer)
+            rows = [data[1280*y*3:1280*(y+1)*3] for y in range(720)]
+            return [any(color in row[:1920] for row in rows), any(color in row[1920:] for row in rows)]
+
+        assert chosen(d, BLUE) or sides(BLUE) == [True, False]
+        # A window goes alone. A workspace takes both with it.
+        for keys, other in (((alt, shift), [True, False]), ((alt, ctrl, shift), [False, True])):
+            d.press(125, *keys, east)
+            assert sides(BLUE) == [False, True] and sides(red) == other, (keys, sides(BLUE), sides(red))
+            d.press(125, *keys, west)
+            assert sides(BLUE) == [True, False] and not sides(red)[1], keys
+        d.press(125, alt, east)
+        d.press(125, 16)  # Nothing is there to close.
+        d.press(125, alt, west)
+        assert d.client.poll() is None
+        d.press(125, 16)
+        assert d.client.wait(timeout=3) == 0
+    print("PASS the arrow example: widths, stacks, workspaces, and both ways to another display")
+
+    with desk("""
+w.layout { center_focused_column = true }
+w.animation { enabled = true, duration = 2000, easing = "linear" }
+""") as d:
+        d.add(red)
+        end = box(red)[0]
+        packet(d.host, 2, 300, 350)
+        packet(d.host, 0, 125, 1)
+        packet(d.host, 0, 35, 1)
+        packet(d.host, 0, 35)
+        # Blue comes from the left, and is whole before its edge reaches the pointer.
+        until(lambda: (b := box(BLUE)) and b[0] > 20)
+        packet(d.host, 3, 0x110, 1)
+        until(lambda: calm(root, d.host))
+        x, y, *_ = box(BLUE)
+        assert 20 < x < 300 < end, (x, end)
+        packet(d.host, 2, 400, 355)
+        until(lambda: calm(root, d.host))
+        assert box(BLUE)[:2] == (x + 100, y + 5), (x, y, box(BLUE))
+        packet(d.host, 3, 0x110)
+        packet(d.host, 0, 125)
+    print("PASS the mouse holds a window where it is drawn in the middle of a scroll")
+
+    with open("/dev/full", "wb") as full, desk("w.auto_reload(false)", stderr=full) as d:
+        other = d.add(red)
+        config.write_text(head + "w.layout { gaps = -2 }")
+        d.press(*reload)
+        d.press(125, 35)
+        d.press(125, 16)
+        assert d.client.wait(timeout=3) == 0
+        assert other.poll() is None and box(red)
+    print("PASS a full disk for messages stops neither a failed reload nor a shortcut")
 
 
 def fullscreen(root, outer):
@@ -7367,6 +7577,7 @@ def main():
     parser.add_argument("--scale", action="store_true")
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--canvas", action="store_true")
+    parser.add_argument("--scripts", action="store_true")
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--media", action="store_true")
     parser.add_argument("--gestures", action="store_true")
@@ -7518,6 +7729,9 @@ def main():
                 return
             if args.restore:
                 restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.scripts:
+                scripts(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.canvas:
                 canvas(root, dict(outer, WADI_NESTED_FIXTURE="1"))
