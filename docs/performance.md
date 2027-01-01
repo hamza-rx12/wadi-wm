@@ -145,7 +145,8 @@ done
 
 For the native workloads use the [binary lookup](#allocations) in each
 checkout. Run the following once per binary, setting `name` to a unique
-label. Set `WADI_BENCH_ENGINE=1` only for the engine run and unset it
+label. Set `WADI_BENCH_ENGINE=1` only for the engine run (`WADI_BENCH_LISTED=1` adds
+the interface through which the compositor calls it) and unset it
 otherwise.
 
 ```sh

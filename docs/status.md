@@ -56,15 +56,25 @@ give up or work around something.
   state begins with the ID of its window manager.
   Small things changed for a configuration. `default_column_width` also takes `{ pixels = 600 }`, as sizes of plugins
   do. Some messages about wrong values of `wadi.layout` read differently. State that an older Wadi saved is not
-  read, which matters only if the worker dies during an update.
+  read, which matters only if the worker dies during an update. An action that needs a value can be bound without a
+  function, as in `wadi.action("workspace", 3)`, also for a window manager that is not the standard one. A value for an
+  action that takes none is refused. `column_width_px` works for a plugin with a size named
+  `default_column_width`.
+  An independent review found four mistakes, which are fixed and have tests. One was older: after a reload that changed
+  nothing, an error inside a Lua plugin lost its file and line.
   The tests of window managers run in a plain `cargo test` again. New ones, in both engine modes where it matters, cover
   actions of another window manager, a changed gap that keeps columns and sizes, the number of a shortcut after
-  a reload, placement rules and foreign state. Each of twelve deliberate faults made a test fail.
+  a reload, placement rules and foreign state. Each of seventeen deliberate faults made a test fail.
   Measured on mains power in the power-saver profile, before and after: a step of scrolling with 8 columns takes
   402 ns through the old `enum` and through the new interface, and 396 ns without either. So both cost about 6 ns. One drag
-  event through the worker stays at 10.3 µs for scrolling, 10.9 µs for floating in Rust and 125 µs in Lua.
+  event through the worker stays at 10.3 µs for scrolling, with both builds pinned to two cores and run in turn. Without
+  that, single runs of either reached 17 µs. Floating stays at 11 µs in Rust and 125 µs in Lua.
   Loading a configuration became slower by 0.03 to 0.2 ms, since the default shortcuts are looked up by name.
-  A reload takes about 0.5 ms with scrolling and 1.9 ms with floating in Lua.
+  A reload takes 0.54 ms instead of 0.47 with scrolling, and 1.87 instead of 1.70 with floating in Lua.
+  The program did not get shorter. Without tests and comments it has 201 lines more, because the definitions, checks
+  and traits that replace the lists need more than the lists did. The compositor keeps its size. `wadi`,
+  which only checks configurations, grew from 2.1 to 2.5 MB, since the linker can no longer leave out the code that
+  runs a window manager.
 - **A03, second part** — The host reads nothing but the decision of a window manager. Whether the mouse may
   hold a window is an answer in the decision now, and the engine ends a grab when the button is up, the
   window closes or another one has the focus. A grab that ended does not come back. What a WM can do with
