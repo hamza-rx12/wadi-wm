@@ -6,6 +6,8 @@ default-run = "wadi"
 
 [workspace]
 members = ["crates/engine"]
+# Plain `cargo test` then covers every crate, and not just this one.
+default-members = [".", "crates/engine"]
 
 [features]
 helper = ["dep:dbus", "rustix/pipe"]
