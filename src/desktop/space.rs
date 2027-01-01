@@ -240,13 +240,12 @@ impl Space {
             let max_x = area.width - width;
             let max_y = area.height - height;
             let (x, y) = f.position.unwrap_or((max_x / 2, max_y / 2));
-            let rect = Rect {
-                x: x.clamp(0, max_x),
-                y: y.clamp(0, max_y),
-                width,
-                height,
-            };
-            emit(Slot::floating(f.id, area, rect, options.border));
+            let corner = (
+                i64::from(area.x) + i64::from(x.clamp(0, max_x)),
+                i64::from(area.y) + i64::from(y.clamp(0, max_y)),
+            );
+            let size = (width, height);
+            emit(Slot::at(f.id, area, corner, size, options.border, true));
         }
     }
 }

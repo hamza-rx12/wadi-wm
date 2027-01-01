@@ -108,17 +108,7 @@ mod tests {
             width: 1000,
             height: 500,
         };
-        Slot::floating(
-            WindowId(1),
-            area,
-            Rect {
-                x,
-                y: 0,
-                width: 200,
-                height: 300,
-            },
-            0,
-        )
+        Slot::at(WindowId(1), area, (x.into(), 0), (200, 300), 0, true)
     }
 
     #[test]

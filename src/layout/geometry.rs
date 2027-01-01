@@ -273,15 +273,6 @@ impl Slot {
                 .is_some()
     }
 
-    /// A floating window by its outer rectangle relative to the work area.
-    pub(crate) fn floating(id: WindowId, area: Rect, rect: Rect, border: i32) -> Self {
-        let corner = (
-            i64::from(area.x) + i64::from(rect.x),
-            i64::from(area.y) + i64::from(rect.y),
-        );
-        Self::at(id, area, corner, (rect.width, rect.height), border, true)
-    }
-
     /// The work area that clips this slot.
     pub fn area(self) -> Rect {
         self.area
