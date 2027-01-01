@@ -1,7 +1,7 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
 use wadi_engine::{
-    Change, Engine, Event, Home, Live, Past, Proposal, Target, View, Wm, state::Reader,
+    Change, Engine, Event, Home, Live, Now, Past, Proposal, Target, Wm, state::Reader,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +120,7 @@ impl Wm for Scrolling {
 
     fn update(
         &mut self,
-        view: View<'_, Settings>,
+        now: Now<'_, Settings>,
         event: Event<Command, Placement>,
     ) -> Result<bool, &'static str> {
         let d = &mut self.desktop;
@@ -137,7 +137,7 @@ impl Wm for Scrolling {
                 kind,
                 ..
             } => {
-                let Some(Target::Placed(output, slot)) = view.previous.target(sample.id) else {
+                let Some(Target::Placed(output, slot)) = now.previous.target(sample.id) else {
                     return Ok(false);
                 };
                 if self.drag.is_some()
@@ -146,7 +146,7 @@ impl Wm for Scrolling {
                     || slot.width != sample.width
                     || slot.height != sample.height
                     || slot.border != sample.border
-                    || view.live.output(output).is_none()
+                    || now.live.output(output).is_none()
                 {
                     return Ok(false);
                 }
@@ -159,8 +159,8 @@ impl Wm for Scrolling {
             Event::Drag { id, delta } => {
                 let (Some(drag), Some(Target::Placed(output, slot)), Some(window)) = (
                     self.drag.as_mut(),
-                    view.previous.target(id),
-                    view.live.window(id),
+                    now.previous.target(id),
+                    now.live.window(id),
                 ) else {
                     return Ok(false);
                 };
@@ -168,9 +168,9 @@ impl Wm for Scrolling {
                     drag,
                     slot,
                     delta,
-                    view.live.output(output).and_then(|o| o.usable),
+                    now.live.output(output).and_then(|o| o.usable),
                     window.hints,
-                    view.settings.layout.border,
+                    now.settings.layout.border,
                 )
             }
             Event::EndDrag(id) => {
@@ -185,10 +185,11 @@ impl Wm for Scrolling {
                 Change::Output(_) => true,
                 Change::Disconnect(id) => d.disconnect(id),
                 Change::Open(w) => d.open(w.id, w.parent, Placement::default()),
-                Change::Close(id) => d.close(id, view.old_window.and_then(|w| w.parent)),
+                Change::Close(id) => d.close(id, now.old_window.and_then(|w| w.parent)),
                 Change::Update(w) => {
-                    let floating = matches!(view.previous.target(w.id), Some(Target::Placed(_, s)) if s.raised);
-                    view.old_window.is_some_and(|old| {
+                    let floating =
+                        matches!(now.previous.target(w.id), Some(Target::Placed(_, s)) if s.raised);
+                    now.old_window.is_some_and(|old| {
                         old.focusable != w.focusable || (old.hints != w.hints && floating)
                     })
                 }
@@ -199,20 +200,20 @@ impl Wm for Scrolling {
             Event::Workspace(output, number) => d.show(output, number),
             Event::Navigate(dir) => d.navigate(dir),
             Event::Command(command) => {
-                let cached = if view.dirty {
+                let cached = if now.dirty {
                     None
                 } else {
-                    d.focused().and_then(|id| match view.previous.target(id) {
+                    d.focused().and_then(|id| match now.previous.target(id) {
                         Some(Target::Placed(_, s)) => Some(s),
                         _ => None,
                     })
                 };
                 d.command(
                     command,
-                    view.settings.layout,
-                    &view.settings.column_widths,
-                    view.live.outputs().iter().copied(),
-                    |id| view.live.window(id).map(|w| w.hints).unwrap_or_default(),
+                    now.settings.layout,
+                    &now.settings.column_widths,
+                    now.live.outputs().iter().copied(),
+                    |id| now.live.window(id).map(|w| w.hints).unwrap_or_default(),
                     cached,
                 )
             }
@@ -220,18 +221,14 @@ impl Wm for Scrolling {
         Ok(changed)
     }
 
-    fn propose(
-        &mut self,
-        view: View<'_, Settings>,
-        out: &mut Proposal,
-    ) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Proposal) -> Result<(), &'static str> {
         out.hide_rest = true;
         out.active = self.desktop.active_output();
         out.focus = self.desktop.focused().filter(|id| {
             out.active
-                .and_then(|o| view.live.output(o)?.usable)
+                .and_then(|o| now.live.output(o)?.usable)
                 .is_some()
-                && view.live.window(*id).is_some_and(|w| w.focusable)
+                && now.live.window(*id).is_some_and(|w| w.focusable)
         });
         out.raise_focus = true;
         // A bar can do without the rest. The layout must never fail for it.
@@ -244,13 +241,13 @@ impl Wm for Scrolling {
                 shown,
             });
         }
-        for o in view.live.outputs() {
+        for o in now.live.outputs() {
             if let Some(area) = o.usable {
                 self.desktop.arrange_with_hints(
                     o.id,
                     area,
-                    view.settings.layout,
-                    |id| view.live.window(id).map(|w| w.hints).unwrap_or_default(),
+                    now.settings.layout,
+                    |id| now.live.window(id).map(|w| w.hints).unwrap_or_default(),
                     |slot| out.target(Target::Placed(o.id, slot)),
                 );
             }

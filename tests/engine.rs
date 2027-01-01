@@ -1,7 +1,7 @@
 use wadi::desktop::{Command, Scrolling, Settings};
 use wadi_engine::{
-    Change, Direction, Engine, Error, Event, Invalid, Live, Output, OutputId, Past, Proposal, Rect,
-    Target, View, Window, WindowId, Wm,
+    Change, Direction, Engine, Error, Event, Invalid, Live, Now, Output, OutputId, Past, Proposal,
+    Rect, Target, Window, WindowId, Wm,
 };
 
 #[derive(Default)]
@@ -16,19 +16,19 @@ impl Wm for Probe {
     fn initialize(&mut self, _: &Live, _: &Past, _: &bool) -> Result<(), &'static str> {
         Ok(())
     }
-    fn update(&mut self, _: View<'_, bool>, event: Event<()>) -> Result<bool, &'static str> {
+    fn update(&mut self, _: Now<'_, bool>, event: Event<()>) -> Result<bool, &'static str> {
         self.updates += 1;
         if matches!(event, Event::Command(())) {
             return Err("aborted update");
         }
         Ok(true)
     }
-    fn propose(&mut self, view: View<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
         self.proposals += 1;
-        for window in view.live.windows() {
+        for window in now.live.windows() {
             out.target(Target::Hidden(window.id));
         }
-        if *view.settings {
+        if *now.settings {
             out.focus = Some(WindowId(1));
         }
         Ok(())

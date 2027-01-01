@@ -17,7 +17,7 @@ thread_local! {
 pub fn wm_calls() -> (u64, u64) {
     CALLS.get()
 }
-pub use engine::{Candidate, DragKind, Edges, Engine, Error, Event, Proposal, View, Wm};
+pub use engine::{Candidate, DragKind, Edges, Engine, Error, Event, Now, Proposal, Wm};
 pub use geometry::{Direction, Frame, Rect, Size, SizeHints, Slot};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

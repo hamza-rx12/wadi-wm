@@ -61,7 +61,7 @@ pub enum Error {
 
 /// Facts after the current change, plus the previous window on update/close.
 /// Prior targets are safe to reuse for relative edits only while clean.
-pub struct View<'a, S> {
+pub struct Now<'a, S> {
     pub live: &'a Live,
     pub previous: &'a Accepted,
     pub settings: &'a S,
@@ -89,12 +89,12 @@ pub trait Wm {
     ) -> Result<(), &'static str>;
     fn update(
         &mut self,
-        view: View<'_, Self::Settings>,
+        now: Now<'_, Self::Settings>,
         event: Event<Self::Command, Self::Placement>,
     ) -> Result<bool, &'static str>;
     fn propose(
         &mut self,
-        view: View<'_, Self::Settings>,
+        now: Now<'_, Self::Settings>,
         out: &mut Proposal,
     ) -> Result<(), &'static str>;
 
@@ -208,25 +208,25 @@ impl Proposal {
 ///         Ok(())
 ///     }
 ///
-///     fn update(&mut self, view: View<()>, event: Event<()>) -> Result<bool, &'static str> {
+///     fn update(&mut self, now: Now<()>, event: Event<()>) -> Result<bool, &'static str> {
 ///         match event {
 ///             Event::Focus(id) | Event::Reveal(id) => self.chosen = Some(id),
 ///             Event::Change(Change::Open(w)) => self.chosen = Some(w.id),
 ///             Event::Change(Change::Close(id)) if self.chosen == Some(id) => {
-///                 self.chosen = view.live.windows().last().map(|w| w.id);
+///                 self.chosen = now.live.windows().last().map(|w| w.id);
 ///             }
 ///             _ => return Ok(false),
 ///         }
 ///         Ok(true)
 ///     }
 ///
-///     fn propose(&mut self, view: View<()>, out: &mut Proposal) -> Result<(), &'static str> {
+///     fn propose(&mut self, now: Now<()>, out: &mut Proposal) -> Result<(), &'static str> {
 ///         out.hide_rest = true;
-///         let Some(Output { id, usable: Some(area), .. }) = view.live.outputs().first() else {
+///         let Some(Output { id, usable: Some(area), .. }) = now.live.outputs().first() else {
 ///             return Ok(());
 ///         };
 ///         out.active = Some(*id);
-///         if let Some(w) = self.chosen.and_then(|id| view.live.window(id)) {
+///         if let Some(w) = self.chosen.and_then(|id| now.live.window(id)) {
 ///             let slot = Slot::new(w.id, *area, *area, 0, false).ok_or("no room")?;
 ///             out.target(Target::Placed(*id, slot));
 ///             out.focus = w.focusable.then_some(w.id);
@@ -394,7 +394,7 @@ impl<W: Wm> Engine<W> {
         if !sensible {
             return Ok(false);
         }
-        let view = View {
+        let now = Now {
             live: self.inventory.live(),
             previous: self.inventory.accepted(),
             settings: &self.settings,
@@ -406,7 +406,7 @@ impl<W: Wm> Engine<W> {
             let (u, p) = c.get();
             c.set((u + 1, p));
         });
-        match self.wm.update(view, event) {
+        match self.wm.update(now, event) {
             Ok(changed) => {
                 self.dirty |= changed || lifecycle;
                 Ok(changed || lifecycle)
@@ -429,7 +429,7 @@ impl<W: Wm> Engine<W> {
         self.failed = true;
         let out = &mut self.proposal;
         out.reset(self.inventory.live.windows.len());
-        let view = View {
+        let now = Now {
             live: self.inventory.live(),
             previous: self.inventory.accepted(),
             settings: &self.settings,
@@ -441,7 +441,7 @@ impl<W: Wm> Engine<W> {
             let (u, p) = c.get();
             c.set((u, p + 1));
         });
-        self.wm.propose(view, out).map_err(Error::Policy)?;
+        self.wm.propose(now, out).map_err(Error::Policy)?;
         if let Some(e) = out.invalid.take() {
             return Err(Error::Invalid(e));
         }

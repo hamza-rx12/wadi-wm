@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wadi_engine::{
-    Change, Direction, Invalid, Output, OutputId, Proposal, Rect, Slot, Target, View, Window,
+    Change, Direction, Invalid, Now, Output, OutputId, Proposal, Rect, Slot, Target, Window,
 };
 
 struct Profile(PathBuf);
@@ -79,29 +79,29 @@ impl Wm for Probe {
 
     fn update(
         &mut self,
-        view: View<'_, ()>,
+        now: Now<'_, ()>,
         event: Event<Action, Placement>,
     ) -> Result<bool, &'static str> {
         self.0.push(match event {
             Event::Change(Change::Connect(o)) => {
                 assert_eq!(o, OUTPUT);
-                assert_eq!(view.live.outputs(), &[OUTPUT]);
+                assert_eq!(now.live.outputs(), &[OUTPUT]);
                 "connect"
             }
             Event::OpenWith(w, _) => {
-                assert_eq!(view.live.windows().last(), Some(&w));
-                assert_eq!(view.old_window, None);
+                assert_eq!(now.live.windows().last(), Some(&w));
+                assert_eq!(now.old_window, None);
                 "open"
             }
             Event::Change(Change::Update(w)) => {
-                assert_eq!(view.old_window, Some(Window::new(SECOND)));
-                assert_eq!(view.live.window(SECOND), Some(&w));
+                assert_eq!(now.old_window, Some(Window::new(SECOND)));
+                assert_eq!(now.live.window(SECOND), Some(&w));
                 assert_eq!(w.parent, Some(FIRST));
                 assert_eq!(w.hints.min_width, 17);
                 "update"
             }
             Event::Change(Change::Output(o)) => {
-                assert_eq!(view.live.outputs(), &[o]);
+                assert_eq!(now.live.outputs(), &[o]);
                 "output"
             }
             Event::Focus(id) => {
@@ -111,18 +111,18 @@ impl Wm for Probe {
             Event::Navigate(Direction::Left) => "navigate",
             Event::Change(Change::Close(id)) => {
                 assert_eq!(id, FIRST);
-                assert_eq!(view.old_window, Some(Window::new(FIRST)));
-                assert!(view.live.window(FIRST).is_none());
+                assert_eq!(now.old_window, Some(Window::new(FIRST)));
+                assert!(now.live.window(FIRST).is_none());
                 "close"
             }
             Event::Command(Action::Lua(0)) => "command",
             _ => panic!("unexpected semantic event"),
         });
-        assert_eq!(view.dirty, self.0.len() > 2);
+        assert_eq!(now.dirty, self.0.len() > 2);
         Ok(true)
     }
 
-    fn propose(&mut self, view: View<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
         assert_eq!(
             self.0,
             [
@@ -139,7 +139,7 @@ impl Wm for Probe {
                 "command"
             ]
         );
-        assert!(view.dirty);
+        assert!(now.dirty);
         out.target(Target::Placed(
             OUTPUT.id,
             Slot::new(SECOND, AREA, AREA, 0, false).unwrap(),

@@ -24,7 +24,7 @@ impl Wm for CountedNative {
     }
     fn update(
         &mut self,
-        v: View<'_, Self::Settings>,
+        v: Now<'_, Self::Settings>,
         e: Event<Self::Command, Self::Placement>,
     ) -> std::result::Result<bool, &'static str> {
         self.updates += 1;
@@ -32,7 +32,7 @@ impl Wm for CountedNative {
     }
     fn propose(
         &mut self,
-        v: View<'_, Self::Settings>,
+        v: Now<'_, Self::Settings>,
         out: &mut Proposal,
     ) -> std::result::Result<(), &'static str> {
         self.proposals += 1;

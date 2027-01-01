@@ -3,7 +3,7 @@
 use super::Settings;
 use mlua::{Error, Lua, Result, Table};
 use wadi_engine::{
-    Change, Direction, DragKind, Event, Live, Output, Past, Rect, Size, Slot, Target, View, Window,
+    Change, Direction, DragKind, Event, Live, Now, Output, Past, Rect, Size, Slot, Target, Window,
     descriptor::{Options, Value},
 };
 
@@ -136,7 +136,7 @@ pub(super) fn settings(lua: &Lua, s: &Settings) -> Result<Table> {
     Ok(t)
 }
 
-pub(super) fn view(lua: &Lua, v: &View<'_, Settings>) -> Result<Table> {
+pub(super) fn view(lua: &Lua, v: &Now<'_, Settings>) -> Result<Table> {
     let p = v.previous;
     let targets = list(lua, p.targets(), |lua, target| {
         Ok(match target {

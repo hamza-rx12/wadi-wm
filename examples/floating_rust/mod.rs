@@ -2,8 +2,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use wadi::desktop::{OutputAction, resize_rect};
 use wadi_engine::{
-    Abilities, Change, Direction, DragKind, Edges, Event, Group, Live, OutputId, Past, Proposal,
-    Rect, Size, Slot, Target, View, Window, WindowId, Wm,
+    Abilities, Change, Direction, DragKind, Edges, Event, Group, Live, Now, OutputId, Past,
+    Proposal, Rect, Size, Slot, Target, Window, WindowId, Wm,
     descriptor::{Definition, Field, Kind, Value},
     state,
 };
@@ -540,20 +540,20 @@ impl Floating {
         }
     }
 
-    fn neighbor(&self, view: &View<'_, Settings>, area: Rect, dir: Direction) -> Option<WindowId> {
+    fn neighbor(&self, now: &Now<'_, Settings>, area: Rect, dir: Direction) -> Option<WindowId> {
         let center = |w: &Window| {
-            let r = self.rect(w, area, view.settings);
+            let r = self.rect(w, area, now.settings);
             (
                 2 * i128::from(r.x) + i128::from(r.width),
                 2 * i128::from(r.y) + i128::from(r.height),
             )
         };
-        let (x, y) = center(view.live.window(self.focus(view.live)?)?);
-        view.live
+        let (x, y) = center(now.live.window(self.focus(now.live)?)?);
+        now.live
             .windows()
             .iter()
             .filter(|w| w.focusable && self.places[&w.id].home == self.here())
-            .filter(|w| self.minimized(view.live, w.id).is_none())
+            .filter(|w| self.minimized(now.live, w.id).is_none())
             .filter_map(|w| {
                 let (a, b) = center(w);
                 let (dx, dy) = (a - x, b - y);
@@ -599,7 +599,7 @@ impl Floating {
 
     fn drag_to(
         &mut self,
-        view: &View<'_, Settings>,
+        now: &Now<'_, Settings>,
         area: Rect,
         Drag {
             id, start, edges, ..
@@ -607,7 +607,7 @@ impl Floating {
         delta: (i32, i32),
         snap: i32,
     ) -> bool {
-        let Some(w) = view.live.window(id) else {
+        let Some(w) = now.live.window(id) else {
             return false;
         };
         let Some(edges) = edges else {
@@ -616,17 +616,17 @@ impl Floating {
                 if away <= snap.unsigned_abs() {
                     return false;
                 }
-                self.pull(w, area, view.settings);
+                self.pull(w, area, now.settings);
             }
             let start = self.drag.map_or(start, |drag| drag.start);
             return self.move_to(id, start.x, start.y, delta);
         };
-        let border = view.settings.border;
+        let border = now.settings.border;
         let dx = stop(delta.0, start.x, start.width, area.width, edges.left, snap);
         let dy = stop(delta.1, start.y, start.height, area.height, edges.top, snap);
         let next = resize_rect(start, edges, dx, dy, Some((area, w.hints, border)));
         // A press without a real change must not fix a size.
-        if next == self.rect(w, area, view.settings) {
+        if next == self.rect(w, area, now.settings) {
             return false;
         }
         let place = Place {
@@ -692,10 +692,10 @@ impl Wm for Floating {
 
     fn update(
         &mut self,
-        view: View<'_, Settings>,
+        now: Now<'_, Settings>,
         event: Event<Command>,
     ) -> Result<bool, &'static str> {
-        let live = view.live;
+        let live = now.live;
         let focused = |wm: &Self| {
             let w = live.window(wm.focus(live)?)?;
             Some((*w, wm.area(live, w.id)?))
@@ -731,7 +731,7 @@ impl Wm for Floating {
                 exists && self.go(output, number)
             }
             Event::Navigate(dir) => focused(self)
-                .and_then(|(_, area)| self.neighbor(&view, area, dir))
+                .and_then(|(_, area)| self.neighbor(&now, area, dir))
                 .is_some_and(|id| self.raise(live, id)),
             Event::Command(command) => match command {
                 Command::BringToFront => self.focus(live).is_some_and(|id| self.raise(live, id)),
@@ -758,7 +758,7 @@ impl Wm for Floating {
                     let Some((w, area)) = focused(self) else {
                         return Ok(false);
                     };
-                    let rect = self.rect(&w, area, view.settings);
+                    let rect = self.rect(&w, area, now.settings);
                     !self.filling(&w, area) && self.move_to(w.id, rect.x, rect.y, (dx, dy))
                 }
                 Command::ResizeBy(dx, dy) => {
@@ -768,7 +768,7 @@ impl Wm for Floating {
                     let corner = Drag {
                         id: w.id,
                         home: self.here(),
-                        start: self.rect(&w, area, view.settings),
+                        start: self.rect(&w, area, now.settings),
                         grip: (0, 0),
                         edges: Some(Edges {
                             right: dx != 0,
@@ -776,7 +776,7 @@ impl Wm for Floating {
                             ..Edges::default()
                         }),
                     };
-                    self.drag_to(&view, area, corner, (dx, dy), 0)
+                    self.drag_to(&now, area, corner, (dx, dy), 0)
                 }
             },
             Event::BeginDrag {
@@ -805,7 +805,7 @@ impl Wm for Floating {
             Event::Drag { id, delta } => {
                 let drag = self.drag.filter(|drag| drag.id == id);
                 drag.zip(self.area(live, id)).is_some_and(|(drag, area)| {
-                    self.drag_to(&view, area, drag, delta, view.settings.snap)
+                    self.drag_to(&now, area, drag, delta, now.settings.snap)
                 })
             }
             Event::EndDrag(id) => {
@@ -822,14 +822,10 @@ impl Wm for Floating {
         Ok(changed)
     }
 
-    fn propose(
-        &mut self,
-        view: View<'_, Settings>,
-        out: &mut Proposal,
-    ) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Proposal) -> Result<(), &'static str> {
         out.restack(&self.order);
         out.hide_rest = true;
-        let live = view.live;
+        let live = now.live;
         for (output, number, shown) in self.workspaces(live).take(Group::LIMIT) {
             out.group(Group {
                 output,
@@ -852,11 +848,11 @@ impl Wm for Floating {
             let Some(output) = self.places[&w.id].home.output else {
                 continue;
             };
-            let mut r = self.rect(w, area, view.settings);
+            let mut r = self.rect(w, area, now.settings);
             r.x += area.x;
             r.y += area.y;
             let maximized = self.filling(w, area);
-            let border = if maximized { 0 } else { view.settings.border };
+            let border = if maximized { 0 } else { now.settings.border };
             let border = border.min((r.width.min(r.height) - 1) / 2);
             let mut slot =
                 Slot::new(w.id, area, r, border, true).ok_or("invalid floating placement")?;

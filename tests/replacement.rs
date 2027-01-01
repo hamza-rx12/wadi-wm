@@ -7,8 +7,8 @@ use floating_rust::{Command::MoveBy, Floating};
 use local::{Active, Prepared};
 use wadi::desktop::{Command as Scroll, Scrolling};
 use wadi_engine::{
-    Candidate, Change, Direction, Engine, Error, Event, Home, Invalid, Live, Output, OutputId,
-    Past, Proposal, Rect, Target, View, Window, WindowId as W, Wm,
+    Candidate, Change, Direction, Engine, Error, Event, Home, Invalid, Live, Now, Output, OutputId,
+    Past, Proposal, Rect, Target, Window, WindowId as W, Wm,
     descriptor::{Binding, Definition, Source::*, Value},
 };
 
@@ -194,21 +194,21 @@ impl Wm for Trial {
     fn initialize(&mut self, _: &Live, _: &Past, _: &bool) -> Result<(), &'static str> {
         Ok(())
     }
-    fn update(&mut self, _: View<'_, bool>, _: Event<()>) -> Result<bool, &'static str> {
+    fn update(&mut self, _: Now<'_, bool>, _: Event<()>) -> Result<bool, &'static str> {
         self.counter += 1;
         Ok(true)
     }
-    fn propose(&mut self, view: View<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
         self.counter += 1;
         out.active = Some(OutputId(1));
         out.focus = Some(W(1));
-        let area = view
+        let area = now
             .live
             .output(OutputId(1))
             .and_then(|o| o.usable)
             .ok_or("missing output")?;
-        for w in view.live.windows() {
-            if *view.settings && w.id == W(1) {
+        for w in now.live.windows() {
+            if *now.settings && w.id == W(1) {
                 out.target(Target::Hidden(w.id));
             } else {
                 let slot =
@@ -292,21 +292,21 @@ impl Wm for Plain {
         let says = self.2 == Says::Homes;
         says.then_some(home).into_iter().collect()
     }
-    fn update(&mut self, view: View<'_, ()>, event: Event<()>) -> Result<bool, &'static str> {
+    fn update(&mut self, now: Now<'_, ()>, event: Event<()>) -> Result<bool, &'static str> {
         match event {
             Event::Reveal(id) | Event::Change(Change::Open(Window { id, .. })) => self.1 = Some(id),
             Event::Change(Change::Disconnect(id)) if self.0 == Some(id) => {
-                self.0 = view.live.outputs().first().map(|o| o.id);
+                self.0 = now.live.outputs().first().map(|o| o.id);
             }
             _ => {}
         }
         Ok(true)
     }
-    fn propose(&mut self, view: View<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
         out.active = self.0;
         out.focus = self.1;
         let output = self.0.ok_or("no output")?;
-        let area = view.live.output(output).ok_or("unknown output")?.area;
+        let area = now.live.output(output).ok_or("unknown output")?.area;
         if self.2 == Says::Shown {
             out.group(wadi_engine::Group {
                 output,
@@ -315,7 +315,7 @@ impl Wm for Plain {
                 shown: true,
             });
         }
-        for w in view.live.windows() {
+        for w in now.live.windows() {
             let slot = wadi_engine::Slot::new(w.id, area, area, 0, true).ok_or("bad area")?;
             out.target(Target::Placed(output, slot));
         }

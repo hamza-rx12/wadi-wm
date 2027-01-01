@@ -1,7 +1,7 @@
 use wadi::desktop::{Placement, Scrolling, Settings};
 use wadi_engine::{
-    Change::*, Engine, Error, Event, Event::*, Invalid, Live, Output as Screen, OutputId as O,
-    Past, Proposal, Rect, Slot, Target, View, Window, WindowId as W, Wm,
+    Change::*, Engine, Error, Event, Event::*, Invalid, Live, Now, Output as Screen, OutputId as O,
+    Past, Proposal, Rect, Slot, Target, Window, WindowId as W, Wm,
 };
 
 const AREA: Rect = Rect {
@@ -37,10 +37,10 @@ impl Wm for Broken {
     fn initialize(&mut self, _: &Live, _: &Past, _: &()) -> Result<(), &'static str> {
         Ok(())
     }
-    fn update(&mut self, _: View<'_, ()>, _: Event<()>) -> Result<bool, &'static str> {
+    fn update(&mut self, _: Now<'_, ()>, _: Event<()>) -> Result<bool, &'static str> {
         Ok(true)
     }
-    fn propose(&mut self, _: View<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, _: Now<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
         self.calls += 1;
         out.target(Target::Hidden(W(1)));
         let mut slot = Slot::new(W(2), AREA, AREA, 2, false).unwrap();

@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use wadi_engine::{
-    Abilities, Event, Home, Live, Past, Proposal, View, WindowId, Wm,
+    Abilities, Event, Home, Live, Now, Past, Proposal, WindowId, Wm,
     descriptor::{Definition, Options},
     state::{LIMIT, Reader, put, put_bytes, put_signed},
 };
@@ -310,13 +310,13 @@ impl Wm for LuaPolicy {
 
     fn update(
         &mut self,
-        view: View<'_, Settings>,
+        now: Now<'_, Settings>,
         event: Event<usize>,
     ) -> std::result::Result<bool, &'static str> {
         self.run("update", |p| {
             let input = encode::event(&p.lua, event, p.definition.schema().actions())?;
             let (changed, selection, drag): (Value, Option<Value>, Value) =
-                p.update.call((encode::view(&p.lua, &view)?, input))?;
+                p.update.call((encode::view(&p.lua, &now)?, input))?;
             let changed = changed
                 .as_boolean()
                 .ok_or_else(|| Error::runtime("update must return a boolean"))?;
@@ -328,7 +328,7 @@ impl Wm for LuaPolicy {
                 .map(decision::id)
                 .transpose()?
                 .map(WindowId);
-            if selection.is_some_and(|id| view.live.window(id).is_none()) {
+            if selection.is_some_and(|id| now.live.window(id).is_none()) {
                 return Err(Error::runtime("unknown selected window"));
             }
             if changed || selection.is_some() {
@@ -348,19 +348,19 @@ impl Wm for LuaPolicy {
                     ));
                 }
             }
-            p.drag = p.drag.filter(|id| view.live.window(*id).is_some());
+            p.drag = p.drag.filter(|id| now.live.window(*id).is_some());
             Ok(changed)
         })
     }
 
     fn propose(
         &mut self,
-        view: View<'_, Settings>,
+        now: Now<'_, Settings>,
         out: &mut Proposal,
     ) -> std::result::Result<(), &'static str> {
         self.run("propose", |p| {
-            let result = p.propose.call(encode::view(&p.lua, &view)?)?;
-            decision::decode(result, view.live, p.can, out, &mut p.stack)?;
+            let result = p.propose.call(encode::view(&p.lua, &now)?)?;
+            decision::decode(result, now.live, p.can, out, &mut p.stack)?;
             p.selected = out.focus;
             p.undecided = false;
             Ok(())
