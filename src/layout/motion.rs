@@ -1,5 +1,5 @@
 //! Presentation-only translation. Time is supplied by the caller.
-use super::Slot;
+use super::{Rect, Slot};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
@@ -48,7 +48,7 @@ impl Motion {
             || settings.duration.is_zero()
             || from == to
             || from.id != to.id
-            || from.area != to.area
+            || from.work_area() != to.work_area()
             || from.floating != to.floating
             || from.width != to.width
             || from.height != to.height
@@ -57,12 +57,15 @@ impl Motion {
             return None;
         }
         let size = (to.width, to.height);
-        let hidden = |mut slot: Slot| {
-            slot.area.x -= reach;
-            slot.area.y -= reach;
-            slot.area.width += 2 * reach;
-            slot.area.height += 2 * reach;
-            slot.frame(size).is_none()
+        let hidden = |slot: Slot| {
+            let area = slot.work_area();
+            let near = Rect {
+                x: area.x - reach,
+                y: area.y - reach,
+                width: area.width + 2 * reach,
+                height: area.height + 2 * reach,
+            };
+            slot.with_area(near).frame(size).is_none()
         };
         if hidden(from) && hidden(to) {
             return None;
@@ -87,19 +90,16 @@ impl Motion {
         };
         let interpolate =
             |a: i64, b: i64| (a as f64 + (b as f64 - a as f64) * progress).round() as i64;
-        let slot = Slot {
-            x: interpolate(self.from.x, to.x),
-            y: interpolate(self.from.y, to.y),
-            ..to
-        };
-        (slot, true)
+        let (from, end) = (self.from.origin(), to.origin());
+        let origin = (interpolate(from.0, end.0), interpolate(from.1, end.1));
+        (to.with_origin(origin), true)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{Rect, WindowId};
+    use crate::layout::WindowId;
 
     fn slot(x: i32) -> Slot {
         let area = Rect {
@@ -160,19 +160,9 @@ mod tests {
             ..Animation::default()
         };
         assert!(Motion::start(slot(1), slot(1), options, now, 0).is_none());
-        assert!(
-            Motion::start(
-                slot(0),
-                Slot {
-                    width: 33,
-                    ..slot(1)
-                },
-                options,
-                now,
-                0,
-            )
-            .is_none()
-        );
+        let mut resized = slot(1);
+        resized.width = 33;
+        assert!(Motion::start(slot(0), resized, options, now, 0).is_none());
         assert!(
             Motion::start(
                 slot(0),

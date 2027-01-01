@@ -146,9 +146,9 @@ pub struct Slot {
     pub height: i32,
     pub border: i32,
     // A long strip can extend beyond the protocol's coordinate space.
-    pub(super) x: i64,
-    pub(super) y: i64,
-    pub(super) area: Rect,
+    x: i64,
+    y: i64,
+    area: Rect,
 }
 
 /// One visible placement. The origin is global. The clip is relative to the
@@ -182,6 +182,46 @@ impl Slot {
             width: outer.width - edges,
             height: outer.height - edges,
         })
+    }
+
+    /// Place a window by its global outer corner and its outer size, however
+    /// far away it is. The border shrinks if it leaves no room for content.
+    pub fn at(
+        id: WindowId,
+        area: Rect,
+        (x, y): (i64, i64),
+        (width, height): (i32, i32),
+        border: i32,
+        floating: bool,
+    ) -> Self {
+        let room = (width.min(height).saturating_sub(1)) / 2;
+        let border = border.min(room).max(0);
+        Self {
+            id,
+            area,
+            floating,
+            maximized: false,
+            border,
+            x: x + i64::from(border),
+            y: y + i64::from(border),
+            width: width - 2 * border,
+            height: height - 2 * border,
+        }
+    }
+
+    /// The global corner of the content, inside the border.
+    pub fn origin(self) -> (i64, i64) {
+        (self.x, self.y)
+    }
+
+    /// The same window with its content elsewhere.
+    pub fn with_origin(self, (x, y): (i64, i64)) -> Self {
+        Self { x, y, ..self }
+    }
+
+    /// The same window, clipped by another area.
+    pub fn with_area(self, area: Rect) -> Self {
+        Self { area, ..self }
     }
 
     /// Global border-inclusive bounds, when representable as a logical rectangle.
@@ -233,19 +273,13 @@ impl Slot {
         (resolve(target) != outer).then_some(Size::Ratio(*target))
     }
 
+    /// A floating window by its outer rectangle relative to the work area.
     pub(crate) fn floating(id: WindowId, area: Rect, rect: Rect, border: i32) -> Self {
-        let border = border.clamp(0, (rect.width.min(rect.height) - 1) / 2);
-        Self {
-            id,
-            floating: true,
-            maximized: false,
-            area,
-            border,
-            width: rect.width - 2 * border,
-            height: rect.height - 2 * border,
-            x: i64::from(area.x) + i64::from(rect.x + border),
-            y: i64::from(area.y) + i64::from(rect.y + border),
-        }
+        let corner = (
+            i64::from(area.x) + i64::from(rect.x),
+            i64::from(area.y) + i64::from(rect.y),
+        );
+        Self::at(id, area, corner, (rect.width, rect.height), border, true)
     }
 
     /// The work area that clips this slot.
@@ -389,21 +423,55 @@ impl Workspace {
                         share
                     }
                 };
-                let b = i64::from(options.border.max(0)).min((w.min(h) - 1) / 2);
-                emit(Slot {
-                    id,
-                    maximized: false,
-                    floating: false,
-                    area,
-                    x: x + b,
-                    y: y + b,
-                    width: (w - 2 * b) as i32,
-                    height: (h - 2 * b) as i32,
-                    border: b as i32,
-                });
+                let size = (w as i32, h as i32);
+                emit(Slot::at(id, area, (x, y), size, options.border, false));
                 y += h + row_gap;
             }
             x += w + gap;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: Rect = Rect {
+        x: -100,
+        y: 40,
+        width: 1000,
+        height: 700,
+    };
+
+    #[test]
+    fn a_slot_beyond_the_range_of_i32_stays_hidden_until_it_returns() {
+        let far = 1 << 40;
+        let slot = Slot::at(WindowId(1), AREA, (far, -far), (300, 200), 2, false);
+        assert_eq!(slot.origin(), (far + 2, 2 - far));
+        assert_eq!((slot.width, slot.height), (296, 196));
+        assert_eq!(slot.outer_rect(), None);
+        assert_eq!(slot.frame((296, 196)), None);
+        let outer = Rect {
+            width: 300,
+            height: 200,
+            ..AREA
+        };
+        let near = Slot::new(WindowId(1), AREA, outer, 2, false).unwrap();
+        assert_eq!(slot.with_origin(near.origin()), near);
+    }
+
+    #[test]
+    fn a_border_leaves_room_for_content_and_a_wrong_size_never_panics() {
+        let slot = |size, border| Slot::at(WindowId(1), AREA, (0, 0), size, border, true);
+        for (size, border) in [((1, 50), 0), ((2, 50), 0), ((50, 3), 1), ((6, 50), 2)] {
+            let slot = slot(size, i32::MAX);
+            assert_eq!(slot.border, border);
+            assert!(slot.valid());
+        }
+        assert_eq!(slot((50, 50), -7).border, 0);
+        // The engine refuses these.
+        for size in [(0, 5), (5, -1), (i32::MIN, i32::MAX)] {
+            assert!(!slot(size, 4).valid());
         }
     }
 }
