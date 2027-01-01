@@ -1160,6 +1160,48 @@ w.animation { enabled = true, duration = 2000, easing = "linear" }
     print("PASS a full disk for messages stops neither a failed reload nor a shortcut")
 
 
+def crowd(root, outer):
+    """Many apps that open at once, and all die while the configuration reloads."""
+    config, errors = root / "crowd.lua", root / "errors"
+    source = "local w = require('wadi')\nw.auto_reload(false)\nw.bind('Super+B', function() w.focus_left() end)\n"
+    config.write_text(source)
+    red = bytes.fromhex(COLORS[0])
+    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner):
+        packet(host, 1, 1)
+        files = lambda: len(list(Path(f"/proc/{host.pid}/fd").iterdir()))
+        windows = lambda: query(root, host, 12, "resources")[:5]
+
+        def serve():
+            with run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={red.hex()}", "sleep", "60") as app:
+                until(lambda: bounds(screenshot(outer), red) and calm(root, host))
+                chord(host, 125, 16)
+                app.wait(timeout=3)
+
+        serve()
+        rest(root, host)
+        before = files()
+        for good in (True, False, True):
+            with ExitStack() as stack:
+                apps = [stack.enter_context(run(inner, *(
+                    ("target/release/examples/test-xdg",) if i % 3 else
+                    ("foot", "-d", "error", "-o", "workers=1", "sleep", "60")), stdout=subprocess.DEVNULL))
+                    for i in range(24)]
+                until(lambda: windows()[0] == 24 and calm(root, host))
+                for key in [35] * 23 + [48] + [38] * 23 + [12] * 6 + [13] * 6 + [51] * 5 + [52] * 2:
+                    chord(host, 125, key)
+                config.write_text(source if good else "not valid!")
+                chord(host, 125, 42, 19)
+                for i, app in enumerate(apps):
+                    app.send_signal(signal.SIGKILL if i % 2 else signal.SIGTERM)
+                # Nothing of them stays behind. A mistake brings Wadi's own panel.
+                until(lambda: windows() == (0, 0, 0, 0, 0 if good else 1) and calm(root, host))
+            serve()  # The next app is served as usual.
+        until(lambda: files() <= before)
+        text = errors.read_text()
+        assert text.count("configuration reloaded") == 2 and "restoring the" not in text, text
+    print("PASS 24 apps open at once and die together during a reload, three times, and leave nothing behind")
+
+
 def gtk(root, outer):
     """A dialog of GTK 3, as a Wayland app and as an X11 app."""
     config, log = root / "gtk.lua", root / "typed"
@@ -7689,6 +7731,7 @@ def main():
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--canvas", action="store_true")
     parser.add_argument("--scripts", action="store_true")
+    parser.add_argument("--crowd", action="store_true")
     parser.add_argument("--gtk", action="store_true")
     parser.add_argument("--chromium", action="store_true")
     parser.add_argument("--capture", action="store_true")
@@ -7842,6 +7885,9 @@ def main():
                 return
             if args.restore:
                 restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.crowd:
+                crowd(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.gtk:
                 gtk(root, dict(outer, WADI_NESTED_FIXTURE="1"))
