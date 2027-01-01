@@ -8,12 +8,14 @@ pub enum Size {
 }
 
 impl Size {
-    pub(crate) fn resolve(self, available: i64, gap: i64) -> i64 {
+    /// Logical pixels, from one to what is available. The gap lies between
+    /// two windows, so two halves and their gap fill the space exactly.
+    pub fn resolve(self, available: i64, gap: i64) -> i64 {
         match self {
             Self::Ratio(parts) => (available + gap) * i64::from(parts) / 1000 - gap,
             Self::Pixels(px) => i64::from(px),
         }
-        .clamp(1, available)
+        .clamp(1, available.max(1))
     }
 }
 
@@ -433,6 +435,18 @@ mod tests {
         width: 1000,
         height: 700,
     };
+
+    #[test]
+    fn a_size_takes_its_share_and_at_least_a_pixel_even_without_space() {
+        let half = Size::Ratio(500);
+        assert_eq!(half.resolve(1010, 10), 500);
+        assert_eq!(Size::Pixels(300).resolve(1010, 10), 300);
+        for size in [half, Size::Pixels(i32::MIN), Size::Pixels(i32::MAX)] {
+            assert!((1..=7).contains(&size.resolve(7, 10)));
+            assert_eq!(size.resolve(0, 0), 1);
+            assert_eq!(size.resolve(-20, 5), 1);
+        }
+    }
 
     #[test]
     fn a_slot_beyond_the_range_of_i32_stays_hidden_until_it_returns() {
