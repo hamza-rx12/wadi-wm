@@ -688,3 +688,36 @@ The damage that a client reports could make a launcher over the whole screen che
 while it is typed into. The bar suggests a limit of about 0.2 ms of GPU time per
 frame at this size. That is too little for a task of its own until a measurement on the
 laptop's display says otherwise.
+
+## The engine as a crate
+
+A01 moved the engine into a crate of its own. Without link-time optimization, Rust inlines
+a function of another crate only if it is generic, marked `#[inline]`, or very small without a
+call of its own. So the move alone made every bench slower. Ten small functions carry the
+mark now, chosen by measurement.
+
+Median of seven runs on 1 January 2027, in millions of processor cycles for the whole program:
+
+| Bench | Before | Without marks | Now | Before, once more |
+|---|---:|---:|---:|---:|
+| `layout`, with frames | 2,562 | +46.7% | +1.5% | 0.0% |
+| `scrolling`, called directly | 2,861 | +13.5% | −5.8% | +0.1% |
+| `scrolling`, through the engine | 3,906 | +18.4% | +0.8% | +0.1% |
+| The same with two windows | 1,795 | +19.4% | −1.4% | −0.2% |
+
+Before is `2ca54fa`, without marks is `b17dc20` and now is `d55ad99`. The last column is the
+old build a second time, which shows the noise. `layout` takes 1.5% more cycles for 21% fewer
+instructions. That comes from where its code lies in memory: with every function aligned to
+64 bytes, old and new differ by 0.2%.
+
+The builds ran in turn on one processor of an AMD Ryzen AI 9 HX 370, with rustc 1.97.1. The laptop
+was in its quiet profile with a ceiling of 2 GHz. Cycles in user space are compared, as
+`perf stat -e cycles:u` counts them, because times of one build varied by up to 12%. The rows
+are `cargo bench --bench layout`, then `--bench scrolling` alone, with `WADI_BENCH_ENGINE=1`,
+and with `WADI_BENCH_PAIR=1` as well.
+
+Two costs remain that no bench covers. A one-off program saved and restored 20 windows.
+Saving takes about 0.21 µs instead of 0.14, once per batch of events. Restoring takes 8 to 18%
+longer, and only when a window manager starts again after a failure. Input latency, power and
+frames on a display were not measured. What the host asks for every window it draws,
+`Slot::frame`, is part of the first bench.

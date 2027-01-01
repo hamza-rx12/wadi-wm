@@ -17,7 +17,7 @@ for what has started.
 | C01 · CI for Smithay code | CI builds, lints and tests the nested and direct features on every push. **Done**, see [testing](testing.md#compositor-in-ci). |
 | C02 · Mouse and cursor | A relative mouse moves a visible cursor on every output. Client cursors show, and a paused seat leaves nothing stuck. **Done** in the guest, see [cursor](cursor.md). |
 | C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. **Done**, see [configuration](configuration.md#keyboard-layout-and-typing). |
-| E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. Now A01 and A03 of the [redesign](#wm-redesign). |
+| E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. Now A01, which is done, and A03 of the [redesign](#wm-redesign). |
 | C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. **Done** in the guest and compared with Pixman, see [GPU output](gpu-output.md). The River comparison waits for hardware. |
 | C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. **Done** in the guest with seatd, see [seats](seats.md). logind and real hardware still need the [hardware gates](hardware-readiness.md). |
 | C06 · Screen locking | [Verified in the guest](locking.md). The [lock contract](decisions/0005-backend-presentation.md) passes on both virtual heads. Real displays remain. |
@@ -50,7 +50,7 @@ sustained daily trials.
 
 [Decision 10](decisions/0010-standard-wm-and-layouts.md) gives Wadi a smaller engine, one
 standard WM with interchangeable layouts, and optional libraries. The owner accepted it on
-31 December 2026. **None of it is built yet.**
+31 December 2026. **Only A01 is built.**
 
 The work happens on the branch `wm-redesign` and reaches `master` once, when everything works.
 Scrolling stays the default, and every step is tested in both engine modes. The owner uses
@@ -58,7 +58,7 @@ the redesign for a day after A05, A08 and A09, and for several days after A11.
 
 | Milestone | Done when |
 |---|---|
-| A01 · Engine crate | The engine builds alone, with neutral types. Replays match exactly. |
+| A01 · Engine crate | The engine builds alone, with neutral types. Replays match exactly. **Done**, see [the two crates](architecture.md#where-to-start-reading) and [their cost](performance.md#the-engine-as-a-crate). |
 | A02 · Canvas | A WM without our libraries passes the tests and survives a crash. What it cannot do is listed. |
 | A03 · One catalog | River is tagged and removed. The host reads only the decision, and a WM is registered in one line. |
 | A04 · Last resort | After a third quick failure one window at a time stays usable, instead of none. |

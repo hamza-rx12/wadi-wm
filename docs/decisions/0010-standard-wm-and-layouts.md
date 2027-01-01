@@ -1,7 +1,7 @@
 # 10. One standard WM with layouts, and an engine that knows no desktop
 
-**Accepted by the owner on 31 December 2026.** Nothing of this is built yet. The
-[roadmap](../roadmap.md#wm-redesign) orders the steps A01 to A11.
+**Accepted by the owner on 31 December 2026.** Of this, only the engine as a crate of its
+own is built (A01). The [roadmap](../roadmap.md#wm-redesign) orders the steps A01 to A11.
 
 The engine gets smaller and knows no particular idea of a desktop. One complete WM ships
 with Wadi and takes interchangeable layouts. Libraries are optional. That gives two ways
@@ -15,7 +15,7 @@ to extend Wadi:
 
 - Floating exists three times: as a layer of scrolling, in Rust and in Lua. Workspaces
   for the last two cost 395 and 280 lines, maximize another 193 and 149.
-- The engine and scrolling import each other, so nobody can use one alone.
+- The engine and scrolling imported each other before A01, so nobody could use one alone.
 - One new event needs five definitions between the host and Lua. Reporting workspaces
   touched 16 files and maximize 23.
 - Another arrangement of windows needs a whole WM today, with its own focus, displays
