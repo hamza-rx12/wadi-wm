@@ -1066,6 +1066,12 @@ fn a_restart_that_fails_says_where() {
                 settle(&mut m, open(2));
                 Input::Focus(W(1))
             };
+            // Nothing changed, so the same plugin goes on.
+            let Shortcut::Policy(reload) = m.keys[&Key::parse("Super+Shift+R").unwrap()].shortcut
+            else {
+                panic!()
+            };
+            settle(&mut m, Input::Binding(reload));
             let wrong = (policy.to_str().unwrap().into(), *line, "not today".into());
             let result = m.dispatch(last).map_err(Into::into);
             assert_eq!(says(&mut m, result), Some(wrong.clone()));

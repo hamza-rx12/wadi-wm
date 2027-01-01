@@ -5,7 +5,6 @@ mod restore;
 mod wire;
 
 use crate::{
-    config::policy::Trouble,
     config::{
         Choice, Config, Event as Notification, Fault, Idle, Keyboard, Setup, Touchpad, Tried,
         WindowInfo,
@@ -195,7 +194,6 @@ struct Runner {
     switch: Option<String>,
     /// The setup of a switch that failed, for the next save.
     retry: Option<String>,
-    trouble: Trouble,
     stop: bool,
     // The host starts these. No engine process ever launches a program.
     launches: Vec<Vec<String>>,
@@ -248,9 +246,7 @@ impl Runner {
     }
 
     fn new(mut config: Config, path: Option<&Path>) -> (Self, Profile) {
-        let wm = config.take_wm();
-        let trouble = wm.trouble();
-        let active = wm.start();
+        let active = config.take_wm().start();
         let mut runner = Self {
             active,
             config,
@@ -266,7 +262,6 @@ impl Runner {
             report: None,
             switch: None,
             retry: None,
-            trouble,
             stop: false,
             launches: Vec::new(),
             asks: Vec::new(),
@@ -383,7 +378,6 @@ impl Runner {
             Fault { tried, ..fault }
         })?;
         self.config = next;
-        self.trouble = trouble;
         self.retry = None;
         self.profile = Some(self.bindings());
         self.loaded();
@@ -459,7 +453,7 @@ impl Runner {
     /// An error inside a plugin says more than the failure it leads to.
     fn explain(&mut self, result: Result<(), String>) -> Result<(), String> {
         if result.is_err()
-            && let Some(fault) = self.trouble.take(&self.config.tried)
+            && let Some(fault) = self.active.trouble().take(&self.config.tried)
         {
             // The defaults follow if a new start does not help.
             self.report = Some(Report {

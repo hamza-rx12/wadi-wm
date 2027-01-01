@@ -141,6 +141,8 @@ pub trait Running: Any {
     fn finish(&mut self) -> Result<&Accepted, Error>;
     fn accepted(&self) -> &Accepted;
     fn live(&self) -> &Live;
+    /// See [Plugin::trouble].
+    fn trouble(&self) -> Trouble;
     #[cfg(test)]
     fn dirty(&self) -> bool;
     #[cfg(test)]
@@ -297,6 +299,9 @@ impl<W: Plugin> Running for Started<W> {
     }
     fn live(&self) -> &Live {
         self.engine.live()
+    }
+    fn trouble(&self) -> Trouble {
+        self.engine.wm().trouble()
     }
     #[cfg(test)]
     fn dirty(&self) -> bool {
