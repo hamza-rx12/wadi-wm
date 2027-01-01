@@ -3,9 +3,11 @@ use std::{hint::black_box, iter::repeat_n, time::Instant};
 use wadi::{
     desktop::{Desktop, Scrolling, Settings},
     layout::Options,
+    managers::{self, Running},
 };
 use wadi_engine::{
     Change, Direction, Engine, Event, Output, OutputId, Rect, Size, Slot, Target, Window, WindowId,
+    descriptor::Value,
 };
 
 const OUTPUT: OutputId = OutputId(1);
@@ -81,6 +83,8 @@ fn main() {
         }
     };
     let engine = std::env::var_os("WADI_BENCH_ENGINE").is_some();
+    // As the compositor runs it, behind one indirect call per event.
+    let listed = std::env::var_os("WADI_BENCH_LISTED").is_some();
     let (area, counts): (Rect, &[usize]) = if std::env::var_os("WADI_BENCH_PAIR").is_some() {
         (
             Rect {
@@ -94,7 +98,34 @@ fn main() {
         (AREA, &[8, 64, 512, 2048])
     };
     for &count in counts {
-        if engine {
+        let facts = |push: &mut dyn FnMut(Change)| {
+            push(Change::Connect(Output {
+                id: OUTPUT,
+                area,
+                usable: Some(area),
+            }));
+            for id in 1..=count {
+                push(Change::Open(Window::new(WindowId(id as u64))));
+            }
+        };
+        if listed {
+            let options = [
+                ("gaps".into(), Value::Integer(OPTIONS.gap.into())),
+                ("margin".into(), Value::Integer(OPTIONS.margin.into())),
+            ];
+            let wm = managers::standard().choose(&options, OPTIONS.border);
+            let mut wm = black_box(wm.unwrap().start());
+            facts(&mut |change| {
+                wm.push(Event::Change(change)).unwrap();
+            });
+            wm.finish().unwrap();
+            verify(area, count, |direction, emit| {
+                listed_step(&mut *wm, direction, emit)
+            });
+            measure(count, scale, |direction| {
+                black_box(listed_step(&mut *wm, direction, consume));
+            });
+        } else if engine {
             let mut wm = Engine::new(
                 Scrolling::default(),
                 Settings {
@@ -102,18 +133,9 @@ fn main() {
                     ..Settings::default()
                 },
             );
-            wm.push(Event::Change(Change::Connect(Output {
-                id: OUTPUT,
-                area,
-                usable: Some(area),
-            })))
-            .unwrap();
-            for id in 1..=count {
-                wm.push(Event::Change(Change::Open(Window::new(WindowId(
-                    id as u64,
-                )))))
-                .unwrap();
-            }
+            facts(&mut |change| {
+                wm.push(Event::Change(change)).unwrap();
+            });
             wm.finish().unwrap();
             verify(area, count, |direction, emit| {
                 engine_step(&mut wm, direction, emit)
@@ -148,6 +170,22 @@ fn engine_step(
     mut emit: impl FnMut(Slot),
 ) -> Option<WindowId> {
     let batch = wm.dispatch([Event::Navigate(direction)]).unwrap();
+    for &target in batch.targets() {
+        let Target::Placed(OUTPUT, slot) = target else {
+            panic!("unexpected target")
+        };
+        emit(slot);
+    }
+    batch.focus()
+}
+
+fn listed_step(
+    wm: &mut dyn Running,
+    direction: Direction,
+    mut emit: impl FnMut(Slot),
+) -> Option<WindowId> {
+    wm.push(Event::Navigate(direction)).unwrap();
+    let batch = wm.finish().unwrap();
     for &target in batch.targets() {
         let Target::Placed(OUTPUT, slot) = target else {
             panic!("unexpected target")
