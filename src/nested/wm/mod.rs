@@ -903,6 +903,10 @@ impl Manager {
     pub fn try_configuration(&mut self) {
         self.restarts = Restarts::default();
     }
+    /// The next start reads the user's files. What failed before still counts.
+    pub fn leave_defaults(&mut self) {
+        self.restarts.defaults = false;
+    }
     pub fn recovery_requested(&mut self) {
         self.restarts.requested(std::time::Instant::now());
     }

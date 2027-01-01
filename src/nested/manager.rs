@@ -474,10 +474,11 @@ impl Host {
         if self.retired.is_some() {
             return;
         }
-        if restart == Restart::Same {
-            // It reads the files anew. One that it cannot use must not reach the
-            // defaults later, only because it was written twice.
-            self.watch.forget();
+        // The next one reads the files anew, also after the defaults if one was
+        // saved. A file that it cannot use must not reach the defaults later,
+        // only because it was written twice.
+        if restart == Restart::Same && self.watch.forget() {
+            self.engine.leave_defaults();
         }
         self.management = Management::Running;
         // Displays may have changed while nobody could say which one is active.

@@ -131,12 +131,13 @@ impl Watch {
         }
     }
 
-    /// What changed until now needs no look any more.
-    pub fn forget(&mut self) {
+    /// What changed until now needs no look any more. Returns whether a file was
+    /// saved.
+    pub fn forget(&mut self) -> bool {
         self.changed = None;
-        self.saved = false;
         // A folder can be another one since.
         self.watch();
+        std::mem::take(&mut self.saved)
     }
 
     fn timeout(&self) -> Option<Duration> {

@@ -4675,6 +4675,22 @@ def fault_panel(root, outer):
             pid, = workers(host)
             chord(host, 125, 29, 42, 1)
             replaced(root, host, pid)
+        # The same from the start with a mistake. Wadi runs on its defaults then,
+        # and a restart has to read the fix by itself.
+        config.write_text(base + "w.close_windowz()\n")
+        with errors.open("wb") as err, session(root, dict(outer, WADI_NESTED_PATIENCE="60"), "--config", config,
+                                               stderr=err) as (host, _):
+            packet(host, 1, 1)
+            until(panel)
+            rest(root, host)
+            before = used()
+            config.write_text(endless)
+            until(lambda: used() > before + 20)
+            config.write_text(base)
+            time.sleep(.3)
+            crash(root, host)
+            until(lambda: panel() is None)
+            assert "using default scrolling" not in errors.read_text(), errors.read_text()
 
     # A window manager that fails later than its file loads, under a name that
     # is no text.
