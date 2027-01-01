@@ -1,8 +1,6 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
-use wadi_engine::{
-    Change, Decision, Engine, Event, Home, Live, Now, Past, Target, Wm, state::Reader,
-};
+use wadi_engine::{Change, Decision, Event, Home, Live, Now, Past, Target, Wm, state::Reader};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -40,21 +38,9 @@ impl Default for Settings {
 pub struct Scrolling {
     desktop: Desktop,
     drag: Option<Drag>,
-    restore: Option<WindowId>,
 }
 
 impl Scrolling {
-    /// Take over from any WM, even a failed one. Discard its private state,
-    /// preserving every live fact. Call finish once to publish the fresh
-    /// layout. If it fails, hand off without retrying.
-    pub fn recover<W: Wm>(engine: Engine<W>, settings: Settings) -> Engine<Self> {
-        let scrolling = Self {
-            restore: engine.accepted().focus(),
-            ..Self::default()
-        };
-        Engine::from_inventory(scrolling, settings, engine.into_inventory())
-    }
-
     /// Selection during an ordered command batch, before seat authorization.
     pub fn selected(&self) -> Option<WindowId> {
         self.desktop.focused()
@@ -103,17 +89,9 @@ impl Wm for Scrolling {
                 return Err("could not restore live window");
             }
         }
-        let preferred = self
-            .restore
-            .take()
-            .and_then(|id| live.window(id))
-            .filter(|w| w.focusable);
-        let newest = || {
-            let mut windows = live.windows().iter().rev();
-            windows.find(|w| w.focusable && self.desktop.has_here(w.id))
-        };
-        if let Some(id) = preferred.or_else(newest).map(|w| w.id) {
-            self.desktop.focus(id);
+        let mut newest = live.windows().iter().rev();
+        if let Some(w) = newest.find(|w| w.focusable && self.desktop.has_here(w.id)) {
+            self.desktop.focus(w.id);
         }
         Ok(())
     }

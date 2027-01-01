@@ -1,3 +1,4 @@
+//! The list of windows belongs to the engine, so it outlives a WM that fails.
 use wadi::desktop::{Placement, Scrolling, Settings};
 use wadi_engine::{
     Change::*, Decision, Engine, Error, Event, Event::*, Invalid, Live, Now, Output as Screen,
@@ -57,6 +58,12 @@ impl Wm for Broken {
     }
 }
 
+/// Another WM for the same windows, which knows nothing of the last one.
+fn fresh<P: Wm>(engine: Engine<P>) -> Engine<Scrolling> {
+    let inventory = engine.into_inventory();
+    Engine::from_inventory(Scrolling::default(), Settings::default(), inventory)
+}
+
 fn assert_reachable(wm: &mut Engine<Scrolling>, ids: &[W]) {
     assert_eq!(wm.live().windows().len(), ids.len());
     let mut stack = wm.accepted().stack().to_vec();
@@ -107,7 +114,7 @@ fn quarantine_once_and_rebuild_with_late_changes() {
             Err(Error::Failed)
         );
         assert_eq!(active.wm().calls, 1);
-        let mut wm = Scrolling::recover(active, Settings::default());
+        let mut wm = fresh(active);
         let parked = wm.finish().unwrap();
         assert_eq!(parked.focus(), None);
         assert_eq!(
@@ -120,44 +127,39 @@ fn quarantine_once_and_rebuild_with_late_changes() {
 }
 
 #[test]
-fn manual_rebuild_keeps_eligible_focus_and_reveals_hidden_clients() {
+fn a_fresh_start_reveals_hidden_windows_and_avoids_a_blocked_display() {
     let mut wm = Engine::<Scrolling>::default();
     let mut blocked = screen(1);
     blocked.usable = None;
+    let on_three = Placement {
+        workspace: Some(3),
+        ..Placement::default()
+    };
     wm.dispatch([
         Change(Connect(blocked)),
         Change(Connect(screen(2))),
         Change(Open(Window::new(W(1)))),
-    ])
-    .unwrap();
-    let mut wm = Scrolling::recover(wm, Settings::default());
-    assert_eq!(wm.finish().unwrap().active(), Some(O(2)));
-    wm.dispatch([
-        OpenWith(
-            Window::new(W(2)),
-            Placement {
-                workspace: Some(3),
-                ..Placement::default()
-            },
-        ),
+        OpenWith(Window::new(W(2)), on_three),
         Change(Open(Window::new(W(3)))),
         Focus(W(2)),
     ])
     .unwrap();
     assert_eq!(wm.accepted().target(W(1)), Some(Target::Hidden(W(1))));
-    let mut wm = Scrolling::recover(wm, Settings::default());
-    assert_eq!(wm.finish().unwrap().focus(), Some(W(2)));
+    let mut wm = fresh(wm);
+    let first = wm.finish().unwrap();
+    assert_eq!((first.active(), first.focus()), (Some(O(2)), Some(W(3))));
     assert_reachable(&mut wm, &[W(1), W(2), W(3)]);
+    // A change that no decision has answered yet counts as well.
     let mut last = Window::new(W(3));
     last.focusable = false;
     wm.push(Change(Update(last))).unwrap();
-    let mut wm = Scrolling::recover(wm, Settings::default());
+    let mut wm = fresh(wm);
     assert_eq!(wm.finish().unwrap().focus(), Some(W(2)));
 }
 
 #[test]
 fn failed_rebuild_remains_failed_without_retries() {
-    let mut wm = Scrolling::recover(Engine::<Scrolling>::default(), Settings::default());
+    let mut wm = fresh(Engine::<Scrolling>::default());
     let invalid = Placement {
         workspace: Some(0),
         ..Placement::default()

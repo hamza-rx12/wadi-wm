@@ -32,6 +32,11 @@ fn open<C, P>(id: u64) -> Event<C, P> {
 fn close<C, P>(id: u64) -> Event<C, P> {
     Event::Change(Change::Close(W(id)))
 }
+/// Another WM for the same windows, which knows nothing of the last one.
+fn fresh<P: Wm>(engine: Engine<P>) -> Engine<Scrolling> {
+    let inventory = engine.into_inventory();
+    Engine::from_inventory(Scrolling::default(), Default::default(), inventory)
+}
 fn key<C, P>(binding: Binding<C>) -> Event<C, P> {
     match binding {
         Binding::Navigate(dir) => Event::Navigate(dir),
@@ -256,7 +261,7 @@ fn trial_failure_leaves_active_state_and_keys_untouched() {
     assert_eq!(binding, Direction::Right);
     trial.dispatch([Event::Navigate(binding)]).unwrap();
     assert_eq!(trial.wm().counter, count + 2);
-    let mut fresh = Scrolling::recover(trial, Default::default());
+    let mut fresh = fresh(trial);
     assert_eq!(fresh.finish().unwrap().targets().len(), 2);
 }
 
@@ -442,8 +447,8 @@ fn workspaces_pass_through_a_window_manager_without_any() {
     assert_eq!(homes(&back), [(1, 1, 4), (2, 2, 1), (3, 2, 1)]);
     assert_eq!(shown(&back), [(1, 1), (2, 1)]);
 
-    // Recovery starts over, so that every window can be seen.
-    let mut fresh = Scrolling::recover(wm, Default::default());
+    // A fresh start knows no workspaces, so that every window can be seen.
+    let mut fresh = fresh(wm);
     fresh.finish().unwrap();
     assert_eq!(homes(&fresh), [(1, 1, 1), (2, 1, 1), (3, 1, 1)]);
 }
