@@ -40,7 +40,7 @@ impl Wm for Broken {
     fn update(&mut self, _: Now<'_, ()>, _: Event<()>) -> Result<bool, &'static str> {
         Ok(true)
     }
-    fn propose(&mut self, _: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
+    fn decide(&mut self, _: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
         self.calls += 1;
         out.target(Target::Hidden(W(1)));
         let mut slot = Slot::new(W(2), AREA, AREA, 2, false).unwrap();

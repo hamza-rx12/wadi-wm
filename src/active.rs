@@ -100,7 +100,7 @@ impl Active {
         delegate!(self,w=>w.finish())
     }
     // A lifecycle update may already have moved selection. A Lua update
-    // can defer that choice until propose, so compare against accepted
+    // can defer that choice until `propose`, so compare against accepted
     // focus in that case. Close requests still require a confirmed ID.
     pub fn focus_before_actions(&self) -> Option<WindowId> {
         if self.failed() || !self.dirty() {

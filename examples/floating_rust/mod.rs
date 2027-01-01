@@ -822,7 +822,7 @@ impl Wm for Floating {
         Ok(changed)
     }
 
-    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Decision) -> Result<(), &'static str> {
+    fn decide(&mut self, now: Now<'_, Settings>, out: &mut Decision) -> Result<(), &'static str> {
         out.restack(&self.order);
         out.hide_rest = true;
         let live = now.live;

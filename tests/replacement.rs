@@ -198,7 +198,7 @@ impl Wm for Trial {
         self.counter += 1;
         Ok(true)
     }
-    fn propose(&mut self, now: Now<'_, bool>, out: &mut Decision) -> Result<(), &'static str> {
+    fn decide(&mut self, now: Now<'_, bool>, out: &mut Decision) -> Result<(), &'static str> {
         self.counter += 1;
         out.active = Some(OutputId(1));
         out.focus = Some(W(1));
@@ -302,7 +302,7 @@ impl Wm for Plain {
         }
         Ok(true)
     }
-    fn propose(&mut self, now: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
+    fn decide(&mut self, now: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
         out.active = self.0;
         out.focus = self.1;
         let output = self.0.ok_or("no output")?;

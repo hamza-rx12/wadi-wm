@@ -353,7 +353,7 @@ impl Wm for LuaPolicy {
         })
     }
 
-    fn propose(
+    fn decide(
         &mut self,
         now: Now<'_, Settings>,
         out: &mut Decision,

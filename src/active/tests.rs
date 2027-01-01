@@ -122,7 +122,7 @@ impl Wm for Probe {
         Ok(true)
     }
 
-    fn propose(&mut self, now: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
+    fn decide(&mut self, now: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
         assert_eq!(
             self.0,
             [

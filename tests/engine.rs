@@ -7,7 +7,7 @@ use wadi_engine::{
 #[derive(Default)]
 struct Probe {
     updates: usize,
-    proposals: usize,
+    decisions: usize,
 }
 impl Wm for Probe {
     type Command = ();
@@ -23,8 +23,8 @@ impl Wm for Probe {
         }
         Ok(true)
     }
-    fn propose(&mut self, now: Now<'_, bool>, out: &mut Decision) -> Result<(), &'static str> {
-        self.proposals += 1;
+    fn decide(&mut self, now: Now<'_, bool>, out: &mut Decision) -> Result<(), &'static str> {
+        self.decisions += 1;
         for window in now.live.windows() {
             out.target(Target::Hidden(window.id));
         }
@@ -56,7 +56,7 @@ fn coalesce_changes_and_quarantine_a_failed_policy() {
             Event::Navigate(Direction::Left),
         ])
         .unwrap();
-    let calls = |e: &Engine<Probe>| (e.wm().updates, e.wm().proposals);
+    let calls = |e: &Engine<Probe>| (e.wm().updates, e.wm().decisions);
     assert_eq!(calls(&engine), (3, 1));
     engine.configure(false);
     for _ in 0..100 {
@@ -195,7 +195,7 @@ fn failed_update_still_consumes_later_facts() {
     assert_eq!(result, Err(Error::Policy("aborted update")));
     assert_eq!(engine.live().windows().len(), 1);
     assert_eq!(engine.wm().updates, 1);
-    assert_eq!(engine.wm().proposals, 0);
+    assert_eq!(engine.wm().decisions, 0);
 }
 
 #[test]

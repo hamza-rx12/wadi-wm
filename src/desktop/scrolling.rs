@@ -221,7 +221,7 @@ impl Wm for Scrolling {
         Ok(changed)
     }
 
-    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Decision) -> Result<(), &'static str> {
+    fn decide(&mut self, now: Now<'_, Settings>, out: &mut Decision) -> Result<(), &'static str> {
         out.hide_rest = true;
         out.active = self.desktop.active_output();
         out.focus = self.desktop.focused().filter(|id| {

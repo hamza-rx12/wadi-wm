@@ -92,7 +92,7 @@ pub trait Wm {
         now: Now<'_, Self::Settings>,
         event: Event<Self::Command, Self::Placement>,
     ) -> Result<bool, &'static str>;
-    fn propose(
+    fn decide(
         &mut self,
         now: Now<'_, Self::Settings>,
         out: &mut Decision,
@@ -220,7 +220,7 @@ impl Decision {
 ///         Ok(true)
 ///     }
 ///
-///     fn propose(&mut self, now: Now<()>, out: &mut Decision) -> Result<(), &'static str> {
+///     fn decide(&mut self, now: Now<()>, out: &mut Decision) -> Result<(), &'static str> {
 ///         out.hide_rest = true;
 ///         let Some(Output { id, usable: Some(area), .. }) = now.live.outputs().first() else {
 ///             return Ok(());
@@ -441,7 +441,7 @@ impl<W: Wm> Engine<W> {
             let (u, p) = c.get();
             c.set((u, p + 1));
         });
-        self.wm.propose(now, out).map_err(Error::Policy)?;
+        self.wm.decide(now, out).map_err(Error::Policy)?;
         if let Some(e) = out.invalid.take() {
             return Err(Error::Invalid(e));
         }
@@ -544,7 +544,7 @@ impl<W: Wm, B> Candidate<W, B> {
     }
 
     /// Like apply, with a fallible, isolated copy for a WM that cannot clone
-    /// its runtime. The copy must be ready to propose immediately.
+    /// its runtime. The copy must be ready to decide immediately.
     pub fn apply_with(
         self,
         active: &mut Engine<W>,

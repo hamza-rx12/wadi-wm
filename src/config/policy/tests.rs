@@ -7,7 +7,7 @@ use wadi_engine::{Change, Direction, Engine, Output, OutputId, Rect, Target, Win
 struct CountedNative {
     scrolling: Scrolling,
     updates: usize,
-    proposals: usize,
+    decisions: usize,
 }
 
 impl Wm for CountedNative {
@@ -30,13 +30,13 @@ impl Wm for CountedNative {
         self.updates += 1;
         self.scrolling.update(v, e)
     }
-    fn propose(
+    fn decide(
         &mut self,
         v: Now<'_, Self::Settings>,
         out: &mut Decision,
     ) -> std::result::Result<(), &'static str> {
-        self.proposals += 1;
-        self.scrolling.propose(v, out)
+        self.decisions += 1;
+        self.scrolling.decide(v, out)
     }
 }
 
@@ -85,7 +85,7 @@ fn replay<P: Wm>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
     }
     assert_eq!(counts(engine.wm()), (67, 65));
     println!(
-        "{}: redraw 0/0, navigate 64/64 updates/proposals",
+        "{}: redraw 0/0, navigate 64/64 updates/decisions",
         std::any::type_name::<P>()
     );
 }
@@ -93,7 +93,7 @@ fn replay<P: Wm>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
 #[test]
 fn policy_entries_on_redraw_and_navigation() {
     replay(Engine::<CountedNative>::default(), |p| {
-        (p.updates, p.proposals)
+        (p.updates, p.decisions)
     });
     let policy=LuaPolicy::parse(Path::new("count.lua"),r#"
         updates, proposals = 0, 0

@@ -20,8 +20,8 @@ pub(super) struct Timing {
 }
 
 pub(super) fn calls() -> [u64; 3] {
-    let (updates, proposals) = wadi_engine::wm_calls();
-    [updates, proposals, crate::config::policy::LUA_CALLS.get()]
+    let (updates, decisions) = wadi_engine::wm_calls();
+    [updates, decisions, crate::config::policy::LUA_CALLS.get()]
 }
 
 #[derive(Default)]
@@ -131,9 +131,9 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                 }
                 6 => {
                     let c = &host.counts;
-                    let [updates, proposals, lua] = host.engine.calls;
+                    let [updates, decisions, lua] = host.engine.calls;
                     println!(
-                        "metrics {} {} {} {} {} {updates} {proposals} {lua}",
+                        "metrics {} {} {} {} {} {updates} {decisions} {lua}",
                         c.wakes, c.deadlines, c.redraws, c.submissions, c.dispatches
                     );
                 }
