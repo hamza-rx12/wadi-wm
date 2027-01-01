@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wadi_engine::{
-    Change, Decision, Direction, Invalid, Now, Output, OutputId, Rect, Slot, Target, Window,
+    Change, Decision, Direction, Invalid, Live, Now, Output, OutputId, Rect, Slot, Target, Window,
 };
 
 struct Profile(PathBuf);
@@ -350,10 +350,8 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
             active.push(Event::Change(Change::Close(FIRST))),
             Err(Error::Failed)
         );
-        let mut recovered = active.recover(&config);
-        assert!(matches!(recovered, Active::Native(_)));
-        assert_eq!(recovered.finish().unwrap().focus(), Some(SECOND));
-        assert_eq!(recovered.live().windows(), &[Window::new(SECOND)]);
+        // The list of windows outlives the policy.
+        assert_eq!(active.live().windows(), &[Window::new(SECOND)]);
 
         let mut native_config = Config::default();
         let mut native = Active::new(&mut native_config);

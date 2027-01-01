@@ -76,8 +76,6 @@ fn hash(text: &str) -> u64 {
     fnv(BASIS, text.as_bytes())
 }
 
-// Only Wadi's own compositor watches files.
-#[allow(dead_code)]
 impl Tried {
     /// Sorted, without repeats.
     pub fn paths(&self) -> impl Iterator<Item = &Path> {

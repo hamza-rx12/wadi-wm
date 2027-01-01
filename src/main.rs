@@ -8,13 +8,8 @@ macro_rules! diagnostic {
 }
 
 mod catalog;
-#[allow(dead_code, unused_imports)]
-mod config;
-#[allow(dead_code)]
-#[path = "../examples/floating_rust/mod.rs"]
-mod floating_rust;
-#[allow(dead_code)]
-mod input;
+
+use wadi::config;
 
 use std::{
     env,

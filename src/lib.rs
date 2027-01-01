@@ -23,5 +23,20 @@
 //! assert_eq!(visible, [WindowId(2), WindowId(3)]);
 //! ```
 #![forbid(unsafe_code)]
+// The example and the configuration name this library like any other user.
+extern crate self as wadi;
+
+// A closed log pipe or a full disk must not bring down the desktop.
+macro_rules! diagnostic {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($arg)*);
+    }};
+}
+
+pub mod config;
 pub mod desktop;
+#[path = "../examples/floating_rust/mod.rs"]
+pub mod floating_rust;
+pub mod input;
 pub mod layout;

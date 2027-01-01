@@ -1,7 +1,7 @@
 //! A separately owned, capability-limited Lua VM for one local WM.
 #[cfg(feature = "nested-fixture")]
 thread_local! {
-    pub(crate) static LUA_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    pub static LUA_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 mod decision;
 mod encode;
@@ -118,8 +118,7 @@ pub struct LuaPolicy {
 pub struct Trouble(std::rc::Rc<std::cell::RefCell<Option<Error>>>);
 
 impl Trouble {
-    /// Only Wadi's own compositor shows it on the screen.
-    #[allow(dead_code)]
+    /// The compositor shows it on the screen.
     pub fn take(&self, tried: &super::Tried) -> Option<super::Fault> {
         let error = self.0.borrow_mut().take()?;
         Some(super::diagnose::run_time(&error, tried))
@@ -127,7 +126,6 @@ impl Trouble {
 }
 
 impl LuaPolicy {
-    #[allow(dead_code)]
     pub fn trouble(&self) -> Trouble {
         self.trouble.clone()
     }

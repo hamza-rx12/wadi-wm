@@ -32,18 +32,8 @@ macro_rules! timed {
     }};
 }
 
-// Reuse the existing configuration and policy adapters in both executables.
-#[allow(dead_code)]
 #[path = "../active.rs"]
 mod active;
-#[allow(dead_code, unused_imports)]
-#[path = "../config/mod.rs"]
-mod config;
-#[path = "../../examples/floating_rust/mod.rs"]
-mod floating_rust;
-#[allow(dead_code)]
-#[path = "../input.rs"]
-mod input;
 
 mod activation;
 mod away;
@@ -91,6 +81,8 @@ mod workspaces;
 mod x11;
 #[path = "../xdg.rs"]
 mod xdg;
+
+use wadi::{config, floating_rust, input};
 
 use signal_hook::{
     consts::{SIGCHLD, SIGINT, SIGTERM},

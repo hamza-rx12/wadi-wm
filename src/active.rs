@@ -9,7 +9,7 @@ mod canvas;
 mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::desktop::{Command, Placement, Scrolling};
-use wadi_engine::{Abilities, Accepted, Candidate, Engine, Error, Event, Live, Past, WindowId, Wm};
+use wadi_engine::{Abilities, Accepted, Candidate, Engine, Error, Event, Past, WindowId, Wm};
 
 // There is only one, and it never moves on a busy path.
 #[allow(clippy::large_enum_variant)]
@@ -90,7 +90,6 @@ impl Active {
     }
     /// The canvas instead of what the configuration chose, if a test asks for it.
     #[cfg(feature = "nested-fixture")]
-    #[allow(dead_code)]
     pub fn canvas(config: &Config) -> Option<Self> {
         std::env::var_os("WADI_NESTED_CANVAS")?;
         let settings = canvas::Settings {
@@ -99,7 +98,8 @@ impl Active {
         };
         Some(Self::Canvas(Engine::new(Default::default(), settings)))
     }
-    pub fn live(&self) -> &Live {
+    #[cfg(test)]
+    pub fn live(&self) -> &wadi_engine::Live {
         delegate!(self,w=>w.live())
     }
     pub fn accepted(&self) -> &Accepted {
@@ -141,15 +141,6 @@ impl Active {
     }
     pub fn dragging(&self, id: WindowId) -> bool {
         delegate!(self,w=>w.wm().dragging(id))
-    }
-    pub fn workspace(&self) -> u32 {
-        match self {
-            Self::Native(w) => w.wm().workspace(),
-            _ => 0,
-        }
-    }
-    pub fn recover(self, config: &Config) -> Self {
-        Self::Native(delegate!(self,w=>Scrolling::recover(w, config.scrolling())))
     }
     pub fn push(&mut self, event: Event<Action, Placement>) -> Result<bool, Error> {
         match self {

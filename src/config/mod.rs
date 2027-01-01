@@ -4,11 +4,11 @@ mod events;
 mod fault;
 mod idle;
 mod keyboard;
-pub(crate) mod luals;
-pub(crate) mod policy;
+pub mod luals;
+pub mod policy;
 mod rules;
 mod script;
-pub(crate) mod setup;
+pub mod setup;
 mod sources;
 mod touchpad;
 pub use events::Event;
@@ -20,8 +20,6 @@ pub use touchpad::Touchpad;
 
 use crate::input::{self, Action, Key};
 pub use script::BUILT_IN;
-#[cfg(test)]
-pub(crate) use script::LUA_ENTRIES;
 use script::Script;
 pub use setup::{Choice, Setup};
 use sources::Sources;
