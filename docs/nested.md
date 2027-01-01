@@ -175,7 +175,13 @@ X11 and Wayland apps does not work.
 
 Version 0.8.3 can miss the window of an app that starts the X server and opens
 its window within milliseconds. It appears with the next event, for example a
-display change. Upstream has fixed this after that release.
+display change. In the same way, a paste can wait until the pointer moves over an
+X11 window. Upstream has fixed both after that release.
+
+It can also forget what you copied. When an X11 app ends that had marked text or owned
+the clipboard, other X11 apps can no longer paste what a Wayland app copied meanwhile.
+Wayland apps still can, and copying it again helps. On 1 January 2027 the newest source
+still did this.
 
 `scripts/nested.py --x11` runs xterm, xclip and the real program in both engine
 modes: typing, mouse, resize, clipboard in both directions, a menu, changing

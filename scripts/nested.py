@@ -1091,27 +1091,43 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         chord(host, 125, 13)
         until(lambda: widths(outer)[0] > before + 40)
 
+        def paste(*argv):
+            """What a clipboard tool gets, or nothing yet.
+
+            Version 0.8.3 of xwayland-satellite can keep an answer until something
+            wakes it, as docs/nested.md says. Here that is the pointer, which
+            moves over an X11 window.
+            """
+            with run(env, *argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as tool:
+                def ended():
+                    for x in (301, 300):
+                        packet(host, 2, x, 300)
+                    return tool.poll() is not None
+                until(ended)
+                return tool.stdout.read()
+
         # X11 to Wayland, then back.
         with run(env, "xclip", "-quiet", "-i", "-selection", "clipboard", stdout=subprocess.DEVNULL,
                  stderr=subprocess.DEVNULL) as copier:
             copier.stdin.write(b"from x11")
             copier.stdin.close()
-            until(lambda: subprocess.run(["wl-paste", "-n"], env=env, capture_output=True,
-                                         timeout=5).stdout == b"from x11")
+            until(lambda: paste("wl-paste", "-n") == b"from x11")
+        # xwayland-satellite has to notice that end. If it comes after the next
+        # copy, version 0.8.3 forgets that one, as docs/nested.md says too.
+        until(lambda: paste("wl-paste", "-n") == b"")
         subprocess.run(["wl-copy", "from wayland"], env=env, check=True, timeout=5,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        until(lambda: tool("xclip", "-o", "-selection", "clipboard") == b"from wayland")
+        until(lambda: paste("xclip", "-o", "-selection", "clipboard") == b"from wayland")
 
         # The same for middle click paste.
         with run(env, "xclip", "-quiet", "-i", "-selection", "primary", stdout=subprocess.DEVNULL,
                  stderr=subprocess.DEVNULL) as copier:
             copier.stdin.write(b"x11 words")
             copier.stdin.close()
-            until(lambda: subprocess.run(["wl-paste", "-n", "--primary"], env=env, capture_output=True,
-                                         timeout=5).stdout == b"x11 words")
+            until(lambda: paste("wl-paste", "-n", "--primary") == b"x11 words")
         subprocess.run(["wl-copy", "--primary", "wayland words"], env=env, check=True, timeout=5,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        until(lambda: tool("xclip", "-o", "-selection", "primary") == b"wayland words")
+        until(lambda: paste("xclip", "-o", "-selection", "primary") == b"wayland words")
 
         # A menu belongs to its window. It must not become one more column.
         plain, windows = screenshot(outer), status(root, host)
