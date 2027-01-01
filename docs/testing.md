@@ -317,8 +317,8 @@ On the owner's laptop, with 24 threads and 30 GiB, 100 jobs took 201 s instead o
 The longest VM test takes 130 to 150 s, so more at once gains little. In its quiet
 profile with a ceiling of 2 GHz, 6 of 120 jobs failed once. Their checks are
 [repaired](status.md#verified-progress) since. On 1 January 2027, with `--desktops 4 --guests 4` in that
-profile, 121 of 122 jobs passed in 547 s, and [one lost key](status.md#verified-progress) failed the other
-once. Don't use this for measurements of CPU time, since the jobs disturb
+profile, 121 of 122 jobs passed in 547 s, and [a key pressed too early](status.md#verified-progress) failed
+the other once. Don't use this for measurements of CPU time, since the jobs disturb
 each other.
 
 ### Waiting in a private session

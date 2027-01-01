@@ -431,7 +431,8 @@ fn a_restored_canvas_decides_the_same_as_one_that_never_crashed() {
                     crashed += 1;
                     original.dispatch([Event::EndDrag(id)]).unwrap();
                 }
-                // The host repeats what changed since the last decision, at once.
+                // The host repeats what changed since the last decision, at once. One
+                // decision after each change could stack the windows in another order.
                 let first = original.live().windows().first().map(|w| w.id);
                 let close = first.map(|id| Event::Change(Change::Close(id)));
                 let open = Event::OpenWith(window(&mut r, WindowId(2 * step + 1)), ());

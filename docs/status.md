@@ -80,9 +80,11 @@ give up or work around something.
   ordinary builds. It made 12 mistakes in the canvas on purpose, and four passed all tests. Each has a test
   now that fails with it.
   The complete run, in the quiet profile of the laptop at 2 GHz, passed 121 of 122 checks. `vm-login-gpu` failed
-  once and passed alone. Its log shows the question of `wadi-session` beside another desktop, and no
-  answer to the Enter that the test pressed right after it. Nothing of A02 touches that script or that test.
-  **The cause is unknown.** A person would press Enter again. Next: find out which console got the key.
+  once and passed alone. The review fixes came after that run. They change tests, and one condition that only
+  test builds have, so the unit tests and the checks `canvas` and `restore` ran again and passed.
+  The failure is a mistake in the test, which `master` has too: it asks for the question of a new login, can
+  still read that of the previous one, and then presses Enter too early. Open: `session-beside` in
+  `scripts/lab/input.sh` has to wait for the new login. That belongs in a branch from `master`.
   The engine did not change. What the canvas cannot do is [listed above](#what-a-window-manager-of-your-own-cannot-do-yet).
 - **A01** — The engine is a [crate of its own](architecture.md#where-to-start-reading) that uses only
   the standard library. The compiler now refuses an engine that needs a window manager. Its types have
