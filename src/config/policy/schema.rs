@@ -122,8 +122,8 @@ pub(in crate::config) const SIZE_PIXELS: &str = "column_width_px";
 /// What a configuration can set, for a message about a name that is not there.
 pub(in crate::config) fn names(fields: &[Field]) -> Vec<&str> {
     let names = fields.iter().map(|f| f.name.as_str());
-    let has = |name| fields.iter().any(|f| f.name == name);
-    let older = has(SIZE) && !has(SIZE_PIXELS);
+    let size = |f: &Field| f.name == SIZE && f.kind == Kind::Size;
+    let older = fields.iter().any(size) && !fields.iter().any(|f| f.name == SIZE_PIXELS);
     names.chain(older.then_some(SIZE_PIXELS)).collect()
 }
 
@@ -139,23 +139,34 @@ fn setting(name: &str, kind: &Kind, value: Value) -> Result<Setting> {
         }
         (Kind::Choice(_), v) => Setting::Choice(text(v)?),
         (Kind::Group(fields), Value::Table(t)) => Setting::Group(options(name, fields, t)?),
-        (Kind::Size, Value::Table(t)) => {
-            keys(&t, &["pixels"])?;
-            Setting::Size(rules::pixels(name, t.raw_get("pixels")?)?)
+        (Kind::Size, v) => Setting::Size(size(name, v)?),
+        (Kind::Ratios, value) => {
+            let list = value.as_table().and_then(|t| {
+                let places = array(t, MAX_PRESETS).ok()?;
+                (!places.is_empty()).then_some((t, places))
+            });
+            let Some((t, places)) = list else {
+                return Err(Error::runtime(format!(
+                    "{name} expects an array of 1 to {MAX_PRESETS} ratios"
+                )));
+            };
+            Setting::Ratios(
+                places
+                    .map(|i| rules::ratio(&format!("{name}[{i}]"), t.raw_get(i)?))
+                    .collect::<Result<_>>()?,
+            )
         }
-        (Kind::Size, v) => Setting::Size(rules::ratio(name, v).map(Size::Ratio)?),
-        (Kind::Ratios, Value::Table(t)) => Setting::Ratios(
-            array(&t, MAX_PRESETS)
-                .map_err(|_| {
-                    Error::runtime(format!(
-                        "{name} expects an array of 1 to {MAX_PRESETS} ratios"
-                    ))
-                })?
-                .map(|i| rules::ratio(&format!("{name}[{i}]"), t.raw_get(i)?))
-                .collect::<Result<_>>()?,
-        ),
-        _ => return Err(Error::runtime(format!("{name} invalid setting"))),
+        (Kind::Group(_), _) => return Err(Error::runtime(format!("{name} invalid setting"))),
     })
+}
+
+/// A part of the display, or `{ pixels = 600 }`.
+pub(in crate::config) fn size(name: &str, value: Value) -> Result<Size> {
+    let Value::Table(t) = value else {
+        return rules::ratio(name, value).map(Size::Ratio);
+    };
+    keys(&t, &["pixels"])?;
+    rules::pixels(name, t.raw_get("pixels")?)
 }
 
 pub(in crate::config) fn options(id: &str, fields: &[Field], t: Table) -> Result<Options> {
@@ -166,7 +177,10 @@ pub(in crate::config) fn options(id: &str, fields: &[Field], t: Table) -> Result
         _ => std::cmp::Ordering::Equal,
     });
     for (key, value) in pairs {
-        let name = text(key)?;
+        let name = match key {
+            Value::Integer(place) => place.to_string(),
+            key => text(key)?,
+        };
         let path = format!("{id}.{name}");
         let known = names(fields);
         if name == "border" && !known.contains(&"border") {

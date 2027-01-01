@@ -487,3 +487,23 @@ fn snapshot_ids_round_trip_and_keys_ignore_pairs_metamethods() {
     let error = keys(&table, &["id"]).unwrap_err();
     assert!(error.to_string().contains("unknown field extra"));
 }
+
+#[test]
+fn the_older_name_of_a_size_is_only_for_a_size() {
+    use wadi_engine::{
+        Size,
+        descriptor::{Field, Kind},
+    };
+    let named = |kind, default| {
+        let field = Field {
+            name: schema::SIZE.into(),
+            description: String::new(),
+            kind,
+            default,
+        };
+        schema::names(&[field]).contains(&schema::SIZE_PIXELS)
+    };
+    assert!(named(Kind::Size, Setting::Size(Size::Ratio(500))));
+    let whole = Kind::Integer { min: 1, max: 9 };
+    assert!(!named(whole, Setting::Integer(1)));
+}

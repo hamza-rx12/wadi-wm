@@ -187,19 +187,30 @@ impl Builder {
     }
 
     /// The action of a window manager for `wadi.action`.
-    fn action(&self, wm: usize, name: &str) -> Result<Action> {
+    fn action(&self, wm: usize, name: &str, value: Value) -> Result<Action> {
+        let none = || Error::runtime(format!("action {name:?} takes no value"));
         if let Some((_, direction)) = COMMON.iter().find(|(common, _)| *common == name) {
-            return Ok(Action::Navigate(*direction));
+            let action = Action::Navigate(*direction);
+            return value.is_nil().then_some(action).ok_or_else(none);
         }
         let schema = self.known[wm].schema();
         let id = schema.id();
         if let Some((action, command)) = managers::actions(schema).find(|(a, _)| a.name == name) {
-            return match action.takes {
-                Takes::Nothing => Ok(Action::Wm(command)),
-                _ => Err(Error::runtime(format!(
-                    "{id} action {name:?} needs a value, call wadi.{name} in a function"
-                ))),
+            let argument = match action.takes {
+                Takes::Nothing if value.is_nil() => None,
+                Takes::Nothing => return Err(none()),
+                _ if value.is_nil() => {
+                    return Err(Error::runtime(format!(
+                        "{id} action {name:?} needs a value, as in wadi.action({name:?}, VALUE)"
+                    )));
+                }
+                Takes::Number => Some(Argument::Number(number(name, value)?)),
+                Takes::Size => Some(Argument::Size(schema::size(name, value)?)),
             };
+            return Ok(Action::Wm(WmAction {
+                argument,
+                ..command
+            }));
         }
         // The standard one has it, and this one does not.
         if self.known[0]
@@ -210,11 +221,8 @@ impl Builder {
         {
             return Err(Error::runtime(format!("{id} unsupported action {name:?}")));
         }
-        let plain = schema
-            .actions()
-            .iter()
-            .filter(|a| a.takes == Takes::Nothing);
-        let known = plain
+        let all = schema.actions().iter();
+        let known = all
             .map(|a| a.name.as_str())
             .chain(COMMON.iter().map(|(name, _)| *name));
         Err(Problem::new(format!("{id} has no action {name:?}"))
@@ -801,10 +809,10 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
     )?;
     api.set(
         "action",
-        lua.create_function(|lua, name: String| {
+        lua.create_function(|lua, (name, value): (String, Value)| {
             let mut b = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
             let wm = b.selected.as_ref().map_or(0, |(_, place)| *place);
-            let action = b.action(wm, &name)?;
+            let action = b.action(wm, &name, value)?;
             let command = action.clone();
             let f = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
             b.builtins.push((f.clone(), action));

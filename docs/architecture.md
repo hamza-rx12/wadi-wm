@@ -56,7 +56,8 @@ has a complete one of 40 lines. Then tell this program about it:
 
 `wadi.plugin("its_id")`, `wadi --list`, editor types, shortcuts, reloads, switches, saved state and both engine
 modes then work without another change. The first in the list is the standard one. It runs when nothing is
-configured and after failures, and the functions of `wadi`, such as `wadi.stack_left`, are its actions.
+configured and after failures, and the functions of `wadi`, such as `wadi.stack_left`, are its actions. Those of any
+other come from `wadi.action("name")`, or `wadi.action("name", VALUE)` if the definition asks for a value.
 
 The rest of the program sees three steps of a window manager and never its type: `Available` can be
 chosen, `Chosen` has its settings, and `Running` gets events. A shortcut carries the ID of its window manager and

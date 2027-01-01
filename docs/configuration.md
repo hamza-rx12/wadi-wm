@@ -597,7 +597,8 @@ shared border width with either policy. Existing border colors still use
 `wadi.appearance`.
 
 Call `wadi.action(name)` after selection to resolve names into direct
-bindings. The floating policy supplies `move_left`, `move_right` and
+bindings. An action that needs a value takes it there too, as in
+`wadi.action("workspace", 3)` or `wadi.action("column_width", 0.5)`. The floating policy supplies `move_left`, `move_right` and
 `bring_to_front`. Both support common directional focus. Inherited
 scrolling shortcuts are omitted with floating. Explicit direct bindings
 to unsupported actions fail validation. Callback-generated actions are

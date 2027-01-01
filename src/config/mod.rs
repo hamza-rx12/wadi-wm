@@ -608,6 +608,57 @@ mod tests {
     }
 
     #[test]
+    fn an_action_takes_its_value_from_the_binding() {
+        let cfg = parse(
+            "w.bind('F1', w.action('workspace', 3))
+             w.bind('F2', w.action('column_width', 0.5))
+             w.bind('F3', w.action('column_width', {pixels=400}))
+             w.bind('F4', w.action('stack_left'))",
+        )
+        .unwrap();
+        let size = |size| action("scrolling", "column_width", Some(Argument::Size(size)));
+        for (key, expected) in [
+            ("F1", go("workspace", 3)),
+            ("F2", size(Size::Ratio(500))),
+            ("F3", size(Size::Pixels(400))),
+            ("F4", action("scrolling", "stack_left", None)),
+        ] {
+            assert_eq!(cfg.keys[&Key::parse(key).unwrap()], expected);
+        }
+        assert!(cfg.script.is_none());
+        for (call, says) in [
+            (
+                "'workspace'",
+                "needs a value, as in wadi.action(\"workspace\", VALUE)",
+            ),
+            ("'workspace', 0", "workspace must be an integer in 1.."),
+            ("'column_width', 2", "column_width "),
+            ("'column_width', {pixel=2}", "pixel"),
+            ("'stack_left', 1", "\"stack_left\" takes no value"),
+            ("'focus_left', 1", "\"focus_left\" takes no value"),
+        ] {
+            let error = parse(&format!("w.action({call})")).err().unwrap();
+            assert!(error.to_string().contains(says), "{call}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_option_is_named() {
+        let ratios = "column_widths expects an array of 1 to 64 ratios";
+        for (source, says) in [
+            ("w.layout{column_widths=0.5}", ratios),
+            ("w.layout{column_widths={}}", ratios),
+            (
+                "local wm = w.plugin('scrolling') wm[1] = 5 w.use(wm)",
+                "scrolling has no option \"1\"",
+            ),
+        ] {
+            let error = parse(source).err().unwrap().to_string();
+            assert!(error.contains(says), "{source}: {error}");
+        }
+    }
+
+    #[test]
     fn caught_setting_errors_cannot_partially_change_the_config() {
         let cfg = parse(
             r#"
