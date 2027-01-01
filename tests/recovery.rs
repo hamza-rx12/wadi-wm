@@ -110,7 +110,7 @@ fn quarantine_once_and_rebuild_with_late_changes() {
             Err(Error::Failed)
         );
         assert_eq!(active.policy().calls, 1);
-        let mut wm = active.into_recovery(Settings::default());
+        let mut wm = Scrolling::recover(active, Settings::default());
         let parked = wm.finish().unwrap();
         assert_eq!(parked.focus(), None);
         assert_eq!(
@@ -133,7 +133,7 @@ fn manual_rebuild_keeps_eligible_focus_and_reveals_hidden_clients() {
         Change(Open(Window::new(W(1)))),
     ])
     .unwrap();
-    let mut wm = wm.into_recovery(Settings::default());
+    let mut wm = Scrolling::recover(wm, Settings::default());
     assert_eq!(wm.finish().unwrap().active(), Some(O(2)));
     wm.dispatch([
         OpenWith(
@@ -148,19 +148,19 @@ fn manual_rebuild_keeps_eligible_focus_and_reveals_hidden_clients() {
     ])
     .unwrap();
     assert_eq!(wm.decisions().target(W(1)), Some(Target::Hidden(W(1))));
-    let mut wm = wm.into_recovery(Settings::default());
+    let mut wm = Scrolling::recover(wm, Settings::default());
     assert_eq!(wm.finish().unwrap().focus(), Some(W(2)));
     assert_reachable(&mut wm, &[W(1), W(2), W(3)]);
     let mut last = Window::new(W(3));
     last.focusable = false;
     wm.push(Change(Update(last))).unwrap();
-    let mut wm = wm.into_recovery(Settings::default());
+    let mut wm = Scrolling::recover(wm, Settings::default());
     assert_eq!(wm.finish().unwrap().focus(), Some(W(2)));
 }
 
 #[test]
 fn failed_rebuild_remains_failed_without_retries() {
-    let mut wm = Engine::<Scrolling>::default().into_recovery(Settings::default());
+    let mut wm = Scrolling::recover(Engine::<Scrolling>::default(), Settings::default());
     let invalid = Placement {
         workspace: Some(0),
         ..Placement::default()

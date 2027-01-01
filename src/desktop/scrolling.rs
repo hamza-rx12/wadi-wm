@@ -1,6 +1,8 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
-use crate::wm::{Change, Event, Home, Live, Past, Policy, Proposal, Target, View, state::Reader};
+use crate::wm::{
+    Change, Engine, Event, Home, Live, Past, Policy, Proposal, Target, View, state::Reader,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -24,19 +26,18 @@ pub struct Scrolling {
     restore: Option<WindowId>,
 }
 
-impl<P: Policy> crate::wm::Engine<P> {
-    /// Discard private state, preserving every live fact. Call finish once
-    /// to publish the fresh layout. If it fails, hand off without retrying.
-    pub fn into_recovery(self, settings: Settings) -> crate::wm::Engine<Scrolling> {
-        let scrolling = Scrolling {
-            restore: self.decisions().focus(),
-            ..Scrolling::default()
-        };
-        crate::wm::Engine::from_inventory(scrolling, settings, self.into_inventory())
-    }
-}
-
 impl Scrolling {
+    /// Take over from any policy, even a failed one. Discard its private
+    /// state, preserving every live fact. Call finish once to publish the
+    /// fresh layout. If it fails, hand off without retrying.
+    pub fn recover<P: Policy>(engine: Engine<P>, settings: Settings) -> Engine<Self> {
+        let scrolling = Self {
+            restore: engine.decisions().focus(),
+            ..Self::default()
+        };
+        Engine::from_inventory(scrolling, settings, engine.into_inventory())
+    }
+
     /// Selection during an ordered command batch, before seat authorization.
     pub fn selected(&self) -> Option<WindowId> {
         self.desktop.focused()

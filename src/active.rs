@@ -135,7 +135,7 @@ impl Active {
         }
     }
     pub fn recover(self, config: &Config) -> Self {
-        Self::Native(delegate!(self,w=>w.into_recovery(config.scrolling())))
+        Self::Native(delegate!(self,w=>Scrolling::recover(w, config.scrolling())))
     }
     pub fn push(&mut self, event: Event<Action, Placement>) -> Result<bool, Error> {
         match self {

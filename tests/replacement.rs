@@ -259,7 +259,7 @@ fn trial_failure_leaves_active_state_and_keys_untouched() {
     assert_eq!(binding, Direction::Right);
     trial.dispatch([Event::Navigate(binding)]).unwrap();
     assert_eq!(trial.policy().counter, count + 2);
-    let mut fresh = trial.into_recovery(Default::default());
+    let mut fresh = Scrolling::recover(trial, Default::default());
     assert_eq!(fresh.finish().unwrap().targets().len(), 2);
 }
 
@@ -446,7 +446,7 @@ fn workspaces_pass_through_a_window_manager_without_any() {
     assert_eq!(shown(&back), [(1, 1), (2, 1)]);
 
     // Recovery starts over, so that every window can be seen.
-    let mut fresh = wm.into_recovery(Default::default());
+    let mut fresh = Scrolling::recover(wm, Default::default());
     fresh.finish().unwrap();
     assert_eq!(homes(&fresh), [(1, 1, 1), (2, 1, 1), (3, 1, 1)]);
 }
