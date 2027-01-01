@@ -40,7 +40,7 @@ pub struct Window {
     pub id: WindowId,
     /// A parent can disappear independently. Resolve it against live IDs.
     pub parent: Option<WindowId>,
-    /// Preferred content bounds, not mandatory size limits for tiled layouts.
+    /// Preferred content bounds. A policy that has to fill a space can ignore them.
     pub hints: SizeHints,
     pub focusable: bool,
 }

@@ -111,13 +111,13 @@ impl Window {
     }
 
     fn propose(&mut self, slot: Slot, trace: bool) {
-        if self.floating != Some(slot.floating) {
-            self.proxy.set_tiled(if slot.floating {
+        if self.floating != Some(slot.raised) {
+            self.proxy.set_tiled(if slot.raised {
                 Edges::empty()
             } else {
                 Edges::all()
             });
-            self.floating = Some(slot.floating);
+            self.floating = Some(slot.raised);
         }
         if self.fullscreen.is_none() && self.proposed != Some((slot.width, slot.height)) {
             if trace {

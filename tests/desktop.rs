@@ -547,7 +547,7 @@ fn floats_retain_geometry_when_transferred_and_remain_reachable() {
     };
     d.arrange(Out(2), area, Options::default(), |s| slots.push(s));
     assert_eq!(slots.len(), 1);
-    assert!(slots[0].floating);
+    assert!(slots[0].raised);
     assert_eq!(
         slots[0].local_rect(),
         Some(Rect {
@@ -607,7 +607,7 @@ fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
     let mut slots = vec![];
     d.arrange(Out(1), area, Options::default(), |s| slots.push(s));
     assert_eq!(slots.len(), 3);
-    assert!(slots[2].floating);
+    assert!(slots[2].raised);
     assert_eq!(
         slots[2].local_rect(),
         Some(Rect {
@@ -627,7 +627,7 @@ fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
     };
     assert!(d.open(Id(5), Some(Id(1)), explicit));
     assert_eq!(d.number(), 7);
-    d.arrange(Out(1), area, Options::default(), |s| assert!(!s.floating));
+    d.arrange(Out(1), area, Options::default(), |s| assert!(!s.raised));
     assert!(!d.open(Id(5), Some(Id(3)), Placement::default()));
     assert_eq!(d.active_output(), Some(Out(1)));
     assert!(d.close(Id(5), Some(Id(1))));

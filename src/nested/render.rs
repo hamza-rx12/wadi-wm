@@ -181,7 +181,7 @@ impl Shadow {
         let mut shadow = Self {
             head,
             window: slot.id,
-            floating: slot.floating,
+            floating: slot.raised,
             frame,
             soft,
             opacity: [opacity, OPAQUE],
@@ -1085,7 +1085,7 @@ impl Host {
         for (i, place) in layers.iter().enumerate() {
             if place.popup.is_some()
                 || place.round.is_some()
-                || (place.blur > 0 && place.slot.floating)
+                || (place.blur > 0 && place.slot.raised)
                 || layers[..i].iter().any(|p| p.pixels.overlaps(place.pixels))
             {
                 return None;

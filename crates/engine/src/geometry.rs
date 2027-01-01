@@ -50,9 +50,9 @@ impl SizeHints {
         outer(self.width).zip(outer(self.height))
     }
 
-    /// Fit a floating window's border-inclusive size into a nonempty work
-    /// area. If the minimum cannot fit, the work area wins. Inconsistent
-    /// upper bounds must never make clamping panic.
+    /// Fit a border-inclusive size into a nonempty work area. If the minimum
+    /// cannot fit, the work area wins. Inconsistent upper bounds must never
+    /// make clamping panic.
     #[inline]
     pub fn fit(self, width: i32, height: i32, area: Rect, border: i32) -> (i32, i32) {
         let limit = area.width.min(area.height).max(1);
@@ -121,13 +121,15 @@ impl Rect {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Slot {
     pub id: WindowId,
-    pub floating: bool,
+    /// Lies above the other windows instead of beside them. It casts its shadow
+    /// on them, and its edges can be grabbed from outside.
+    pub raised: bool,
     /// Fills its area on request. The app then leaves out its round corners.
     pub maximized: bool,
     pub width: i32,
     pub height: i32,
     pub border: i32,
-    // A long strip can extend beyond the protocol's coordinate space.
+    // A window can lie far beyond the protocol's coordinate space.
     x: i64,
     y: i64,
     area: Rect,
@@ -146,7 +148,7 @@ pub struct Frame {
 
 impl Slot {
     /// A global, border-inclusive target. Offscreen placement is allowed.
-    pub fn new(id: WindowId, area: Rect, outer: Rect, border: i32, floating: bool) -> Option<Self> {
+    pub fn new(id: WindowId, area: Rect, outer: Rect, border: i32, raised: bool) -> Option<Self> {
         let edges = border.checked_mul(2)?;
         if border < 0 || outer.width <= edges || outer.height <= edges {
             return None;
@@ -156,7 +158,7 @@ impl Slot {
         Some(Self {
             id,
             area,
-            floating,
+            raised,
             maximized: false,
             border,
             x: i64::from(outer.x) + i64::from(border),
@@ -175,14 +177,14 @@ impl Slot {
         (x, y): (i64, i64),
         (width, height): (i32, i32),
         border: i32,
-        floating: bool,
+        raised: bool,
     ) -> Self {
         let room = (width.min(height).saturating_sub(1)) / 2;
         let border = border.min(room).max(0);
         Self {
             id,
             area,
-            floating,
+            raised,
             maximized: false,
             border,
             x: x + i64::from(border),

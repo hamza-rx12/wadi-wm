@@ -49,7 +49,7 @@ impl Motion {
             || from == to
             || from.id != to.id
             || from.work_area() != to.work_area()
-            || from.floating != to.floating
+            || from.raised != to.raised
             || from.width != to.width
             || from.height != to.height
             || from.border != to.border

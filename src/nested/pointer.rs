@@ -294,7 +294,7 @@ impl Host {
             let inside = place.pixels.contains(pixel);
             let area = place.slot.work_area();
             let edges = if grips
-                && place.slot.floating
+                && place.slot.raised
                 && place.popup.is_none()
                 // Bars and other displays keep their own edge.
                 && smithay::utils::Rectangle::<i32, Logical>::new(

@@ -108,7 +108,7 @@ fn verify(name: &str, state: &mut State) {
             assert_eq!(slot.id, WindowId(j as u64 + 1));
             assert_eq!(slot.work_area(), AREA);
             assert_eq!(slot.local_rect(), Some(expected));
-            assert_eq!((slot.border, slot.floating), (2, floating));
+            assert_eq!((slot.border, slot.raised), (2, floating));
         }
     }
     assert_eq!((updates, proposals), (4, 4));

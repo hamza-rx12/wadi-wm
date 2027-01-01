@@ -539,7 +539,7 @@ fn reload_keeps_history_and_rejects_bad_trials_in_both_modes() {
     assert_eq!(x(&p.step(&[p.binding("Super+Shift+L")]).unwrap()), 167);
     fs::write(&path, "require('wadi')").unwrap();
     let end = p.step(&[p.binding("Super+Shift+R")]).unwrap();
-    assert!(matches!(end.target(W(3)),Some(Target::Placed(_,s)) if !s.floating));
+    assert!(matches!(end.target(W(3)),Some(Target::Placed(_,s)) if !s.raised));
 }
 
 fn settle(manager: &mut crate::wm::Manager, input: Input) {
@@ -736,7 +736,7 @@ fn unusable_state_costs_only_the_arrangement() {
     let native = "require('wadi').layout { border = 7 }";
     let floating = fs::read_to_string("examples/floating-rust.lua").unwrap();
     let border = |m: &Manager| match m.decisions().target(W(2)) {
-        Some(Target::Placed(_, s)) => (s.floating, s.border),
+        Some(Target::Placed(_, s)) => (s.raised, s.border),
         _ => panic!("window 2 is hidden"),
     };
     for embedded in [true, false] {

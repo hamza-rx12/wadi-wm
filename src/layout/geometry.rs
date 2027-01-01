@@ -36,7 +36,7 @@ impl Options {
     /// are increasing ratios in thousandths. Compare resolved slot widths
     /// so manual resizes and client size rounding need no separate cursor.
     pub fn width_preset(self, slot: Slot, presets: &[u16], forward: bool) -> Option<Size> {
-        if slot.floating {
+        if slot.raised {
             return None;
         }
         let (_, width, gap) = self.strip(slot.work_area());

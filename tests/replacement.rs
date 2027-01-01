@@ -94,7 +94,7 @@ fn replace_both_ways_at_the_live_boundary() {
     // The first two windows stay on workspace 1.
     for (id, shown) in [(1, false), (2, false), (3, true), (5, true)] {
         let target = wm.decisions().target(W(id)).unwrap();
-        let floats = matches!(target, Target::Placed(_, slot) if slot.floating);
+        let floats = matches!(target, Target::Placed(_, slot) if slot.raised);
         assert_eq!(floats, shown, "{target:?}");
     }
     let x = |wm: &Engine<Floating>| {

@@ -20,10 +20,10 @@ impl Desktop {
         if self.focused() != Some(slot.id) {
             return None;
         }
-        if moving && slot.floating {
+        if moving && slot.raised {
             self.set_position(original.x, original.y);
         }
-        if kind == DragKind::Move && !slot.floating {
+        if kind == DragKind::Move && !slot.raised {
             self.toggle_floating();
             self.set_width(Some(Size::Pixels(original.width)));
             self.set_height(Some(Size::Pixels(original.height)));
@@ -70,14 +70,14 @@ impl Desktop {
         match drag.kind {
             DragKind::Move => self.set_position(r.x.saturating_add(dx), r.y.saturating_add(dy)),
             DragKind::Resize(edges) => {
-                let bounds = if slot.floating {
+                let bounds = if slot.raised {
                     let Some(area) = area else { return false };
                     Some((area, hints, border))
                 } else {
                     None
                 };
                 let rect = resize_rect(r, edges, dx, dy, bounds);
-                if slot.floating && slot.local_rect() == Some(rect) {
+                if slot.raised && slot.local_rect() == Some(rect) {
                     return false;
                 }
                 let mut changed = false;

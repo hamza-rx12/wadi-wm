@@ -39,7 +39,7 @@ fn slot(lua: &Lua, s: Slot) -> Result<Table> {
         "width" => r.width,
         "height" => r.height,
         "border" => s.border,
-        "floating" => s.floating,
+        "floating" => s.raised,
     );
     if s.maximized {
         t.raw_set("maximized", true)?;

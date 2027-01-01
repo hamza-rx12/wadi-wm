@@ -62,7 +62,7 @@ struct Geometry {
     area: Bounds,
     outer: Bounds,
     border: i32,
-    floating: bool,
+    raised: bool,
     maximized: bool,
 }
 impl Geometry {
@@ -71,7 +71,7 @@ impl Geometry {
             area: s.work_area().into(),
             outer: s.outer_rect().ok_or("unrepresentable slot")?.into(),
             border: s.border,
-            floating: s.floating,
+            raised: s.raised,
             maximized: s.maximized,
         })
     }
@@ -81,7 +81,7 @@ impl Geometry {
             self.area.into(),
             self.outer.into(),
             self.border,
-            self.floating,
+            self.raised,
         )
         .ok_or("invalid slot")?;
         slot.maximized = self.maximized;

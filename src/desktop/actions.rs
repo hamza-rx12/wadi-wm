@@ -48,10 +48,7 @@ impl Desktop {
 
     fn shift_selected(&mut self, dir: Direction, slot: Option<Slot>) -> bool {
         use wadi_engine::Direction::*;
-        let Some(rect) = slot
-            .filter(|slot| slot.floating)
-            .and_then(|s| s.local_rect())
-        else {
+        let Some(rect) = slot.filter(|slot| slot.raised).and_then(|s| s.local_rect()) else {
             return self.shift(dir);
         };
         let (dx, dy) = match dir {

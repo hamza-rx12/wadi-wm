@@ -173,7 +173,7 @@ impl Pair {
                     "step {step} target {i} work area"
                 );
                 assert_eq!(x.border, y.border, "step {step} target {i} border");
-                assert_eq!(x.floating, y.floating, "step {step} target {i} floating");
+                assert_eq!(x.raised, y.raised, "step {step} target {i} floating");
                 assert_eq!(x.maximized, y.maximized, "step {step} target {i} maximized");
                 let (r, s) = (x.outer_rect().unwrap(), y.outer_rect().unwrap());
                 assert_eq!(r.x, s.x, "step {step} target {i} x");

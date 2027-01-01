@@ -120,7 +120,7 @@ fn scrolling_replay() {
             assert_eq!(slots.len(), targets.len(), "slot count at {at} ms");
             for (slot, &(id, x, clip)) in slots.iter().zip(*targets) {
                 assert_eq!(slot.id, WindowId(id), "slot order at {at} ms");
-                assert!(!slot.floating);
+                assert!(!slot.raised);
                 assert_eq!((slot.width, slot.height, slot.border), (596, 696, 2));
                 let outer = Rect {
                     x,

@@ -71,7 +71,7 @@ pub(super) struct Blur {
 }
 
 pub(super) fn find<'a>(kept: &'a [Backdrop], place: &Placement) -> Option<&'a Backdrop> {
-    let window = place.slot.floating.then_some(place.slot.id);
+    let window = place.slot.raised.then_some(place.slot.id);
     kept.iter()
         .find(|b| b.head == place.head && b.window == window)
 }
@@ -94,7 +94,7 @@ pub(super) fn spread(layers: &[Placement], desktops: &[OutputId], changed: &mut 
     for place in layers.iter().filter(|p| p.blur > 0) {
         let near = || around(place);
         if desktops.contains(&place.head)
-            || place.slot.floating && changed.rects().iter().any(|r| near().overlaps(*r))
+            || place.slot.raised && changed.rects().iter().any(|r| near().overlaps(*r))
         {
             changed.add(place.pixels);
         }
@@ -107,7 +107,7 @@ fn below(layers: &[Placement], head: OutputId, mut area: Bounds) -> (Vec<Placeme
     let mut seen = Vec::new();
     for place in layers.iter().rev().filter(|p| p.head == head) {
         if place.pixels.overlaps(area) {
-            if place.blur > 0 && place.slot.floating {
+            if place.blur > 0 && place.slot.raised {
                 area = area.merge(around(place));
             }
             seen.push(*place);
@@ -145,7 +145,7 @@ impl Host {
             .filter(|(_, p)| p.blur > 0 && p.pixels.overlaps(full));
         let mut used: Vec<(OutputId, Option<WindowId>)> = Vec::new();
         for (index, place) in blurred {
-            let window = place.slot.floating.then_some(place.slot.id);
+            let window = place.slot.raised.then_some(place.slot.id);
             let Some(head) = self.outputs.get(place.head) else {
                 continue;
             };

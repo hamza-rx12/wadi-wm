@@ -142,7 +142,7 @@ impl Policy for Scrolling {
                 };
                 if self.drag.is_some()
                     || slot.work_area() != sample.work_area()
-                    || slot.floating != sample.floating
+                    || slot.raised != sample.raised
                     || slot.width != sample.width
                     || slot.height != sample.height
                     || slot.border != sample.border
@@ -187,7 +187,7 @@ impl Policy for Scrolling {
                 Change::Open(w) => d.open(w.id, w.parent, Placement::default()),
                 Change::Close(id) => d.close(id, view.old_window.and_then(|w| w.parent)),
                 Change::Update(w) => {
-                    let floating = matches!(view.previous.target(w.id), Some(Target::Placed(_, s)) if s.floating);
+                    let floating = matches!(view.previous.target(w.id), Some(Target::Placed(_, s)) if s.raised);
                     view.old_window.is_some_and(|old| {
                         old.focusable != w.focusable || (old.hints != w.hints && floating)
                     })

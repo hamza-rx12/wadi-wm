@@ -237,7 +237,7 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
     let Some(Target::Placed(_, sample)) = batch.target(dialog.id) else {
         panic!("missing dialog")
     };
-    assert!(sample.floating);
+    assert!(sample.raised);
     assert_eq!(sample.width, 250);
     let begin = Event::BeginDrag {
         sample,
