@@ -5,8 +5,13 @@ mod floating_rust;
 use floating_rust as float;
 use wadi::desktop::{Axis, Command, OutputAction, Placement, Scrolling, Settings, WorkspaceStep};
 use wadi_engine::{
-    Accepted, Change, Direction, DragKind, Edges, Engine, Error, Event, Inventory, Live, Output,
-    OutputId, Rect, Size, SizeHints, Target, Window, WindowId, Wm,
+    Abilities, Accepted, Change, Direction, DragKind, Edges, Engine, Error, Event, Inventory, Live,
+    Output, OutputId, Rect, Size, SizeHints, Target, Window, WindowId, Wm,
+};
+
+const CAN: Abilities = Abilities {
+    maximize: true,
+    minimize: true,
 };
 
 struct Random(u64);
@@ -49,7 +54,7 @@ where
 {
     let mut state = vec![];
     assert!(from.save(&mut state));
-    let mut engine = Engine::new(P::default(), from.settings().clone());
+    let mut engine = Engine::new(P::default(), from.settings().clone()).with_abilities(CAN);
     let decisions = engine
         .restore(copy(from.live(), from.accepted()), &state)
         .unwrap();
@@ -71,8 +76,8 @@ fn replay<P: Wm + Default>(
     P::Placement: Copy,
 {
     let mut r = Random(seed);
-    let mut original = Engine::new(P::default(), settings.clone());
-    let mut other = Engine::new(P::default(), settings);
+    let mut original = Engine::new(P::default(), settings.clone()).with_abilities(CAN);
+    let mut other = Engine::new(P::default(), settings).with_abilities(CAN);
     let (mut next, mut grab) = (0, None);
     for step in 0..400 {
         let windows: Vec<_> = original.live().windows().to_vec();
@@ -293,7 +298,7 @@ fn sample<P: Wm + Default>(settings: P::Settings) -> (Engine<P>, Vec<u8>) {
         width: 1200,
         height: 700,
     };
-    let mut engine = Engine::new(P::default(), settings);
+    let mut engine = Engine::new(P::default(), settings).with_abilities(CAN);
     let connect = |id| {
         Event::Change(Change::Connect(Output {
             id: OutputId(id),
@@ -318,7 +323,7 @@ where
     let (good, state) = sample::<P>(settings.clone());
     let inventory = || copy(good.live(), good.accepted());
     let load = |inventory: Inventory, bytes: &[u8]| {
-        let mut engine = Engine::new(P::default(), settings.clone());
+        let mut engine = Engine::new(P::default(), settings.clone()).with_abilities(CAN);
         engine.restore(inventory, bytes).cloned()
     };
     for end in 0..state.len() {

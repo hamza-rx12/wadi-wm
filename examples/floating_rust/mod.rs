@@ -96,6 +96,12 @@ pub fn definition() -> Result<Definition<Command>, String> {
         }],
         actions,
     )
+    .map(|definition| {
+        definition.with_abilities(Abilities {
+            maximize: true,
+            minimize: true,
+        })
+    })
 }
 
 fn size(name: &str, description: &str, share: u16) -> Field {
@@ -644,13 +650,6 @@ impl Wm for Floating {
     type Command = Command;
     type Placement = ();
     type Settings = Settings;
-
-    fn abilities(&self) -> Abilities {
-        Abilities {
-            maximize: true,
-            minimize: true,
-        }
-    }
 
     fn initialize(&mut self, live: &Live, past: &Past, _: &Settings) -> Result<(), &'static str> {
         for o in live.outputs() {

@@ -146,10 +146,12 @@ impl Builder {
                 .take()
                 .ok_or_else(|| Error::runtime("missing Lua policy"))?;
             let settings = policy.settings(table, self.config.layout.border)?;
+            self.config.abilities = policy.definition.schema().abilities();
             self.config.lua = Some(Box::new((policy, settings)));
             return Ok(());
         }
         let definition = crate::floating_rust::definition().map_err(Error::runtime)?;
+        self.config.abilities = definition.schema().abilities();
         let entries = super::policy::schema::options(&id, definition.schema().fields(), table)?;
         self.config.floating = Some(
             crate::floating_rust::Settings::new(&entries, self.config.layout.border)

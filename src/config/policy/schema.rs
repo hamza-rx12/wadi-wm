@@ -7,7 +7,7 @@ use wadi_engine::{
     descriptor::{Definition, Field, Kind, MAX_PRESETS, Options, Value as Setting},
 };
 
-pub(super) fn definition(t: Table) -> Result<(Definition<usize>, Abilities)> {
+pub(super) fn definition(t: Table) -> Result<Definition<usize>> {
     keys(&t, &["id", "version", "actions", "fields", "can"])?;
     let id = text(t.raw_get("id")?)?;
     if matches!(id.as_str(), "scrolling" | "floating_rust") {
@@ -43,7 +43,7 @@ pub(super) fn definition(t: Table) -> Result<(Definition<usize>, Abilities)> {
         }
     }
     let definition = Definition::new(id, version, fields, actions).map_err(Error::runtime)?;
-    Ok((definition, can))
+    Ok(definition.with_abilities(can))
 }
 
 fn fields(list: Table, depth: usize, remaining: &mut usize) -> Result<Vec<Field>> {

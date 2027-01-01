@@ -23,7 +23,7 @@
 //! assert_eq!(action, Some(Binding::Command(Command::ShowNext)));
 //! # Ok::<(), String>(())
 //! ```
-use crate::{Direction, Size};
+use crate::{Abilities, Direction, Size};
 
 pub const MAX_PIXELS: i32 = 65535;
 pub const MAX_PRESETS: usize = 64;
@@ -172,6 +172,7 @@ pub struct Descriptor {
     version: u16,
     fields: Vec<Field>,
     actions: Vec<String>,
+    abilities: Abilities,
 }
 
 impl Descriptor {
@@ -186,6 +187,9 @@ impl Descriptor {
     }
     pub fn actions(&self) -> &[String] {
         &self.actions
+    }
+    pub fn abilities(&self) -> Abilities {
+        self.abilities
     }
     pub fn validate(&self, input: &[(String, Value)]) -> Result<Options, String> {
         validate(&self.id, &self.fields, input)
@@ -280,11 +284,18 @@ impl<C: Copy> Definition<C> {
             version,
             fields,
             actions,
+            abilities: Abilities::default(),
         };
         schema
             .validate(&[])
             .map_err(|e| format!("invalid default for {e}"))?;
         Ok(Self { schema, commands })
+    }
+
+    /// Without this, the WM can neither maximize nor minimize.
+    pub fn with_abilities(mut self, can: Abilities) -> Self {
+        self.schema.abilities = can;
+        self
     }
 
     pub fn schema(&self) -> &Descriptor {

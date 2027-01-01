@@ -9,7 +9,7 @@ mod canvas;
 mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::desktop::{Command, Placement, Scrolling};
-use wadi_engine::{Abilities, Accepted, Candidate, Engine, Error, Event, Past, WindowId, Wm};
+use wadi_engine::{Accepted, Candidate, Engine, Error, Event, Past, WindowId, Wm};
 
 // There is only one, and it never moves on a busy path.
 #[allow(clippy::large_enum_variant)]
@@ -81,9 +81,10 @@ impl Active {
     pub fn new(config: &mut Config) -> Self {
         if let Some(lua) = config.lua.take() {
             let (policy, settings) = *lua;
-            Self::Lua(Engine::new(policy, settings))
+            Self::Lua(Engine::new(policy, settings).with_abilities(config.abilities))
         } else if let Some(settings) = &config.floating {
-            Self::Float(Engine::new(float::Floating::default(), settings.clone()))
+            let wm = Engine::new(float::Floating::default(), settings.clone());
+            Self::Float(wm.with_abilities(config.abilities))
         } else {
             Self::Native(Engine::new(Scrolling::default(), config.scrolling()))
         }
@@ -104,9 +105,6 @@ impl Active {
     }
     pub fn accepted(&self) -> &Accepted {
         delegate!(self,w=>w.accepted())
-    }
-    pub fn abilities(&self) -> Abilities {
-        delegate!(self,w=>w.wm().abilities())
     }
     pub fn dirty(&self) -> bool {
         delegate!(self,w=>w.dirty())
@@ -189,7 +187,8 @@ impl Active {
         plan: Candidate<W, Config>,
         wm: W,
     ) -> Result<(Engine<W>, Config), Error> {
-        delegate!(self,w=>plan.switch(w,wm))
+        let (engine, config) = delegate!(self,w=>plan.switch(w,wm))?;
+        Ok((engine.with_abilities(config.abilities), config))
     }
     pub fn reload(
         &mut self,
@@ -198,6 +197,7 @@ impl Active {
     ) -> Result<(bool, Config), Error> {
         #[cfg(feature = "nested-fixture")]
         if let Self::Canvas(w) = self {
+            next.abilities = Default::default();
             let settings = canvas::Settings {
                 border: next.layout.border,
                 ..w.settings().clone()

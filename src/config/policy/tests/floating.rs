@@ -3,13 +3,19 @@ use crate::{config::Config, floating_rust};
 use floating_rust::{Command::*, Floating, Settings, definition};
 use wadi::desktop::{OutputAction, Scrolling, scrolling_definition};
 use wadi_engine::{
-    Accepted, Candidate,
+    Abilities, Accepted, Candidate,
     Change::*,
     Direction::*,
     DragKind, Edges, Engine, Event,
     Event::{Minimize, *},
     Home, Output, OutputId as O, Rect, Size, Target, Window, WindowId as W, Wm,
     descriptor::{Binding, Source, Value, lookup},
+};
+
+/// Both can do everything.
+const CAN: Abilities = Abilities {
+    maximize: true,
+    minimize: true,
 };
 
 struct Pair {
@@ -43,8 +49,8 @@ impl Pair {
     fn new(distance: i64) -> Self {
         let (rust, policy, settings) = Self::parts(distance);
         Self {
-            rust: Engine::new(Floating::default(), rust),
-            lua: Engine::new(policy, settings),
+            rust: Engine::new(Floating::default(), rust).with_abilities(CAN),
+            lua: Engine::new(policy, settings).with_abilities(CAN),
             step: 0,
         }
     }
@@ -60,8 +66,8 @@ impl Pair {
         let rust = Candidate::new(rust, ()).switch(&scrolling, Floating::default());
         let lua = Candidate::new(settings, ()).switch(&scrolling, policy);
         let next = Self {
-            rust: rust.unwrap().0,
-            lua: lua.unwrap().0,
+            rust: rust.unwrap().0.with_abilities(CAN),
+            lua: lua.unwrap().0.with_abilities(CAN),
             step,
         };
         let sorted = |mut homes: Vec<Home>| {

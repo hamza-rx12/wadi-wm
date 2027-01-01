@@ -37,6 +37,8 @@ use wadi::layout::Options;
 pub struct Config {
     pub lua: Option<Box<(policy::LuaPolicy, policy::Settings)>>,
     pub floating: Option<crate::floating_rust::Settings>,
+    /// From the definition of the chosen window manager.
+    pub abilities: wadi_engine::Abilities,
     pub layout: Options,
     pub column_widths: Vec<u16>,
     pub focused_border: [u8; 3],
@@ -138,6 +140,7 @@ impl Default for Config {
         Self {
             lua: None,
             floating: None,
+            abilities: Default::default(),
             layout: Options::default(),
             column_widths: wadi::desktop::Settings::default().column_widths,
             focused_border: [0x70, 0xca, 0xc0],

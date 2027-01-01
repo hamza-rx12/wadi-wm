@@ -86,8 +86,8 @@ impl Target {
     }
 }
 
-/// What a WM can do with a window besides placing it. Apps and bars offer only
-/// that. The WM never hears of the rest.
+/// What a WM can do with a window besides placing it. Its definition says so, and
+/// it never changes. Apps and bars offer only that. The WM never hears of the rest.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Abilities {
     pub maximize: bool,

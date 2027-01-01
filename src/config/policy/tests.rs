@@ -325,7 +325,8 @@ fn a_plugin_hears_only_what_it_can_do_and_says_what_it_uses() {
             options: vec![],
             border: 0,
         };
-        let mut engine = Engine::new(policy, settings);
+        let can = policy.definition.schema().abilities();
+        let mut engine = Engine::new(policy, settings).with_abilities(can);
         let area = Rect {
             x: 0,
             y: 0,

@@ -76,9 +76,6 @@ pub trait Wm {
     type Command;
     type Placement;
     type Settings: PartialEq;
-    fn abilities(&self) -> Abilities {
-        Abilities::default()
-    }
     /// Begin with these facts. A WM with groups leaves each window where the
     /// `past` has it.
     fn initialize(
@@ -254,6 +251,7 @@ pub struct Engine<W: Wm> {
     inventory: Inventory,
     wm: W,
     settings: W::Settings,
+    can: Abilities,
     decision: Decision,
     past: Past,
     dirty: bool,
@@ -273,12 +271,20 @@ impl<W: Wm> Engine<W> {
             inventory,
             wm,
             settings,
+            can: Abilities::default(),
             decision: Decision::default(),
             past: Past::default(),
             dirty: false,
             failed: false,
             initialized: false,
         }
+    }
+
+    /// What the [definition](super::descriptor::Definition) of this WM says. Without
+    /// it, the WM never hears that it should maximize or minimize a window.
+    pub fn with_abilities(mut self, can: Abilities) -> Self {
+        self.can = can;
+        self
     }
 
     fn initialize(&mut self) -> Result<(), Error> {
@@ -381,7 +387,7 @@ impl<W: Wm> Engine<W> {
             return Err(Error::Failed);
         }
         // Bars can ask for what is gone by now, and apps for the impossible.
-        let can = self.wm.abilities();
+        let can = self.can;
         let sensible = match event {
             Event::Workspace(output, number) => {
                 let mut known = self.accepted().groups().iter();
@@ -562,6 +568,7 @@ impl<W: Wm, B> Candidate<W, B> {
             };
             let wm = copy(&active.wm, &inventory.live, &self.settings)?;
             let mut trial = Engine::from_inventory(wm, self.settings, inventory);
+            trial.can = active.can;
             trial.past = active.past.clone();
             trial.initialized = true;
             trial.dirty = true;
@@ -573,7 +580,8 @@ impl<W: Wm, B> Candidate<W, B> {
 
     /// Build a different WM at the commit boundary. Publish the returned
     /// pair together before accepting more events. No old targets can leak
-    /// through omissions in the first decision.
+    /// through omissions in the first decision. Follow with
+    /// [Engine::with_abilities].
     pub fn switch<Old: Wm>(self, active: &Engine<Old>, wm: W) -> Result<(Engine<W>, B), Error> {
         Self::ready(active)?;
         let mut inventory = Inventory {

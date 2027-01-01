@@ -239,6 +239,7 @@ impl Runner {
         #[cfg(feature = "nested-fixture")]
         if own && let Some(canvas) = Active::canvas(&runner.config) {
             runner.active = canvas;
+            runner.config.abilities = Abilities::default();
             profile = runner.bindings();
         }
         if let Some(fault) = fault {
@@ -332,7 +333,7 @@ impl Runner {
         }
         self.actions = actions;
         self.ids = ids;
-        let can = self.active.abilities();
+        let can = self.config.abilities;
         Profile {
             motion: self.config.animation.enabled.then_some((
                 self.config.animation.duration,
