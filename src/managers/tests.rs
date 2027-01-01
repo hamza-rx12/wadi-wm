@@ -20,7 +20,9 @@ use wadi_engine::{
 /// What a configuration chose, with its type.
 pub(crate) fn unpack<W: Plugin>(chosen: Box<dyn Chosen>) -> (W, W::Settings) {
     let chosen: Box<dyn Any> = chosen;
-    let ready = *chosen.downcast::<Ready<W>>().ok().expect("another one");
+    let Ok(ready) = chosen.downcast::<Ready<W>>() else {
+        panic!("another window manager")
+    };
     (ready.prepared.wm, ready.settings)
 }
 
