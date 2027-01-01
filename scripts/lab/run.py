@@ -5,8 +5,10 @@ import re
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -398,4 +400,6 @@ if __name__ == "__main__":
     parser.add_argument("--gpu", metavar="RENDER_NODE",
                         help="give the guest a 3D GPU backed by this host render node")
     args = parser.parse_args()
+    # check.py stops a run that takes too long. Its virtual machine must stop too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped from outside"))
     run(args.base.resolve(), args.logs.resolve(), args.profile, args.renderer, args.gpu)

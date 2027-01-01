@@ -46,7 +46,9 @@ def main():
     logs.mkdir(parents=True)
     start = time.monotonic()
     for build in BUILDS:
-        subprocess.run(["cargo", "build", "--release", "--locked", "--quiet", *build], cwd=REPO, check=True)
+        # The containers run the programs as another user.
+        subprocess.run(["cargo", "build", "--release", "--locked", "--quiet", *build], cwd=REPO, check=True,
+                       umask=0o022)
     print(f"built in {time.monotonic() - start:.0f} s", flush=True)
 
     mounts = [part for name in ("scripts", "examples", "share", "target/release")
@@ -58,9 +60,11 @@ def main():
     cargo.append(("unit-compositor", [*test, "--workspace", "--features", "direct-input,nested-fixture"], 400))
     cargo.append(("unit-helper", [*test, "--features", "helper", "--test", "helper"], 400))
     cargo.append(("unit-panel", [*test, "--features", "panel", "--bin", "wadi-panel"], 400))
-    desktops.append(("river", [*PODMAN, *mounts, "wadi-river:check"], 400))
-    desktops += [(f"{profile}-{mode}", [*PODMAN, *mounts, "wadi-nested:check", "timeout", "-k", "5", "90",
-                                       "python3", "-B", "scripts/nested.py", "--mode", mode, f"--{profile}"], 120)
+    # A limit is only for what hangs. At 2 GHz and under load, one session took 71 s.
+    desktops.append(("river", [*PODMAN, "--timeout=400", *mounts, "wadi-river:check"], 420))
+    desktops += [(f"{profile}-{mode}", [*PODMAN, "--timeout=190", *mounts, "wadi-nested:check",
+                                       "timeout", "-k", "5", "180", "python3", "-B", "scripts/nested.py",
+                                       "--mode", mode, f"--{profile}"], 210)
                  for profile in profiles() for mode in MODES]
     if args.base:
         lab = ["python3", "-B", "scripts/lab/run.py"]
@@ -71,7 +75,8 @@ def main():
                 if kind == "gpu" and (not args.gpu or name == "direct"):
                     continue
                 job = f"vm-{name}-{kind}"
-                guests.append((job, [*lab, f"--{name}", *extra, str(args.base), str(logs / f"{job}.d")], 200))
+                # The seat check takes up to 160 s at 2 GHz.
+                guests.append((job, [*lab, f"--{name}", *extra, str(args.base), str(logs / f"{job}.d")], 400))
 
     timings, lock = {}, threading.Lock()
 
@@ -81,12 +86,19 @@ def main():
             # The second run needs the place, and the first one shows what failed.
             (logs / f"{name}.d").rename(logs / f"{name}-failed.d")
         begin = time.monotonic()
-        with (logs / f"{name}{suffix}.txt").open("wb") as log:
+        with (logs / f"{name}{suffix}.txt").open("wb") as log, subprocess.Popen(
+                command, cwd=REPO, stdin=subprocess.DEVNULL, stdout=log, stderr=log) as process:
             try:
-                code = subprocess.run(command, cwd=REPO, stdin=subprocess.DEVNULL, stdout=log,
-                                      stderr=log, timeout=limit).returncode
+                code = process.wait(limit)
             except subprocess.TimeoutExpired:
                 code = "timeout"
+                # Killed at once, it would leave its virtual machine running.
+                # A container has a limit of its own.
+                process.terminate()
+                try:
+                    process.wait(15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
         with lock:
             timings[name + suffix] = time.monotonic() - begin
             if code != 0:

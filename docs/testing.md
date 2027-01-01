@@ -307,7 +307,8 @@ tests. While working, run only the affected jobs with `--only`, and everything
 once at the end. Linting is separate.
 
 A job that fails runs again alone. This tells a busy computer from a broken
-test, but the result stays a failure. A failed VM keeps its logs and pictures in
+test, but the result stays a failure. A job that hangs is stopped, together with
+its container or virtual machine. A failed VM keeps its logs and pictures in
 `NAME-failed.d`. Use fewer at once with `--desktops` and `--guests` on a smaller
 computer. A VM can take up to 4 GiB of memory.
 
