@@ -79,7 +79,7 @@ give up or work around something.
   failures scrolling starts, not the canvas. An independent review found no mistake in the engine or in
   ordinary builds. It made 12 mistakes in the canvas on purpose, and four passed all tests. Each has a test
   now that fails with it.
-  The complete run, in the power-saver profile of the laptop, passed 121 of 122 checks. `vm-login-gpu` failed
+  The complete run, in the quiet profile of the laptop at 2 GHz, passed 121 of 122 checks. `vm-login-gpu` failed
   once and passed alone. Its log shows the question of `wadi-session` beside another desktop, and no
   answer to the Enter that the test pressed right after it. Nothing of A02 touches that script or that test.
   **The cause is unknown.** A person would press Enter again. Next: find out which console got the key.
