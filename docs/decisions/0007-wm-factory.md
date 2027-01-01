@@ -24,7 +24,7 @@ Three things stay separate.
 
 ## What already works
 
-- [Definition](../../src/wm/descriptor.rs) declares a plugin's settings,
+- [Definition](../../crates/engine/src/descriptor.rs) declares a plugin's settings,
   types, ranges, defaults and actions. Rust and Lua plugins share it.
 - An unknown setting, wrong type, value out of range or explicit binding to
   an action the active WM lacks is rejected before the swap. The old
@@ -39,11 +39,11 @@ So `column_widths` with the floating WM is already an error today.
 
 ## Where scrolling still leaks out
 
-A01 ends the first point, A03 the next two and A06 the last two.
+A01 ended the first point. A03 ends the next two and A06 the last two.
 
-1. Shared types live in scrolling modules. The engine imports `OutputId` and
+1. Shared types lived in scrolling modules. The engine imported `OutputId` and
    `DragKind` from `desktop`, and `WindowId`, `Slot`, `Direction` and `Size`
-   from `layout`.
+   from `layout`. Now it is a crate that cannot import from scrolling.
 2. Adding a native WM means editing [active.rs](../../src/active.rs),
    [input.rs](../../src/input.rs), [Config](../../src/config/mod.rs) and the
    reserved IDs in the [Lua schema decoder](../../src/config/policy/schema.rs).
@@ -59,7 +59,7 @@ A01 ends the first point, A03 the next two and A06 the last two.
 Decision 10 orders these steps and changed one of them: default shortcuts are
 shared by all layouts, so a plugin does not bring its own.
 
-- Move the shared types into a crate of their own (A01), then give WMs one
+- The shared types are in a crate of their own since A01. Next, give WMs one
   registration point (A03). Behavior stays the same, so replay tests must match.
 - Let a Rust plugin declare its settings and commands once, and derive the
   schema and conversion from that (A06). The compiler then checks Rust plugins.

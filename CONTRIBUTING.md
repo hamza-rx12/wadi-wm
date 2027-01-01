@@ -43,8 +43,9 @@ cargo clippy --workspace --all-targets --locked --features direct-input,nested-f
 cargo test --workspace --locked --features direct-input,nested-fixture
 ```
 
-Open `target/doc/wadi/index.html` for the library API. Start with
-`cargo test --doc` to run the scrolling example without a compositor.
+Open `target/doc/wadi_engine/index.html` for the engine and
+`target/doc/wadi/index.html` for scrolling. Start with `cargo test --doc`
+to run their examples without a compositor.
 Use `actionlint .github/workflows/ci.yml` to check workflow changes.
 When upgrading a pinned action, verify its commit against the upstream
 release tag and keep the version comment current.

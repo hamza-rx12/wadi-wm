@@ -24,11 +24,11 @@ cargo test --locked --bin wadi policy_entries_on_redraw_and_navigation -- --noca
 
 The test wraps native scrolling and increments counters inside Lua handlers.
 Each engine starts with one 800×600 output and two windows. Three ordered
-updates produce one proposal. The next 256 clean finishes compute frames
-from accepted slots. Both engines recorded zero updates and zero proposals
+updates produce one decision. The next 256 clean finishes compute frames
+from accepted slots. Both engines recorded zero updates and zero decisions
 during redraw, including no extra work for an identical output report.
 Alternating 64 left and right focus requests in separate batches produced
-64 updates and 64 proposals per engine. These are invocation counts.
+64 updates and 64 decisions per engine. These are invocation counts.
 They do not establish latency, memory or power costs. Lua creates fresh
 snapshots proportional to inventory size on each relevant event.
 

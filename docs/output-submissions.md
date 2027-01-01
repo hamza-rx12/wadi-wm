@@ -40,7 +40,7 @@ The private packet enabling tracing precedes the first change.
 
 1. Two output changes dispatched at 345 and 427 µs. A usable-area
    change parks the accepted target and clears focus in
-   [Inventory](../src/wm.rs). The host cancels the grab, clears placement
+   [Inventory](../crates/engine/src/lib.rs). The host cancels the grab, clears placement
    history and requests a full repaint. It sent a deactivation configure
    at 536 µs. Returning keys to the old target would bypass validation.
 2. The first worker reply at 732 µs was obsolete because another

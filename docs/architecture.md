@@ -14,17 +14,23 @@ describes which guarantees a future direct display host must provide.
 
 ## Where to start reading
 
-One Cargo package builds a Rust policy library and the `wadi` executable.
-The library imports only the standard library. Running its code needs no
-graphical session or Lua VM. Cargo still builds the package dependencies.
-Try `cargo test --doc` to step through a three-column layout.
+There are two crates. `wadi-engine` keeps the live windows and displays and
+checks every decision. It uses only the standard library and knows no way to
+arrange windows. `wadi` holds everything else: a library with scrolling, and
+the programs. It needs the engine. The engine cannot need it back, because
+Cargo refuses two crates that need each other. Neither library needs a
+graphical session or a Lua VM to run. `cargo test -p wadi-engine` builds and
+tests the engine alone. Try `cargo test --doc` to step through a window
+manager of a few lines and a three-column layout.
 
 | Path | Responsibility |
 |---|---|
+| [crates/engine/src/lib.rs](../crates/engine/src/lib.rs) and [engine.rs](../crates/engine/src/engine.rs) | Maintain the logical inventory, dispatch events and validate one decision batch |
+| [crates/engine/src/geometry.rs](../crates/engine/src/geometry.rs) | Define sizes, rectangles and the slot of a window, and clip its actual content |
+| [crates/engine/src/descriptor.rs](../crates/engine/src/descriptor.rs) and [state.rs](../crates/engine/src/state.rs) | Describe the settings and actions of a window manager, and pack its private state into bytes |
 | [src/layout.rs](../src/layout.rs) | Order columns and rows, keep selection valid and transfer tiles |
-| [src/layout/geometry.rs](../src/layout/geometry.rs) | Resolve sizes and scrolling, produce slots and clip actual content |
+| [src/layout/geometry.rs](../src/layout/geometry.rs) | Resolve column and row sizes, scroll the strip and produce slots |
 | [src/layout/motion.rs](../src/layout/motion.rs) | Sample and interrupt position changes using explicit timestamps |
-| [src/wm.rs](../src/wm.rs) and [engine.rs](../src/wm/engine.rs) | Maintain the logical inventory, dispatch events and validate one decision batch |
 | [src/desktop.rs](../src/desktop.rs) and [space.rs](../src/desktop/space.rs) | Own output-local workspaces, floating windows and focus policy |
 | [src/desktop/output.rs](../src/desktop/output.rs) | Choose a neighboring screen from current logical rectangles and transfer focus, a window or a workspace |
 | [src/active.rs](../src/active.rs) | Route semantic input to one scrolling, Rust floating or Lua policy and coordinate replacement |
@@ -38,7 +44,7 @@ Try `cargo test --doc` to step through a three-column layout.
 | [src/river/window.rs](../src/river/window.rs) | Compare proposals and frames with requests already sent for each window |
 | [src/river/runtime.rs](../src/river/runtime.rs) | Poll Wayland and signals, launch programs, reap children and reload configuration |
 
-[tests](../tests/) exercise the library and CLI. [scripts](../scripts/)
+[tests](../tests/) exercise both libraries and the CLI. [scripts](../scripts/)
 contains the private compositor harness and dev-only Wayland clients.
 [benches](../benches/) measures layout without those processes.
 
@@ -88,7 +94,7 @@ flush → run pending observers and deferred work → block for more events
 
 Both phases have their own finish even when every calculation can be skipped.
 River can send a render before the first manage or send several renders
-after one manage. Engine dirtiness requires a proposal. Adapter `refresh`
+after one manage. A dirty engine needs a new decision. Adapter `refresh`
 handles fullscreen and motion settings. `redraw` invalidates presentation
 alone, for example after a client resizes. A title-only update usually needs
 neither. A panel taking keyboard focus can change the border without changing
@@ -101,10 +107,10 @@ change visibility and positions without making new size proposals. See
 
 ## Presenting decisions
 
-A complete proposal in live ID order can exchange its buffer with the
+A complete decision in live ID order can exchange its buffer with the
 accepted targets after validation. Partial and reordered batches first
 merge into scratch storage. Both paths check the same geometry, focus and
-stack invariants. No proposal is needed to sample a frame.
+stack invariants. No new decision is needed to sample a frame.
 
 The adapter applies every target, including hidden IDs. A placed slot may
 still have no visible intersection. Its proposed size survives clipping
@@ -155,18 +161,18 @@ updates and advisory checks are part of maintaining Wadi.
 `wadi-panel` alone uses skrifa and zeno, to read fonts and draw letters.
 `wadi-helper` alone uses libdbus, through the dbus crate, see
 [sleep and D-Bus](locking.md#sleep-and-d-bus).
-Keep these dependencies at the binary boundary. Split out a separate
-package if a library consumer needs independently resolvable dependencies.
+Keep these dependencies at the binary boundary. `wadi-engine` has none,
+so `cargo tree -p wadi-engine` prints one line.
 Review lockfile changes and licenses before distribution. A license for
 Wadi itself has yet to be selected.
 
 ## Live facts and decisions
 
-[Inventory](../src/wm.rs) consumes changes in order. Allocate increasing
+[Inventory](../crates/engine/src/lib.rs) consumes changes in order. Allocate increasing
 IDs per kind, independent of reusable wire numbers. Open appends a hidden
 placeholder on top, close retires it immediately (even in the same batch),
 and output loss or a changed work area parks affected targets. Parent
-references are weak. Resolve them against live windows. A rejected proposal
+references are weak. Resolve them against live windows. A rejected decision
 cannot resurrect retired objects.
 
 Publish at most one target per live ID, even if a policy groups that window
@@ -203,27 +209,30 @@ callbacks, launches, reload and shutdown.
 
 ## Dispatching a policy batch
 
-The [Engine example](../src/wm/engine.rs) compiles under `cargo test --doc`.
-Supply a policy and settings. The first dispatch initializes it from live
-facts. Use `dispatch` for an ordered batch or `push` per event followed by
-`finish` at the management boundary. Identical reports are filtered.
-Changes coalesce into one proposal. Read `decisions()` directly on redraw.
+The [Engine example](../crates/engine/src/engine.rs) is a complete window
+manager and runs under `cargo test --doc`. Supply any type with the `Wm` trait
+and its settings. The first dispatch initializes it from live facts. Use
+`dispatch` for an ordered batch or `push` per event followed by `finish` at
+the management boundary. Identical reports are filtered. `update` gets each
+event together with `Now`, the facts after it. Changes coalesce into one
+`decide`, which fills a `Decision`. Once it passes every check the engine keeps
+it as `Accepted`. Read `accepted()` directly on redraw.
 An explicit `hide_rest` covers every omitted ID, including new windows.
 Raising the validated focus preserves the order of all other nodes.
 
 Common navigation and focus carry no scrolling assumptions. [Scrolling](../src/desktop/scrolling.rs)
-uses its own commands and settings. A failed update, proposal or validation
+uses its own commands and settings. A failed `update`, `decide` or validation
 quarantines that policy. Lifecycle input still updates the inventory.
 `into_inventory` and `from_inventory` provide a fresh start from facts,
 without preserving private groups. [Recovery](configuration.md#native-recovery) uses this boundary.
 `save` and `restore` carry private state to a fresh policy in a new process.
 See [decision 9](decisions/0009-restoring-a-wm.md).
 Run `cargo test --locked --test engine` to see 100 redraws and 100
-unchanged output reports add zero updates or proposals.
+unchanged output reports add zero updates or decisions.
 
 ## Local policy definitions
 
-[Definition](../src/wm/descriptor.rs) validates schema version 1 and a
+[Definition](../crates/engine/src/descriptor.rs) validates schema version 1 and a
 stable lowercase ASCII ID beginning with a letter. Later characters may
 also be digits and underscores. Use `lookup` on a local list of schemas.
 It rejects duplicate IDs. No constructor, display or VM runs at lookup.
@@ -244,7 +253,7 @@ a native command. The engine receives only its typed value.
 
 ## Atomic replacement
 
-[Candidate](../src/wm/engine.rs) pairs typed settings with the complete
+[Candidate](../crates/engine/src/engine.rs) pairs typed settings with the complete
 host configuration or binding map. The host prepares these independently
 of live state. The [local development host](../examples/local/mod.rs)
 checks the catalog, settings and effective bindings first. Duplicate key
@@ -260,12 +269,12 @@ retirements since preparation.
   cloning, initialization and layout.
 - With changed settings, `apply` copies the current private state, live facts
   and accepted decisions. It requires a clone with independent mutable
-  state. The copy computes and validates a new proposal. Workspaces,
+  state. The copy computes and validates a new decision. Workspaces,
   offsets and remembered positions survive. This temporarily costs memory
   proportional to the live inventory and private state on settings edits.
 - For a different policy, `switch` starts from a fresh instance and hidden
   placeholders. It offers the previous eligible focus before the first
-  proposal. Historical groups, stacking and geometry may reset. A missing
+  decision. Historical groups, stacking and geometry may reset. A missing
   initial target needs an explicit hide or `hide_rest`.
 
 The commit point is the assignment of the validated engine and host
@@ -304,10 +313,20 @@ each ID into at most 20 stack bytes before Lua interns it. Fresh snapshots
 still incur [measurable allocation and conversion costs](performance.md#steady-allocation-estimates). Results must
 have the expected fields, dense bounded arrays and integer geometry. The
 existing engine validates live IDs, uniqueness, focus, output geometry and
-stacking before swapping accepted decisions. `update` can request a proposal
+stacking before swapping accepted decisions. `update` can request a new decision
 and update the selected ID. `finish` invokes `propose` once after a dirty batch
 and skips it when the accepted targets remain current. Ordinary rendering
 does not call the policy.
+
+Lua keeps some names that Rust no longer uses. A plugin written for an older
+Wadi still runs, and errors read as before.
+
+| Lua and messages | Rust |
+|---|---|
+| `propose` | `Wm::decide` |
+| `view` | `Now` |
+| `workspaces` of a result | `Decision::group` |
+| `floating` of a target | `Slot::raised` |
 
 On explicit reload, Wadi re-reads local configuration modules and prepares
 a candidate VM. It retains the active policy source (up to 1 MiB) for
@@ -315,10 +334,10 @@ exact comparison. The path, descriptor including action order, and presence
 of a state table must also agree. With identical settings, `apply_with`
 swaps only the host bundle. On a settings change it can copy a bounded
 flat state table using raw access, initialize the candidate and validate
-its proposal against the latest inventory. No running Lua callback executes
+its decision against the latest inventory. No running Lua callback executes
 to produce that copy. Policies without transferable state use `switch`
 on settings edits. Changed policy code always uses `switch`. Loading,
-copy, initialization and proposal failures leave the old VM installed.
+copy, initialization and `propose` failures leave the old VM installed.
 
 Errors from an active callback quarantine that policy, after which the
 host rebuilds native scrolling from the full live inventory. Native-only

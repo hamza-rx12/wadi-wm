@@ -18,8 +18,8 @@ compositor, the same WM returns with the same arrangement.
   usual decision checks. Anything unfit means a fresh start of the same WM.
 - **Two restarts, then stop.** See [failure handling](../nested.md#failure-handling).
 
-A plugin opts in. Rust plugins implement `save` and `restore` on `Policy`, with
-helpers in `wadi::wm::state`. Lua plugins return a `state` table, as they
+A plugin opts in. Rust plugins implement `save` and `restore` on `Wm`, with
+helpers in `wadi_engine::state`. Lua plugins return a `state` table, as they
 already did for reloads. Without either, a crash costs the arrangement only.
 
 ## Alternatives
