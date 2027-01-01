@@ -84,7 +84,14 @@ fn replace_both_ways_at_the_live_boundary() {
     let Active::Scrolling(old, keys) = &mut active else {
         panic!()
     };
-    assert_eq!(old.wm().workspace(), 2);
+    assert_eq!(
+        old.accepted()
+            .groups()
+            .iter()
+            .find(|g| g.shown)
+            .map(|g| g.number),
+        Some(2)
+    );
     assert_eq!(old.settings().layout.margin, 40);
     assert_eq!(old.accepted().target(W(1)), Some(Target::Hidden(W(1))));
     old.dispatch([close(4), open(5), key(keys[&'h'])]).unwrap();
@@ -175,7 +182,14 @@ fn replace_both_ways_at_the_live_boundary() {
         panic!()
     };
     assert_eq!(wm.accepted().focus(), Some(W(2)));
-    assert_eq!(wm.wm().workspace(), 1);
+    assert_eq!(
+        wm.accepted()
+            .groups()
+            .iter()
+            .find(|g| g.shown)
+            .map(|g| g.number),
+        Some(1)
+    );
     assert_eq!(wm.accepted().target(W(5)), None);
     assert_eq!(wm.accepted().targets().len(), 4);
     wm.dispatch([key(keys[&'h'])]).unwrap();

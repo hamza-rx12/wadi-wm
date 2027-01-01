@@ -440,7 +440,9 @@ impl Runner {
                 return Ok(());
             }
             Action::Fullscreen => {
-                self.fullscreen.extend(self.active.focus_before_actions());
+                // What came before it in this batch can still move the focus.
+                let decision = self.active.finish().map_err(|e| format!("{e:?}"))?;
+                self.fullscreen.extend(decision.focus());
                 return Ok(());
             }
             Action::Spawn(argv) => {

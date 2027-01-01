@@ -285,6 +285,82 @@ fn floating(path: &str) -> Vec<Accepted> {
     assert_eq!(log.last().unwrap().stack(), [W(2), W(3)]);
     log
 }
+/// The files of each kind of WM, and one in Lua that never says what it chose.
+fn every_wm(dir: &Path) -> Vec<PathBuf> {
+    let (init, plugin) = (dir.join("scrolling.lua"), dir.join("quiet.lua"));
+    std::fs::write(&init, "require('wadi')").unwrap();
+    std::fs::write(
+        &plugin,
+        "local w=require('wadi') w.use(w.lua('policy.lua'))",
+    )
+    .unwrap();
+    let policy = r#"
+        local chosen
+        return {
+            descriptor = {id = 'quiet', version = 1, actions = {}},
+            initialize = function() end,
+            update = function(view, e)
+                local windows = view.live.windows
+                if e.kind == 'open' then chosen = #windows end
+                if e.kind == 'navigate' then chosen = e.direction == 'left' and 1 or 2 end
+                if e.kind == 'close' then chosen = nil end
+                return true
+            end,
+            propose = function(view)
+                local o, targets = view.live.outputs[1], {}
+                for i, w in ipairs(view.live.windows) do
+                    targets[i] = {id = w.id, output = o.id, x = 0, y = 0,
+                        width = o.usable.width, height = o.usable.height, border = 0}
+                end
+                local w = view.live.windows[chosen]
+                return {targets = targets, active = o and o.id, focus = w and w.id, hide_rest = true}
+            end}"#;
+    std::fs::write(dir.join("policy.lua"), policy).unwrap();
+    let floating = ["examples/floating-rust.lua", "examples/floating.lua"];
+    let floating = floating.iter().map(PathBuf::from);
+    [init].into_iter().chain(floating).chain([plugin]).collect()
+}
+
+#[test]
+fn a_fullscreen_shortcut_in_a_function_takes_the_window_it_just_chose() {
+    use crate::wm::Manager;
+    let dir = tempfile::tempdir().unwrap();
+    for path in every_wm(dir.path()) {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = source
+            + "\nlocal w = require('wadi')
+               w.bind('Super+A', function() w.focus_left() w.toggle_fullscreen() w.focus_right() end)
+               w.bind('Super+B', w.toggle_fullscreen)";
+        let path = dir.path().join("init.lua");
+        std::fs::write(&path, source).unwrap();
+        for embedded in [true, false] {
+            let mut m = Manager::new(embedded, Some(&path)).unwrap();
+            for event in [connect(1, 0), open(1), open(2)] {
+                settle(&mut m, event);
+            }
+            assert_eq!(m.accepted().focus(), Some(W(2)));
+            let mut press = |key: &str| {
+                let Shortcut::Policy(id) = m.keys[&Key::parse(key).unwrap()].shortcut else {
+                    panic!("{key} has no function")
+                };
+                settle(&mut m, Input::Binding(id));
+                std::mem::take(&mut m.fullscreen)
+            };
+            assert_eq!(press("Super+B"), [W(2)], "embedded {embedded}");
+            assert_eq!(press("Super+A"), [W(1)], "embedded {embedded}");
+            // Without a window there is nothing to do.
+            for id in [1, 2] {
+                settle(&mut m, Input::Change(Change::Close(W(id))));
+            }
+            let Shortcut::Policy(id) = m.keys[&Key::parse("Super+B").unwrap()].shortcut else {
+                unreachable!()
+            };
+            settle(&mut m, Input::Binding(id));
+            assert!(m.fullscreen.is_empty());
+        }
+    }
+}
+
 #[test]
 fn a_window_that_opens_during_a_drag_ends_it() {
     for path in ["examples/floating-rust.lua", "examples/floating.lua"] {

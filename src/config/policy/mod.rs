@@ -106,9 +106,6 @@ pub struct LuaPolicy {
     lua: Lua,
     stack: Vec<WindowId>,
     drag: Option<WindowId>,
-    pub selected: Option<WindowId>,
-    /// The plugin changed something without telling the selection.
-    pub undecided: bool,
     trouble: Trouble,
 }
 
@@ -183,8 +180,6 @@ impl LuaPolicy {
             lua,
             stack: Vec::new(),
             drag: None,
-            selected: None,
-            undecided: true,
         })
     }
 
@@ -312,21 +307,15 @@ impl Wm for LuaPolicy {
             let changed = changed
                 .as_boolean()
                 .ok_or_else(|| Error::runtime("update must return a boolean"))?;
-            // `false` says that no window has the focus. Without an answer, that
-            // is open until `propose`.
-            let none = matches!(selection, Some(Value::Boolean(false)));
+            // Nobody reads the focus here, since `propose` gives it. But a wrong ID
+            // is still a mistake, and `false` says that no window has the focus.
             let selection = selection
-                .filter(|_| !none)
+                .filter(|v| !matches!(v, Value::Boolean(false)))
                 .map(decision::id)
                 .transpose()?
                 .map(WindowId);
             if selection.is_some_and(|id| now.live.window(id).is_none()) {
                 return Err(Error::runtime("unknown selected window"));
-            }
-            if changed || selection.is_some() {
-                // Never redirect a queued close to an unconfirmed selection.
-                p.selected = selection;
-                p.undecided = selection.is_none() && !none;
             }
             // Accepting an already focused grab need not dirty the layout.
             // Only the host can initiate a grab, and it chooses the ID.
@@ -354,8 +343,6 @@ impl Wm for LuaPolicy {
             let result = p.propose.call(encode::view(&p.lua, &now)?)?;
             let can = p.definition.schema().abilities();
             decision::decode(result, now.live, can, out, &mut p.stack)?;
-            p.selected = out.focus;
-            p.undecided = false;
             Ok(())
         })
     }

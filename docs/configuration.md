@@ -724,11 +724,10 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
   `settings`, `dirty`, lifecycle-adjusted `previous` decisions and, for
   window updates and closes, `old_window`. Return a boolean requesting
   recalculation. Lifecycle changes other than window updates force it.
-  An optional second result gives the selected window ID for commands
-  in the same batch. Returning just `true` defers selection until proposal,
-  so a queued close cannot rely on a guessed selection.
+  The focus counts only once `propose` returns it.
 - `propose(view)` runs once for a dirty batch. Return a table containing
-  decisions. A clean batch reuses accepted targets. Redraws, animation
+  decisions. In a shortcut with several actions it also runs before
+  `toggle_fullscreen`, which needs to know the focus. A clean batch reuses accepted targets. Redraws, animation
   samples, ordinary pointer motion and identical reports need no policy call.
 
 | `event.kind` | Additional fields |
@@ -745,9 +744,8 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 | `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags. `grip` has the pointer as `x` and `y` from the outer corner of the window |
 | `drag` | `id` and cumulative logical deltas `dx`, `dy` |
 
-Return the ID of the window that has the focus now as a second value, or `false` if
-none has. A shortcut can use it before the next decision, such as to go fullscreen. Without
-it, the window of the last decision counts until then.
+The second return value has no effect any more. Older plugins return the ID of the window with
+the focus there, or `false` if none has it. It can be `nil`, but a wrong ID is still an error.
 
 Accept a host-initiated grab with a third return value of `true` on
 `begin_drag`. For instance, `return false, event.sample.id, true` accepts

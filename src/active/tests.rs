@@ -10,6 +10,7 @@ use std::{
 };
 use wadi_engine::{
     Change, Decision, Direction, Invalid, Live, Now, Output, OutputId, Rect, Slot, Target, Window,
+    WindowId,
 };
 
 struct Profile(PathBuf);
@@ -393,7 +394,7 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
 }
 
 #[test]
-fn deferred_selection_keeps_panel_focus_baseline_without_authorizing_close() {
+fn a_change_of_one_window_keeps_the_focus_of_a_plugin() {
     let profile = Profile::new();
     let mut config = profile.load(&policy("", ""));
     let mut active = Active::new(&mut config);
@@ -403,10 +404,7 @@ fn deferred_selection_keeps_panel_focus_baseline_without_authorizing_close() {
     updated.hints.min_height = 16;
     active.push(Event::Change(Change::Update(updated))).unwrap();
     assert!(active.dirty());
-    assert_eq!(active.selected(), None);
-    let before = active.focus_before_actions();
-    assert_eq!(before, Some(FIRST));
-    assert_eq!(active.finish().unwrap().focus(), before);
+    assert_eq!(active.finish().unwrap().focus(), Some(FIRST));
 }
 
 #[test]
@@ -551,11 +549,8 @@ fn a_plugin_finds_the_workspaces_of_the_one_before() {
     let Active::Native(wm) = &active else {
         panic!()
     };
-    assert_eq!(
-        wm.wm().workspace(),
-        1,
-        "the plugin focused the first window"
-    );
+    let shown = wm.accepted().groups().iter().find(|g| g.shown).unwrap();
+    assert_eq!(shown.number, 1, "the plugin focused the first window");
     let numbers: Vec<_> = wm.wm().homes().iter().map(|h| h.number).collect();
     assert_eq!(numbers, [1, 4]);
 }
@@ -616,11 +611,9 @@ fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
     ] {
         active.push(event).unwrap();
     }
-    active.finish().unwrap();
-    assert_eq!(active.focus_before_actions(), Some(FIRST));
+    assert_eq!(active.finish().unwrap().focus(), Some(FIRST));
     active.push(Event::Command(Action::Lua(go))).unwrap();
-    assert!(active.dirty());
-    assert_eq!(active.focus_before_actions(), None);
+    assert_eq!(active.finish().unwrap().focus(), None);
 }
 
 /// Each shortcut costs one update and one decision, and a frame costs neither.

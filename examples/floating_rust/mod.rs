@@ -441,7 +441,7 @@ impl Floating {
     pub fn dragging(&self, id: WindowId) -> bool {
         self.drag.is_some_and(|d| d.id == id)
     }
-    pub fn focus(&self, live: &Live) -> Option<WindowId> {
+    fn focus(&self, live: &Live) -> Option<WindowId> {
         let here = self.here();
         self.order.iter().rev().copied().find(|id| {
             self.places[id].home == here

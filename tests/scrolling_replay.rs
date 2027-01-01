@@ -152,7 +152,8 @@ fn scrolling_replay() {
                     .eq(live.iter().copied())
             );
             if let Select(number) = event {
-                assert_eq!(engine.wm().workspace(), *number);
+                let mut groups = engine.accepted().groups().iter();
+                assert!(groups.any(|g| g.shown && g.number == *number));
             }
         }
     }

@@ -106,36 +106,16 @@ impl Active {
     pub fn accepted(&self) -> &Accepted {
         delegate!(self,w=>w.accepted())
     }
+    #[cfg(test)]
     pub fn dirty(&self) -> bool {
         delegate!(self,w=>w.dirty())
     }
+    #[cfg(test)]
     pub fn failed(&self) -> bool {
         delegate!(self,w=>w.failed())
     }
     pub fn finish(&mut self) -> Result<&Accepted, Error> {
         delegate!(self,w=>w.finish())
-    }
-    // A lifecycle update may already have moved selection. A Lua update
-    // can defer that choice until `propose`, so compare against accepted
-    // focus in that case. Close requests still require a confirmed ID.
-    pub fn focus_before_actions(&self) -> Option<WindowId> {
-        if self.failed() || !self.dirty() {
-            return self.accepted().focus();
-        }
-        match self {
-            Self::Lua(w) if w.wm().undecided => self.accepted().focus(),
-            _ => self.selected(),
-        }
-    }
-
-    pub fn selected(&self) -> Option<WindowId> {
-        match self {
-            Self::Native(w) => w.wm().selected(),
-            Self::Lua(w) => w.wm().selected.filter(|id| w.live().window(*id).is_some()),
-            Self::Float(w) => w.wm().focus(w.live()),
-            #[cfg(feature = "nested-fixture")]
-            Self::Canvas(w) => w.wm().focus(w.live(), w.settings()),
-        }
     }
     pub fn dragging(&self, id: WindowId) -> bool {
         delegate!(self,w=>w.wm().dragging(id))

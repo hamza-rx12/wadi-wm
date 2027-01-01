@@ -59,7 +59,7 @@ impl Canvas {
     }
 
     /// The engine refuses a focus that nobody can see.
-    pub fn focus(&self, live: &Live, settings: &Settings) -> Option<WindowId> {
+    fn focus(&self, live: &Live, settings: &Settings) -> Option<WindowId> {
         let in_sight = |id: &WindowId| self.sight(live, *id, settings).is_some();
         self.chosen.filter(in_sight)
     }

@@ -41,17 +41,10 @@ pub struct Scrolling {
 }
 
 impl Scrolling {
-    /// Selection during an ordered command batch, before seat authorization.
-    pub fn selected(&self) -> Option<WindowId> {
-        self.desktop.focused()
-    }
     pub fn dragging(&self, id: WindowId) -> bool {
         self.drag
             .as_ref()
-            .is_some_and(|drag| self.desktop.drag_valid(drag) && self.selected() == Some(id))
-    }
-    pub fn workspace(&self) -> u32 {
-        self.desktop.number()
+            .is_some_and(|drag| self.desktop.drag_valid(drag) && drag.id == id)
     }
 }
 
