@@ -332,6 +332,7 @@ builds with `nested-fixture`:
 - `packet` returns once Wadi has read the input. What an app asks for afterwards comes
   after it.
 - `sync` waits until `test-xdg` has read its commands and everything that Wadi sent it.
+- `crash` ends the worker and waits until the next one has taken over.
 
 A pause is right only for showing that something does *not* happen.
 

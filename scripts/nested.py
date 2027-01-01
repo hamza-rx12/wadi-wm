@@ -63,8 +63,17 @@ def panels_of(host):
 
 
 def workers(host):
+    """One process with a worker, and none when it is embedded."""
+    own = Path(f"/proc/{host.pid}/cmdline").read_bytes().split(b"\0")
+
+    def named():
+        # A program that just starts still has our name or none, and one that
+        # has just ended has none until the host notices.
+        found = children(host)
+        return [found] if all(line not in ([b""], own) for line in found.values()) else None
+
     # A panel shows a mistake in a configuration, and can leave at any moment.
-    found = {pid: line for pid, line in children(host).items() if line[0] != PANEL}
+    found = {pid: line for pid, line in until(named)[0].items() if line[0] != PANEL}
     assert all(b"--internal-worker" in line for line in found.values()), found
     return list(found)
 
@@ -567,6 +576,22 @@ def kill(pid):
         os.close(fd)
 
 
+def replaced(root, host, pid):
+    """Wait until another worker does the work of this one.
+
+    The host can notice a dead worker late, and it has no shortcuts until the
+    next one answers.
+    """
+    until(lambda: not Path(f"/proc/{pid}").exists())
+    until(lambda: status(root, host)[-1] and calm(root, host))
+
+
+def crash(root, host):
+    pid, = workers(host)
+    kill(pid)
+    replaced(root, host, pid)
+
+
 def restore(root, outer):
     ipc = outer.get("TEST_MODE") != "embedded"
     errors = root / "errors"
@@ -602,19 +627,9 @@ def restore(root, outer):
             yield host, clients, add, idle
 
     def still():
-        """The picture once two in a row agree."""
-        last = [None]
-        def same():
-            now = screenshot(outer)
-            result, last[0] = now if now == last[0] else None, now
-            return result
-        return until(same)
-
-    def replaced(host, idle, pid):
-        # The old child is unreadable while it exits, so wait for that first.
-        until(lambda: not Path(f"/proc/{pid}").exists())
-        until(lambda: status(root, host)[-1] and idle())
-        assert workers(host) != [pid]
+        """The picture once nothing draws any more, also no text cursor."""
+        rest(root, host)
+        return screenshot(outer)
 
     keys = {
         # Resize, stack, float, and move one window to another workspace.
@@ -631,9 +646,7 @@ def restore(root, outer):
                     until(idle)
                 before = still()
                 assert before != plain
-                pid, = workers(host)
-                kill(pid)
-                replaced(host, idle, pid)
+                crash(root, host)
                 assert still() == before, name
                 # The user's shortcuts still work and change the layout.
                 chord(host, *chords[0])
@@ -653,9 +666,7 @@ def restore(root, outer):
                 binary.unlink()
                 if how == "replaced":
                     binary.write_text("another version")
-                pid, = workers(host)
-                kill(pid)
-                replaced(host, idle, pid)
+                crash(root, host)
                 assert still() == before, how
             binary.unlink(missing_ok=True)
         print("PASS the window manager returns after an update of the program")
@@ -674,9 +685,7 @@ def restore(root, outer):
                 packet(host, 2, x + 60, y + 50)
                 until(idle)
                 moved = until(lambda: (s := still()) != shot and s)
-                pid, = workers(host)
-                kill(pid)
-                replaced(host, idle, pid)
+                crash(root, host)
                 packet(host, 2, x + 120, y + 90)
                 packet(host, 3, 0x110)
                 packet(host, 0, 125)
@@ -696,7 +705,7 @@ def restore(root, outer):
             until(lambda: status(root, host)[3] == 1)
             chord(host, 125, 42, 38)  # Lost with the worker that never saw it.
             kill(pid)
-            replaced(host, idle, pid)
+            replaced(root, host, pid)
             after = still()
             assert bytes.fromhex(COLORS[0]) not in after
             second = bytes.fromhex(COLORS[1])
@@ -712,7 +721,7 @@ def restore(root, outer):
                 pid, = workers(host)
                 seen.add(pid)
                 kill(pid)
-                replaced(host, idle, pid)
+                replaced(root, host, pid)
             pid, = workers(host)
             seen.add(pid)
             kill(pid)
@@ -896,10 +905,7 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
         time.sleep(.1)
         assert count(BLUE) == half and green in picture()
         if ipc:
-            pid, = workers(host)
-            kill(pid)
-            until(lambda: not Path(f"/proc/{pid}").exists())
-            until(lambda: status(root, host)[-1] and idle())
+            crash(root, host)
             assert count(BLUE) == half
         chord(host, 125, 24)
         until(idle)
@@ -1405,9 +1411,8 @@ def windows(root, outer):
         if outer.get("TEST_MODE") != "embedded":
             before = set(known())
             start = len(listed.read_text())
-            os.kill(workers(host)[0], signal.SIGKILL)
-            until(lambda: status(root, host)[4] == 1 and any("active" in f[4] for f in known().values()))
-            settled()
+            crash(root, host)
+            until(lambda: any("active" in f[4] for f in known().values()))
             assert set(known()) == before and "closed" not in listed.read_text()[start:]
 
         # Nothing happens while nothing changes.
@@ -1698,10 +1703,8 @@ def workspaces(root, outer):
         # A window manager that crashes changes nothing in the bar.
         if outer.get("TEST_MODE") != "embedded":
             start = len(listed.read_text())
-            pid, = workers(host)
-            kill(pid)
-            until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[4] == 1 and active() == "Two")
-            settled()
+            crash(root, host)
+            until(lambda: active() == "Two")
             bar("sync")
             assert "spaces" not in listed.read_text()[start:]
             bar("go a:nested-0:1")
@@ -1778,9 +1781,8 @@ def workspaces(root, outer):
                 sees(False, True, True)
         # The same after a crash of the window manager.
         if outer.get("TEST_MODE") != "embedded":
-            pid, = workers(host)
-            kill(pid)
-            until(lambda: status(root, host)[4] == 1 and active() == "Two")
+            crash(root, host)
+            until(lambda: active() == "Two")
             use("scrolling")
             shows(everywhere)
         # The window that has the focus brings its workspace.
@@ -1862,10 +1864,7 @@ def workspaces(root, outer):
             if outer.get("TEST_MODE") != "embedded":
                 desk.settled()
                 before, start = screenshot(outer), len(desk.listed.read_text())
-                pid, = workers(host)
-                kill(pid)
-                until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[4] == 1)
-                desk.settled()
+                crash(root, host)
                 until(lambda: active() == "Two")
                 assert screenshot(outer) == before and "spaces" not in desk.listed.read_text()[start:]
                 bar("go a:nested-0:3")
@@ -2021,10 +2020,7 @@ def maximize(root, outer):
             is_now("maximized,minimized")
             if outer.get("TEST_MODE") != "embedded":
                 desk.settled()
-                pid, = workers(host)
-                kill(pid)
-                until(lambda: not Path(f"/proc/{pid}").exists() and status(root, host)[4] == 1)
-                desk.settled()
+                crash(root, host)
                 is_now("maximized,minimized")
             look("activate a1")
             is_now("maximized,active")
@@ -2485,9 +2481,7 @@ def drag(root, outer):
             release()
             until(lambda: "source dropped" in a.lines())
             b.tell("drop-offer")
-            os.kill(workers(host)[0], signal.SIGKILL)
-            until(lambda: "management failed" in errors.read_text())
-            until(lambda: workers(host) and status(root, host)[1:3] == (0, 0))
+            crash(root, host)
             click(a)
 
         # The app below goes away, before and after the drop.
@@ -3080,12 +3074,8 @@ def titles(root, outer):
                 # The defaults of a replacement do not touch the setting.
                 reload(True, "ClientSide")
                 for _ in range(2):
-                    old = workers(host)
-                    kill(old[0])
-                    # A new child runs its own program only after a moment.
-                    until(lambda: any(b"--internal-worker" in line and pid not in old
-                                      for pid, line in children(host).items()))
-                    time.sleep(.3)
+                    crash(root, host)
+                    time.sleep(.3)  # A wrong change reaches the app by then.
                 assert modes()[-1] == "ClientSide", words()
         swap(True)
         with log.open("wb") as out, run(
@@ -3813,21 +3803,13 @@ def setups(root, outer):
         border("one", "ff0000", "wadi.layout { border = 1 }")
 
         if outer.get("TEST_MODE") != "embedded":
-            def crash():
-                old = workers(host)
-                kill(old[0])
-                until(lambda: any(b"--internal-worker" in line and pid not in old
-                                  for pid, line in children(host).items()))
-
-            crash()
-            time.sleep(.4)
+            crash(root, host)
             shows("00ff00")
             press(RELOAD, "reloaded, setup two")
             # The defaults forget a switch, since the setup may be to blame.
             for _ in range(8):
-                crash()
-                time.sleep(.3)
-                if not count("00ff00"):
+                crash(root, host)
+                if "using default scrolling" in text():
                     break
             shows("70cac0")
             # They reload with Super+Shift+R as well.
