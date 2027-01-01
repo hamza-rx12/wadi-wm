@@ -33,7 +33,7 @@ impl Wm for CountedNative {
     fn propose(
         &mut self,
         v: Now<'_, Self::Settings>,
-        out: &mut Proposal,
+        out: &mut Decision,
     ) -> std::result::Result<(), &'static str> {
         self.proposals += 1;
         self.scrolling.propose(v, out)

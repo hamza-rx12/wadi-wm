@@ -1,7 +1,7 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
 use wadi_engine::{
-    Change, Engine, Event, Home, Live, Now, Past, Proposal, Target, Wm, state::Reader,
+    Change, Decision, Engine, Event, Home, Live, Now, Past, Target, Wm, state::Reader,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,7 +221,7 @@ impl Wm for Scrolling {
         Ok(changed)
     }
 
-    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Decision) -> Result<(), &'static str> {
         out.hide_rest = true;
         out.active = self.desktop.active_output();
         out.focus = self.desktop.focused().filter(|id| {

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wadi_engine::{
-    Change, Direction, Invalid, Now, Output, OutputId, Proposal, Rect, Slot, Target, Window,
+    Change, Decision, Direction, Invalid, Now, Output, OutputId, Rect, Slot, Target, Window,
 };
 
 struct Profile(PathBuf);
@@ -122,7 +122,7 @@ impl Wm for Probe {
         Ok(true)
     }
 
-    fn propose(&mut self, now: Now<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
         assert_eq!(
             self.0,
             [

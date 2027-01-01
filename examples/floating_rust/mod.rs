@@ -2,8 +2,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use wadi::desktop::{OutputAction, resize_rect};
 use wadi_engine::{
-    Abilities, Change, Direction, DragKind, Edges, Event, Group, Live, Now, OutputId, Past,
-    Proposal, Rect, Size, Slot, Target, Window, WindowId, Wm,
+    Abilities, Change, Decision, Direction, DragKind, Edges, Event, Group, Live, Now, OutputId,
+    Past, Rect, Size, Slot, Target, Window, WindowId, Wm,
     descriptor::{Definition, Field, Kind, Value},
     state,
 };
@@ -822,7 +822,7 @@ impl Wm for Floating {
         Ok(changed)
     }
 
-    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, Settings>, out: &mut Decision) -> Result<(), &'static str> {
         out.restack(&self.order);
         out.hide_rest = true;
         let live = now.live;

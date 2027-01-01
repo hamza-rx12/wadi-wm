@@ -1,6 +1,6 @@
 use super::{array, keys, text};
 use mlua::{Error, Result, Table, Value};
-use wadi_engine::{Abilities, Group, Home, Live, OutputId, Proposal, Rect, Slot, Target, WindowId};
+use wadi_engine::{Abilities, Decision, Group, Home, Live, OutputId, Rect, Slot, Target, WindowId};
 
 pub(super) fn id(value: Value) -> Result<u64> {
     if let Value::String(s) = value
@@ -139,7 +139,7 @@ pub(super) fn decode(
     t: Table,
     live: &Live,
     can: Abilities,
-    out: &mut Proposal,
+    out: &mut Decision,
     stack: &mut Vec<WindowId>,
 ) -> Result<()> {
     keys(

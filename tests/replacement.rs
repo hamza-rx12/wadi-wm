@@ -7,8 +7,8 @@ use floating_rust::{Command::MoveBy, Floating};
 use local::{Active, Prepared};
 use wadi::desktop::{Command as Scroll, Scrolling};
 use wadi_engine::{
-    Candidate, Change, Direction, Engine, Error, Event, Home, Invalid, Live, Now, Output, OutputId,
-    Past, Proposal, Rect, Target, Window, WindowId as W, Wm,
+    Candidate, Change, Decision, Direction, Engine, Error, Event, Home, Invalid, Live, Now, Output,
+    OutputId, Past, Rect, Target, Window, WindowId as W, Wm,
     descriptor::{Binding, Definition, Source::*, Value},
 };
 
@@ -198,7 +198,7 @@ impl Wm for Trial {
         self.counter += 1;
         Ok(true)
     }
-    fn propose(&mut self, now: Now<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, bool>, out: &mut Decision) -> Result<(), &'static str> {
         self.counter += 1;
         out.active = Some(OutputId(1));
         out.focus = Some(W(1));
@@ -302,7 +302,7 @@ impl Wm for Plain {
         }
         Ok(true)
     }
-    fn propose(&mut self, now: Now<'_, ()>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, ()>, out: &mut Decision) -> Result<(), &'static str> {
         out.active = self.0;
         out.focus = self.1;
         let output = self.0.ok_or("no output")?;

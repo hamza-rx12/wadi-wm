@@ -71,7 +71,7 @@ pub struct Now<'a, S> {
 
 /// A window manager. It alone owns its private grouping and selection.
 /// Initialization rebuilds from all current facts. Each ordered update returns
-/// whether it needs a new decision. Settings changes also trigger a proposal.
+/// whether it needs a new decision. Settings changes also trigger one.
 pub trait Wm {
     type Command;
     type Placement;
@@ -95,7 +95,7 @@ pub trait Wm {
     fn propose(
         &mut self,
         now: Now<'_, Self::Settings>,
-        out: &mut Proposal,
+        out: &mut Decision,
     ) -> Result<(), &'static str>;
 
     /// The group of each window, for another WM that takes over. It may still
@@ -124,11 +124,11 @@ pub trait Wm {
     }
 }
 
-/// Reused, bounded output for a single proposal. By default omitted targets
+/// Reused, bounded output for a single decision. By default omitted targets
 /// and stack order are retained. Set active output, focus and groups each
 /// time.
 #[derive(Default)]
-pub struct Proposal {
+pub struct Decision {
     pub active: Option<OutputId>,
     pub focus: Option<WindowId>,
     pub hide_rest: bool,
@@ -142,7 +142,7 @@ pub struct Proposal {
     invalid: Option<Invalid>,
 }
 
-impl Proposal {
+impl Decision {
     fn reset(&mut self, limit: usize) {
         *self = Self {
             targets: std::mem::take(&mut self.targets),
@@ -220,7 +220,7 @@ impl Proposal {
 ///         Ok(true)
 ///     }
 ///
-///     fn propose(&mut self, now: Now<()>, out: &mut Proposal) -> Result<(), &'static str> {
+///     fn propose(&mut self, now: Now<()>, out: &mut Decision) -> Result<(), &'static str> {
 ///         out.hide_rest = true;
 ///         let Some(Output { id, usable: Some(area), .. }) = now.live.outputs().first() else {
 ///             return Ok(());
@@ -254,7 +254,7 @@ pub struct Engine<W: Wm> {
     inventory: Inventory,
     wm: W,
     settings: W::Settings,
-    proposal: Proposal,
+    decision: Decision,
     past: Past,
     dirty: bool,
     failed: bool,
@@ -273,7 +273,7 @@ impl<W: Wm> Engine<W> {
             inventory,
             wm,
             settings,
-            proposal: Proposal::default(),
+            decision: Decision::default(),
             past: Past::default(),
             dirty: false,
             failed: false,
@@ -427,7 +427,7 @@ impl<W: Wm> Engine<W> {
             return Ok(self.accepted());
         }
         self.failed = true;
-        let out = &mut self.proposal;
+        let out = &mut self.decision;
         out.reset(self.inventory.live.windows.len());
         let now = Now {
             live: self.inventory.live(),
@@ -573,7 +573,7 @@ impl<W: Wm, B> Candidate<W, B> {
 
     /// Build a different WM at the commit boundary. Publish the returned
     /// pair together before accepting more events. No old targets can leak
-    /// through omissions in the first proposal.
+    /// through omissions in the first decision.
     pub fn switch<Old: Wm>(self, active: &Engine<Old>, wm: W) -> Result<(Engine<W>, B), Error> {
         Self::ready(active)?;
         let mut inventory = Inventory {

@@ -378,7 +378,7 @@ impl Runner {
         let tried = next.tried.clone();
         let trouble = trouble(&next);
         // Active validates a trial against all live objects and swaps only
-        // after its first proposal succeeds. A failed trial retains both VMs.
+        // after its first decision succeeds. A failed trial retains both VMs.
         self.active.reload(&mut self.config, next).map_err(|e| {
             let fault = trouble.take(&tried);
             let fault = fault.unwrap_or_else(|| Fault::new(format!("{e:?}")));

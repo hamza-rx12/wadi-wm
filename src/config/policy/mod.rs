@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use wadi_engine::{
-    Abilities, Event, Home, Live, Now, Past, Proposal, WindowId, Wm,
+    Abilities, Decision, Event, Home, Live, Now, Past, WindowId, Wm,
     descriptor::{Definition, Options},
     state::{LIMIT, Reader, put, put_bytes, put_signed},
 };
@@ -356,7 +356,7 @@ impl Wm for LuaPolicy {
     fn propose(
         &mut self,
         now: Now<'_, Settings>,
-        out: &mut Proposal,
+        out: &mut Decision,
     ) -> std::result::Result<(), &'static str> {
         self.run("propose", |p| {
             let result = p.propose.call(encode::view(&p.lua, &now)?)?;

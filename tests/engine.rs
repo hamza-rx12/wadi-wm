@@ -1,6 +1,6 @@
 use wadi::desktop::{Command, Scrolling, Settings};
 use wadi_engine::{
-    Change, Direction, Engine, Error, Event, Invalid, Live, Now, Output, OutputId, Past, Proposal,
+    Change, Decision, Direction, Engine, Error, Event, Invalid, Live, Now, Output, OutputId, Past,
     Rect, Target, Window, WindowId, Wm,
 };
 
@@ -23,7 +23,7 @@ impl Wm for Probe {
         }
         Ok(true)
     }
-    fn propose(&mut self, now: Now<'_, bool>, out: &mut Proposal) -> Result<(), &'static str> {
+    fn propose(&mut self, now: Now<'_, bool>, out: &mut Decision) -> Result<(), &'static str> {
         self.proposals += 1;
         for window in now.live.windows() {
             out.target(Target::Hidden(window.id));
