@@ -87,6 +87,7 @@ fn copy(live: &Live, decision: &Accepted) -> Inventory {
             Some(decision.stack()),
             decision.active(),
             decision.focus(),
+            decision.grab().is_some(),
             decision.groups(),
         )
         .unwrap();
@@ -98,8 +99,12 @@ fn restored(from: &Engine<Canvas>) -> Engine<Canvas> {
     let mut state = vec![];
     assert!(from.save(&mut state));
     let mut engine = Engine::new(Canvas::default(), from.settings().clone());
-    let inventory = copy(from.live(), from.accepted());
-    assert_eq!(engine.restore(inventory, &state).unwrap(), from.accepted());
+    let mut inventory = copy(from.live(), from.accepted());
+    let sent = copy(from.live(), from.accepted());
+    // A grab ends with the process that knew of it. Nothing else does.
+    inventory.release();
+    let expected = inventory.accepted().clone();
+    assert_eq!(engine.restore(sent, &state).unwrap(), &expected);
     let mut again = vec![];
     assert!(engine.save(&mut again));
     assert_eq!(again, state);
@@ -176,7 +181,7 @@ fn the_mouse_moves_one_window_and_it_comes_along_with_the_view() {
     let mut engine = pair();
     let (still, start) = (corner(&engine, 2), corner(&engine, 1));
     engine.dispatch([grab(&engine, 1, DragKind::Move)]).unwrap();
-    assert!(engine.wm().dragging(WindowId(1)));
+    assert_eq!(engine.accepted().grab(), Some(WindowId(1)));
     assert_eq!(engine.accepted().focus(), Some(WindowId(1)));
     let drag = |x, y| Event::Drag {
         id: WindowId(1),
@@ -198,7 +203,7 @@ fn the_mouse_moves_one_window_and_it_comes_along_with_the_view() {
     assert_eq!(corner(&engine, 1), (moved.0 + 1, moved.1));
     let edges = DragKind::Resize(Edges::default());
     engine.dispatch([grab(&engine, 1, edges)]).unwrap();
-    assert!(!engine.wm().dragging(WindowId(1)));
+    assert_eq!(engine.accepted().grab(), None);
 }
 
 #[test]
@@ -228,7 +233,7 @@ fn a_far_drag_is_exact_and_ends_out_of_sight() {
     let delta = (i32::MAX, 0);
     engine.dispatch([Event::Drag { id, delta }]).unwrap();
     assert_eq!(corner(&engine, 1), (start.0 + i64::from(i32::MAX), start.1));
-    assert!(!engine.wm().dragging(id));
+    assert_eq!(engine.accepted().grab(), None);
 }
 
 #[test]
@@ -388,10 +393,6 @@ fn check(engine: &Engine<Canvas>, at: &str) {
         assert_eq!(accepted.stack().last(), Some(&id), "{at}");
         assert!(live.window(id).unwrap().focusable, "{at}");
     }
-    for w in live.windows() {
-        let held = engine.wm().dragging(w.id);
-        assert!(!held || accepted.focus() == Some(w.id), "{at}");
-    }
     assert!(accepted.groups().is_empty());
 }
 
@@ -413,8 +414,7 @@ fn a_restored_canvas_decides_the_same_as_one_that_never_crashed() {
             assert_eq!(original.accepted(), other.accepted(), "{at}");
             check(&original, &at);
             // The host ends a drag that the WM no longer knows.
-            let ids = original.live().windows().iter().map(|w| w.id);
-            held = ids.into_iter().find(|id| original.wm().dragging(*id));
+            held = original.accepted().grab();
             moved += usize::from(held.is_some() && matches!(event, Event::Drag { .. }));
             blind += usize::from(original.accepted().active().is_none());
             focused += usize::from(original.accepted().focus().is_some());

@@ -19,7 +19,9 @@ pub enum DragKind {
 pub enum Event<C, Placement = ()> {
     /// Open after the host has compiled the initial metadata batch.
     OpenWith(Window, Placement),
-    /// A grab uses the last submitted sample and cumulative logical deltas.
+    /// The mouse wants to move or resize a window. The engine asks for a decision,
+    /// which accepts with [Decision::grab]. A grab uses the last submitted sample
+    /// and cumulative logical deltas.
     BeginDrag {
         sample: Slot,
         moving: bool,
@@ -122,12 +124,16 @@ pub trait Wm {
 }
 
 /// Reused, bounded output for a single decision. By default omitted targets
-/// and stack order are retained. Set active output, focus and groups each
+/// and stack order are retained. Set active output, focus, grab and groups each
 /// time.
 #[derive(Default)]
 pub struct Decision {
     pub active: Option<OutputId>,
     pub focus: Option<WindowId>,
+    /// Let the mouse hold the window of the last [Event::BeginDrag], which needs the
+    /// focus for it. Without this a grab ends and never comes back, so say it in
+    /// every decision until [Event::EndDrag]. It means nothing when no grab is open.
+    pub grab: bool,
     pub hide_rest: bool,
     /// Raise the validated focus after any explicit restacking.
     pub raise_focus: bool,
@@ -254,6 +260,8 @@ pub struct Engine<W: Wm> {
     can: Abilities,
     decision: Decision,
     past: Past,
+    /// The mouse holds this window, or asks to.
+    held: Option<WindowId>,
     dirty: bool,
     failed: bool,
     initialized: bool,
@@ -274,6 +282,7 @@ impl<W: Wm> Engine<W> {
             can: Abilities::default(),
             decision: Decision::default(),
             past: Past::default(),
+            held: None,
             dirty: false,
             failed: false,
             initialized: false,
@@ -310,6 +319,7 @@ impl<W: Wm> Engine<W> {
         }
         self.failed = true;
         self.inventory = inventory;
+        self.inventory.release();
         self.wm
             .restore(state, self.inventory.live(), &self.settings)
             .map_err(Error::Policy)?;
@@ -386,6 +396,22 @@ impl<W: Wm> Engine<W> {
         if self.failed {
             return Err(Error::Failed);
         }
+        match &event {
+            // One mouse holds one window.
+            Event::BeginDrag { sample, .. } => {
+                if self.held.is_some() || self.live().window(sample.id).is_none() {
+                    return Ok(false);
+                }
+                self.held = Some(sample.id);
+            }
+            Event::EndDrag(id) if self.held == Some(*id) => {
+                self.held = None;
+                self.inventory.release();
+            }
+            Event::Change(Change::Close(id)) if self.held == Some(*id) => self.held = None,
+            _ => {}
+        }
+        let asks = matches!(event, Event::BeginDrag { .. });
         // Bars can ask for what is gone by now, and apps for the impossible.
         let can = self.can;
         let sensible = match event {
@@ -414,8 +440,9 @@ impl<W: Wm> Engine<W> {
         });
         match self.wm.update(now, event) {
             Ok(changed) => {
-                self.dirty |= changed || lifecycle;
-                Ok(changed || lifecycle)
+                let changed = changed || lifecycle || asks;
+                self.dirty |= changed;
+                Ok(changed)
             }
             Err(e) => {
                 self.failed = true;
@@ -429,9 +456,14 @@ impl<W: Wm> Engine<W> {
             return Err(Error::Failed);
         }
         self.initialize()?;
-        if !self.dirty {
-            return Ok(self.accepted());
+        if self.dirty {
+            self.decide()?;
         }
+        self.held = self.accepted().grab();
+        Ok(self.accepted())
+    }
+
+    fn decide(&mut self) -> Result<(), Error> {
         self.failed = true;
         let out = &mut self.decision;
         out.reset(self.inventory.live.windows.len());
@@ -464,11 +496,13 @@ impl<W: Wm> Engine<W> {
                 .stage(&out.targets, out.hide_rest)
                 .map_err(Error::Invalid)?;
         }
+        let grab = out.grab && self.held.is_some() && self.held == out.focus;
         inventory
             .commit(
                 out.replace_stack.then_some(&out.stack),
                 out.active,
                 out.focus,
+                grab,
                 &mut out.groups,
             )
             .map_err(Error::Invalid)?;
@@ -485,7 +519,7 @@ impl<W: Wm> Engine<W> {
         }
         self.dirty = false;
         self.failed = false;
-        Ok(self.accepted())
+        Ok(())
     }
 
     /// Consume all facts even if an earlier update fails.
@@ -570,6 +604,7 @@ impl<W: Wm, B> Candidate<W, B> {
             let mut trial = Engine::from_inventory(wm, self.settings, inventory);
             trial.can = active.can;
             trial.past = active.past.clone();
+            trial.held = active.held;
             trial.initialized = true;
             trial.dirty = true;
             trial.finish()?;
@@ -580,7 +615,7 @@ impl<W: Wm, B> Candidate<W, B> {
 
     /// Build a different WM at the commit boundary. Publish the returned
     /// pair together before accepting more events. No old targets can leak
-    /// through omissions in the first decision. Follow with
+    /// through omissions in the first decision. A grab ends here. Follow with
     /// [Engine::with_abilities].
     pub fn switch<Old: Wm>(self, active: &Engine<Old>, wm: W) -> Result<(Engine<W>, B), Error> {
         Self::ready(active)?;

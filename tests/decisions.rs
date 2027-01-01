@@ -50,7 +50,7 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
     // The same number on two outputs is fine, in any order.
     let good = [space(2, 1, ""), space(1, 7, &long), space(1, 1, "web")];
     let sorted = [good[2].clone(), good[1].clone(), good[0].clone()];
-    let result = inv.publish(&[target], None, Some(O(1)), Some(W(1)), &good);
+    let result = inv.publish(&[target], None, Some(O(1)), Some(W(1)), false, &good);
     assert_eq!(result.unwrap().groups(), sorted);
     let hidden = [Target::Hidden(W(1))];
     for (bad, number) in [
@@ -61,19 +61,19 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
     ] {
         let list = [good[1].clone(), bad];
         assert_eq!(
-            inv.publish(&hidden, None, Some(O(2)), None, &list),
+            inv.publish(&hidden, None, Some(O(2)), None, false, &list),
             Err(Invalid::Workspace(O(1), number))
         );
     }
     assert_eq!(
-        inv.publish(&hidden, None, None, None, &[space(3, 1, "")]),
+        inv.publish(&hidden, None, None, None, false, &[space(3, 1, "")]),
         Err(Invalid::Workspace(O(3), 1))
     );
     let many: Vec<_> = (0..=Group::LIMIT as u32)
         .map(|n| space(1, n + 1, ""))
         .collect();
     assert_eq!(
-        inv.publish(&hidden, None, None, None, &many),
+        inv.publish(&hidden, None, None, None, false, &many),
         Err(Invalid::TooManyWorkspaces)
     );
     let kept = inv.accepted();
@@ -85,7 +85,7 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
     inv.apply(Disconnect(O(1))).unwrap();
     assert_eq!(inv.accepted().groups(), &sorted[2..]);
     assert!(
-        inv.publish(&[], None, None, None, &[])
+        inv.publish(&[], None, None, None, false, &[])
             .unwrap()
             .groups()
             .is_empty()
@@ -109,12 +109,12 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
     let active = Some(O(1));
     let focus = Some(W(2));
     assert_eq!(
-        inv.publish(&targets[..2], None, active, focus, &[]),
+        inv.publish(&targets[..2], None, active, focus, false, &[]),
         Err(Invalid::Missing(W(3)))
     );
-    inv.publish(&targets, Some(&order), active, focus, &[])
+    inv.publish(&targets, Some(&order), active, focus, false, &[])
         .unwrap();
-    inv.publish(&[], None, active, focus, &[]).unwrap();
+    inv.publish(&[], None, active, focus, false, &[]).unwrap();
     let edit = Hidden(W(1));
     let mut bad = tile(2, -650);
     bad.width = i32::MAX;
@@ -132,27 +132,37 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
         Placed(O(1), far(i64::MIN)),
         Placed(O(1), far(i64::MAX)),
     ] {
-        assert!(inv.publish(&[edit, end], None, active, focus, &[]).is_err());
+        assert!(
+            inv.publish(&[edit, end], None, active, focus, false, &[])
+                .is_err()
+        );
         assert_eq!(inv.accepted().targets(), targets);
     }
     for stack in [&[W(1), W(2)][..], &[W(1), W(2), W(1)], &[W(1), W(2), W(4)]] {
         assert!(
-            inv.publish(&[edit], Some(stack), active, focus, &[])
+            inv.publish(&[edit], Some(stack), active, focus, false, &[])
                 .is_err()
         );
         assert_eq!(inv.accepted().stack(), order);
         assert_eq!(inv.accepted().targets(), targets);
     }
-    assert!(inv.publish(&[edit], None, active, Some(W(1)), &[]).is_err());
-    assert!(inv.publish(&[], None, active, Some(W(3)), &[]).is_err());
+    assert!(
+        inv.publish(&[edit], None, active, Some(W(1)), false, &[])
+            .is_err()
+    );
+    assert!(
+        inv.publish(&[], None, active, Some(W(3)), false, &[])
+            .is_err()
+    );
     assert_eq!(inv.accepted().focus(), focus);
     inv.apply(Update(Window {
         focusable: false,
         ..Window::new(W(2))
     }))
     .unwrap();
-    assert!(inv.publish(&[], None, active, focus, &[]).is_err());
-    inv.publish(&[edit], None, active, None, &[]).unwrap();
+    assert!(inv.publish(&[], None, active, focus, false, &[]).is_err());
+    inv.publish(&[edit], None, active, None, false, &[])
+        .unwrap();
     assert_eq!(inv.accepted().targets(), [edit, targets[1], targets[2]]);
     assert!(
         Slot::new(
@@ -207,7 +217,7 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
             }
         }
         assert!(
-            inv.publish(&[Hidden(W(0))], None, output, None, &[])
+            inv.publish(&[Hidden(W(0))], None, output, None, false, &[])
                 .is_err()
         );
         assert_eq!(inv.live().windows().len(), wires.iter().flatten().count());
@@ -225,6 +235,7 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
             assert!(inv.live().window(id).is_some());
             targets.push(output.map_or(Hidden(id), |o| Placed(o, tile(id.0, -500))));
         }
-        inv.publish(&targets, None, output, None, &[]).unwrap();
+        inv.publish(&targets, None, output, None, false, &[])
+            .unwrap();
     }
 }

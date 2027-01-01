@@ -245,12 +245,10 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
         kind: DragKind::Move,
         grip: (0, 0),
     };
-    engine.push(begin).unwrap();
-    assert!(engine.wm().dragging(dialog.id));
-    engine
-        .push(Event::Change(Change::Disconnect(OutputId(1))))
-        .unwrap();
-    assert!(!engine.wm().dragging(dialog.id));
+    let batch = engine.dispatch([begin]).unwrap();
+    assert_eq!(batch.grab(), Some(dialog.id));
+    let unplug = Event::Change(Change::Disconnect(OutputId(1)));
+    assert_eq!(engine.dispatch([unplug]).unwrap().grab(), None);
     let delta = Event::Drag {
         id: dialog.id,
         delta: (25, 50),
@@ -260,17 +258,16 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
     let Some(Target::Placed(output, sample)) = batch.target(dialog.id) else {
         panic!("dialog lost on unplug")
     };
-    assert_eq!(output, OutputId(2));
-    assert!(!engine.wm().dragging(dialog.id));
-    engine
-        .push(Event::BeginDrag {
+    assert_eq!((output, batch.grab()), (OutputId(2), None));
+    let batch = engine
+        .dispatch([Event::BeginDrag {
             sample,
             moving: false,
             kind: DragKind::Move,
             grip: (0, 0),
-        })
+        }])
         .unwrap();
-    assert!(engine.wm().dragging(dialog.id));
+    assert_eq!(batch.grab(), Some(dialog.id));
     engine
         .push(Event::Change(Change::Close(dialog.id)))
         .unwrap();

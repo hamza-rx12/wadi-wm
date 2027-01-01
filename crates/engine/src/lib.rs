@@ -246,6 +246,8 @@ pub struct Accepted {
     stack: Vec<WindowId>,
     active: Option<OutputId>,
     focus: Option<WindowId>,
+    /// The mouse holds the focused window. Never true without one.
+    grab: bool,
     groups: Vec<Group>,
 }
 
@@ -261,6 +263,16 @@ impl Accepted {
     }
     pub fn focus(&self) -> Option<WindowId> {
         self.focus
+    }
+    /// The window that the mouse moves or resizes, which always has the focus.
+    pub fn grab(&self) -> Option<WindowId> {
+        self.focus.filter(|_| self.grab)
+    }
+    fn unfocus(&mut self, id: WindowId) {
+        if self.focus == Some(id) {
+            self.focus = None;
+            self.grab = false;
+        }
     }
     /// By output and number. Empty if the WM has none.
     pub fn groups(&self) -> &[Group] {
@@ -330,8 +342,8 @@ impl Inventory {
                     return Ok(false);
                 }
                 live.windows[i] = w;
-                if !w.focusable && accepted.focus == Some(w.id) {
-                    accepted.focus = None;
+                if !w.focusable {
+                    accepted.unfocus(w.id);
                 }
             }
             Change::Close(id) => {
@@ -342,9 +354,7 @@ impl Inventory {
                 if i < self.committed {
                     self.committed -= 1;
                 }
-                if accepted.focus == Some(id) {
-                    accepted.focus = None;
-                }
+                accepted.unfocus(id);
             }
             Change::Connect(o) => {
                 check_output(o)?;
@@ -395,13 +405,20 @@ impl Inventory {
                 *target = Target::Hidden(slot.id);
                 if self.accepted.focus == Some(slot.id) {
                     self.accepted.focus = None;
+                    self.accepted.grab = false;
                 }
             }
         }
     }
 
+    /// The button is up, or nobody is left who could move the window.
+    pub fn release(&mut self) {
+        self.accepted.grab = false;
+    }
+
     /// An omitted existing target retains its placement. Omit the entire stack
     /// to keep its lifecycle-adjusted order. The rest is explicit.
+    /// A `grab` is always one of the focused window.
     /// The host can still deny keyboard focus e.g. during a lock.
     pub fn publish(
         &mut self,
@@ -409,13 +426,16 @@ impl Inventory {
         stack: Option<&[WindowId]>,
         active: Option<OutputId>,
         focus: Option<WindowId>,
+        grab: bool,
         groups: &[Group],
     ) -> Result<&Accepted, Invalid> {
         self.stage(targets, false)?;
         // Reuse the last list, including the memory of its names.
         let mut next = std::mem::take(&mut self.spare);
         groups.clone_into(&mut next);
-        let result = self.commit(stack, active, focus, &mut next).map(|_| ());
+        let result = self
+            .commit(stack, active, focus, grab, &mut next)
+            .map(|_| ());
         self.spare = next;
         result.map(|()| &self.accepted)
     }
@@ -482,6 +502,7 @@ impl Inventory {
         stack: Option<&[WindowId]>,
         active: Option<OutputId>,
         focus: Option<WindowId>,
+        grab: bool,
         groups: &mut Vec<Group>,
     ) -> Result<&Accepted, Invalid> {
         let n = self.live.windows.len();
@@ -530,6 +551,7 @@ impl Inventory {
         }
         std::mem::swap(&mut self.accepted.targets, &mut self.scratch);
         self.accepted.focus = focus;
+        self.accepted.grab = grab && focus.is_some();
         self.accepted.active = active;
         std::mem::swap(&mut self.accepted.groups, groups);
         self.committed = n;

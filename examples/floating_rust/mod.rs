@@ -438,9 +438,6 @@ impl Floating {
         outputs.map(move |id| (id, shown(id), true)).chain(hidden)
     }
 
-    pub fn dragging(&self, id: WindowId) -> bool {
-        self.drag.is_some_and(|d| d.id == id)
-    }
     fn focus(&self, live: &Live) -> Option<WindowId> {
         let here = self.here();
         self.order.iter().rev().copied().find(|id| {
@@ -808,9 +805,7 @@ impl Wm for Floating {
                 })
             }
             Event::EndDrag(id) => {
-                if self.dragging(id) {
-                    self.drag = None;
-                }
+                self.drag = self.drag.filter(|drag| drag.id != id);
                 false
             }
         };
@@ -836,6 +831,7 @@ impl Wm for Floating {
         out.active = self.active.filter(|&id| live.output(id).is_some());
         let usable = out.active.and_then(|id| live.output(id)?.usable);
         out.focus = usable.and_then(|_| self.focus(live));
+        out.grab = self.drag.is_some();
         for w in live.windows() {
             if self.minimized(live, w.id).is_some() {
                 out.target(Target::Minimized(w.id));

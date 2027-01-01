@@ -7,9 +7,8 @@ It runs in a window, in the [disposable Arch guest](virtual-lab.md), and with
 The [running guide](running.md) covers interactive sessions and guest
 tests. The owner ran one short [physical trial](tty.md#evidence).
 
-**Next** — The second part of A03 of the [WM redesign](roadmap.md#wm-redesign): the host reads only the
-decision of a window manager. The third part then registers each one in one place. A01, A02 and the
-removal of River are done. The
+**Next** — The third part of A03 of the [WM redesign](roadmap.md#wm-redesign), which registers each window
+manager in one place. A01, A02, the removal of River, and a host that reads only the decision are done. The
 [design](decisions/0010-standard-wm-and-layouts.md) was accepted on 31 December 2026. Most of it is not
 built yet, and its two Lua examples ran only against stand-ins. It happens
 on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
@@ -26,6 +25,7 @@ on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical
 | 5. X11 apps and games are untried in daily use | [X11 apps](nested.md#x11-apps) and [mouse capture](nested.md#games-that-capture-the-mouse) work in private sessions only so far. | Try real X11 apps and a game on the owner's laptop. |
 | 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+| 8. `close_window()` inside a Lua function does nothing | Shown on 1 January 2027 in both engine modes: `wadi.bind(key, wadi.close_window)` closes the app, and a function that calls it leaves it open without a message. It only worked on River. The check that mistakes of a callback close nothing proves nothing until then. | The host closes the window that had the focus when the key was pressed, as on River. |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
@@ -47,6 +47,16 @@ give up or work around something.
 
 ## Verified progress
 
+- **A03, second part** — The host reads nothing but the decision of a window manager. Whether the mouse may
+  hold a window is an answer in the decision now, and the engine ends a grab when the button is up, the
+  window closes or another one has the focus. A grab that ended does not come back. What a WM can do with
+  a window is part of its definition. A fullscreen shortcut finishes the open decision and reads its focus,
+  also for a Lua plugin that never said what it chose, where it took the wrong window before. In both
+  engine modes, tests cover a drag that the WM refuses, a window that opens during one, and a fullscreen
+  shortcut inside a Lua function. Each of eight deliberate faults made a test fail.
+  A press now costs one more decision, less than 1.1 µs for the WMs in Rust and 110 µs for floating in Lua. Nothing else
+  changed beyond noise: a step of scrolling with 8 columns took 214 ns before and after, and one drag event
+  through the worker 10.5 to 10.8 µs (release, quiet profile, medians of 1000).
 - **A03, first part** — Wadi no longer runs on River. The local tag `river-final` keeps the last version that
   did. About 7,500 lines went: 2,400 of Rust, 1,900 of test scripts and 2,550 of protocol descriptions.
   The program `wadi` now only checks and copies configurations, and without arguments it prints its help. Both

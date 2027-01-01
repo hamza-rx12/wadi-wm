@@ -9,7 +9,7 @@ mod canvas;
 mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::desktop::{Command, Placement, Scrolling};
-use wadi_engine::{Accepted, Candidate, Engine, Error, Event, Past, WindowId, Wm};
+use wadi_engine::{Accepted, Candidate, Engine, Error, Event, Past, Wm};
 
 // There is only one, and it never moves on a busy path.
 #[allow(clippy::large_enum_variant)]
@@ -116,9 +116,6 @@ impl Active {
     }
     pub fn finish(&mut self) -> Result<&Accepted, Error> {
         delegate!(self,w=>w.finish())
-    }
-    pub fn dragging(&self, id: WindowId) -> bool {
-        delegate!(self,w=>w.wm().dragging(id))
     }
     pub fn push(&mut self, event: Event<Action, Placement>) -> Result<bool, Error> {
         match self {

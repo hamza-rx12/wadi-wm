@@ -161,7 +161,7 @@ impl Checkpoint {
             .collect::<Result<_, _>>()?;
         let restore = Restore {
             facts,
-            accepted: Snapshot::encode(accepted, None)?,
+            accepted: Snapshot::encode(accepted)?,
             state: self.state.clone(),
         };
         Ok((restore, self.journal.clone()))

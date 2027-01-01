@@ -42,6 +42,7 @@ fn copy(live: &Live, decisions: &Accepted) -> Inventory {
             Some(decisions.stack()),
             decisions.active(),
             decisions.focus(),
+            decisions.grab().is_some(),
             decisions.groups(),
         )
         .unwrap();

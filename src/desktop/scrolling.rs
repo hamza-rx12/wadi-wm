@@ -40,14 +40,6 @@ pub struct Scrolling {
     drag: Option<Drag>,
 }
 
-impl Scrolling {
-    pub fn dragging(&self, id: WindowId) -> bool {
-        self.drag
-            .as_ref()
-            .is_some_and(|drag| self.desktop.drag_valid(drag) && drag.id == id)
-    }
-}
-
 impl Wm for Scrolling {
     type Command = Command;
     type Placement = Placement;
@@ -201,6 +193,8 @@ impl Wm for Scrolling {
                 .is_some()
                 && now.live.window(*id).is_some_and(|w| w.focusable)
         });
+        let held = self.drag.as_ref();
+        out.grab = held.is_some_and(|drag| self.desktop.drag_valid(drag));
         out.raise_focus = true;
         // A bar can do without the rest. The layout must never fail for it.
         let workspaces = self.desktop.workspaces().take(wadi_engine::Group::LIMIT);

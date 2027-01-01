@@ -109,7 +109,6 @@ impl Pair {
             self.host.apply(change).unwrap();
         }
         let snapshot = reply.result?;
-        assert_eq!(snapshot.drag, self.embedded.drag.map(|id| id.0));
         snapshot.publish(&mut self.host).unwrap();
         let local = local.unwrap();
         assert_eq!(
@@ -321,6 +320,77 @@ fn every_wm(dir: &Path) -> Vec<PathBuf> {
     [init].into_iter().chain(floating).chain([plugin]).collect()
 }
 
+fn grab(d: &Accepted, id: u64, moved: i32) -> Input {
+    let Some(Target::Placed(_, mut sample)) = d.target(W(id)) else {
+        panic!("window {id} is hidden")
+    };
+    sample.width += moved;
+    Input::BeginDrag {
+        sample,
+        moving: false,
+        kind: DragKind::Move,
+        grip: (0, 0),
+    }
+}
+
+#[test]
+fn a_window_that_opens_during_a_drag_ends_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for path in &every_wm(dir.path())[..3] {
+        let mut p = Pair::new(path);
+        let d = p.step(&[connect(1, 0), open(1)]).unwrap();
+        let d = p.step(&[grab(&d, 1, 0)]).unwrap();
+        assert_eq!(d.grab(), Some(W(1)), "{path:?}");
+        // The host never accepts a grab of a window without the focus.
+        let d = p.step(&[open(2)]).unwrap();
+        assert_eq!((d.focus(), d.grab()), (Some(W(2)), None), "{path:?}");
+        // The button is still down. The next press is a new grab.
+        let d = p.step(&[Input::Focus(W(1))]).unwrap();
+        assert_eq!((d.focus(), d.grab()), (Some(W(1)), None), "{path:?}");
+        let d = p.step(&[Input::EndDrag(W(1)), grab(&d, 1, 0)]).unwrap();
+        assert_eq!(d.grab(), Some(W(1)), "{path:?}");
+        let d = p.step(&[Input::Change(Change::Close(W(1)))]).unwrap();
+        assert_eq!(d.grab(), None, "{path:?}");
+    }
+}
+
+#[test]
+fn a_drag_that_the_wm_refuses_moves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    for (i, path) in every_wm(dir.path()).iter().enumerate() {
+        let quiet = i == 3;
+        let mut p = Pair::new(path);
+        let before = p.step(&[connect(1, 0), connect(2, 800), open(1)]).unwrap();
+        let stale = match (i, before.target(W(1))) {
+            (1 | 2, Some(Target::Placed(_, slot))) => {
+                // Floating refuses a picture from a display that looks different now.
+                let mut area = slot.work_area();
+                area.width -= 100;
+                let outer = slot.outer_rect().unwrap();
+                let sample = wadi_engine::Slot::new(W(1), area, outer, slot.border, slot.raised);
+                Input::BeginDrag {
+                    sample: sample.unwrap(),
+                    moving: false,
+                    kind: DragKind::Move,
+                    grip: (0, 0),
+                }
+            }
+            _ => grab(&before, 1, 1),
+        };
+        let drag = Input::Drag {
+            id: W(1),
+            delta: (-60, 40),
+        };
+        for events in [&[stale][..], &[drag.clone()], &[Input::EndDrag(W(1))]] {
+            assert_eq!(p.step(events).unwrap(), before, "{path:?}, {events:?}");
+        }
+        let d = p.step(&[grab(&before, 1, 0)]).unwrap();
+        assert_eq!(d.grab().is_some(), !quiet, "{path:?}");
+        let d = p.step(&[drag]).unwrap();
+        assert_eq!(d.targets() == before.targets(), quiet, "{path:?}");
+    }
+}
+
 #[test]
 fn a_fullscreen_shortcut_in_a_function_takes_the_window_it_just_chose() {
     use crate::wm::Manager;
@@ -358,28 +428,6 @@ fn a_fullscreen_shortcut_in_a_function_takes_the_window_it_just_chose() {
             settle(&mut m, Input::Binding(id));
             assert!(m.fullscreen.is_empty());
         }
-    }
-}
-
-#[test]
-fn a_window_that_opens_during_a_drag_ends_it() {
-    for path in ["examples/floating-rust.lua", "examples/floating.lua"] {
-        let mut p = Pair::new(Path::new(path));
-        p.step(&[connect(1, 0), open(1)]).unwrap();
-        let Some(Target::Placed(_, sample)) = p.host.accepted().target(W(1)) else {
-            panic!()
-        };
-        p.step(&[Input::BeginDrag {
-            sample,
-            moving: false,
-            kind: DragKind::Move,
-            grip: (0, 0),
-        }])
-        .unwrap();
-        assert_eq!(p.embedded.drag, Some(W(1)));
-        // The host never accepts a grab of a window without the focus.
-        let d = p.step(&[open(2)]).unwrap();
-        assert_eq!((d.focus(), p.embedded.drag), (Some(W(2)), None));
     }
 }
 

@@ -169,7 +169,9 @@ to follow a 400 px column through two widen steps and a preset wrap.
 
 [Desktop drag operations](../src/desktop/drag.rs) choose whether to detach
 a tile, preserve the grab origin and apply cumulative deltas. The host supplies
-the last shown sample and the resize edges. Only the host
+the last shown sample and the resize edges. The policy says in its decision whether it accepts.
+The engine remembers which window that is, and lets go when the button is up, the window closes or
+another one has the focus. Only the host
 knows whether a seat is alive, input is locked, a panel owns the keyboard
 or a close still belongs to the previous keyboard target. It controls
 pointer grabs, fullscreen, repeat deadlines, launches and shutdown.

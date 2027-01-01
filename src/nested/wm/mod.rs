@@ -197,7 +197,6 @@ struct Runner {
     retry: Option<String>,
     trouble: Trouble,
     stop: bool,
-    drag: Option<WindowId>,
     // The host starts these. No engine process ever launches a program.
     launches: Vec<Vec<String>>,
     asks: Vec<Ask>,
@@ -279,7 +278,6 @@ impl Runner {
             retry: None,
             trouble,
             stop: false,
-            drag: None,
             launches: Vec::new(),
             asks: Vec::new(),
             fullscreen: Vec::new(),
@@ -529,20 +527,14 @@ impl Runner {
                     moving,
                     kind,
                     grip,
-                } => {
-                    self.drag = Some(sample.id);
-                    Event::BeginDrag {
-                        sample,
-                        moving,
-                        kind,
-                        grip,
-                    }
-                }
+                } => Event::BeginDrag {
+                    sample,
+                    moving,
+                    kind,
+                    grip,
+                },
                 Input::Drag { id, delta } => Event::Drag { id, delta },
-                Input::EndDrag(id) => {
-                    self.drag = None;
-                    Event::EndDrag(id)
-                }
+                Input::EndDrag(id) => Event::EndDrag(id),
             };
             self.active.push(event).map_err(|e| format!("{e:?}"))?;
         }
@@ -570,11 +562,6 @@ impl Runner {
             );
         }
         self.config.dispatch_observers(true);
-        // A window that just opened can have the focus now. The host accepts no
-        // grab of another one.
-        self.drag = self
-            .drag
-            .filter(|&id| focus == Some(id) && self.active.dragging(id));
         self.report_state();
         Ok(())
     }
@@ -637,14 +624,13 @@ pub struct Manager {
     pub fullscreen: Vec<WindowId>,
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
-    drag: Option<WindowId>,
 }
 
 /// Take over what the runner decided.
 fn adopt(inventory: &mut Inventory, d: &Accepted) -> Result<(), String> {
-    let (stack, spaces) = (Some(d.stack()), d.groups());
+    let (stack, grab, spaces) = (Some(d.stack()), d.grab().is_some(), d.groups());
     inventory
-        .publish(d.targets(), stack, d.active(), d.focus(), spaces)
+        .publish(d.targets(), stack, d.active(), d.focus(), grab, spaces)
         .map(|_| ())
         .map_err(|e| format!("{e:?}"))
 }
@@ -686,7 +672,6 @@ impl Manager {
             fullscreen: Vec::new(),
             move_window: None,
             resize: None,
-            drag: None,
         };
         manager.start(embedded, path, false)?;
         Ok(manager)
@@ -801,10 +786,10 @@ impl Manager {
         matches!(&self.backend, Backend::Ipc(w) if w.busy())
     }
     pub fn dragging(&self, id: WindowId) -> bool {
-        self.busy() || self.drag == Some(id)
+        self.busy() || self.accepted().grab() == Some(id)
     }
     pub fn stop(&mut self) -> Option<Child> {
-        self.drag = None;
+        self.inventory.release();
         self.keys.clear();
         self.move_window = None;
         self.resize = None;
@@ -846,7 +831,6 @@ impl Manager {
                 let d = runner.active.accepted();
                 adopt(&mut self.inventory, d)?;
                 self.checkpoint.accept();
-                self.drag = runner.drag;
                 self.stop_requested = runner.stop;
                 #[cfg(feature = "nested-fixture")]
                 {
@@ -892,10 +876,8 @@ impl Manager {
         if obsolete {
             return Ok(false);
         }
-        let drag = snapshot.drag.map(WindowId);
         snapshot.publish(&mut self.inventory)?;
         self.checkpoint.accept();
-        self.drag = drag;
         if let Some(profile) = self.pending_profile.take() {
             self.install(profile);
         }

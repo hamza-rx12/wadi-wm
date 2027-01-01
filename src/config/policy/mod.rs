@@ -105,7 +105,8 @@ pub struct LuaPolicy {
     homes: Option<Function>,
     lua: Lua,
     stack: Vec<WindowId>,
-    drag: Option<WindowId>,
+    /// The plugin accepted the last grab and has not cancelled it.
+    held: bool,
     trouble: Trouble,
 }
 
@@ -179,7 +180,7 @@ impl LuaPolicy {
             homes: module.raw_get("homes")?,
             lua,
             stack: Vec::new(),
-            drag: None,
+            held: false,
         })
     }
 
@@ -229,10 +230,6 @@ impl LuaPolicy {
             options: d.validate(&input).map_err(Error::runtime)?,
             border,
         })
-    }
-
-    pub fn dragging(&self, id: WindowId) -> bool {
-        self.drag == Some(id)
     }
 
     fn run<T>(
@@ -317,20 +314,20 @@ impl Wm for LuaPolicy {
             if selection.is_some_and(|id| now.live.window(id).is_none()) {
                 return Err(Error::runtime("unknown selected window"));
             }
-            // Accepting an already focused grab need not dirty the layout.
-            // Only the host can initiate a grab, and it chooses the ID.
-            match (event, drag) {
-                (Event::BeginDrag { sample, .. }, Value::Boolean(true)) => p.drag = Some(sample.id),
-                (_, Value::Boolean(false)) | (Event::EndDrag(_), Value::Nil) => p.drag = None,
-                (_, Value::Nil) => {}
+            let held = p.held;
+            p.held = match (event, drag) {
+                (Event::BeginDrag { .. }, Value::Boolean(accepted)) => accepted,
+                (Event::BeginDrag { .. } | Event::EndDrag(_), Value::Nil) => false,
+                (_, Value::Boolean(false)) => false,
+                (_, Value::Nil) => held,
                 _ => {
                     return Err(Error::runtime(
                         "expected drag cancellation or begin_drag acceptance",
                     ));
                 }
-            }
-            p.drag = p.drag.filter(|id| now.live.window(*id).is_some());
-            Ok(changed)
+            };
+            // The next decision tells the host that the plugin let go.
+            Ok(changed || held && !p.held && !matches!(event, Event::EndDrag(_)))
         })
     }
 
@@ -343,6 +340,7 @@ impl Wm for LuaPolicy {
             let result = p.propose.call(encode::view(&p.lua, &now)?)?;
             let can = p.definition.schema().abilities();
             decision::decode(result, now.live, can, out, &mut p.stack)?;
+            out.grab = p.held;
             Ok(())
         })
     }

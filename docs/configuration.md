@@ -748,9 +748,10 @@ The second return value has no effect any more. Older plugins return the ID of t
 the focus there, or `false` if none has it. It can be `nil`, but a wrong ID is still an error.
 
 Accept a host-initiated grab with a third return value of `true` on
-`begin_drag`. For instance, `return false, event.sample.id, true` accepts
+`begin_drag`. For instance, `return false, nil, true` accepts
 without rearranging. Return `false` in that position to cancel, for
-example on output loss. Ending the drag or closing its window clears it.
+example on output loss. `propose` runs after either answer. Only the window with the focus can
+be held, and a grab that ended does not come back. Ending the drag or closing its window clears it.
 
 #### Decisions and failure
 

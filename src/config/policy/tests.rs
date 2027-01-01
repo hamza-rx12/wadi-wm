@@ -387,7 +387,7 @@ fn a_plugin_hears_only_what_it_can_do_and_says_what_it_uses() {
 }
 
 #[test]
-fn accept_drag_without_relayout_and_cancel_on_unplug() {
+fn a_plugin_accepts_a_drag_and_can_let_go_at_any_time() {
     use wadi_engine::{DragKind, Edges, Slot};
     let policy = LuaPolicy::parse(
         Path::new("drag.lua"),
@@ -402,6 +402,7 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
                     return false, e.sample.id, true
                 elseif e.kind=='drag' then
                     assert(e.id=='1' and e.dx==-17 and e.dy==1)
+                    return false, nil, false
                 elseif e.kind=='disconnect' then
                     assert(e.id=='2' and #v.live.outputs==0)
                     return true, nil, false
@@ -441,7 +442,7 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
         Event::Change(Change::Open(Window::new(id))),
     ])
     .unwrap();
-    e.push(Event::BeginDrag {
+    let begin = Event::BeginDrag {
         sample: Slot::new(id, area, area, 2, false).unwrap(),
         moving: true,
         kind: DragKind::Resize(Edges {
@@ -449,17 +450,17 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
             ..Edges::default()
         }),
         grip: (0, 0),
-    })
-    .unwrap();
-    assert!(e.wm().dragging(id) && !e.dirty());
-    e.push(Event::Drag {
+    };
+    assert_eq!(e.dispatch([begin]).unwrap().grab(), Some(id));
+    // The plugin can let go without moving anything.
+    let drag = Event::Drag {
         id,
         delta: (-17, 1),
-    })
-    .unwrap();
-    e.push(Event::Change(Change::Disconnect(output.id)))
-        .unwrap();
-    assert!(!e.wm().dragging(id));
+    };
+    assert_eq!(e.dispatch([drag]).unwrap().grab(), None);
+    assert_eq!(e.dispatch([begin]).unwrap().grab(), Some(id));
+    let gone = e.dispatch([Event::Change(Change::Disconnect(output.id))]);
+    assert_eq!(gone.unwrap().grab(), None);
     e.dispatch([Event::EndDrag(id)]).unwrap();
 }
 

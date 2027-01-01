@@ -54,10 +54,6 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub fn dragging(&self, id: WindowId) -> bool {
-        self.held.is_some_and(|(held, _)| held == id)
-    }
-
     /// The engine refuses a focus that nobody can see.
     fn focus(&self, live: &Live, settings: &Settings) -> Option<WindowId> {
         let in_sight = |id: &WindowId| self.sight(live, *id, settings).is_some();
@@ -233,6 +229,7 @@ impl Wm for Canvas {
         out.raise_focus = true;
         out.active = self.here(live, settings).0;
         out.focus = self.focus(live, settings);
+        out.grab = self.held.is_some();
         for w in live.windows() {
             if let Some((output, slot)) = self.place(live, w, settings) {
                 out.target(Target::Placed(output, slot));

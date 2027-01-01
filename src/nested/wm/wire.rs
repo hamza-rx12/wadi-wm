@@ -296,7 +296,8 @@ pub struct Snapshot {
     stack: Vec<u64>,
     active: Option<u64>,
     focus: Option<u64>,
-    pub drag: Option<u64>,
+    /// The mouse holds the focused window.
+    grab: bool,
     /// Output, number, name, and whether it is shown.
     workspaces: Vec<(u64, u32, String, bool)>,
 }
@@ -304,7 +305,7 @@ impl Snapshot {
     pub fn focus(&self) -> Option<WindowId> {
         self.focus.map(WindowId)
     }
-    pub fn encode(d: &Accepted, drag: Option<WindowId>) -> Result<Self, String> {
+    pub fn encode(d: &Accepted) -> Result<Self, String> {
         let mut targets = Vec::with_capacity(d.targets().len());
         for &t in d.targets() {
             targets.push((
@@ -321,7 +322,7 @@ impl Snapshot {
             stack: d.stack().iter().map(|id| id.0).collect(),
             active: d.active().map(|o| o.0),
             focus: d.focus().map(|w| w.0),
-            drag: drag.map(|w| w.0),
+            grab: d.grab().is_some(),
             workspaces: d
                 .groups()
                 .iter()
@@ -332,11 +333,8 @@ impl Snapshot {
 
     pub fn publish(self, inventory: &mut Inventory) -> Result<(), String> {
         let n = inventory.live().windows().len();
-        if self.targets.len() != n
-            || self.stack.len() != n
-            || self.drag.is_some() && self.drag != self.focus
-        {
-            return Err("incomplete or inconsistent worker decision".into());
+        if self.targets.len() != n || self.stack.len() != n {
+            return Err("incomplete worker decision".into());
         }
         let mut targets = Vec::with_capacity(n);
         for (id, place) in self.targets {
@@ -362,6 +360,7 @@ impl Snapshot {
                 Some(&stack),
                 self.active.map(OutputId),
                 self.focus.map(WindowId),
+                self.grab,
                 &workspaces,
             )
             .map_err(|e| format!("invalid worker decision: {e:?}"))?;
@@ -399,6 +398,7 @@ mod tests {
                 Some(&[id]),
                 Some(output),
                 Some(id),
+                false,
                 &[Group {
                     output,
                     number: 1,
@@ -408,8 +408,8 @@ mod tests {
             )
             .unwrap()
             .clone();
-        for fault in 0..11 {
-            let mut bad = Snapshot::encode(&accepted, None).unwrap();
+        for fault in 0..10 {
+            let mut bad = Snapshot::encode(&accepted).unwrap();
             let Place::On(_, slot) = &mut bad.targets[0].1 else {
                 panic!("hidden window");
             };
@@ -419,12 +419,11 @@ mod tests {
                 2 => bad.targets.clear(),
                 3 => slot.border = i32::MAX,
                 4 => slot.area.0 = 1,
-                5 => bad.drag = Some(2),
-                6 => bad.workspaces[0].0 = 2,
-                7 => bad.workspaces[0].1 = 0,
-                8 => bad.workspaces.push(bad.workspaces[0].clone()),
+                5 => bad.workspaces[0].0 = 2,
+                6 => bad.workspaces[0].1 = 0,
+                7 => bad.workspaces.push(bad.workspaces[0].clone()),
                 // Wayland text cannot carry this one.
-                9 => bad.workspaces[0].2 = "a\0".into(),
+                8 => bad.workspaces[0].2 = "a\0".into(),
                 _ => bad.workspaces[0].2 = "a".repeat(Group::NAME + 1),
             }
             assert!(bad.publish(&mut inventory).is_err());

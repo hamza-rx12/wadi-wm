@@ -780,8 +780,7 @@ fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, 
             all => all[pick(all.len())].id,
         };
         let count = live.windows().len();
-        let mut all = live.windows().iter().map(|w| w.id);
-        let held = all.find(|id| pair.rust.wm().dragging(*id));
+        let held = pair.accepted().grab();
         let event = match (seed >> 57) % 32 {
             0..=3 if count < 12 => {
                 windows += 1;
@@ -840,12 +839,7 @@ fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, 
             _ => Command(commands[pick(commands.len())]),
         };
         pair.dispatch([event]);
-        let dragged = |id: W| (pair.rust.wm().dragging(id), pair.lua.wm().dragging(id));
-        for w in pair.rust.live().windows() {
-            let (rust, lua) = dragged(w.id);
-            assert_eq!(rust, lua, "step {step}, window {:?}", w.id);
-            drags += usize::from(rust);
-        }
+        drags += usize::from(pair.accepted().grab().is_some());
         for target in pair.accepted().targets() {
             match target {
                 Target::Placed(_, slot) => full += usize::from(slot.maximized),
@@ -885,7 +879,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
             kind,
             grip: (0, 0),
         }]);
-        assert!(pair.rust.wm().dragging(W(1)) && pair.lua.wm().dragging(W(1)));
+        assert_eq!(pair.accepted().grab(), Some(W(1)));
     };
     grab(&mut pair, DragKind::Move);
     pair.dispatch([
@@ -913,7 +907,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
         delta: (6, 6),
     }]);
     assert_eq!(placed(&pair, 1), before);
-    assert!(!pair.rust.wm().dragging(W(1)) && !pair.lua.wm().dragging(W(1)));
+    assert_eq!(pair.accepted().grab(), None);
 }
 
 #[test]
@@ -1066,14 +1060,9 @@ fn a_change_of_size_ends_the_drag() {
         }]);
         // The other window does not matter to it.
         pair.dispatch([drag(first), Maximize(W(1), true), Maximize(W(1), false)]);
-        let dragging = |pair: &Pair| {
-            let both = [pair.rust.wm().dragging(W(2)), pair.lua.wm().dragging(W(2))];
-            assert_eq!(both[0], both[1]);
-            both[0]
-        };
-        assert!(dragging(&pair));
+        assert_eq!(pair.accepted().grab(), Some(W(2)));
         pair.dispatch([event]);
-        assert!(!dragging(&pair));
+        assert_eq!(pair.accepted().grab(), None);
         let now = placed(&pair, 2);
         pair.dispatch([drag((first.0 + 1, 0)), EndDrag(W(2))]);
         assert_eq!(placed(&pair, 2), now, "it jumps");
