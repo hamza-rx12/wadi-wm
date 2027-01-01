@@ -235,9 +235,9 @@ impl Runner {
         };
         let own = config.is_some();
         let (mut runner, mut profile) = Self::new(config.unwrap_or_default(), path);
-        // Never as the defaults, which have to work when nothing else does.
+        // Never in place of the defaults, which have to work when nothing else does.
         #[cfg(feature = "nested-fixture")]
-        if !defaults && let Some(canvas) = Active::canvas(&runner.config) {
+        if own && let Some(canvas) = Active::canvas(&runner.config) {
             runner.active = canvas;
             profile = runner.bindings();
         }
