@@ -129,7 +129,9 @@ pub struct Slot {
     pub width: i32,
     pub height: i32,
     pub border: i32,
-    // A window can lie far beyond the protocol's coordinate space.
+    // A window can lie far beyond the protocol's coordinate space. Sums wrap
+    // around at the ends of i64 instead of panicking. That is still far outside
+    // i32, where a window is hidden.
     x: i64,
     y: i64,
     area: Rect,
@@ -187,8 +189,8 @@ impl Slot {
             raised,
             maximized: false,
             border,
-            x: x + i64::from(border),
-            y: y + i64::from(border),
+            x: x.wrapping_add(i64::from(border)),
+            y: y.wrapping_add(i64::from(border)),
             width: width - 2 * border,
             height: height - 2 * border,
         }
@@ -212,9 +214,10 @@ impl Slot {
     /// Global border-inclusive bounds, when representable as a logical rectangle.
     pub fn outer_rect(self) -> Option<Rect> {
         self.valid().then_some(())?;
+        let border = i64::from(self.border);
         Some(Rect {
-            x: (self.x - i64::from(self.border)).try_into().ok()?,
-            y: (self.y - i64::from(self.border)).try_into().ok()?,
+            x: self.x.wrapping_sub(border).try_into().ok()?,
+            y: self.y.wrapping_sub(border).try_into().ok()?,
             width: self.width + 2 * self.border,
             height: self.height + 2 * self.border,
         })
@@ -245,13 +248,10 @@ impl Slot {
         if !self.valid() {
             return None;
         }
+        let corner = |at: i32| i64::from(at) + i64::from(self.border);
         Some(Rect {
-            x: (self.x - i64::from(self.area.x) - i64::from(self.border))
-                .try_into()
-                .ok()?,
-            y: (self.y - i64::from(self.area.y) - i64::from(self.border))
-                .try_into()
-                .ok()?,
+            x: self.x.wrapping_sub(corner(self.area.x)).try_into().ok()?,
+            y: self.y.wrapping_sub(corner(self.area.y)).try_into().ok()?,
             width: self.width + 2 * self.border,
             height: self.height + 2 * self.border,
         })
@@ -262,8 +262,8 @@ impl Slot {
         let w = self.width.min(actual.0);
         let h = self.height.min(actual.1);
         (w > 0 && h > 0).then(|| {
-            let x = self.x + i64::from((self.width - w) / 2);
-            let y = self.y + i64::from((self.height - h) / 2);
+            let x = self.x.wrapping_add(i64::from((self.width - w) / 2));
+            let y = self.y.wrapping_add(i64::from((self.height - h) / 2));
             (x, y, w, h)
         })
     }
@@ -286,12 +286,13 @@ impl Slot {
     pub fn frame(self, actual: (i32, i32)) -> Option<Frame> {
         let (x, y, w, h) = self.fit(actual)?;
         let border = i64::from(self.border);
-        let dx = i64::from(self.area.x) - x;
-        let dy = i64::from(self.area.y) - y;
+        let dx = i64::from(self.area.x).wrapping_sub(x);
+        let dy = i64::from(self.area.y).wrapping_sub(y);
         let left = dx.max(-border);
         let top = dy.max(-border);
-        let right = (dx + i64::from(self.area.width)).min(i64::from(w) + border);
-        let bottom = (dy + i64::from(self.area.height)).min(i64::from(h) + border);
+        let end = |start: i64, length: i32| start.wrapping_add(i64::from(length));
+        let right = end(dx, self.area.width).min(i64::from(w) + border);
+        let bottom = end(dy, self.area.height).min(i64::from(h) + border);
         if right <= left || bottom <= top {
             return None;
         }
@@ -348,6 +349,32 @@ mod tests {
         };
         let near = Slot::new(WindowId(1), AREA, outer, 2, false).unwrap();
         assert_eq!(slot.with_origin(near.origin()), near);
+    }
+
+    #[test]
+    fn a_slot_at_the_end_of_i64_is_hidden_and_never_panics() {
+        let ends = [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX];
+        for corner in [i32::MIN, 0, i32::MAX] {
+            let area = Rect {
+                x: corner,
+                y: corner,
+                ..AREA
+            };
+            let near = (i64::from(corner), i64::from(corner));
+            for place in ends
+                .iter()
+                .flat_map(|&e| [(e, near.1), (near.0, e), (e, e)])
+            {
+                let slot = |at| Slot::at(WindowId(1), area, at, (300, 200), 2, false);
+                for slot in [slot(place), slot(near).with_origin(place)] {
+                    for actual in [(296, 196), (1, 1)] {
+                        assert_eq!(slot.frame(actual), None);
+                        assert_eq!(slot.content(actual), None);
+                    }
+                    assert_eq!((slot.outer_rect(), slot.local_rect()), (None, None));
+                }
+            }
+        }
     }
 
     #[test]

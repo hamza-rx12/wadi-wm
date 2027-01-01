@@ -120,12 +120,16 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
     bad.width = i32::MAX;
     let mut zero = bad;
     zero.width = 0;
+    // No sum overflows on the way to the refusal, not even for the focus.
+    let far = |x| Slot::at(W(2), AREA, (x, x), (200, 100), 2, true);
     for end in [
         Hidden(W(9)),
         edit,
         Placed(O(2), tile(2, -650)),
         Placed(O(1), bad),
         Placed(O(1), zero),
+        Placed(O(1), far(i64::MIN)),
+        Placed(O(1), far(i64::MAX)),
     ] {
         assert!(inv.publish(&[edit, end], None, active, focus, &[]).is_err());
         assert_eq!(inv.accepted().targets(), targets);
