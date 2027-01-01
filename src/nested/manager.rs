@@ -14,11 +14,7 @@ use smithay::{
         shell::xdg::{SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
-use wadi::{
-    desktop::OutputId,
-    layout::{SizeHints, Slot, WindowId},
-    wm::{Change, Target, Window},
-};
+use wadi_engine::{Change, OutputId, SizeHints, Slot, Target, Window, WindowId};
 
 pub(super) struct View {
     pub top: ToplevelSurface,
@@ -179,7 +175,7 @@ impl Host {
                 | Event::Minimize(_)
                 | Event::Workspace(..)
                 | Event::BeginDrag { .. }
-                | Event::Change(wadi::wm::Change::Close(_))
+                | Event::Change(wadi_engine::Change::Close(_))
         ) {
             self.release_policy_hold();
         }
@@ -489,7 +485,7 @@ fn set_parent(top: &ToplevelSurface, parent: Option<WlSurface>) {
 
 // Keep the policy's selection and geometry. Only correct inversions where
 // raising a parent would otherwise cover a dialog. Run once per decision.
-fn order_transients(stack: &mut [WindowId], live: &wadi::wm::Live) {
+fn order_transients(stack: &mut [WindowId], live: &wadi_engine::Live) {
     if !live.windows().iter().any(|w| w.parent.is_some()) {
         return;
     }
@@ -512,7 +508,7 @@ mod tests {
     use super::*;
     #[test]
     fn transient_stack_keeps_ancestors_below_children() {
-        let mut inventory = wadi::wm::Inventory::default();
+        let mut inventory = wadi_engine::Inventory::default();
         for i in 1..=4 {
             let mut w = Window::new(WindowId(i));
             if i == 2 || i == 3 {

@@ -18,11 +18,8 @@ use protocol::{
 };
 use seat::Seat;
 use std::collections::{BTreeMap, VecDeque};
-use wadi::{
-    desktop::{OutputId, Placement},
-    layout::{Rect, SizeHints, WindowId},
-    wm::{self, Change, Event},
-};
+use wadi::desktop::Placement;
+use wadi_engine::{Change, Event, OutputId, Rect, SizeHints, WindowId};
 use window::Window;
 
 use std::{
@@ -41,7 +38,7 @@ use wayland_client::{
 struct State {
     windows: BTreeMap<WindowId, Window>,
     // Announcements await the complete first metadata batch.
-    new_windows: Vec<wm::Window>,
+    new_windows: Vec<wadi_engine::Window>,
     outputs: Vec<Output>,
     seats: Vec<Seat>,
     engine: crate::active::Active,
@@ -126,8 +123,8 @@ struct Output {
 }
 
 impl Output {
-    fn facts(&self) -> wm::Output {
-        wm::Output {
+    fn facts(&self) -> wadi_engine::Output {
+        wadi_engine::Output {
             id: self.key,
             area: self.area,
             usable: self.work_area(),
@@ -153,13 +150,13 @@ impl State {
             diagnostic!("engine input");
         }
         if let Err(e) = self.engine.push(event)
-            && e != wm::Error::Failed
+            && e != wadi_engine::Error::Failed
         {
             diagnostic!("wadi: policy input failed: {e:?}");
         }
     }
 
-    fn recover(&mut self) -> Result<(), wm::Error> {
+    fn recover(&mut self) -> Result<(), wadi_engine::Error> {
         // Never run queued callbacks, close requests or old grab handlers
         // against the replacement. The new policy gets only live facts.
         self.cancel_pointer();

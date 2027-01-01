@@ -3,12 +3,13 @@ use wadi::{
     desktop::{
         Desktop,
         OutputAction::{Focus, MoveWindow, MoveWorkspace},
-        OutputId as Out, Placement,
+        Placement,
         WorkspaceStep::{Down, Up},
         neighboring_output,
     },
-    layout::{Direction, Options, Rect, SizeHints, WindowId as Id},
+    layout::Options,
 };
+use wadi_engine::{Direction, OutputId as Out, Rect, SizeHints, WindowId as Id};
 
 const AREA: Rect = Rect {
     x: 0,
@@ -367,7 +368,7 @@ fn a_bar_cannot_reach_a_workspace_that_is_gone() {
 
 #[test]
 fn carrying_a_tile_preserves_preferences_across_stacks_workspaces_and_scales() {
-    use wadi::layout::Size;
+    use wadi_engine::Size;
 
     let mut d = Desktop::default();
     d.connect(Out(1));
@@ -522,7 +523,7 @@ fn floating_navigation_preserves_the_selected_stack() {
 
 #[test]
 fn floats_retain_geometry_when_transferred_and_remain_reachable() {
-    use wadi::layout::Size;
+    use wadi_engine::Size;
     let mut d = Desktop::default();
     d.connect(Out(1));
     d.connect(Out(2));
@@ -578,7 +579,7 @@ fn floats_retain_geometry_when_transferred_and_remain_reachable() {
 
 #[test]
 fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
-    use wadi::layout::Size;
+    use wadi_engine::Size;
     let mut d = Desktop::default();
     d.connect(Out(1));
     d.connect(Out(2));
@@ -650,11 +651,8 @@ fn dialogs_follow_live_parents_and_return_focus_without_crossing_workspaces() {
 
 #[test]
 fn ordered_edits_use_current_geometry_and_cancel_stale_drags() {
-    use wadi::{
-        desktop::{Axis::Horizontal, Command::*, DragKind},
-        layout::Size,
-        wm::Output,
-    };
+    use wadi::desktop::{Axis::Horizontal, Command::*};
+    use wadi_engine::{DragKind, Output, Size};
     let area = Rect {
         x: 0,
         y: 0,

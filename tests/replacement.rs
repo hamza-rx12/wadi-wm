@@ -5,14 +5,11 @@ mod local;
 
 use floating_rust::{Command::MoveBy, Floating};
 use local::{Active, Prepared};
-use wadi::{
-    desktop::{Command as Scroll, OutputId, Scrolling},
-    layout::{Direction, Rect, WindowId as W},
-    wm::{
-        Candidate, Change, Engine, Error, Event, Home, Invalid, Live, Output, Past, Policy,
-        Proposal, Target, View, Window,
-        descriptor::{Binding, Definition, Source::*, Value},
-    },
+use wadi::desktop::{Command as Scroll, Scrolling};
+use wadi_engine::{
+    Candidate, Change, Direction, Engine, Error, Event, Home, Invalid, Live, Output, OutputId,
+    Past, Policy, Proposal, Rect, Target, View, Window, WindowId as W,
+    descriptor::{Binding, Definition, Source::*, Value},
 };
 
 fn connect<C, P>() -> Event<C, P> {
@@ -214,8 +211,8 @@ impl Policy for Trial {
             if *view.settings && w.id == W(1) {
                 out.target(Target::Hidden(w.id));
             } else {
-                let slot = wadi::layout::Slot::new(w.id, area, area, 2, true)
-                    .ok_or("invalid test area")?;
+                let slot =
+                    wadi_engine::Slot::new(w.id, area, area, 2, true).ok_or("invalid test area")?;
                 out.target(Target::Placed(OutputId(1), slot));
             }
         }
@@ -311,7 +308,7 @@ impl Policy for Plain {
         let output = self.0.ok_or("no output")?;
         let area = view.live.output(output).ok_or("unknown output")?.area;
         if self.2 == Says::Shown {
-            out.workspace(wadi::wm::Workspace {
+            out.workspace(wadi_engine::Workspace {
                 output,
                 number: 5,
                 name: String::new(),
@@ -319,7 +316,7 @@ impl Policy for Plain {
             });
         }
         for w in view.live.windows() {
-            let slot = wadi::layout::Slot::new(w.id, area, area, 0, true).ok_or("bad area")?;
+            let slot = wadi_engine::Slot::new(w.id, area, area, 0, true).ok_or("bad area")?;
             out.target(Target::Placed(output, slot));
         }
         Ok(())

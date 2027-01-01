@@ -1,10 +1,7 @@
-use wadi::{
-    desktop::{OutputId as O, Placement, Scrolling, Settings},
-    layout::{Rect, Slot, WindowId as W},
-    wm::{
-        Change::*, Engine, Error, Event, Event::*, Invalid, Live, Output as Screen, Past, Policy,
-        Proposal, Target, View, Window,
-    },
+use wadi::desktop::{Placement, Scrolling, Settings};
+use wadi_engine::{
+    Change::*, Engine, Error, Event, Event::*, Invalid, Live, Output as Screen, OutputId as O,
+    Past, Policy, Proposal, Rect, Slot, Target, View, Window, WindowId as W,
 };
 
 const AREA: Rect = Rect {

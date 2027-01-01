@@ -3,9 +3,10 @@
 use super::*;
 use crate::{active::Active, config::LUA_ENTRIES, input::Key};
 use std::hint::black_box;
-use wadi::{
-    layout::Direction::{Left, Right},
-    wm::{Decisions, Target},
+use wadi_engine::{
+    Decisions,
+    Direction::{Left, Right},
+    Target,
 };
 
 const AREA: Rect = Rect {
@@ -39,14 +40,14 @@ fn session(name: &str) -> State {
         config,
         ..State::default()
     };
-    state.input(Event::Change(Change::Connect(wm::Output {
+    state.input(Event::Change(Change::Connect(wadi_engine::Output {
         id: SCREEN,
         area: AREA,
         usable: Some(AREA),
     })));
     for n in 1..=3 {
         state.input(Event::OpenWith(
-            wm::Window::new(WindowId(n)),
+            wadi_engine::Window::new(WindowId(n)),
             Placement::default(),
         ));
     }

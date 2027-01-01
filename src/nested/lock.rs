@@ -22,7 +22,7 @@ use smithay::{
         SessionLockState, SessionLocker,
     },
 };
-use wadi::desktop::OutputId;
+use wadi_engine::OutputId;
 
 pub(super) struct Screen {
     owner: Lock,

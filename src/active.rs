@@ -3,10 +3,9 @@
 #[path = "active/tests.rs"]
 mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
-use wadi::{
-    desktop::{Command, Placement, Scrolling},
-    layout::WindowId,
-    wm::{Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, Policy},
+use wadi::desktop::{Command, Placement, Scrolling};
+use wadi_engine::{
+    Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, Policy, WindowId,
 };
 
 // There is only one, and it never moves on a busy path.

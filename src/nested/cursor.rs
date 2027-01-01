@@ -32,7 +32,7 @@ use smithay::{
     },
 };
 use std::collections::HashMap;
-use wadi::desktop::OutputId;
+use wadi_engine::OutputId;
 use xcursor::{CursorTheme, parser::parse_xcursor};
 
 // Used when no theme provides a shape. X is the outline, o the fill.

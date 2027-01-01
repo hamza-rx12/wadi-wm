@@ -7,7 +7,6 @@ use super::{
     outputs::Projection,
     popup::Owner,
 };
-use wadi::desktop::OutputId;
 type Region = Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
     backend::{
@@ -28,7 +27,7 @@ use smithay::{
 };
 use std::time::Instant;
 
-use wadi::layout::{Slot, WindowId};
+use wadi_engine::{OutputId, Slot, WindowId};
 pub(super) type Bounds = Rectangle<i32, Physical>;
 
 /// A few disjoint rectangles. A cursor far from other damage must not
@@ -1197,7 +1196,7 @@ impl Host {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use wadi::layout::{Rect, WindowId};
+    use wadi_engine::{Rect, WindowId};
 
     /// A window of 40 by 40 pixels on a screen of 500.
     pub fn window(id: u64, x: i32, floating: bool) -> Placement {
@@ -1393,7 +1392,7 @@ pub(super) mod tests {
             width: 60,
             height: 50,
         };
-        let slot = Slot::new(wadi::layout::WindowId(1), area, outer, 2, true).unwrap();
+        let slot = Slot::new(wadi_engine::WindowId(1), area, outer, 2, true).unwrap();
         let place = super::placement(
             OutputId(1),
             Projection {

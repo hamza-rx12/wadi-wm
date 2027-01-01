@@ -1,6 +1,6 @@
 //! Presentation-only translation. Time is supplied by the caller.
-use super::{Rect, Slot};
 use std::time::{Duration, Instant};
+use wadi_engine::{Rect, Slot};
 
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub enum Easing {
@@ -99,7 +99,7 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::WindowId;
+    use wadi_engine::WindowId;
 
     fn slot(x: i32) -> Slot {
         let area = Rect {

@@ -19,13 +19,10 @@ use std::{
     ops::RangeInclusive,
     path::{Path, PathBuf},
 };
-use wadi::{
-    layout::WindowId,
-    wm::{
-        Abilities, Event, Home, Live, Past, Policy, Proposal, View,
-        descriptor::{Definition, Options},
-        state::{LIMIT, Reader, put, put_bytes, put_signed},
-    },
+use wadi_engine::{
+    Abilities, Event, Home, Live, Past, Policy, Proposal, View, WindowId,
+    descriptor::{Definition, Options},
+    state::{LIMIT, Reader, put, put_bytes, put_signed},
 };
 
 // Large Lua error strings can otherwise fill a log pipe during recovery.

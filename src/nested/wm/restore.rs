@@ -10,12 +10,9 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
-use wadi::{
-    layout::WindowId,
-    wm::{
-        Change, Decisions, Event, Inventory, Live,
-        state::{Reader, put},
-    },
+use wadi_engine::{
+    Change, Decisions, Event, Inventory, Live, WindowId,
+    state::{Reader, put},
 };
 
 /// A failure this soon after a restart means that the restart did not help.

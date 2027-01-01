@@ -7,7 +7,7 @@ use super::{
 };
 use mlua::{Error, Function, Lua, Result};
 use std::collections::BTreeMap;
-use wadi::layout::WindowId;
+use wadi_engine::WindowId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Event {

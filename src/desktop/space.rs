@@ -1,9 +1,7 @@
 //! A workspace spans the scrolling strip and an ordered floating layer.
 use super::*;
-use crate::{
-    layout::{DetachedTile, read_size, save_size},
-    wm::state::{Reader, put, put_signed},
-};
+use crate::layout::{DetachedTile, read_size, save_size};
+use wadi_engine::state::{Reader, put, put_signed};
 
 pub(super) enum Transfer {
     Tiled(DetachedTile),

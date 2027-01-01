@@ -1,9 +1,11 @@
 //! One focus move and one arrangement per step. No frame calculation.
 use std::{hint::black_box, iter::repeat_n, time::Instant};
 use wadi::{
-    desktop::{Desktop, OutputId, Scrolling, Settings},
-    layout::{Direction, Options, Rect, Size, Slot, WindowId},
-    wm::{Change, Engine, Event, Output, Target, Window},
+    desktop::{Desktop, Scrolling, Settings},
+    layout::Options,
+};
+use wadi_engine::{
+    Change, Direction, Engine, Event, Output, OutputId, Rect, Size, Slot, Target, Window, WindowId,
 };
 
 const OUTPUT: OutputId = OutputId(1);

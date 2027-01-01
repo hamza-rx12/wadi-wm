@@ -1,9 +1,7 @@
 use super::{array, keys, text};
 use mlua::{Error, Result, Table, Value};
-use wadi::{
-    desktop::OutputId,
-    layout::{Rect, Slot, WindowId},
-    wm::{Abilities, Home, Live, Proposal, Target, Workspace},
+use wadi_engine::{
+    Abilities, Home, Live, OutputId, Proposal, Rect, Slot, Target, WindowId, Workspace,
 };
 
 pub(super) fn id(value: Value) -> Result<u64> {

@@ -15,10 +15,8 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use wadi::{
-    desktop::Command,
-    wm::descriptor::{MAX_PRESETS, Value as Setting},
-};
+use wadi::desktop::Command;
+use wadi_engine::descriptor::{MAX_PRESETS, Value as Setting};
 
 pub(super) struct Script {
     pub(super) lua: Lua,
@@ -474,7 +472,7 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
         builder.builtins.push((function, action));
         Ok(())
     };
-    for (name, direction) in wadi::wm::descriptor::COMMON {
+    for (name, direction) in wadi_engine::descriptor::COMMON {
         register(name, Action::Navigate(direction))?;
     }
     let scrolling = wadi::desktop::scrolling_definition().map_err(Error::runtime)?;
@@ -524,7 +522,7 @@ fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
         "focus_window",
         lua.create_function(|lua, value: Value| match value {
             Value::Integer(id) if id > 0 => {
-                enqueue(lua, Action::Focus(wadi::layout::WindowId(id as u64)))
+                enqueue(lua, Action::Focus(wadi_engine::WindowId(id as u64)))
             }
             _ => Err(Error::runtime("focus_window expects a positive window ID")),
         })?,
@@ -605,11 +603,11 @@ fn press(scope: &str, options: Option<Table>) -> Result<Press> {
 }
 
 fn resolve<C: Copy>(
-    definition: &wadi::wm::descriptor::Definition<C>,
+    definition: &wadi_engine::descriptor::Definition<C>,
     name: &str,
     command: impl FnOnce(C) -> Action,
 ) -> Result<Action> {
-    use wadi::wm::descriptor::{Binding, Source};
+    use wadi_engine::descriptor::{Binding, Source};
     let unknown = |_| {
         let id = definition.schema().id();
         // Scrolling has it, and this policy does not.
@@ -619,7 +617,7 @@ fn resolve<C: Copy>(
             return Error::runtime(format!("{id} unsupported action {name:?}"));
         }
         let known = definition.actions().map(|(n, _)| n);
-        let known = known.chain(wadi::wm::descriptor::COMMON.iter().map(|(n, _)| *n));
+        let known = known.chain(wadi_engine::descriptor::COMMON.iter().map(|(n, _)| *n));
         Problem::new(format!("{id} has no action {name:?}"))
             .hint(did_you_mean(name, known))
             .into()
@@ -1338,7 +1336,7 @@ fn swipe(
     lua: &Lua,
     (fingers, direction, action, options): (Value, String, Value, Option<Table>),
 ) -> Result<()> {
-    use wadi::layout::Direction;
+    use wadi_engine::Direction;
     let Value::Integer(fingers @ 3..=5) = fingers else {
         return Err(Error::runtime("swipe expects 3 to 5 fingers"));
     };

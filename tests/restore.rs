@@ -3,15 +3,10 @@
 #[allow(dead_code)]
 mod floating_rust;
 use floating_rust as float;
-use wadi::{
-    desktop::{
-        Axis, Command, DragKind, Edges, OutputAction, OutputId, Placement, Scrolling, Settings,
-        WorkspaceStep,
-    },
-    layout::{Direction, Rect, Size, SizeHints, WindowId},
-    wm::{
-        Change, Decisions, Engine, Error, Event, Inventory, Live, Output, Policy, Target, Window,
-    },
+use wadi::desktop::{Axis, Command, OutputAction, Placement, Scrolling, Settings, WorkspaceStep};
+use wadi_engine::{
+    Change, Decisions, Direction, DragKind, Edges, Engine, Error, Event, Inventory, Live, Output,
+    OutputId, Policy, Rect, Size, SizeHints, Target, Window, WindowId,
 };
 
 struct Random(u64);

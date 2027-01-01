@@ -14,7 +14,7 @@ use smithay::{
     wayland::compositor::{TraversalAction, with_surface_tree_downward},
 };
 use std::cell::{Cell, RefCell};
-use wadi::{desktop::OutputId, layout::WindowId};
+use wadi_engine::{OutputId, WindowId};
 
 /// How often a window or panel changed, and its number of surfaces. One of them
 /// can disappear without a change of the window.

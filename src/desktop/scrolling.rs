@@ -1,6 +1,6 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
-use crate::wm::{
+use wadi_engine::{
     Change, Engine, Event, Home, Live, Past, Policy, Proposal, Target, View, state::Reader,
 };
 
@@ -22,9 +22,8 @@ impl Default for Settings {
 /// Columns on an endless strip, in workspaces on every output.
 ///
 /// ```
-/// use wadi::desktop::{OutputId, Scrolling, Settings};
-/// use wadi::layout::{Direction, Rect, WindowId};
-/// use wadi::wm::{Change, Engine, Event, Output, Window};
+/// use wadi::desktop::{Scrolling, Settings};
+/// use wadi_engine::*;
 /// let mut wm = Engine::new(Scrolling::default(), Settings::default());
 /// let area = Rect { x: 0, y: 0, width: 800, height: 600 };
 /// let output = Output { id: OutputId(1), area, usable: Some(area) };
@@ -236,9 +235,12 @@ impl Policy for Scrolling {
         });
         out.raise_focus = true;
         // A bar can do without the rest. The layout must never fail for it.
-        let workspaces = self.desktop.workspaces().take(crate::wm::Workspace::LIMIT);
+        let workspaces = self
+            .desktop
+            .workspaces()
+            .take(wadi_engine::Workspace::LIMIT);
         for (output, number, shown) in workspaces {
-            out.workspace(crate::wm::Workspace {
+            out.workspace(wadi_engine::Workspace {
                 output,
                 number,
                 name: String::new(),

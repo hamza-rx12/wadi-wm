@@ -1,6 +1,6 @@
 //! Apply ordered commands only during a management transaction.
 use super::{Action, State};
-use wadi::wm::Event;
+use wadi_engine::Event;
 
 impl State {
     pub(super) fn apply_actions(&mut self) {

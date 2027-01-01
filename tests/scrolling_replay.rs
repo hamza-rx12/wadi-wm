@@ -1,9 +1,12 @@
 //! One management batch per event, followed by one presentation. No wall clock
 //! or animation. The last tick only presents the previously arranged slots.
 use wadi::{
-    desktop::{Command, OutputId, Scrolling, Settings},
-    layout::{Direction, Frame, Options, Rect, Size, WindowId},
-    wm::{Change, Engine, Event as Input, Output, Target, Window},
+    desktop::{Command, Scrolling, Settings},
+    layout::Options,
+};
+use wadi_engine::{
+    Change, Direction, Engine, Event as Input, Frame, Output, OutputId, Rect, Size, Target, Window,
+    WindowId,
 };
 
 const OUTPUT: OutputId = OutputId(1);

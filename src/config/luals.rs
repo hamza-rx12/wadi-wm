@@ -5,10 +5,8 @@ use super::{
     sources::Sources,
 };
 use std::{fmt::Write, path::Path};
-use wadi::{
-    desktop::scrolling_definition,
-    wm::descriptor::{Descriptor, Field, Kind, MAX_PIXELS, MAX_PRESETS},
-};
+use wadi::desktop::scrolling_definition;
+use wadi_engine::descriptor::{Descriptor, Field, Kind, MAX_PIXELS, MAX_PRESETS};
 
 pub fn generate(selector: &Path) -> Result<String, String> {
     match selector.to_str() {

@@ -6,7 +6,8 @@
 //! which windows would appear on a 1000×720 display.
 //!
 //! ```
-//! use wadi::layout::{Options, Rect, WindowId, Workspace};
+//! use wadi::layout::{Options, Workspace};
+//! use wadi_engine::{Rect, WindowId};
 //!
 //! let area = Rect { x: 0, y: 0, width: 1000, height: 720 };
 //! let mut strip = Workspace::default();
@@ -24,4 +25,3 @@
 #![forbid(unsafe_code)]
 pub mod desktop;
 pub mod layout;
-pub use wadi_engine as wm;

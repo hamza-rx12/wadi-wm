@@ -19,7 +19,7 @@ use smithay::{
         },
     },
 };
-use wadi::{desktop::OutputId, wm::Workspace};
+use wadi_engine::{OutputId, Workspace};
 
 /// The number is unique on its display only.
 type Place = (OutputId, u32);

@@ -1,4 +1,5 @@
-use super::{Desktop, Direction, OutputId, Rect};
+use super::Desktop;
+use wadi_engine::{Direction, OutputId, Rect};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputAction {

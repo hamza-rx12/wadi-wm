@@ -1,8 +1,5 @@
-use wadi::{
-    desktop::{Command, Scrolling, scrolling_definition},
-    layout::{Direction, WindowId},
-    wm::{Change, Engine, Event, Window, descriptor::*},
-};
+use wadi::desktop::{Command, Scrolling, scrolling_definition};
+use wadi_engine::{Change, Direction, Engine, Event, Window, WindowId, descriptor::*};
 
 fn distance() -> Field {
     Field {

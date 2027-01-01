@@ -1,17 +1,16 @@
 use super::LuaPolicy;
 use crate::{config::Config, floating_rust};
 use floating_rust::{Command::*, Floating, Settings, definition};
-use wadi::{
-    desktop::{DragKind, Edges, OutputAction, OutputId as O, Scrolling, scrolling_definition},
-    layout::{Direction::*, Rect, Size, WindowId as W},
-    wm::{
-        Candidate,
-        Change::*,
-        Decisions, Engine, Event,
-        Event::{Minimize, *},
-        Home, Output, Policy, Target, Window,
-        descriptor::{Binding, Source, Value, lookup},
-    },
+use wadi::desktop::{OutputAction, Scrolling, scrolling_definition};
+use wadi_engine::{
+    Candidate,
+    Change::*,
+    Decisions,
+    Direction::*,
+    DragKind, Edges, Engine, Event,
+    Event::{Minimize, *},
+    Home, Output, OutputId as O, Policy, Rect, Size, Target, Window, WindowId as W,
+    descriptor::{Binding, Source, Value, lookup},
 };
 
 struct Pair {
@@ -195,7 +194,7 @@ impl Pair {
 fn begin(id: u64, x: i32, origin: i32) -> Event<floating_rust::Command> {
     let area = output(1, origin).area;
     BeginDrag {
-        sample: wadi::layout::Slot::new(
+        sample: wadi_engine::Slot::new(
             W(id),
             area,
             Rect {
@@ -424,7 +423,7 @@ fn ties_use_lowest_id_and_content_hints_include_the_border() {
         width: 1,
         height: 2,
     });
-    wm.dispatch([Change(wadi::wm::Change::Output(tiny))]);
+    wm.dispatch([Change(wadi_engine::Change::Output(tiny))]);
     let Some(Target::Placed(_, slot)) = wm.decisions().target(w.id) else {
         panic!()
     };
@@ -491,7 +490,7 @@ fn generated_moves_and_focus_changes() {
             _ => {
                 let mut screen = output(1, -800);
                 screen.usable.as_mut().unwrap().height = 1 + (seed >> 12) as i32 % 600;
-                Change(wadi::wm::Change::Output(screen))
+                Change(wadi_engine::Change::Output(screen))
             }
         };
         pair.dispatch([event]);
@@ -612,9 +611,9 @@ fn every_edge_resizes_and_the_window_keeps_its_size() {
     // It outlives a smaller screen, and a move changes only the place.
     let mut small = output(1, -800);
     small.usable.as_mut().unwrap().width = 200;
-    wm.dispatch([Change(wadi::wm::Change::Output(small))]);
+    wm.dispatch([Change(wadi_engine::Change::Output(small))]);
     assert_eq!(placed(&wm, 1).2, 200);
-    wm.dispatch([Change(wadi::wm::Change::Output(output(1, -800)))]);
+    wm.dispatch([Change(wadi_engine::Change::Output(output(1, -800)))]);
     wm.dispatch([Command(MoveBy(32, 0))]);
     assert_eq!(placed(&wm, 1), (32, 50, 500, 250));
     // The same from the keyboard.
@@ -681,7 +680,7 @@ fn a_new_window_takes_a_share_of_the_screen_until_it_is_resized() {
     let mut wide = output(1, 0);
     wide.area.width = 1000;
     wide.usable = Some(wide.area);
-    wm.dispatch([Change(wadi::wm::Change::Output(wide))]);
+    wm.dispatch([Change(wadi_engine::Change::Output(wide))]);
     assert_eq!(placed(&wm, 1), (40, 40, 600, 420));
 }
 
@@ -1017,9 +1016,9 @@ fn a_maximized_window_fills_the_screen_and_returns() {
     let mut bar = output(1, 0);
     let usable = bar.usable.as_mut().unwrap();
     usable.height -= 40;
-    pair.dispatch([Change(wadi::wm::Change::Output(bar))]);
+    pair.dispatch([Change(wadi_engine::Change::Output(bar))]);
     assert_eq!(placed(&pair, 1).3, full.height - 40);
-    pair.dispatch([Change(wadi::wm::Change::Output(output(1, 0)))]);
+    pair.dispatch([Change(wadi_engine::Change::Output(output(1, 0)))]);
     pair.dispatch([Command(ToggleMaximized)]);
     assert_eq!((is_maximized(&pair, 1), placed(&pair, 1)), (false, old));
     pair.dispatch([Command(ToggleMaximized), Command(ResizeBy(-64, 0))]);

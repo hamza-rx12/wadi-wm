@@ -77,7 +77,7 @@ impl Dispatch<Manager, ()> for State {
                 if let Some(&key) = id.data::<WindowId>() {
                     let node = id.get_node(qh, ());
                     state.windows.insert(key, super::Window::new(id, node));
-                    state.new_windows.push(wm::Window::new(key));
+                    state.new_windows.push(wadi_engine::Window::new(key));
                 }
             }
             Output { id } => {

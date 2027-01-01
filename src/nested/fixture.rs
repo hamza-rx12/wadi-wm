@@ -20,7 +20,7 @@ pub(super) struct Timing {
 }
 
 pub(super) fn calls() -> [u64; 3] {
-    let (updates, proposals) = wadi::wm::policy_calls();
+    let (updates, proposals) = wadi_engine::policy_calls();
     [updates, proposals, crate::config::policy::LUA_CALLS.get()]
 }
 

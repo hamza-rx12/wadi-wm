@@ -1,14 +1,11 @@
 //! A local Rust policy using only Wadi's public API. See docs/floating.md.
 use std::collections::{BTreeMap, BTreeSet};
-use wadi::{
-    desktop::{DragKind, Edges, OutputAction, OutputId, resize_rect},
-    layout::{Direction, Rect, Size, Slot, WindowId},
-    wm::{
-        self, Abilities, Change, Event, Live, Past, Policy, Proposal, Target, View, Window,
-        Workspace,
-        descriptor::{Definition, Field, Kind, Value},
-        state,
-    },
+use wadi::desktop::{OutputAction, resize_rect};
+use wadi_engine::{
+    Abilities, Change, Direction, DragKind, Edges, Event, Live, OutputId, Past, Policy, Proposal,
+    Rect, Size, Slot, Target, View, Window, WindowId, Workspace,
+    descriptor::{Definition, Field, Kind, Value},
+    state,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -682,9 +679,9 @@ impl Policy for Floating {
         Ok(())
     }
 
-    fn homes(&self) -> Vec<wm::Home> {
+    fn homes(&self) -> Vec<wadi_engine::Home> {
         let homes = self.places.iter().filter_map(|(&window, place)| {
-            Some(wm::Home {
+            Some(wadi_engine::Home {
                 window,
                 output: place.home.output?,
                 number: place.home.number,

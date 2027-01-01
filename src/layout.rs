@@ -1,9 +1,11 @@
 //! Ordered columns with remembered row focus and an independent viewport.
 mod geometry;
 pub mod motion;
-use crate::wm::state::{Reader, put, put_signed};
 pub use geometry::Options;
-pub use wadi_engine::{Direction, Frame, Rect, Size, SizeHints, Slot, WindowId};
+use wadi_engine::{
+    Direction, Size, WindowId,
+    state::{Reader, put, put_signed},
+};
 
 #[derive(Debug, Clone)]
 struct Row {

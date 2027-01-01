@@ -1,10 +1,8 @@
 //! Compile exact-match rules once. Opening a window never calls Lua to decide placement.
 use super::{Config, fault::check_option, script::fields};
 use mlua::{Error, Result, Table, Value};
-use wadi::{
-    desktop::Placement,
-    layout::{Size, WindowId},
-};
+use wadi::desktop::Placement;
+use wadi_engine::{Size, WindowId};
 
 #[derive(Default, Debug, Clone)]
 pub struct WindowInfo {
@@ -109,7 +107,9 @@ pub(super) fn workspace_number(value: Value) -> Result<u32> {
 pub(super) fn size(field: &str, value: Value) -> Result<Size> {
     if field.ends_with("_px") {
         return match value {
-            Value::Integer(n) if (1..=i64::from(wadi::wm::descriptor::MAX_PIXELS)).contains(&n) => {
+            Value::Integer(n)
+                if (1..=i64::from(wadi_engine::descriptor::MAX_PIXELS)).contains(&n) =>
+            {
                 Ok(Size::Pixels(n as i32))
             }
             _ => Err(Error::runtime(format!(
@@ -126,5 +126,5 @@ pub(super) fn ratio(field: &str, value: Value) -> Result<u16> {
         Value::Number(n) => n,
         _ => 0.0,
     };
-    wadi::wm::descriptor::ratio(ratio).map_err(|e| Error::runtime(format!("{field} {e}")))
+    wadi_engine::descriptor::ratio(ratio).map_err(|e| Error::runtime(format!("{field} {e}")))
 }

@@ -31,7 +31,7 @@ use smithay::{
     },
 };
 use std::collections::BTreeMap;
-use wadi::layout::WindowId;
+use wadi_engine::WindowId;
 
 /// A message holds 4096 bytes. Invalid text from an app grows when it is
 /// decoded, and a longer message would disconnect whoever listens.

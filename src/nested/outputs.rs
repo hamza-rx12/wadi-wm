@@ -13,11 +13,7 @@ use smithay::{
     },
     utils::{Logical, Physical, Point, Size, Transform},
 };
-use wadi::{
-    desktop::OutputId,
-    layout::Rect,
-    wm::{Change, Output as Facts},
-};
+use wadi_engine::{Change, Output as Facts, OutputId, Rect};
 
 /// Device pixels per logical unit, in the 120ths that fractional-scale-v1 uses.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

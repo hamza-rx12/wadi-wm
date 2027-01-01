@@ -6,10 +6,8 @@ use crate::{
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::path::PathBuf;
-use wadi::{
-    desktop::{DragKind, OutputId},
-    layout::{Rect, WindowId as W},
-    wm::{Change, Decisions, Inventory, Output, Target, Window},
+use wadi_engine::{
+    Change, Decisions, DragKind, Inventory, Output, OutputId, Rect, Target, Window, WindowId as W,
 };
 
 #[test]
@@ -882,7 +880,7 @@ fn worker_spawn_marks_inheritable_host_handles_without_closing_them() {
 #[test]
 #[ignore = "release-only private worker measurements"]
 fn worker_cost() {
-    use wadi::desktop::Edges;
+    use wadi_engine::Edges;
     for path in [
         "examples/init.lua",
         "examples/floating-rust.lua",

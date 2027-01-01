@@ -9,7 +9,7 @@ use super::{
     },
 };
 use std::{collections::BTreeMap, time::Instant};
-use wadi::layout::WindowId;
+use wadi_engine::WindowId;
 use wayland_client::{Proxy, QueueHandle};
 
 use crate::{config::Config, input::Key};

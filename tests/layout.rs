@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
-use wadi::layout::{Direction::*, Options, Rect, Size, SizeHints, Slot, WindowId as Id, Workspace};
+use wadi::layout::{Options, Workspace};
+use wadi_engine::{Direction::*, Rect, Size, SizeHints, Slot, WindowId as Id};
 
 const AREA: Rect = Rect {
     x: -1000,

@@ -4,10 +4,8 @@ use super::protocol::{
     river_window_v1::{Capabilities, Edges, RiverWindowV1},
 };
 use std::time::Instant;
-use wadi::layout::{
-    Frame, Slot,
-    motion::{Animation, Motion},
-};
+use wadi::layout::motion::{Animation, Motion};
+use wadi_engine::{Frame, Slot};
 
 pub(super) struct Window {
     pub proxy: RiverWindowV1,

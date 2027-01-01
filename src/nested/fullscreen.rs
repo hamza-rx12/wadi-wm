@@ -5,10 +5,7 @@ use smithay::{
     reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State,
     wayland::shell::xdg::ToplevelSurface,
 };
-use wadi::{
-    desktop::OutputId,
-    layout::{Slot, WindowId},
-};
+use wadi_engine::{OutputId, Slot, WindowId};
 
 impl Host {
     /// The window that covers this output.
@@ -168,7 +165,7 @@ impl Host {
 }
 
 /// The whole output, or the middle of it for a smaller window.
-pub(super) fn covering(id: WindowId, area: wadi::layout::Rect, size: (i32, i32)) -> Option<Slot> {
+pub(super) fn covering(id: WindowId, area: wadi_engine::Rect, size: (i32, i32)) -> Option<Slot> {
     let mut rect = area;
     if size.0 > 0 && size.1 > 0 {
         rect.width = size.0.min(area.width);
@@ -182,7 +179,7 @@ pub(super) fn covering(id: WindowId, area: wadi::layout::Rect, size: (i32, i32))
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wadi::layout::Rect;
+    use wadi_engine::Rect;
 
     #[test]
     fn a_smaller_window_is_centered_and_a_larger_one_clipped() {

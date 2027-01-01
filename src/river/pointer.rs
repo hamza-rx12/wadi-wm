@@ -1,8 +1,8 @@
 //! One operation at a time, matching the shared desktop selection.
 use super::{State, protocol::river_seat_v1::RiverSeatV1};
 use std::time::Instant;
-pub(super) use wadi::desktop::DragKind as Kind;
-use wadi::{desktop::Edges, layout::WindowId, wm::Event};
+pub(super) use wadi_engine::DragKind as Kind;
+use wadi_engine::{Edges, Event, WindowId};
 use wayland_client::Proxy;
 
 pub(super) fn resize(edges: super::protocol::river_window_v1::Edges) -> Kind {

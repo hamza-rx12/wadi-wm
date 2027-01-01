@@ -1,7 +1,7 @@
 use super::{Axis, Command, OutputAction::*, Settings, WorkspaceStep};
-use crate::{
-    layout::Direction::*,
-    wm::descriptor::{Definition, Field, Kind, Value},
+use wadi_engine::{
+    Direction::*,
+    descriptor::{Definition, Field, Kind, Value},
 };
 
 fn fields() -> Vec<Field> {
@@ -44,7 +44,8 @@ fn fields() -> Vec<Field> {
 /// The settings and actions that a configuration can use.
 ///
 /// ```
-/// use wadi::{desktop::{scrolling_definition, Command}, wm::descriptor::*};
+/// use wadi::desktop::{scrolling_definition, Command};
+/// use wadi_engine::descriptor::*;
 /// let scrolling = scrolling_definition()?;
 /// let schema = lookup(&[scrolling.schema()], "scrolling")?;
 /// assert_eq!(schema.version(), 1);

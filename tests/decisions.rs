@@ -1,7 +1,6 @@
-use wadi::{
-    desktop::OutputId as O,
-    layout::{Rect, Slot, WindowId as W},
-    wm::{Change::*, Invalid, Inventory, Output as Screen, Target, Window, Workspace},
+use wadi_engine::{
+    Change::*, Invalid, Inventory, Output as Screen, OutputId as O, Rect, Slot, Target, Window,
+    WindowId as W, Workspace,
 };
 
 const AREA: Rect = Rect {

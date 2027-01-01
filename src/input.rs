@@ -1,8 +1,6 @@
 //! Actions and key descriptions shared by defaults, scripts and the adapter.
-use wadi::{
-    desktop::{Command, OutputAction},
-    layout::{Direction, WindowId},
-};
+use wadi::desktop::{Command, OutputAction};
+use wadi_engine::{Direction, WindowId};
 use xkbcommon::xkb::{self, keysyms::*};
 
 pub use wadi::desktop::Axis;

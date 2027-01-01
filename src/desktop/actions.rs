@@ -1,6 +1,6 @@
 //! Commands specific to scrolling and its sizing and transfer conventions.
 use super::*;
-use crate::wm::Output;
+use wadi_engine::Output;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -47,7 +47,7 @@ impl Desktop {
     }
 
     fn shift_selected(&mut self, dir: Direction, slot: Option<Slot>) -> bool {
-        use crate::layout::Direction::*;
+        use wadi_engine::Direction::*;
         let Some(rect) = slot
             .filter(|slot| slot.floating)
             .and_then(|s| s.local_rect())

@@ -41,7 +41,7 @@ use smithay::{
     wayland::shm::with_buffer_contents_mut,
 };
 use std::{sync::Mutex, time::Duration};
-use wadi::desktop::OutputId;
+use wadi_engine::OutputId;
 
 /// The output that a source names. None never had one.
 type Origin = Option<OutputId>;

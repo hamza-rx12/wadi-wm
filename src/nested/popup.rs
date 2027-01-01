@@ -18,7 +18,7 @@ use smithay::{
         shell::xdg::{PopupSurface, PositionerState, XdgPopupSurfaceData},
     },
 };
-use wadi::{desktop::OutputId, layout::WindowId};
+use wadi_engine::{OutputId, WindowId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {

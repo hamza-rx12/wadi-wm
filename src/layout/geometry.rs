@@ -1,4 +1,5 @@
-use super::{Rect, Size, Slot, Workspace};
+use super::Workspace;
+use wadi_engine::{Rect, Size, Slot};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Options {

@@ -2,13 +2,9 @@
 //! changing the next view or pinning a reference to host state.
 use super::Settings;
 use mlua::{Error, Lua, Result, Table};
-use wadi::{
-    desktop::DragKind,
-    layout::{Direction, Rect, Size, Slot},
-    wm::{
-        Change, Event, Live, Output, Past, Target, View, Window,
-        descriptor::{Options, Value},
-    },
+use wadi_engine::{
+    Change, Direction, DragKind, Event, Live, Output, Past, Rect, Size, Slot, Target, View, Window,
+    descriptor::{Options, Value},
 };
 
 macro_rules! record {

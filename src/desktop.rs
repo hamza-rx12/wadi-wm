@@ -1,9 +1,5 @@
 //! Workspace ownership and focus across logical outputs.
-use crate::layout::{Direction, Options, Rect, Size, SizeHints, Slot, WindowId, Workspace};
-use crate::wm::{
-    Home, Live,
-    state::{Reader, put},
-};
+use crate::layout::{Options, Workspace};
 use std::collections::BTreeMap;
 mod actions;
 mod descriptor;
@@ -17,7 +13,10 @@ mod space;
 pub use output::{OutputAction, neighboring_output};
 pub use scrolling::{Scrolling, Settings};
 use space::Space;
-pub use wadi_engine::{DragKind, Edges, OutputId};
+use wadi_engine::{
+    Direction, Home, Live, OutputId, Rect, Size, SizeHints, Slot, WindowId,
+    state::{Reader, put},
+};
 
 /// Move vertically through a screen's workspaces without wrapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

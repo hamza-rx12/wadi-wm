@@ -30,7 +30,7 @@ use smithay::{
     },
 };
 
-use wadi::desktop::{DragKind, Edges};
+use wadi_engine::{DragKind, Edges};
 
 #[derive(Default)]
 pub(super) struct ClientState(CompositorClientState);

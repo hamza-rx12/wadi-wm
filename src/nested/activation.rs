@@ -10,7 +10,7 @@ use smithay::{
     },
 };
 use std::time::Duration;
-use wadi::{desktop::OutputId, layout::WindowId};
+use wadi_engine::{OutputId, WindowId};
 
 /// Long enough for a program that starts slowly.
 const VALID: Duration = Duration::from_secs(10);

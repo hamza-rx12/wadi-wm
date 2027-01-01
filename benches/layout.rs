@@ -1,6 +1,7 @@
 //! A complete focus step, including presentation geometry, without Wayland.
 use std::{hint::black_box, time::Instant};
-use wadi::layout::{Direction, Options, Rect, WindowId, Workspace};
+use wadi::layout::{Options, Workspace};
+use wadi_engine::{Direction, Rect, WindowId};
 
 fn main() {
     // Keep window creation identical when comparing allocation counts.

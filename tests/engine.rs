@@ -1,10 +1,7 @@
-use wadi::{
-    desktop::{Command, OutputId, Scrolling, Settings},
-    layout::{Direction, Rect, WindowId},
-    wm::{
-        Change, Engine, Error, Event, Invalid, Live, Output, Past, Policy, Proposal, Target, View,
-        Window,
-    },
+use wadi::desktop::{Command, Scrolling, Settings};
+use wadi_engine::{
+    Change, Direction, Engine, Error, Event, Invalid, Live, Output, OutputId, Past, Policy,
+    Proposal, Rect, Target, View, Window, WindowId,
 };
 
 #[derive(Default)]
@@ -148,7 +145,7 @@ fn only_a_reported_workspace_reaches_the_policy() {
         events.extend([go(n as u32 + 10), open(n)]);
     }
     engine.dispatch(events).unwrap();
-    assert_eq!(list(&engine).len(), wadi::wm::Workspace::LIMIT);
+    assert_eq!(list(&engine).len(), wadi_engine::Workspace::LIMIT);
     // What the displays show is part of the list, whatever is left out.
     let shown = list(&engine).into_iter().filter(|w| w.2);
     assert!(shown.map(|w| (w.0, w.1)).eq([(1, 209), (2, 1)]));
@@ -203,7 +200,8 @@ fn failed_update_still_consumes_later_facts() {
 
 #[test]
 fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
-    use wadi::desktop::{DragKind, Placement};
+    use wadi::desktop::Placement;
+    use wadi_engine::DragKind;
     let mut engine = Engine::<Scrolling>::default();
     let output = |id, x| {
         let area = Rect {

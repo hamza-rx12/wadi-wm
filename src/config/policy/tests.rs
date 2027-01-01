@@ -1,10 +1,7 @@
 mod floating;
 use super::*;
-use wadi::{
-    desktop::{self, OutputId, Scrolling},
-    layout::{Direction, Rect},
-    wm::{Change, Engine, Output, Target, Window},
-};
+use wadi::desktop::{self, Scrolling};
+use wadi_engine::{Change, Direction, Engine, Output, OutputId, Rect, Target, Window};
 
 #[derive(Default)]
 struct CountedNative {
@@ -235,7 +232,7 @@ fn tags(extra: &str) -> Engine<LuaPolicy> {
 #[test]
 fn a_lua_policy_reports_workspaces_and_shows_the_chosen_one() {
     let mut engine = tags("");
-    let list = |d: &wadi::wm::Decisions| -> Vec<(u32, String, bool)> {
+    let list = |d: &wadi_engine::Decisions| -> Vec<(u32, String, bool)> {
         let spaces = d.workspaces().iter();
         spaces
             .map(|w| (w.number, w.name.clone(), w.shown))
@@ -362,14 +359,14 @@ fn a_plugin_hears_only_what_it_can_do_and_says_what_it_uses() {
     let full = ",can={'maximize'}";
     let (heard, target, error) = run("", "");
     assert_eq!((heard, error), ([false; 3], String::new()));
-    assert!(matches!(target, Some(wadi::wm::Target::Placed(_, s)) if !s.maximized));
+    assert!(matches!(target, Some(wadi_engine::Target::Placed(_, s)) if !s.maximized));
     let (heard, target, _) = run(full, "t.maximized = true");
     assert_eq!(heard, [true, false, false]);
-    assert!(matches!(target, Some(wadi::wm::Target::Placed(_, s)) if s.maximized));
+    assert!(matches!(target, Some(wadi_engine::Target::Placed(_, s)) if s.maximized));
     let away = "t = {id='1',hidden=true,minimized=true}";
     let (heard, target, _) = run(",can={'minimize','maximize'}", away);
     assert_eq!(heard, [true, false, true]);
-    assert_eq!(target, Some(wadi::wm::Target::Minimized(WindowId(1))));
+    assert_eq!(target, Some(wadi_engine::Target::Minimized(WindowId(1))));
     for (can, extra, expected) in [
         (
             "",
@@ -390,10 +387,7 @@ fn a_plugin_hears_only_what_it_can_do_and_says_what_it_uses() {
 
 #[test]
 fn accept_drag_without_relayout_and_cancel_on_unplug() {
-    use wadi::{
-        desktop::{DragKind, Edges},
-        layout::Slot,
-    };
+    use wadi_engine::{DragKind, Edges, Slot};
     let policy = LuaPolicy::parse(
         Path::new("drag.lua"),
         r#"

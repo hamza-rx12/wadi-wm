@@ -1,12 +1,10 @@
 //! Programmatic two-policy host for the local development build.
 use crate::floating_rust::{self, Floating};
 use std::collections::BTreeMap;
-use wadi::{
-    desktop::{self, Scrolling},
-    wm::{
-        Candidate, Engine, Error,
-        descriptor::{Binding, Definition, Source, Value, lookup},
-    },
+use wadi::desktop::{self, Scrolling};
+use wadi_engine::{
+    Candidate, Engine, Error,
+    descriptor::{Binding, Definition, Source, Value, lookup},
 };
 
 type Keys<C> = BTreeMap<char, Binding<C>>;

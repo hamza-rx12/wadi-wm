@@ -17,10 +17,7 @@ use smithay::{
     },
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
-use wadi::{
-    desktop::{DragKind, Edges},
-    layout::{Slot, WindowId},
-};
+use wadi_engine::{DragKind, Edges, Slot, WindowId};
 
 pub(super) mod constraint;
 

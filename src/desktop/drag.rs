@@ -1,5 +1,6 @@
 //! Semantic drags use a stable target and cumulative deltas.
 use super::*;
+use wadi_engine::{DragKind, Edges};
 
 #[derive(Debug, Clone)]
 pub struct Drag {

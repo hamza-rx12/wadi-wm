@@ -18,17 +18,15 @@ use restore::{Checkpoint, Restarts, State};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use wadi::layout::motion::{Animation, Easing};
-use wadi::{
-    desktop::{DragKind, OutputId},
-    layout::{Slot, WindowId},
-    wm::{Change, Event},
+use wadi_engine::{
+    Abilities, Change, Decisions, DragKind, Event, Inventory, Live, OutputId, Slot, WindowId,
 };
 use wire::Snapshot;
 
 #[derive(Clone, Debug)]
 pub enum Input {
     /// It can ask to open maximized.
-    Open(wadi::wm::Window, Box<WindowInfo>, bool),
+    Open(wadi_engine::Window, Box<WindowInfo>, bool),
     Change(Change),
     Focus(WindowId),
     Reveal(WindowId),
@@ -453,7 +451,7 @@ impl Runner {
         self.active.push(event).map_err(|e| format!("{e:?}"))?;
         Ok(())
     }
-    fn apply(&mut self, batch: &[Input]) -> Result<&wadi::wm::Decisions, String> {
+    fn apply(&mut self, batch: &[Input]) -> Result<&wadi_engine::Decisions, String> {
         let result = self.run(batch);
         if result.is_err()
             && let Some(fault) = self.trouble.take(&self.config.tried)
@@ -576,7 +574,6 @@ use std::{
     path::Path,
     process::Child,
 };
-use wadi::wm::{Abilities, Decisions, Inventory, Live};
 
 enum Backend {
     Embedded(Box<Runner>),

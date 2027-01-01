@@ -334,7 +334,7 @@ mod setup_tests;
 mod tests {
     use super::*;
     use wadi::desktop::Command;
-    use wadi::layout::{Direction, Size};
+    use wadi_engine::{Direction, Size};
 
     fn parse(script: &str) -> mlua::Result<Config> {
         Script::parse(
@@ -363,10 +363,8 @@ mod tests {
 
     #[test]
     fn reload_keeps_the_original_owner_of_queued_callbacks() {
-        use wadi::{
-            desktop::Scrolling,
-            wm::{Candidate, Engine},
-        };
+        use wadi::desktop::Scrolling;
+        use wadi_engine::{Candidate, Engine};
         let mut current = parse(
             r#"
             local observed = false
@@ -425,7 +423,7 @@ mod tests {
                 crate::floating_rust::Settings::new(
                     &[(
                         "snap_distance".into(),
-                        wadi::wm::descriptor::Value::Integer(4)
+                        wadi_engine::descriptor::Value::Integer(4)
                     )],
                     3
                 )
@@ -751,7 +749,7 @@ mod tests {
 
     #[test]
     fn swipes_and_touchpad_settings_are_strict() {
-        use wadi::layout::Direction;
+        use wadi_engine::Direction;
         let cfg = parse(
             "w.touchpad {natural_scroll=true, speed=-0.5}
              w.touchpad {scroll_speed=2}
@@ -960,7 +958,8 @@ mod tests {
 
     #[test]
     fn placement_uses_exact_metadata_and_combines_only_matching_fields() {
-        use wadi::{desktop::Placement, layout::WindowId};
+        use wadi::desktop::Placement;
+        use wadi_engine::WindowId;
         let cfg = parse(
             "w.rule{app_id='term',workspace=4, floating=true,width=0.42}
              w.rule{app_id='term',title='build',height_px=320,width_px=500}
@@ -998,7 +997,7 @@ mod tests {
 
     #[test]
     fn observers_keep_snapshots_and_cannot_dispatch_actions() {
-        use wadi::layout::WindowId;
+        use wadi_engine::WindowId;
         let mut cfg = parse(
             r#"
             local seen

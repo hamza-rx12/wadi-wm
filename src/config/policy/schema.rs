@@ -2,7 +2,7 @@
 use super::{array, keys, text};
 use crate::config::{fault::unknown_option, rules};
 use mlua::{Error, Result, Table, Value};
-use wadi::wm::{
+use wadi_engine::{
     Abilities,
     descriptor::{Definition, Field, Kind, MAX_PRESETS, Options, Value as Setting},
 };

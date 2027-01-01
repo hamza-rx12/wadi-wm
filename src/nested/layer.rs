@@ -5,7 +5,6 @@ use super::{
     outputs::{Outputs, Projection},
     render::Bounds as Pixels,
 };
-use wadi::desktop::OutputId;
 type Bounds = smithay::utils::Rectangle<i32, smithay::utils::Logical>;
 use smithay::{
     reexports::{
@@ -31,7 +30,7 @@ use smithay::{
         shell::xdg::PopupSurface,
     },
 };
-use wadi::layout::Rect;
+use wadi_engine::{OutputId, Rect};
 
 pub(super) struct Panel {
     pub head: OutputId,

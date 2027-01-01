@@ -5,10 +5,9 @@ use super::{
     restore::{Restore, State},
 };
 use serde::{Deserialize, Serialize};
-use wadi::{
-    desktop::{DragKind, Edges, OutputId},
-    layout::{Rect, SizeHints, Slot, WindowId},
-    wm::{Change, Decisions, Inventory, Output, Target, Window, Workspace},
+use wadi_engine::{
+    Change, Decisions, DragKind, Edges, Inventory, Output, OutputId, Rect, SizeHints, Slot, Target,
+    Window, WindowId, Workspace,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

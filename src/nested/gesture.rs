@@ -14,7 +14,7 @@ use smithay::{
     },
     utils::{Logical, Point, SERIAL_COUNTER},
 };
-use wadi::layout::Direction;
+use wadi_engine::Direction;
 
 /// Distances in the pixels that the same movement would move the pointer.
 const DECIDE: f64 = 16.;

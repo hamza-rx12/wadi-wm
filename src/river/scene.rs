@@ -1,8 +1,5 @@
 //! Apply a complete accepted batch during management. Rendering only samples it.
-use wadi::{
-    layout::{Slot, WindowId},
-    wm::{Decisions, Target},
-};
+use wadi_engine::{Decisions, Slot, Target, WindowId};
 
 #[derive(Default)]
 pub(super) struct Scene {
@@ -42,11 +39,7 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wadi::{
-        desktop::OutputId,
-        layout::Rect,
-        wm::{Change, Inventory, Output, Window},
-    };
+    use wadi_engine::{Change, Inventory, Output, OutputId, Rect, Window};
 
     #[test]
     fn apply_overlap_hiding_and_stack_independently_of_focus() {

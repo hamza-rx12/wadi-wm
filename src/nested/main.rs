@@ -156,7 +156,7 @@ struct Host {
     pointer: pointer::Pointer,
     cursor: cursor::Cursor,
     popups: popup::Popups,
-    stack: Vec<wadi::layout::WindowId>,
+    stack: Vec<wadi_engine::WindowId>,
     presented: Vec<render::Placement>,
     scratch: Vec<render::Placement>,
     /// The presented ones.
@@ -182,7 +182,7 @@ struct Host {
     lid: lid::Lid,
     activation: activation::Activation,
     /// What apps were told that they can ask.
-    abilities: wadi::wm::Abilities,
+    abilities: wadi_engine::Abilities,
     windows: windows::Windows,
     workspaces: workspaces::Workspaces,
     x11: x11::X11,
@@ -191,7 +191,7 @@ struct Host {
     buffers: dmabuf::Buffers,
     handle: smithay::reexports::wayland_server::DisplayHandle,
     outputs: outputs::Outputs,
-    mapped: std::collections::BTreeMap<wadi::layout::WindowId, manager::View>,
+    mapped: std::collections::BTreeMap<wadi_engine::WindowId, manager::View>,
     dirty: bool,
     frames: pacing::Frames,
     stop: bool,
@@ -211,7 +211,7 @@ struct Host {
     console: Option<i32>,
     #[cfg(feature = "direct-input")]
     display_probe: Option<lab::Probe>,
-    covers: Vec<(wadi::desktop::OutputId, wadi::layout::WindowId)>,
+    covers: Vec<(wadi_engine::OutputId, wadi_engine::WindowId)>,
 }
 
 impl Host {

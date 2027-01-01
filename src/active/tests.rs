@@ -8,10 +8,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
-use wadi::{
-    desktop::OutputId,
-    layout::{Direction, Rect, Slot},
-    wm::{Change, Invalid, Output, Proposal, Target, View, Window},
+use wadi_engine::{
+    Change, Direction, Invalid, Output, OutputId, Proposal, Rect, Slot, Target, View, Window,
 };
 
 struct Profile(PathBuf);

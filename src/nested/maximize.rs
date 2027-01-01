@@ -6,7 +6,7 @@ use smithay::{
     reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{State, WmCapabilities},
     wayland::shell::xdg::ToplevelSurface,
 };
-use wadi::{layout::WindowId, wm::Abilities};
+use wadi_engine::{Abilities, WindowId};
 
 pub(super) fn capabilities(can: Abilities) -> impl Iterator<Item = WmCapabilities> {
     let optional = [
