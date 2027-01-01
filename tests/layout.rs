@@ -121,8 +121,8 @@ fn column_presets_follow_current_outer_width_and_wrap_at_either_end() {
     let step = |ws: &mut Workspace, forward| {
         let slots = arrange(ws, AREA, options);
         assert_ne!(slots[0].border, slots[1].border);
-        let next = slots[0].width_preset(options, &steps, forward);
-        assert_eq!(next, slots[1].width_preset(options, &steps, forward));
+        let next = options.width_preset(slots[0], &steps, forward);
+        assert_eq!(next, options.width_preset(slots[1], &steps, forward));
         ws.set_width(next);
         next
     };
@@ -137,8 +137,8 @@ fn column_presets_follow_current_outer_width_and_wrap_at_either_end() {
     ws.set_width(Some(Size::Pixels(590)));
     assert_eq!(step(&mut ws, false), Some(Size::Ratio(600)));
     let tiny = arrange(&mut ws, Rect { width: 1, ..AREA }, options)[0];
-    assert_eq!(tiny.width_preset(options, &steps, true), None);
-    assert_eq!(tiny.width_preset(options, &[], false), None);
+    assert_eq!(options.width_preset(tiny, &steps, true), None);
+    assert_eq!(options.width_preset(tiny, &[], false), None);
 }
 
 #[test]

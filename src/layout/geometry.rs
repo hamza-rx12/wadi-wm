@@ -100,6 +100,29 @@ impl Options {
         let gap = i64::from(self.gap.max(0)).min(width - 1);
         (margin, width, gap)
     }
+
+    /// Step to a wider or narrower column, wrapping at the ends. Presets
+    /// are increasing ratios in thousandths. Compare resolved slot widths
+    /// so manual resizes and client size rounding need no separate cursor.
+    pub fn width_preset(self, slot: Slot, presets: &[u16], forward: bool) -> Option<Size> {
+        if slot.floating {
+            return None;
+        }
+        let (_, width, gap) = self.strip(slot.work_area());
+        let outer = i64::from(slot.width) + 2 * i64::from(slot.border);
+        let resolve = |&ratio: &u16| Size::Ratio(ratio).resolve(width, gap);
+        let index = if forward {
+            presets.partition_point(|ratio| resolve(ratio) <= outer)
+        } else {
+            presets.partition_point(|ratio| resolve(ratio) < outer)
+        };
+        let target = if forward {
+            presets.get(index).or_else(|| presets.first())
+        } else {
+            presets[..index].last().or_else(|| presets.last())
+        }?;
+        (resolve(target) != outer).then_some(Size::Ratio(*target))
+    }
 }
 
 /// Global logical coordinates, except when explicitly used for a local clip.
@@ -248,29 +271,6 @@ impl Slot {
                 .checked_mul(2)
                 .and_then(|edges| self.width.max(self.height).checked_add(edges))
                 .is_some()
-    }
-
-    /// Step to a wider or narrower column, wrapping at the ends. Presets
-    /// are increasing ratios in thousandths. Compare resolved slot widths
-    /// so manual resizes and client size rounding need no separate cursor.
-    pub fn width_preset(self, options: Options, presets: &[u16], forward: bool) -> Option<Size> {
-        if self.floating {
-            return None;
-        }
-        let (_, width, gap) = options.strip(self.area);
-        let outer = i64::from(self.width) + 2 * i64::from(self.border);
-        let resolve = |&ratio: &u16| Size::Ratio(ratio).resolve(width, gap);
-        let index = if forward {
-            presets.partition_point(|ratio| resolve(ratio) <= outer)
-        } else {
-            presets.partition_point(|ratio| resolve(ratio) < outer)
-        };
-        let target = if forward {
-            presets.get(index).or_else(|| presets.first())
-        } else {
-            presets[..index].last().or_else(|| presets.last())
-        }?;
-        (resolve(target) != outer).then_some(Size::Ratio(*target))
     }
 
     /// A floating window by its outer rectangle relative to the work area.

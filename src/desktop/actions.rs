@@ -117,7 +117,7 @@ impl Desktop {
                 self.resize(axis, delta, slot)
             }
             Command::CycleWidth { forward } => selected(self)
-                .and_then(|slot| slot.width_preset(options, widths, forward))
+                .and_then(|slot| options.width_preset(slot, widths, forward))
                 .is_some_and(|width| self.set_width(Some(width))),
             Command::SetSize(axis, size) => self.set_size(axis, size),
             Command::ResetSize => self.set_width(None) | self.set_height(None),
