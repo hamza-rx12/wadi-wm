@@ -766,6 +766,21 @@ def restore(root, outer):
         assert errors.read_text().count("configuration reloaded") == 1, errors.read_text()
         config.touch()
         until(lambda: errors.read_text().count("configuration reloaded") == 2)
+        if ipc:
+            # A save also counts if the worker ends before Wadi looks at the file.
+            # Wadi does that after 75 ms, which a busy computer can miss.
+            def saved():
+                config.touch()
+                return not idle()
+
+            until(idle)
+            until(saved)
+            os.kill(host.pid, signal.SIGSTOP)
+            kill(*workers(host))
+            time.sleep(.1)
+            os.kill(host.pid, signal.SIGCONT)
+            until(lambda: errors.read_text().count("using default scrolling") == 2)
+            until(lambda: errors.read_text().count("configuration reloaded") == 3)
     with desk(root / "hopeless/init.lua", 1) as (host, clients, add, idle):
         until(lambda: status(root, host)[-1] and widths(outer)[0] > 200)
         text = errors.read_text()

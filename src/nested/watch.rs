@@ -5,7 +5,7 @@
 //! themselves. A folder that nothing in it can matter for is only watched for its
 //! own end.
 use super::{
-    Host,
+    Host, Management,
     wm::{Input, Restart},
 };
 use rustix::{
@@ -226,8 +226,11 @@ impl Watch {
 }
 
 impl Host {
+    /// Nobody can load a file while the window manager is being replaced. The
+    /// save waits for the next one, which can be the defaults.
     pub(super) fn watch_timeout(&self) -> Option<Duration> {
-        self.watch.timeout()
+        let replacing = matches!(self.management, Management::Replacing(_));
+        self.watch.timeout().filter(|_| !replacing)
     }
 
     /// Show the mistake of the last load, or that there is none any more.
@@ -245,7 +248,7 @@ impl Host {
     pub(super) fn apply_watch(&mut self) {
         self.move_panel();
         self.apply_report();
-        if self.watch.timeout().is_some_and(|wait| wait.is_zero()) {
+        if self.watch_timeout().is_some_and(|wait| wait.is_zero()) {
             self.watch.changed = None;
             self.watch.saved = false;
             self.watch.watch();
