@@ -25,7 +25,10 @@ describe the options instead of inventing one.
 ## Invariants
 
 - `crates/engine` uses only the standard library and knows no way to arrange
-  windows. No column, tile, floating layer or workspace may enter it.
+  windows. No column, tile, floating layer or workspace may enter it. Only
+  `Event::Workspace`, `Invalid::Workspace` and `Invalid::TooManyWorkspaces`
+  keep that word for now. The first changes with A10 of the redesign, and
+  Wadi prints the other two.
 - `src/lib.rs` and everything below it uses only the standard library and the
   engine. No Wayland, River, Smithay or Lua type may enter either.
 - The same events must always produce the same decisions. No clocks,
