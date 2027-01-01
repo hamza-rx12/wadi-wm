@@ -233,7 +233,7 @@ fn tags(extra: &str) -> Engine<LuaPolicy> {
 fn a_lua_policy_reports_workspaces_and_shows_the_chosen_one() {
     let mut engine = tags("");
     let list = |d: &wadi_engine::Decisions| -> Vec<(u32, String, bool)> {
-        let spaces = d.workspaces().iter();
+        let spaces = d.groups().iter();
         spaces
             .map(|w| (w.number, w.name.clone(), w.shown))
             .collect()
@@ -260,7 +260,7 @@ fn a_wrong_workspace_from_lua_is_an_invalid_decision() {
         let trouble = engine.policy().trouble();
         let error = format!("{:?}", engine.finish().unwrap_err());
         let cause = trouble.0.borrow_mut().take();
-        assert!(engine.decisions().workspaces().is_empty());
+        assert!(engine.decisions().groups().is_empty());
         format!(
             "{error} {}",
             cause.map(|e| e.to_string()).unwrap_or_default()

@@ -308,7 +308,7 @@ impl Policy for Plain {
         let output = self.0.ok_or("no output")?;
         let area = view.live.output(output).ok_or("unknown output")?.area;
         if self.2 == Says::Shown {
-            out.workspace(wadi_engine::Workspace {
+            out.group(wadi_engine::Group {
                 output,
                 number: 5,
                 name: String::new(),
@@ -366,7 +366,7 @@ fn homes(wm: &Engine<Scrolling>) -> Vec<(u64, u64, u32)> {
 }
 
 fn shown(wm: &Engine<Scrolling>) -> Vec<(u64, u32)> {
-    let shown = wm.decisions().workspaces().iter().filter(|w| w.shown);
+    let shown = wm.decisions().groups().iter().filter(|w| w.shown);
     shown.map(|w| (w.output.0, w.number)).collect()
 }
 
@@ -385,7 +385,7 @@ fn workspaces_pass_through_a_window_manager_without_any() {
     assert_eq!(shown(&wm), [(1, 5), (2, 7)]);
 
     let mut between = plain(&wm);
-    assert!(between.decisions().workspaces().is_empty());
+    assert!(between.decisions().groups().is_empty());
     let back = scrolling(&between);
     assert_eq!(back.decisions(), wm.decisions());
     assert_eq!(homes(&back), homes(&wm));

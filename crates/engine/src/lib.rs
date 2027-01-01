@@ -95,20 +95,20 @@ pub struct Abilities {
     pub minimize: bool,
 }
 
-/// A group of windows that an output can show, such as a numbered workspace
-/// or a tag. A policy reports these for bars. The engine only passes them on.
+/// Windows that an output can show together, such as a workspace or a tag. A
+/// policy reports its groups for bars. The engine only passes them on.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Workspace {
+pub struct Group {
     pub output: OutputId,
     /// Not zero, and unique on this output.
     pub number: u32,
-    /// Empty for a workspace that has just a number.
+    /// Empty for a group that has just a number.
     pub name: String,
     /// One output can show several.
     pub shown: bool,
 }
 
-impl Workspace {
+impl Group {
     /// The most that a decision can hold, and the bytes of a name.
     pub const LIMIT: usize = 128;
     pub const NAME: usize = 64;
@@ -118,7 +118,7 @@ impl Workspace {
     }
 }
 
-/// The workspace of a window.
+/// The group of a window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Home {
     pub window: WindowId,
@@ -129,7 +129,7 @@ pub struct Home {
 
 /// What a policy finds when it takes over from another one. It names only live
 /// windows and outputs, and is empty at a start or after a failure. A policy
-/// without workspaces in between passes on what it found.
+/// without groups in between passes on what it found.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Past {
     active: Option<OutputId>,
@@ -163,13 +163,13 @@ impl Past {
     fn after(&self, live: &Live, last: &Decisions, homes: Vec<Home>) -> Self {
         let active = last.active();
         // Without an answer, older facts count only if there are no newer ones.
-        let silent = homes.is_empty() && last.workspaces().is_empty();
+        let silent = homes.is_empty() && last.groups().is_empty();
         let mut shown: Vec<_> = if silent {
             self.shown.clone()
         } else {
-            let shown = last.workspaces().iter().filter(|w| w.shown);
+            let shown = last.groups().iter().filter(|g| g.shown);
             shown
-                .map(Workspace::key)
+                .map(Group::key)
                 .map(|(o, n)| (OutputId(o), n))
                 .collect()
         };
@@ -194,6 +194,8 @@ impl Past {
     }
 }
 
+/// Wadi prints these names for whoever writes a policy. A wrong [Group] is a
+/// `Workspace` here, because a policy in Lua returns `workspaces`.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Invalid {
     Window(WindowId),
@@ -243,7 +245,7 @@ pub struct Decisions {
     stack: Vec<WindowId>,
     active: Option<OutputId>,
     focus: Option<WindowId>,
-    workspaces: Vec<Workspace>,
+    groups: Vec<Group>,
 }
 
 impl Decisions {
@@ -260,8 +262,8 @@ impl Decisions {
         self.focus
     }
     /// By output and number. Empty if the policy has none.
-    pub fn workspaces(&self) -> &[Workspace] {
-        &self.workspaces
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
     }
     pub fn target(&self, id: WindowId) -> Option<Target> {
         self.targets
@@ -282,7 +284,7 @@ pub struct Inventory {
     committed: usize,
     scratch: Vec<Target>,
     seen: Vec<bool>,
-    spare: Vec<Workspace>,
+    spare: Vec<Group>,
 }
 
 fn check_output(output: Output) -> Result<(), Invalid> {
@@ -374,7 +376,7 @@ impl Inventory {
                     .position(|p| p.id == id)
                     .ok_or(Invalid::Output(id))?;
                 live.outputs.remove(i);
-                accepted.workspaces.retain(|w| w.output != id);
+                accepted.groups.retain(|g| g.output != id);
                 if accepted.active == Some(id) {
                     accepted.active = None;
                 }
@@ -406,30 +408,30 @@ impl Inventory {
         stack: Option<&[WindowId]>,
         active: Option<OutputId>,
         focus: Option<WindowId>,
-        workspaces: &[Workspace],
+        groups: &[Group],
     ) -> Result<&Decisions, Invalid> {
         self.stage(targets, false)?;
         // Reuse the last list, including the memory of its names.
         let mut next = std::mem::take(&mut self.spare);
-        workspaces.clone_into(&mut next);
+        groups.clone_into(&mut next);
         let result = self.commit(stack, active, focus, &mut next).map(|_| ());
         self.spare = next;
         result.map(|()| &self.accepted)
     }
 
-    fn check_workspaces(&self, sorted: &[Workspace]) -> Result<(), Invalid> {
-        if sorted.len() > Workspace::LIMIT {
+    fn check_groups(&self, sorted: &[Group]) -> Result<(), Invalid> {
+        if sorted.len() > Group::LIMIT {
             return Err(Invalid::TooManyWorkspaces);
         }
         let mut previous = None;
-        for w in sorted {
-            if w.number == 0
-                || w.name.len() > Workspace::NAME
-                || w.name.chars().any(char::is_control)
-                || previous.replace(w.key()) == Some(w.key())
-                || self.live.output(w.output).is_none()
+        for g in sorted {
+            if g.number == 0
+                || g.name.len() > Group::NAME
+                || g.name.chars().any(char::is_control)
+                || previous.replace(g.key()) == Some(g.key())
+                || self.live.output(g.output).is_none()
             {
-                return Err(Invalid::Workspace(w.output, w.number));
+                return Err(Invalid::Workspace(g.output, g.number));
             }
         }
         Ok(())
@@ -473,17 +475,17 @@ impl Inventory {
     }
 
     // Scratch is complete and ordered. Check everything before swapping any
-    // part of the accepted decision. The old workspaces are left in the list.
+    // part of the accepted decision. The old groups are left in the list.
     fn commit(
         &mut self,
         stack: Option<&[WindowId]>,
         active: Option<OutputId>,
         focus: Option<WindowId>,
-        workspaces: &mut Vec<Workspace>,
+        groups: &mut Vec<Group>,
     ) -> Result<&Decisions, Invalid> {
         let n = self.live.windows.len();
-        workspaces.sort_unstable_by_key(Workspace::key);
-        self.check_workspaces(workspaces)?;
+        groups.sort_unstable_by_key(Group::key);
+        self.check_groups(groups)?;
         if let Some(id) = active
             && self.live.output(id).is_none()
         {
@@ -528,7 +530,7 @@ impl Inventory {
         std::mem::swap(&mut self.accepted.targets, &mut self.scratch);
         self.accepted.focus = focus;
         self.accepted.active = active;
-        std::mem::swap(&mut self.accepted.workspaces, workspaces);
+        std::mem::swap(&mut self.accepted.groups, groups);
         self.committed = n;
         Ok(&self.accepted)
     }

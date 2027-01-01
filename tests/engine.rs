@@ -128,7 +128,7 @@ fn only_a_reported_workspace_reaches_the_policy() {
         .dispatch([connect(1), connect(2), open(1), go(5), open(2)])
         .unwrap();
     let list = |e: &Engine<Scrolling>| -> Vec<_> {
-        let spaces = e.decisions().workspaces().iter();
+        let spaces = e.decisions().groups().iter();
         spaces.map(|w| (w.output.0, w.number, w.shown)).collect()
     };
     assert_eq!(list(&engine), [(1, 1, false), (1, 5, true), (2, 1, true)]);
@@ -145,7 +145,7 @@ fn only_a_reported_workspace_reaches_the_policy() {
         events.extend([go(n as u32 + 10), open(n)]);
     }
     engine.dispatch(events).unwrap();
-    assert_eq!(list(&engine).len(), wadi_engine::Workspace::LIMIT);
+    assert_eq!(list(&engine).len(), wadi_engine::Group::LIMIT);
     // What the displays show is part of the list, whatever is left out.
     let shown = list(&engine).into_iter().filter(|w| w.2);
     assert!(shown.map(|w| (w.0, w.1)).eq([(1, 209), (2, 1)]));

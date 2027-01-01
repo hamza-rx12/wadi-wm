@@ -42,7 +42,7 @@ pub enum Event<C, Placement = ()> {
     Maximize(WindowId, bool),
     /// Put a window away until it is revealed.
     Minimize(WindowId),
-    /// Show a workspace that the last decision reported, and go there.
+    /// Show a [Group] that the last decision reported, and go there.
     Workspace(OutputId, u32),
     Navigate(Direction),
     Command(C),
@@ -77,8 +77,8 @@ pub trait Policy {
     fn abilities(&self) -> Abilities {
         Abilities::default()
     }
-    /// Begin with these facts. A policy with workspaces leaves each window
-    /// where the `past` has it.
+    /// Begin with these facts. A policy with groups leaves each window where
+    /// the `past` has it.
     fn initialize(
         &mut self,
         live: &Live,
@@ -96,8 +96,8 @@ pub trait Policy {
         out: &mut Proposal,
     ) -> Result<(), &'static str>;
 
-    /// The workspace of each window, for another policy that takes over. It
-    /// may still be refused, so change nothing. Empty without workspaces.
+    /// The group of each window, for another policy that takes over. It may
+    /// still be refused, so change nothing. Empty without groups.
     fn homes(&self) -> Vec<Home> {
         Vec::new()
     }
@@ -123,8 +123,8 @@ pub trait Policy {
 }
 
 /// Reused, bounded output for a single proposal. By default omitted targets
-/// and stack order are retained. Set active output, focus and workspaces
-/// each time.
+/// and stack order are retained. Set active output, focus and groups each
+/// time.
 #[derive(Default)]
 pub struct Proposal {
     pub active: Option<OutputId>,
@@ -134,7 +134,7 @@ pub struct Proposal {
     pub raise_focus: bool,
     targets: Vec<Target>,
     stack: Vec<WindowId>,
-    workspaces: Vec<Workspace>,
+    groups: Vec<Group>,
     replace_stack: bool,
     limit: usize,
     invalid: Option<Invalid>,
@@ -145,13 +145,13 @@ impl Proposal {
         *self = Self {
             targets: std::mem::take(&mut self.targets),
             stack: std::mem::take(&mut self.stack),
-            workspaces: std::mem::take(&mut self.workspaces),
+            groups: std::mem::take(&mut self.groups),
             limit,
             ..Self::default()
         };
         self.targets.clear();
         self.stack.clear();
-        self.workspaces.clear();
+        self.groups.clear();
     }
 
     #[inline]
@@ -165,11 +165,11 @@ impl Proposal {
 
     /// The order does not matter.
     #[inline]
-    pub fn workspace(&mut self, workspace: Workspace) {
-        if self.workspaces.len() == Workspace::LIMIT {
+    pub fn group(&mut self, group: Group) {
+        if self.groups.len() == Group::LIMIT {
             self.invalid = Some(Invalid::TooManyWorkspaces);
         } else {
-            self.workspaces.push(workspace);
+            self.groups.push(group);
         }
     }
 
@@ -382,8 +382,8 @@ impl<P: Policy> Engine<P> {
         let can = self.policy.abilities();
         let sensible = match event {
             Event::Workspace(output, number) => {
-                let mut known = self.decisions().workspaces().iter();
-                known.any(|w| w.key() == (output.0, number))
+                let mut known = self.decisions().groups().iter();
+                known.any(|g| g.key() == (output.0, number))
             }
             Event::Maximize(id, _) => can.maximize && self.live().window(id).is_some(),
             Event::Minimize(id) => can.minimize && self.live().window(id).is_some(),
@@ -461,7 +461,7 @@ impl<P: Policy> Engine<P> {
                 out.replace_stack.then_some(&out.stack),
                 out.active,
                 out.focus,
-                &mut out.workspaces,
+                &mut out.groups,
             )
             .map_err(Error::Invalid)?;
         if ordered {
@@ -588,7 +588,7 @@ impl<P: Policy, B> Candidate<P, B> {
         trial.past = past;
         trial.dirty = true;
         if let Some(id) = active.decisions().focus() {
-            // It may have had its workspace before the policy in use.
+            // It may have had its group before the policy in use.
             trial.push(Event::Reveal(id))?;
         }
         trial.finish()?;

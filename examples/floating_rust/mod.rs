@@ -2,8 +2,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use wadi::desktop::{OutputAction, resize_rect};
 use wadi_engine::{
-    Abilities, Change, Direction, DragKind, Edges, Event, Live, OutputId, Past, Policy, Proposal,
-    Rect, Size, Slot, Target, View, Window, WindowId, Workspace,
+    Abilities, Change, Direction, DragKind, Edges, Event, Group, Live, OutputId, Past, Policy,
+    Proposal, Rect, Size, Slot, Target, View, Window, WindowId,
     descriptor::{Definition, Field, Kind, Value},
     state,
 };
@@ -830,8 +830,8 @@ impl Policy for Floating {
         out.restack(&self.order);
         out.hide_rest = true;
         let live = view.live;
-        for (output, number, shown) in self.workspaces(live).take(Workspace::LIMIT) {
-            out.workspace(Workspace {
+        for (output, number, shown) in self.workspaces(live).take(Group::LIMIT) {
+            out.group(Group {
                 output,
                 number,
                 name: String::new(),

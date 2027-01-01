@@ -116,8 +116,8 @@ impl Rect {
     }
 }
 
-/// A target for a single window in an arranged workspace. Width and height
-/// are the proposed content size. Call [Slot::frame] with the client's reply.
+/// The place of a single window. Width and height are the proposed content
+/// size. Call [Slot::frame] with the client's reply.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Slot {
     pub id: WindowId,

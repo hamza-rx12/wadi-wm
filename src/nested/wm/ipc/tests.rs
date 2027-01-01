@@ -197,7 +197,7 @@ fn workspaces_and_requests_cross_the_boundary() {
     p.step(&[two, open(2)]).unwrap();
     let show = |output, number| Input::Workspace(OutputId(output), number);
     let d = p.step(&[show(1, 1)]).unwrap();
-    assert_eq!((d.workspaces().len(), d.focus()), (3, Some(W(1))));
+    assert_eq!((d.groups().len(), d.focus()), (3, Some(W(1))));
     assert_eq!(p.step(&[show(1, 5), show(3, 1)]).unwrap(), d);
     let d = p.step(&[show(2, 1)]).unwrap();
     assert_eq!((d.active(), d.focus()), (Some(OutputId(2)), None));

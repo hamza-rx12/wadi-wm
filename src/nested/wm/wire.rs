@@ -6,8 +6,8 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use wadi_engine::{
-    Change, Decisions, DragKind, Edges, Inventory, Output, OutputId, Rect, SizeHints, Slot, Target,
-    Window, WindowId, Workspace,
+    Change, Decisions, DragKind, Edges, Group, Inventory, Output, OutputId, Rect, SizeHints, Slot,
+    Target, Window, WindowId,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,7 +323,7 @@ impl Snapshot {
             focus: d.focus().map(|w| w.0),
             drag: drag.map(|w| w.0),
             workspaces: d
-                .workspaces()
+                .groups()
                 .iter()
                 .map(|w| (w.output.0, w.number, w.name.clone(), w.shown))
                 .collect(),
@@ -349,7 +349,7 @@ impl Snapshot {
         let stack: Vec<_> = self.stack.into_iter().map(WindowId).collect();
         let workspaces = self.workspaces.into_iter();
         let workspaces: Vec<_> = workspaces
-            .map(|(output, number, name, shown)| Workspace {
+            .map(|(output, number, name, shown)| Group {
                 output: OutputId(output),
                 number,
                 name,
@@ -399,7 +399,7 @@ mod tests {
                 Some(&[id]),
                 Some(output),
                 Some(id),
-                &[Workspace {
+                &[Group {
                     output,
                     number: 1,
                     name: String::new(),
@@ -425,7 +425,7 @@ mod tests {
                 8 => bad.workspaces.push(bad.workspaces[0].clone()),
                 // Wayland text cannot carry this one.
                 9 => bad.workspaces[0].2 = "a\0".into(),
-                _ => bad.workspaces[0].2 = "a".repeat(Workspace::NAME + 1),
+                _ => bad.workspaces[0].2 = "a".repeat(Group::NAME + 1),
             }
             assert!(bad.publish(&mut inventory).is_err());
             assert_eq!(inventory.decisions(), &accepted);

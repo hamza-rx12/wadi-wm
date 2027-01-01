@@ -628,7 +628,7 @@ pub struct Manager {
 
 /// Take over what the runner decided.
 fn adopt(inventory: &mut Inventory, d: &Decisions) -> Result<(), String> {
-    let (stack, spaces) = (Some(d.stack()), d.workspaces());
+    let (stack, spaces) = (Some(d.stack()), d.groups());
     inventory
         .publish(d.targets(), stack, d.active(), d.focus(), spaces)
         .map(|_| ())

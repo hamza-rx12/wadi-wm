@@ -235,12 +235,9 @@ impl Policy for Scrolling {
         });
         out.raise_focus = true;
         // A bar can do without the rest. The layout must never fail for it.
-        let workspaces = self
-            .desktop
-            .workspaces()
-            .take(wadi_engine::Workspace::LIMIT);
+        let workspaces = self.desktop.workspaces().take(wadi_engine::Group::LIMIT);
         for (output, number, shown) in workspaces {
-            out.workspace(wadi_engine::Workspace {
+            out.group(wadi_engine::Group {
                 output,
                 number,
                 name: String::new(),

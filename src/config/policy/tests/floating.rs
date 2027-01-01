@@ -75,7 +75,7 @@ impl Pair {
         let minimized = |t: &Target| matches!(t, Target::Minimized(_));
         let away = old.targets().iter().any(minimized);
         for d in [scrolling.decisions(), next.decisions()] {
-            assert_eq!(d.workspaces(), old.workspaces(), "step {step}");
+            assert_eq!(d.groups(), old.groups(), "step {step}");
             assert_eq!(d.active(), old.active(), "step {step}");
             // Scrolling shows a minimized window, which can take a free focus.
             if old.focus().is_some() || !away {
@@ -153,11 +153,7 @@ impl Pair {
         assert_eq!(rust.active(), lua.active(), "step {step} active output");
         assert_eq!(rust.focus(), lua.focus(), "step {step} focus");
         assert_eq!(rust.stack(), lua.stack(), "step {step} stack");
-        assert_eq!(
-            rust.workspaces(),
-            lua.workspaces(),
-            "step {step} workspaces"
-        );
+        assert_eq!(rust.groups(), lua.groups(), "step {step} workspaces");
         assert_eq!(
             rust.targets().len(),
             lua.targets().len(),
@@ -687,7 +683,7 @@ fn a_new_window_takes_a_share_of_the_screen_until_it_is_resized() {
 /// Visit every reported workspace. Together they hold each window once.
 #[track_caller]
 fn tour(pair: &mut Pair) {
-    let mut listed = pair.decisions().workspaces().to_vec();
+    let mut listed = pair.decisions().groups().to_vec();
     // A shown one can be empty, and ends when the tour leaves it.
     listed.sort_by_key(|w| !w.shown);
     let mut found = vec![];
@@ -702,7 +698,7 @@ fn tour(pair: &mut Pair) {
         pair.dispatch([Workspace(w.output, w.number)]);
         let d = pair.decisions();
         assert_eq!(d.active(), Some(w.output));
-        let shown = d.workspaces().iter().filter(|w| w.shown);
+        let shown = d.groups().iter().filter(|w| w.shown);
         assert!(
             shown
                 .map(|w| (w.output, w.number))
@@ -720,7 +716,7 @@ fn tour(pair: &mut Pair) {
     for id in &away {
         pair.dispatch([Reveal(*id)]);
         let d = pair.decisions();
-        let mut shown = d.workspaces().iter().filter(|w| w.shown);
+        let mut shown = d.groups().iter().filter(|w| w.shown);
         let here = shown
             .find(|w| Some(w.output) == d.active())
             .map(|w| (w.output, w.number));
@@ -970,7 +966,7 @@ fn unplugging_a_display_with_many_workspaces_fits_the_budget_of_lua() {
         pair.dispatch([Change(Open(Window::new(W(id))))]);
     }
     pair.dispatch([Change(Disconnect(O(1)))]);
-    let spaces = pair.decisions().workspaces();
+    let spaces = pair.decisions().groups();
     // Those of the other display keep their numbers, and 9 is shown.
     assert_eq!(
         spaces.iter().map(|w| w.number).collect::<Vec<_>>(),

@@ -1,8 +1,6 @@
 use super::{array, keys, text};
 use mlua::{Error, Result, Table, Value};
-use wadi_engine::{
-    Abilities, Home, Live, OutputId, Proposal, Rect, Slot, Target, WindowId, Workspace,
-};
+use wadi_engine::{Abilities, Group, Home, Live, OutputId, Proposal, Rect, Slot, Target, WindowId};
 
 pub(super) fn id(value: Value) -> Result<u64> {
     if let Value::String(s) = value
@@ -116,20 +114,20 @@ pub(super) fn homes(t: Table) -> Result<Vec<Home>> {
     Ok(homes)
 }
 
-fn workspace(t: Table) -> Result<Workspace> {
+fn workspace(t: Table) -> Result<Group> {
     keys(&t, &["output", "number", "name", "shown"])?;
     let number = number(&t)?;
     let name = match t.raw_get("name")? {
         Value::Nil => String::new(),
         name => text(name)?,
     };
-    if name.len() > Workspace::NAME || name.chars().any(char::is_control) {
+    if name.len() > Group::NAME || name.chars().any(char::is_control) {
         return Err(Error::runtime(format!(
             "name expected up to {} bytes without control characters",
-            Workspace::NAME
+            Group::NAME
         )));
     }
-    Ok(Workspace {
+    Ok(Group {
         output: OutputId(id(t.raw_get("output")?)?),
         number,
         name,
@@ -182,8 +180,8 @@ pub(super) fn decode(
         out.restack(stack);
     }
     if let Some(list) = t.raw_get::<Option<Table>>("workspaces")? {
-        for i in array(&list, Workspace::LIMIT)? {
-            out.workspace(workspace(list.raw_get(i)?)?);
+        for i in array(&list, Group::LIMIT)? {
+            out.group(workspace(list.raw_get(i)?)?);
         }
     }
     Ok(())

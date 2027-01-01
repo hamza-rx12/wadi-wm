@@ -1,6 +1,6 @@
 use wadi_engine::{
-    Change::*, Invalid, Inventory, Output as Screen, OutputId as O, Rect, Slot, Target, Window,
-    WindowId as W, Workspace,
+    Change::*, Group, Invalid, Inventory, Output as Screen, OutputId as O, Rect, Slot, Target,
+    Window, WindowId as W,
 };
 
 const AREA: Rect = Rect {
@@ -39,19 +39,19 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
         inv.apply(Connect(screen(n))).unwrap();
     }
     inv.apply(Open(Window::new(W(1)))).unwrap();
-    let space = |output, number, name: &str| Workspace {
+    let space = |output, number, name: &str| Group {
         output: O(output),
         number,
         name: name.into(),
         shown: number == 1,
     };
     let target = Target::Placed(O(1), tile(1, -700));
-    let long = "a".repeat(Workspace::NAME);
+    let long = "a".repeat(Group::NAME);
     // The same number on two outputs is fine, in any order.
     let good = [space(2, 1, ""), space(1, 7, &long), space(1, 1, "web")];
     let sorted = [good[2].clone(), good[1].clone(), good[0].clone()];
     let result = inv.publish(&[target], None, Some(O(1)), Some(W(1)), &good);
-    assert_eq!(result.unwrap().workspaces(), sorted);
+    assert_eq!(result.unwrap().groups(), sorted);
     let hidden = [Target::Hidden(W(1))];
     for (bad, number) in [
         (space(1, 7, "again"), 7),
@@ -69,7 +69,7 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
         inv.publish(&hidden, None, None, None, &[space(3, 1, "")]),
         Err(Invalid::Workspace(O(3), 1))
     );
-    let many: Vec<_> = (0..=Workspace::LIMIT as u32)
+    let many: Vec<_> = (0..=Group::LIMIT as u32)
         .map(|n| space(1, n + 1, ""))
         .collect();
     assert_eq!(
@@ -78,16 +78,16 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
     );
     let kept = inv.decisions();
     assert_eq!(
-        (kept.workspaces(), kept.targets()),
+        (kept.groups(), kept.targets()),
         (&sorted[..], &[target][..])
     );
     // Without a report there are none, and an output takes its own along.
     inv.apply(Disconnect(O(1))).unwrap();
-    assert_eq!(inv.decisions().workspaces(), &sorted[2..]);
+    assert_eq!(inv.decisions().groups(), &sorted[2..]);
     assert!(
         inv.publish(&[], None, None, None, &[])
             .unwrap()
-            .workspaces()
+            .groups()
             .is_empty()
     );
 }

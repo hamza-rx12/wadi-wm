@@ -19,12 +19,12 @@ use smithay::{
         },
     },
 };
-use wadi_engine::{OutputId, Workspace};
+use wadi_engine::OutputId;
 
 /// The number is unique on its display only.
 type Place = (OutputId, u32);
 
-fn place(w: &Workspace) -> Place {
+fn place(w: &wadi_engine::Group) -> Place {
     (w.output, w.number)
 }
 
@@ -42,7 +42,7 @@ struct Bar {
 #[derive(Default)]
 struct Told {
     heads: Vec<(OutputId, Output)>,
-    workspaces: Vec<Workspace>,
+    workspaces: Vec<wadi_engine::Group>,
 }
 
 pub(super) struct Workspaces {
@@ -144,7 +144,7 @@ impl Workspaces {
 
 impl Host {
     pub(super) fn tell_workspaces(&mut self) {
-        let reported = self.engine.decisions().workspaces();
+        let reported = self.engine.decisions().groups();
         let told = &self.workspaces.told;
         let heads = || self.outputs.heads.iter().map(|h| (h.id, &h.output));
         let same = told.heads.iter().map(|(id, o)| (*id, o)).eq(heads());
