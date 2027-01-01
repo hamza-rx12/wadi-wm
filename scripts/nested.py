@@ -787,6 +787,121 @@ def restore(root, outer):
     print("PASS a failing plugin command changes nothing, a plugin that always fails ends in scrolling")
 
 
+def canvas(root, outer):
+    """A window manager that knows only the engine, see crates/engine/tests/canvas."""
+    colors = [bytes.fromhex(c) for c in COLORS]
+    errors = root / "errors"
+    left, down, up, right = ((125, code) for code in (35, 36, 37, 38))
+
+    @contextmanager
+    def desk(**env):
+        with errors.open("wb") as err, \
+             session(root, dict(outer, WADI_NESTED_CANVAS="1", **env), stderr=err) as (host, inner), \
+             ExitStack() as stack:
+            packet(host, 1, 1)
+            for i, color in enumerate(COLORS):
+                apps.append(stack.enter_context(run(
+                    inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
+                    "--window-size-pixels", "384x400", "sleep", "60")))
+                until(lambda: status(root, host)[3] == i + 1 and calm(root, host))
+                until(lambda: colors[i] in screenshot(outer))
+            yield host
+        apps.clear()
+
+    def still(host):
+        rest(root, host)
+        return screenshot(outer)
+
+    def press(host, *keys):
+        chord(host, *keys)
+        until(lambda: calm(root, host))
+        return still(host)
+
+    def corners(shot):
+        """A window hides parts of those below it, but here never their left and top edges."""
+        return [box and box[:2] for box in (bounds(shot, color) for color in colors)]
+
+    def moved(by, places):
+        return [(x + by[0], y + by[1]) for x, y in places]
+
+    apps = []
+    with desk() as host:
+        shot = still(host)
+        first = corners(shot)
+        # Foot keeps the size it chose, below a title bar of its own.
+        assert first[0][0] in range(40, 52) and bounds(shot, colors[2])[2] in range(370, 385), first
+        assert first[1:] == [moved((40 * i, 40 * i), first[:1])[0] for i in (1, 2)], first
+        # The windows stay where they are, and the view moves over them.
+        assert corners(press(host, *left)) == moved((200, 0), first)
+        assert corners(press(host, *up)) == moved((200, 200), first)
+        press(host, *right)
+        assert press(host, *down) == shot
+        print("PASS windows open near the corner of a canvas, and four keys move the view")
+
+        for _ in range(4):
+            away = press(host, *right)
+        assert corners(away) == [None] * 3
+        # Nobody can see the last window, so this must not close it.
+        press(host, 125, 16)
+        for _ in range(4):
+            back = press(host, *left)
+        assert back == shot and all(app.poll() is None for app in apps)
+        print("PASS a window out of sight has no focus until the view returns")
+
+        x, y = first[0]
+        packet(host, 2, x + 10, y + 100)
+        packet(host, 0, 125, 1)
+        packet(host, 3, 0x110, 1)
+        packet(host, 2, x + 60, y + 90)
+        packet(host, 2, x + 310, y + 160)
+        packet(host, 3, 0x110)
+        packet(host, 0, 125)
+        until(lambda: calm(root, host))
+        dropped = still(host)
+        assert corners(dropped) == moved((300, 60), first[:1]) + first[1:], (first, corners(dropped))
+        beside = press(host, *left)
+        assert corners(beside) == moved((200, 0), corners(dropped))
+
+        # A reload keeps the canvas and everything on it.
+        chord(host, 125, 42, 19)
+        until(lambda: "configuration reloaded" in errors.read_text() and calm(root, host))
+        assert still(host) == beside
+        print("PASS the mouse moves one window of a canvas, and a reload moves none")
+        if outer.get("TEST_MODE") != "embedded":
+            crash(root, host)
+            assert still(host) == beside
+            assert press(host, *right) == dropped
+            text = errors.read_text()
+            assert "restoring the window manager" in text and "fresh arrangement" not in text, text
+            print("PASS a canvas returns after SIGKILL with the same picture")
+        # In sight, the same key closes the window that the mouse chose.
+        chord(host, 125, 16)
+        until(lambda: apps[0].poll() is not None)
+        assert all(app.poll() is None for app in apps[1:])
+
+    with desk(WADI_NESTED_CANVAS_TRAP="1") as host:
+        press(host, *left)
+        before = press(host, *down)
+        chord(host, *up)
+        until(lambda: "restoring the" in errors.read_text() and status(root, host)[-1] and calm(root, host))
+        assert still(host) == before
+        # It still works, until it fails once more.
+        assert corners(press(host, *left)) == moved((200, 0), corners(before))
+        assert press(host, *right) == before
+        chord(host, *up)
+        until(lambda: "using default" in errors.read_text() and status(root, host)[-1] and calm(root, host))
+        # Scrolling gives every window the whole height.
+        shot = still(host)
+        heights = [box[3] for box in (bounds(shot, color) for color in colors) if box]
+        assert heights and min(heights) > 600, heights
+        # The key that failed is harmless now.
+        press(host, *up)
+        text = errors.read_text()
+        assert [text.count(s) for s in ("fell into its trap", "restoring the", "using default", "stopped, press")] == [2, 1, 1, 0], text
+        assert "fresh arrangement" not in text and all(app.poll() is None for app in apps), text
+        print("PASS a canvas that fails returns with the same picture, and after two failures scrolling starts")
+
+
 BLUE, ORANGE, BAR = (bytes.fromhex(c) for c in ("2266aa", "e08723", "ca5e18"))
 
 
@@ -7240,6 +7355,7 @@ def main():
     parser.add_argument("--keyboard", action="store_true")
     parser.add_argument("--scale", action="store_true")
     parser.add_argument("--restore", action="store_true")
+    parser.add_argument("--canvas", action="store_true")
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--media", action="store_true")
     parser.add_argument("--gestures", action="store_true")
@@ -7391,6 +7507,9 @@ def main():
                 return
             if args.restore:
                 restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.canvas:
+                canvas(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.launch:
                 launch(root, dict(outer, WADI_NESTED_FIXTURE="1", WADI_NESTED_LOCK_PROBE="1"))
