@@ -404,9 +404,10 @@ seconds without a reply. In embedded mode it is an error from the WM.
 3. A second failure within 60 seconds starts default scrolling with default
    settings instead. `wadi-panel` then shows the error in the plugin, or the
    failure itself if no line is to blame. Your configuration returns when you
-   save one of its files or reload. A third failure stops management. No timer
-   runs meanwhile. After 60 healthy seconds the next failure starts at step 2
-   again.
+   save one of its files or reload. If the worker never answered since the login,
+   Wadi knows no files yet, so only Super+Shift+R helps. A failure of these
+   defaults within 60 seconds stops management. No timer runs meanwhile. After
+   60 healthy seconds the next failure starts at step 2 again.
 
 Windows and outputs that changed during the outage are replayed in order, so
 rules apply once to a new window. Commands and key presses sent to the failed

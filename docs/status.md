@@ -28,6 +28,27 @@ explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **The checks no longer depend on the speed of the computer.** With 16 private sessions and 24 busy
+  processes at once, 16 of 320 runs failed. Nearly all of those checks guessed how long something
+  takes. They [ask Wadi](testing.md#waiting-in-a-private-session) now whether the picture is final.
+  Under the same load none of 160 runs failed. `check.py` also ends the container or virtual machine
+  of a job that hangs.
+  The search found mistakes in Wadi around a window manager that fails, each fixed with a test that
+  fails without the fix. The error panel did not name the wrong line of a plugin that failed twice.
+  Wadi then loaded that plugin once more by itself. And a file saved while the window manager was
+  hanging or being replaced did not count.
+  An independent review found the save during a hang, two mistakes in its first fixes, and checks that had become
+  too patient: they allow more time now, but not more work. One double click is still repeated, since
+  foot allows only 0.3 s for it.
+  The full run passed all 120 live and unit checks.
+  Known and open: if the window manager never answers from the login on, twice, Wadi does not notice
+  the saved fix, and only Super+Shift+R loads it. This is older than these changes. A file that hangs
+  the window manager and is written twice, within a minute of another failure, can end without any. The
+  next save or Super+Ctrl+Shift+Escape starts one again. X11 apps can
+  [forget what was copied](nested.md#x11-apps), a bug of xwayland-satellite. A mistake that comes in the
+  instant in which a clicked panel ends is only in the log. An experiment that stops random programs of
+  a session still failed in 1 of 240 runs: foot can confirm a new size before it draws it, and a
+  comparison of two pictures can fall in between.
 - **X11 apps survive a change of title bars.** The owner lost VLC twice when switching to a setup with
   another `title_bars` value. Wadi withdrew the KDE decoration global and offered it again, and
   xwayland-satellite 0.8.3 crashes when a global that it does not know goes away. Wadi keeps the global
