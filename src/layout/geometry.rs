@@ -57,7 +57,7 @@ impl Options {
 }
 
 impl Workspace {
-    /// Emit proposals for all rows, including those outside the viewport.
+    /// Emit a slot for every row, including those outside the viewport.
     /// Callers can reuse storage or consume slots directly.
     pub fn arrange(&mut self, area: Rect, options: Options, mut emit: impl FnMut(Slot)) {
         if area.width <= 0 || area.height <= 0 || self.columns.is_empty() {

@@ -183,7 +183,7 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
     let mut wires = [None; 12];
     let mut seed = 17u64;
     let mut output = None;
-    let mut proposals = Vec::new();
+    let mut targets = Vec::new();
     for n in 1..=5000 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         let wire = &mut wires[(seed >> 32) as usize % 12];
@@ -219,11 +219,11 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
                 assert_eq!(Some(*o), output);
             }
         }
-        proposals.clear();
+        targets.clear();
         for &id in wires.iter().flatten() {
             assert!(inv.live().window(id).is_some());
-            proposals.push(output.map_or(Hidden(id), |o| Placed(o, tile(id.0, -500))));
+            targets.push(output.map_or(Hidden(id), |o| Placed(o, tile(id.0, -500))));
         }
-        inv.publish(&proposals, None, output, None, &[]).unwrap();
+        inv.publish(&targets, None, output, None, &[]).unwrap();
     }
 }
