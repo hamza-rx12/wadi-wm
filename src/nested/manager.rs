@@ -474,6 +474,11 @@ impl Host {
         if self.retired.is_some() {
             return;
         }
+        if restart == Restart::Same {
+            // It reads the files anew. One that it cannot use must not reach the
+            // defaults later, only because it was written twice.
+            self.watch.forget();
+        }
         self.management = Management::Running;
         // Displays may have changed while nobody could say which one is active.
         self.windows.changed = true;

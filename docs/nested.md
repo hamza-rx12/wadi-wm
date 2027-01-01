@@ -443,7 +443,8 @@ watches both ends, and for a missing file the nearest folder that exists. The ho
 acts on a save after 75 ms without another event, or 500 ms after the first one.
 After a load that used other files than the one before, it also looks once, since one
 can have changed meanwhile, unless the defaults had to take over. While the WM is busy
-or being replaced, a save waits. The engine compares the content before it loads
+or being replaced, a save waits. A WM that starts again reads the files anyway, which
+settles what was saved before. The engine compares the content before it loads
 anything. No timer runs otherwise.
 
 `wadi-panel` shows a mistake. It is a separate program with an overlay layer surface,

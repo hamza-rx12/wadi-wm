@@ -4637,18 +4637,26 @@ def fault_panel(root, outer):
                     packet(host, 3, 0x110, 0)
                     until(lambda: panel() is None)
                     until(lambda: not panels_of(host))
+                rest(root, host)  # No look at the last file is left.
                 before = used()
                 config.write_text(endless)
                 until(lambda: used() > before + 20)
+                if failures == 2:
+                    # Some editors write a file twice. The next worker reads that
+                    # anyway, so it must not stop the defaults too.
+                    config.touch()
+                    time.sleep(.3)  # Wadi has noticed it by then.
                 for _ in range(failures):
                     pid, = workers(host)
                     kill(pid)
                     until(lambda: workers(host) not in ([], [pid]))
                 # It names no line.
                 until(lambda: (shown := panel()) and shown[4] is None)
+                until(lambda: calm(root, host))
                 config.write_text(base)
                 until(lambda: panel() is None)
             # A fix that is saved while nobody answers waits for the next worker.
+            rest(root, host)
             before, done = used(), errors.read_text().count("configuration reloaded")
             config.write_text(endless)
             until(lambda: used() > before + 20)
@@ -4657,6 +4665,16 @@ def fault_panel(root, outer):
             kill(*workers(host))
             until(lambda: errors.read_text().count("configuration reloaded") > done)
             until(lambda: panel() is None)
+            # Who asks for the defaults gets them, whatever was saved before.
+            rest(root, host)
+            before = used()
+            config.write_text(endless)
+            until(lambda: used() > before + 20)
+            config.touch()
+            time.sleep(.3)
+            pid, = workers(host)
+            chord(host, 125, 29, 42, 1)
+            replaced(root, host, pid)
 
     # A window manager that fails later than its file loads, under a name that
     # is no text.

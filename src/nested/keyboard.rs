@@ -202,6 +202,8 @@ impl Host {
             Some(Action::Binding(binding)) => self.press(code, binding),
             Some(Action::Recover) => {
                 self.engine.recovery_requested();
+                // The user wants the defaults, not what was saved before.
+                self.watch.forget();
                 self.replace_manager(super::wm::Restart::Defaults);
             }
             Some(Action::Leave) => self.stop_asked(),

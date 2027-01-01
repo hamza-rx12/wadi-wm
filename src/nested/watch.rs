@@ -131,6 +131,14 @@ impl Watch {
         }
     }
 
+    /// What changed until now needs no look any more.
+    pub fn forget(&mut self) {
+        self.changed = None;
+        self.saved = false;
+        // A folder can be another one since.
+        self.watch();
+    }
+
     fn timeout(&self) -> Option<Duration> {
         self.changed.map(|(first, last)| {
             (last + PAUSE)
@@ -251,9 +259,7 @@ impl Host {
         self.move_panel();
         self.apply_report();
         if self.watch_timeout().is_some_and(|wait| wait.is_zero()) {
-            self.watch.changed = None;
-            self.watch.saved = false;
-            self.watch.watch();
+            self.watch.forget();
             if self.managed() {
                 self.dispatch(Input::Saved);
             } else if self.gave_up {
