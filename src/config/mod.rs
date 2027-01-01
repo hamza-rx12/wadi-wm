@@ -18,8 +18,10 @@ pub use keyboard::Keyboard;
 pub use rules::WindowInfo;
 pub use touchpad::Touchpad;
 
-use crate::input::{self, Action, Key};
-pub use script::BUILT_IN;
+use crate::{
+    input::{self, Action, Key},
+    managers::{self, Chosen},
+};
 use script::Script;
 pub use setup::{Choice, Setup};
 use sources::Sources;
@@ -32,15 +34,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use wadi::layout::Options;
 
 pub struct Config {
-    pub lua: Option<Box<(policy::LuaPolicy, policy::Settings)>>,
-    pub floating: Option<crate::floating_rust::Settings>,
-    /// From the definition of the chosen window manager.
-    pub abilities: wadi_engine::Abilities,
-    pub layout: Options,
-    pub column_widths: Vec<u16>,
+    /// None is the standard window manager as it is without a configuration.
+    wm: Option<Box<dyn Chosen>>,
     pub focused_border: [u8; 3],
     pub inactive_border: [u8; 3],
     /// Round window corners in logical pixels, for Wadi's own compositor.
@@ -119,7 +116,18 @@ impl Default for Mouse {
     }
 }
 
+/// Around each window in logical pixels, without a configuration.
+const BORDER: i32 = 2;
+
 impl Config {
+    /// The chosen window manager, once. It is not kept here while it runs.
+    pub fn take_wm(&mut self) -> Box<dyn Chosen> {
+        self.wm.take().unwrap_or_else(|| {
+            let standard = managers::standard().choose(&[], BORDER);
+            standard.expect("a test starts it with these settings")
+        })
+    }
+
     fn program_bytes(&self) -> usize {
         let bound = self.keys.values().filter_map(|action| match action {
             Action::Spawn(argv) => Some(argv),
@@ -138,11 +146,7 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            lua: None,
-            floating: None,
-            abilities: Default::default(),
-            layout: Options::default(),
-            column_widths: wadi::desktop::Settings::default().column_widths,
+            wm: None,
             focused_border: [0x70, 0xca, 0xc0],
             inactive_border: [0x40, 0x46, 0x50],
             corner_radius: 0,
@@ -233,13 +237,6 @@ fn read_source(path: &Path) -> io::Result<Option<String>> {
 }
 
 impl Config {
-    pub fn scrolling(&self) -> wadi::desktop::Settings {
-        wadi::desktop::Settings {
-            layout: self.layout,
-            column_widths: self.column_widths.clone(),
-        }
-    }
-
     /// An explicit path is required to exist. Only the user config home
     /// treats a missing file as a request for built-in defaults.
     pub fn load(file: Option<&Path>) -> Result<Self, Fault> {
@@ -332,8 +329,19 @@ mod setup_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wadi::desktop::Command;
-    use wadi_engine::{Direction, Size};
+    use crate::{
+        desktop::{Scrolling, Settings},
+        managers::tests::{action, unpack},
+    };
+    use wadi_engine::{Direction, Size, descriptor::Argument};
+
+    pub(super) fn scrolling(config: &mut Config) -> Settings {
+        unpack::<Scrolling>(config.take_wm()).1
+    }
+
+    fn go(name: &str, number: u32) -> Action {
+        action("scrolling", name, Some(Argument::Number(number)))
+    }
 
     fn parse(script: &str) -> mlua::Result<Config> {
         Script::parse(
@@ -362,8 +370,6 @@ mod tests {
 
     #[test]
     fn reload_keeps_the_original_owner_of_queued_callbacks() {
-        use wadi::desktop::Scrolling;
-        use wadi_engine::{Candidate, Engine};
         let mut current = parse(
             r#"
             local observed = false
@@ -374,10 +380,9 @@ mod tests {
         "#,
         )
         .unwrap();
-        let new = parse("w.bind('Super+A',function() w.focus_right() end)").unwrap();
-        let mut engine = Engine::new(Scrolling::default(), current.scrolling());
-        engine.finish().unwrap();
-        let plan = Candidate::new(new.scrolling(), new);
+        let mut new = parse("w.bind('Super+A',function() w.focus_right() end)").unwrap();
+        let mut running = current.take_wm().start();
+        running.finish().unwrap();
         current.observe(Event::Focus, None);
         let Action::Callback(index) = current.keys[&Key::parse("Super+A").unwrap()] else {
             panic!()
@@ -386,8 +391,8 @@ mod tests {
             current.callback(index).unwrap(),
             [Action::Navigate(Direction::Left)]
         );
-        let (changed, mut retired) = plan.apply(&mut engine, &mut current).unwrap();
-        assert!(!changed);
+        assert!(!new.take_wm().replace(&mut running).unwrap());
+        let mut retired = std::mem::replace(&mut current, new);
         assert!(retired.pending_observers());
         retired.dispatch_observers(true);
         assert_eq!(
@@ -402,7 +407,8 @@ mod tests {
 
     #[test]
     fn floating_selection_compiles_direct_actions_without_retaining_a_vm() {
-        let profile = parse(
+        use crate::floating_rust::{Floating, Settings};
+        let mut profile = parse(
             r#"
             local factory = require("wadi.wm.floating_rust")
             local a, b = factory.new(), factory.new()
@@ -415,23 +421,16 @@ mod tests {
         "#,
         )
         .unwrap();
-        assert!(profile.script.is_none() && profile.lua.is_none());
+        assert!(profile.script.is_none());
+        let (_, settings) = unpack::<Floating>(profile.take_wm());
+        let snap = wadi_engine::descriptor::Value::Integer(4);
         assert_eq!(
-            profile.floating,
-            Some(
-                crate::floating_rust::Settings::new(
-                    &[(
-                        "snap_distance".into(),
-                        wadi_engine::descriptor::Value::Integer(4)
-                    )],
-                    3
-                )
-                .unwrap()
-            )
+            settings,
+            Settings::new(&[("snap_distance".into(), snap)], 3).unwrap()
         );
         assert_eq!(
             profile.keys[&Key::parse("Super+Space").unwrap()],
-            Action::Float(crate::floating_rust::Command::BringToFront)
+            action("floating_rust", "bring_to_front", None)
         );
         assert!(
             !profile
@@ -463,16 +462,17 @@ mod tests {
 
     #[test]
     fn bindings_override_defaults_and_resolve_without_a_vm() {
-        let cfg = parse(
+        let mut cfg = parse(
             "w.layout{gaps=12,default_column_width=0.333,center_focused_column=true}
         w.bind('Alt+Shift+H',w.focus_left)
         w.bind('Super+H',w.focus_right)
         w.unbind('Super+Q')",
         )
         .unwrap();
-        assert_eq!(cfg.layout.width, Size::Ratio(333));
-        assert_eq!(cfg.layout.gap, 12);
-        assert!(cfg.layout.center);
+        let layout = scrolling(&mut cfg).layout;
+        assert_eq!(layout.width, Size::Ratio(333));
+        assert_eq!(layout.gap, 12);
+        assert!(layout.center);
         assert_eq!(
             cfg.keys[&Key::parse("shift+alt+h").unwrap()],
             Action::Navigate(Direction::Left)
@@ -482,7 +482,7 @@ mod tests {
             Action::Navigate(Direction::Right)
         );
         assert!(!cfg.keys.contains_key(&Key::parse("super+q").unwrap()));
-        assert!(cfg.script.is_none() && cfg.lua.is_none());
+        assert!(cfg.script.is_none());
     }
 
     #[test]
@@ -494,13 +494,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cfg.keys.len(), input::defaults().len() + 1);
-        assert_eq!(
-            cfg.callback(0).unwrap(),
-            [Action::Scroll(Command::Workspace {
-                number: 600,
-                carry: false
-            })]
-        );
+        assert_eq!(cfg.callback(0).unwrap(), [go("workspace", 600)]);
         assert!(cfg.callback(1).is_err());
 
         let cfg = parse(
@@ -576,18 +570,21 @@ mod tests {
 
     #[test]
     fn column_presets_are_validated_and_dispatched_without_lua() {
-        let cfg = parse(
+        let mut cfg = parse(
             "w.layout {column_widths={0.3333,0.5,1}}
              w.layout {margin=0}
              w.bind('Super+R', w.next_column_width)
              w.bind('Super+Shift+R', w.previous_column_width)",
         )
         .unwrap();
-        assert_eq!(cfg.column_widths, [333, 500, 1000]);
-        for (key, forward) in [("Super+R", true), ("Super+Shift+R", false)] {
+        assert_eq!(scrolling(&mut cfg).column_widths, [333, 500, 1000]);
+        for (key, name) in [
+            ("Super+R", "next_column_width"),
+            ("Super+Shift+R", "previous_column_width"),
+        ] {
             assert_eq!(
                 cfg.keys[&Key::parse(key).unwrap()],
-                Action::Scroll(Command::CycleWidth { forward })
+                action("scrolling", name, None)
             );
         }
         assert!(cfg.script.is_none());
@@ -941,14 +938,8 @@ mod tests {
         assert_eq!(
             cfg.callback(0).unwrap(),
             [
-                Action::Scroll(Command::Workspace {
-                    number: 1,
-                    carry: false
-                }),
-                Action::Scroll(Command::Workspace {
-                    number: u32::MAX,
-                    carry: true
-                }),
+                go("workspace", 1),
+                go("move_to_workspace", u32::MAX),
                 Action::Spawn(vec!["foot".into(), String::new(), "two words".into()]),
             ]
         );

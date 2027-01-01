@@ -1,5 +1,4 @@
 //! List plugins and setups, and copy one to make it yours.
-use crate::config;
 use std::{
     collections::BTreeMap,
     error::Error,
@@ -7,6 +6,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
+use wadi::{config, managers};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -70,7 +70,7 @@ pub fn list() -> Result<()> {
         }
         writeln!(out, "{}:", kind.folder())?;
         if matches!(kind, Kind::Plugin) {
-            for name in config::BUILT_IN {
+            for name in managers::names() {
                 writeln!(out, "  {name:<16} built in")?;
             }
         }
@@ -116,10 +116,10 @@ pub fn copy(kind: Kind, from: &str, name: &str) -> Result<()> {
         return Err(format!("invalid {what} name {bad:?} (use letters, digits, - and _)").into());
     }
     if matches!(kind, Kind::Plugin) {
-        if config::BUILT_IN.contains(&from) {
+        if managers::built_in(from) {
             return Err(format!("{from} is part of the program and has no files to copy").into());
         }
-        if config::BUILT_IN.contains(&name) {
+        if managers::built_in(name) {
             return Err(format!("{name} is the name of a built-in plugin").into());
         }
     }

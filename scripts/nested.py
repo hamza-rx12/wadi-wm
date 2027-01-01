@@ -792,12 +792,14 @@ def canvas(root, outer):
     """A window manager that knows only the engine, see crates/engine/tests/canvas."""
     colors = [bytes.fromhex(c) for c in COLORS]
     errors = root / "errors"
+    config = root / "canvas.lua"
     left, down, up, right = ((125, code) for code in (35, 36, 37, 38))
 
     @contextmanager
-    def desk(*flags, **env):
+    def desk(more=""):
+        config.write_text(f"local w = require('wadi') local wm = w.plugin('canvas') w.use(wm) {more}")
         with errors.open("wb") as err, \
-             session(root, dict(outer, WADI_NESTED_CANVAS="1", **env), *flags, stderr=err) as (host, inner), \
+             session(root, outer, "--config", config, stderr=err) as (host, inner), \
              ExitStack() as stack:
             packet(host, 1, 1)
             for i, color in enumerate(COLORS):
@@ -887,7 +889,7 @@ def canvas(root, outer):
         until(lambda: apps[0].poll() is not None)
         assert all(app.poll() is None for app in apps[1:])
 
-    with desk(WADI_NESTED_CANVAS_TRAP="1") as host:
+    with desk("wm.trap = true") as host:
         press(host, *left)
         before = press(host, *down)
         chord(host, *up)
@@ -906,9 +908,7 @@ def canvas(root, outer):
         assert "fresh arrangement" not in text and all(app.poll() is None for app in apps), text
         print("PASS a canvas that fails returns with the same picture, and after two failures scrolling starts")
 
-    broken = root / "broken.lua"
-    broken.write_text("nonsense(")
-    with desk("--config", broken) as host:
+    with desk("nonsense(") as host:
         assert "using the defaults" in errors.read_text(), errors.read_text()
         scrolls(host)
     print("PASS the defaults for a broken configuration are not the canvas")

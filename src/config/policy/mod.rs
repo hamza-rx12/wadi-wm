@@ -14,14 +14,16 @@ use super::{
     script::{base_vm, budget},
     sources::Sources,
 };
+use crate::managers::Plugin;
 use mlua::{Error, Function, Lua, Result, StdLib, Table, Value, chunk::ChunkMode};
 use std::{
     ops::RangeInclusive,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 use wadi_engine::{
     Decision, Event, Home, Live, Now, Past, WindowId, Wm,
-    descriptor::{Definition, Options},
+    descriptor::{Definition, Options, Value as Setting},
     state::{LIMIT, Reader, put, put_bytes, put_signed},
 };
 
@@ -95,7 +97,7 @@ pub struct Settings {
 }
 
 pub struct LuaPolicy {
-    pub(super) definition: Definition<usize>,
+    pub(super) definition: Rc<Definition<usize>>,
     pub(super) path: PathBuf,
     source: Box<str>,
     state: Option<Table>,
@@ -122,11 +124,42 @@ impl Trouble {
     }
 }
 
-impl LuaPolicy {
-    pub fn trouble(&self) -> Trouble {
-        self.trouble.clone()
+/// One that runs a plugin from a file, see [crate::managers].
+impl Plugin for LuaPolicy {
+    fn settings(
+        &self,
+        options: &[(String, Setting)],
+        border: i32,
+    ) -> std::result::Result<Settings, String> {
+        Ok(Settings {
+            options: options.to_vec(),
+            border,
+        })
     }
 
+    /// Only a plugin with a `state` can take new settings without starting over.
+    fn follows(&self, old: &Self, changed: bool) -> bool {
+        self.same_code(old) && (!changed || self.state.is_some())
+    }
+
+    fn renew(
+        mut self,
+        old: &Self,
+        live: &Live,
+        settings: &Settings,
+    ) -> std::result::Result<Self, &'static str> {
+        self.adopt(old)?;
+        // Its own state knows more than the past.
+        self.initialize(live, &Past::default(), settings)?;
+        Ok(self)
+    }
+
+    fn trouble(&self) -> Trouble {
+        self.trouble.clone()
+    }
+}
+
+impl LuaPolicy {
     pub(super) fn load(path: &Path, sources: &Sources) -> Result<Self> {
         let said = |message: String| Error::from(Problem::new(message));
         let source = sources
@@ -167,7 +200,7 @@ impl LuaPolicy {
                 "state",
             ],
         )?;
-        let definition = schema::definition(module.raw_get("descriptor")?)?;
+        let definition = Rc::new(schema::definition(module.raw_get("descriptor")?)?);
         Ok(Self {
             trouble: Trouble::default(),
             definition,
@@ -184,20 +217,16 @@ impl LuaPolicy {
         })
     }
 
-    pub fn same_code(&self, other: &Self) -> bool {
+    fn same_code(&self, other: &Self) -> bool {
         self.path == other.path
             && self.source == other.source
             && self.definition.schema() == other.definition.schema()
             && self.state.is_some() == other.state.is_some()
     }
 
-    pub fn retains_state(&self) -> bool {
-        self.state.is_some()
-    }
-
     // Never execute the running VM to prepare a rejectable candidate.
     // Copy only flat data, without invoking table metamethods or sharing handles.
-    pub fn adopt(&mut self, old: &Self) -> std::result::Result<(), &'static str> {
+    fn adopt(&mut self, old: &Self) -> std::result::Result<(), &'static str> {
         self.run("adopt", |p| {
             let (Some(from), Some(to)) = (&old.state, &p.state) else {
                 return Err(Error::runtime("missing policy state"));
@@ -220,15 +249,6 @@ impl LuaPolicy {
                 to.raw_set(scalar(k)?, scalar(v)?)?;
             }
             Ok(())
-        })
-    }
-
-    pub(super) fn settings(&self, table: Table, border: i32) -> Result<Settings> {
-        let d = self.definition.schema();
-        let input = schema::options(d.id(), d.fields(), table)?;
-        Ok(Settings {
-            options: d.validate(&input).map_err(Error::runtime)?,
-            border,
         })
     }
 
@@ -350,9 +370,6 @@ impl Wm for LuaPolicy {
         let Some(state) = &self.state else {
             return false;
         };
-        let schema = self.definition.schema();
-        put_bytes(out, schema.id().as_bytes());
-        put(out, schema.version().into());
         let scalar = |value, out: &mut Vec<u8>| {
             match value {
                 Value::Boolean(b) => put(out, b.into()),
@@ -381,12 +398,6 @@ impl Wm for LuaPolicy {
     ) -> std::result::Result<(), &'static str> {
         self.run("restore", |p| {
             let mut from = Reader::new(saved);
-            let schema = p.definition.schema();
-            if from.bytes() != Some(schema.id().as_bytes())
-                || from.number() != Some(schema.version().into())
-            {
-                return Err(Error::runtime("saved state is from another plugin"));
-            }
             let state = p
                 .state
                 .as_ref()

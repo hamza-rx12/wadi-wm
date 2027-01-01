@@ -90,6 +90,14 @@ fn replay<P: Wm>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
     );
 }
 
+/// What a configuration file does with the options of a plugin.
+fn settings(policy: &LuaPolicy, table: Table, border: i32) -> Result<Settings> {
+    let schema = policy.definition.schema();
+    let options = schema::options(schema.id(), schema.fields(), table)?;
+    let options = schema.validate(&options).map_err(Error::runtime)?;
+    Plugin::settings(policy, &options, border).map_err(Error::runtime)
+}
+
 #[test]
 fn policy_entries_on_redraw_and_navigation() {
     replay(Engine::<CountedNative>::default(), |p| {
@@ -163,7 +171,7 @@ fn policy_settings_share_validation_and_do_not_expose_config_capabilities() {
         }
     "#).unwrap();
     let config = Lua::new();
-    let settings = |s: &str| policy.settings(config.load(s).eval().unwrap(), 2);
+    let settings = |s: &str| settings(&policy, config.load(s).eval().unwrap(), 2);
     for invalid in [
         "{step=0}",
         "{step=1.0}",
@@ -212,7 +220,7 @@ fn tags(extra: &str) -> Engine<LuaPolicy> {
     )
     .unwrap();
     let options = policy.lua.create_table().unwrap();
-    let settings = policy.settings(options, 2).unwrap();
+    let settings = settings(&policy, options, 2).unwrap();
     let mut engine = Engine::new(policy, settings);
     let area = Rect {
         x: 0,

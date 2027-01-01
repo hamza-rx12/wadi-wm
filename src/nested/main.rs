@@ -32,9 +32,6 @@ macro_rules! timed {
     }};
 }
 
-#[path = "../active.rs"]
-mod active;
-
 mod activation;
 mod away;
 mod blur;
@@ -82,7 +79,7 @@ mod x11;
 #[path = "../xdg.rs"]
 mod xdg;
 
-use wadi::{config, floating_rust, input};
+use wadi::{config, input, managers};
 
 use signal_hook::{
     consts::{SIGCHLD, SIGINT, SIGTERM},

@@ -2,10 +2,14 @@ use super::{
     Action, Config, Idle, Key, Touchpad,
     events::Observers,
     fault::{Problem, check_option, did_you_mean, unknown_option},
-    rules::{Rule, ratio, size, workspace_number},
+    policy::schema,
+    rules::{Rule, number, size},
     sources::Sources,
 };
-use crate::input::{Axis, Press};
+use crate::{
+    input::{Press, WmAction},
+    managers::{self, Available},
+};
 use mlua::{
     Error, Function, HookTriggers, Lua, LuaOptions, Result, StdLib, Table, Value, Variadic,
     VmState, chunk::ChunkMode,
@@ -15,8 +19,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use wadi::desktop::Command;
-use wadi_engine::descriptor::{MAX_PRESETS, Value as Setting};
+use wadi_engine::descriptor::{Argument, COMMON, Options, Takes};
 
 pub(super) struct Script {
     pub(super) lua: Lua,
@@ -27,10 +30,17 @@ pub(super) struct Script {
 #[derive(Default)]
 struct Builder {
     config: Config,
-    factories: Vec<(Table, String)>,
-    policy: Option<super::policy::LuaPolicy>,
+    /// Window managers in use by this configuration, the standard one first.
+    known: Vec<Box<dyn Available>>,
+    /// The result of wadi.plugin and the place of its window manager in `known`.
+    factories: Vec<(Table, usize)>,
+    /// The only file with a window manager, once it has loaded.
+    file: Option<(PathBuf, usize)>,
     attempted_policy: bool,
-    selected: Option<(Table, String)>,
+    selected: Option<(Table, usize)>,
+    /// From wadi.layout.
+    layout: Options,
+    border: i32,
     /// The folder of the file that called wadi.use.
     selected_in: PathBuf,
     /// Folders for wadi.lua, the nearest first and the root last.
@@ -40,7 +50,6 @@ struct Builder {
     choice: Option<super::Choice>,
     /// A setup that failed halfway, even if the script caught the error.
     broken: Option<Problem>,
-    scrolling_layout: bool,
     explicit: std::collections::BTreeSet<Key>,
     builtins: Vec<(Function, Action)>,
     observers: Observers,
@@ -58,12 +67,32 @@ enum Target {
 }
 
 impl Builder {
-    fn instance(&mut self, lua: &Lua, id: &str) -> Result<Table> {
+    fn new(root: &Path, choice: Option<&super::Choice>) -> Self {
+        Self {
+            dirs: vec![root.to_owned()],
+            shared: super::shared_dirs(),
+            choice: choice.cloned(),
+            known: vec![managers::standard()],
+            border: super::BORDER,
+            ..Self::default()
+        }
+    }
+
+    /// The place of a built-in window manager, which loads at its first use.
+    fn built_in(&mut self, id: &str) -> Option<usize> {
+        let known = self.known.iter().position(|wm| wm.schema().id() == id);
+        known.or_else(|| {
+            self.known.push(managers::load(id)?);
+            Some(self.known.len() - 1)
+        })
+    }
+
+    fn instance(&mut self, lua: &Lua, wm: usize) -> Result<Table> {
         if self.factories.len() >= 64 {
             return Err(Error::runtime("too many policy instances"));
         }
         let table = lua.create_table()?;
-        self.factories.push((table.clone(), id.into()));
+        self.factories.push((table.clone(), wm));
         Ok(table)
     }
 
@@ -115,49 +144,82 @@ impl Builder {
         Ok(())
     }
 
+    /// Give the chosen window manager its settings and its shortcuts.
     fn select(&mut self) -> Result<()> {
-        let Some((table, id)) = self.selected.take() else {
-            return Ok(());
+        let (table, place) = match self.selected.take() {
+            Some((table, place)) => (Some(table), place),
+            None => (None, 0),
         };
-        if id == "scrolling" {
-            if table.contains_key("border")? {
-                return Err(Error::runtime("use layout.border for shared borders"));
-            }
-            return layout(&mut self.config, table, &id);
-        }
-        if self.scrolling_layout || !self.config.rules.is_empty() {
+        let wm = self.known.swap_remove(place);
+        let id = wm.schema().id();
+        let rules = !self.config.rules.is_empty() && !wm.uses_rules();
+        if rules || place != 0 && !self.layout.is_empty() {
             return Err(Error::runtime(format!(
                 "{id} does not support scrolling layout options or placement rules"
             )));
         }
         for key in &self.explicit {
-            if let Some(Action::Scroll(c)) = self.config.keys.get(key) {
+            if let Some(Action::Wm(action)) = self.config.keys.get(key)
+                && *action.wm != *id
+            {
+                let other = self.known.iter().find(|wm| *wm.schema().id() == *action.wm);
+                let name = other.map(|wm| wm.schema().actions()[action.place].name.as_str());
                 return Err(Error::runtime(format!(
-                    "{id} unsupported scrolling action {c:?}"
+                    "{id} unsupported {} action {:?}",
+                    action.wm,
+                    name.unwrap_or_default()
                 )));
             }
         }
         self.config
             .keys
-            .retain(|_, a| !matches!(a, Action::Scroll(_)));
-        if id != "floating_rust" {
-            let policy = self
-                .policy
-                .take()
-                .ok_or_else(|| Error::runtime("missing Lua policy"))?;
-            let settings = policy.settings(table, self.config.layout.border)?;
-            self.config.abilities = policy.definition.schema().abilities();
-            self.config.lua = Some(Box::new((policy, settings)));
-            return Ok(());
+            .retain(|_, action| !matches!(action, Action::Wm(a) if *a.wm != *id));
+        let mut options = std::mem::take(&mut self.layout);
+        if let Some(table) = table {
+            merge(
+                &mut options,
+                schema::options(id, wm.schema().fields(), table)?,
+            );
         }
-        let definition = crate::floating_rust::definition().map_err(Error::runtime)?;
-        self.config.abilities = definition.schema().abilities();
-        let entries = super::policy::schema::options(&id, definition.schema().fields(), table)?;
-        self.config.floating = Some(
-            crate::floating_rust::Settings::new(&entries, self.config.layout.border)
-                .map_err(Error::runtime)?,
-        );
+        let chosen = wm.choose(&options, self.border).map_err(Error::runtime)?;
+        self.config.wm = Some(chosen);
         Ok(())
+    }
+
+    /// The action of a window manager for `wadi.action`.
+    fn action(&self, wm: usize, name: &str) -> Result<Action> {
+        if let Some((_, direction)) = COMMON.iter().find(|(common, _)| *common == name) {
+            return Ok(Action::Navigate(*direction));
+        }
+        let schema = self.known[wm].schema();
+        let id = schema.id();
+        if let Some((action, command)) = managers::actions(schema).find(|(a, _)| a.name == name) {
+            return match action.takes {
+                Takes::Nothing => Ok(Action::Wm(command)),
+                _ => Err(Error::runtime(format!(
+                    "{id} action {name:?} needs a value, call wadi.{name} in a function"
+                ))),
+            };
+        }
+        // The standard one has it, and this one does not.
+        if self.known[0]
+            .schema()
+            .actions()
+            .iter()
+            .any(|a| a.name == name)
+        {
+            return Err(Error::runtime(format!("{id} unsupported action {name:?}")));
+        }
+        let plain = schema
+            .actions()
+            .iter()
+            .filter(|a| a.takes == Takes::Nothing);
+        let known = plain
+            .map(|a| a.name.as_str())
+            .chain(COMMON.iter().map(|(name, _)| *name));
+        Err(Problem::new(format!("{id} has no action {name:?}"))
+            .hint(did_you_mean(name, known))
+            .into())
     }
 
     fn finish(self, lua: Lua) -> Config {
@@ -215,14 +277,9 @@ impl Script {
         let (lua, scoped) = new_vm(path, sources)?;
         let root = path.parent().unwrap_or(Path::new(".")).to_owned();
         let api = lua.create_table()?;
-        let mut builder = Builder {
-            dirs: vec![root.clone()],
-            shared: super::shared_dirs(),
-            choice: choice.cloned(),
-            ..Builder::default()
-        };
+        let mut builder = Builder::new(&root, choice);
         register_builtins(&lua, &api, &mut builder)?;
-        register_actions(&lua, &api)?;
+        register_actions(&lua, &api, &builder)?;
         register_settings(&lua, &api)?;
         register_selection(&lua, &api)?;
         register_setups(&lua, &api, &root, &scoped, sources)?;
@@ -460,19 +517,21 @@ fn register_setups(
 // Keep each function identity so bind() can compile a direct reference to
 // an Action and a configuration with only native actions can release its VM.
 fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()> {
+    let builtins = &mut builder.builtins;
     let mut register = |name: &str, action: Action| -> Result<()> {
         let command = action.clone();
         let function = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
         api.set(name, function.clone())?;
-        builder.builtins.push((function, action));
+        builtins.push((function, action));
         Ok(())
     };
     for (name, direction) in wadi_engine::descriptor::COMMON {
         register(name, Action::Navigate(direction))?;
     }
-    let scrolling = wadi::desktop::scrolling_definition().map_err(Error::runtime)?;
-    for (name, command) in scrolling.actions() {
-        register(name, Action::Scroll(command))?;
+    for (action, command) in managers::actions(builder.known[0].schema()) {
+        if action.takes == Takes::Nothing {
+            register(&action.name, Action::Wm(command))?;
+        }
     }
     for (name, action) in [
         ("toggle_fullscreen", Action::Fullscreen),
@@ -487,27 +546,33 @@ fn register_builtins(lua: &Lua, api: &Table, builder: &mut Builder) -> Result<()
     Ok(())
 }
 
-fn register_actions(lua: &Lua, api: &Table) -> Result<()> {
-    for (name, carry) in [("workspace", false), ("move_to_workspace", true)] {
-        api.set(
-            name,
-            lua.create_function(move |lua, value: Value| {
-                let number = workspace_number(value)?;
-                enqueue(lua, Action::Scroll(Command::Workspace { number, carry }))
-            })?,
-        )?;
-    }
-    for (name, axis) in [
-        ("column_width", Axis::Horizontal),
-        ("window_height", Axis::Vertical),
-    ] {
-        for field in [name.to_string(), format!("{name}_px")] {
+/// Actions of the standard window manager that take a value.
+fn register_actions(lua: &Lua, api: &Table, builder: &Builder) -> Result<()> {
+    type Check = fn(&str, Value) -> Result<Argument>;
+    for (action, command) in managers::actions(builder.known[0].schema()) {
+        let name = action.name.clone();
+        let (names, check): (_, Check) = match action.takes {
+            Takes::Nothing => continue,
+            Takes::Number => (vec![name], |name, value| {
+                number(name, value).map(Argument::Number)
+            }),
+            Takes::Size => (vec![format!("{name}_px"), name], |name, value| {
+                size(name, value).map(Argument::Size)
+            }),
+        };
+        for name in names {
+            let command = command.clone();
             api.set(
-                field.clone(),
+                name.clone(),
                 lua.create_function(move |lua, value: Value| {
+                    let argument = Some(check(&name, value)?);
+                    let command = command.clone();
                     enqueue(
                         lua,
-                        Action::Scroll(Command::SetSize(axis, size(&field, value)?)),
+                        Action::Wm(WmAction {
+                            argument,
+                            ..command
+                        }),
                     )
                 })?,
             )?;
@@ -597,39 +662,6 @@ fn press(scope: &str, options: Option<Table>) -> Result<Press> {
     Ok(press)
 }
 
-fn resolve<C: Copy>(
-    definition: &wadi_engine::descriptor::Definition<C>,
-    name: &str,
-    command: impl FnOnce(C) -> Action,
-) -> Result<Action> {
-    use wadi_engine::descriptor::{Binding, Source};
-    let unknown = |_| {
-        let id = definition.schema().id();
-        // Scrolling has it, and this policy does not.
-        let elsewhere = wadi::desktop::scrolling_definition()
-            .is_ok_and(|d| id != "scrolling" && d.actions().any(|(n, _)| n == name));
-        if elsewhere {
-            return Error::runtime(format!("{id} unsupported action {name:?}"));
-        }
-        let known = definition.actions().map(|(n, _)| n);
-        let known = known.chain(wadi_engine::descriptor::COMMON.iter().map(|(n, _)| *n));
-        Problem::new(format!("{id} has no action {name:?}"))
-            .hint(did_you_mean(name, known))
-            .into()
-    };
-    match definition
-        .resolve(name, Source::Explicit)
-        .map_err(unknown)?
-    {
-        Some(Binding::Command(c)) => Ok(command(c)),
-        Some(Binding::Navigate(d)) => Ok(Action::Navigate(d)),
-        None => Err(Error::runtime("missing action")),
-    }
-}
-
-/// Plugins that are part of the program.
-pub const BUILT_IN: [&str; 2] = ["scrolling", "floating_rust"];
-
 fn check_name(kind: &str, name: &str) -> Result<()> {
     if super::setup::valid(name) {
         return Ok(());
@@ -642,11 +674,11 @@ fn check_name(kind: &str, name: &str) -> Result<()> {
 /// A settings table for the policy in this file.
 fn policy(lua: &Lua, path: PathBuf) -> Result<Table> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-    if let Some(policy) = &builder.policy
-        && policy.path == path
+    if let Some((known, place)) = &builder.file
+        && *known == path
     {
-        let id = policy.definition.schema().id().to_owned();
-        return builder.instance(lua, &id);
+        let place = *place;
+        return builder.instance(lua, place);
     }
     // A caught load error must not buy another VM and fresh budget.
     if std::mem::replace(&mut builder.attempted_policy, true) {
@@ -665,9 +697,11 @@ fn policy(lua: &Lua, path: PathBuf) -> Result<Table> {
             }
         }
     })?;
-    let table = builder.instance(lua, policy.definition.schema().id())?;
-    builder.policy = Some(policy);
-    Ok(table)
+    let definition = policy.definition.clone();
+    builder.known.push(managers::prepare(policy, definition));
+    let place = builder.known.len() - 1;
+    builder.file = Some((path, place));
+    builder.instance(lua, place)
 }
 
 fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
@@ -697,7 +731,7 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
                 let dirs = builder.dirs.iter().chain(&builder.shared);
                 sources.find(dirs, "plugins", &name)
             };
-            if BUILT_IN.contains(&name.as_str()) {
+            if managers::built_in(&name) {
                 if let Some(path) = found {
                     return Err(Error::runtime(format!(
                         "{} has the name of a built-in plugin, rename its folder",
@@ -705,7 +739,8 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
                     )));
                 }
                 let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-                return builder.instance(lua, &name);
+                let place = builder.built_in(&name).ok_or_else(load_only)?;
+                return builder.instance(lua, place);
             }
             let Some(path) = found else {
                 let builder = lua.app_data_ref::<Builder>().ok_or_else(load_only)?;
@@ -715,8 +750,9 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
                     .chain(&builder.shared)
                     .cloned()
                     .collect();
-                let known = installed(&dirs, "plugins");
-                let known = known.iter().map(String::as_str).chain(BUILT_IN);
+                let mut known = installed(&dirs, "plugins");
+                known.extend(managers::names().map(String::from));
+                let known = known.iter().map(String::as_str);
                 let near = did_you_mean(&name, known);
                 return Err(Problem::new(format!("plugin {name:?} not found"))
                     .hint(near.or_else(|| Some("wadi --list shows all of them".into())))
@@ -725,14 +761,14 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
             policy(lua, path)
         })?,
     )?;
-    for id in BUILT_IN {
+    for id in managers::names() {
         let module = lua.create_table()?;
         module.set(
             "new",
             lua.create_function(move |lua, (): ()| {
-                lua.app_data_mut::<Builder>()
-                    .ok_or_else(load_only)?
-                    .instance(lua, id)
+                let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+                let place = builder.built_in(id).ok_or_else(load_only)?;
+                builder.instance(lua, place)
             })?,
         )?;
         lua.register_module(&format!("wadi.wm.{id}"), module)?;
@@ -767,29 +803,8 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
         "action",
         lua.create_function(|lua, name: String| {
             let mut b = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            let id = b
-                .selected
-                .as_ref()
-                .map_or("scrolling", |(_, id)| id.as_str());
-            let action = match id {
-                "scrolling" => resolve(
-                    &wadi::desktop::scrolling_definition().map_err(Error::runtime)?,
-                    &name,
-                    Action::Scroll,
-                )?,
-                "floating_rust" => resolve(
-                    &crate::floating_rust::definition().map_err(Error::runtime)?,
-                    &name,
-                    Action::Float,
-                )?,
-                _ => {
-                    let policy = b
-                        .policy
-                        .as_ref()
-                        .ok_or_else(|| Error::runtime("missing Lua policy"))?;
-                    resolve(&policy.definition, &name, Action::Lua)?
-                }
-            };
+            let wm = b.selected.as_ref().map_or(0, |(_, place)| *place);
+            let action = b.action(wm, &name)?;
             let command = action.clone();
             let f = lua.create_function(move |lua, (): ()| enqueue(lua, command.clone()))?;
             b.builtins.push((f.clone(), action));
@@ -800,19 +815,7 @@ fn register_selection(lua: &Lua, api: &Table) -> Result<()> {
 }
 
 fn register_settings(lua: &Lua, api: &Table) -> Result<()> {
-    api.set(
-        "layout",
-        lua.create_function(|lua, table: Table| {
-            let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-            let scrolling = table
-                .clone()
-                .pairs::<String, Value>()
-                .any(|p| p.is_ok_and(|(k, _)| k != "border"));
-            layout(&mut builder.config, table, "layout")?;
-            builder.scrolling_layout |= scrolling;
-            Ok(())
-        })?,
-    )?;
+    api.set("layout", lua.create_function(layout)?)?;
     api.set(
         "rule",
         lua.create_function(|lua, table: Table| {
@@ -960,92 +963,37 @@ fn enqueue(lua: &Lua, action: Action) -> Result<()> {
     Ok(())
 }
 
-fn column_widths(value: Value) -> Result<Vec<u16>> {
-    let invalid = || Error::runtime("layout.column_widths expects an array of 1 to 64 ratios");
-    let Value::Table(table) = value else {
-        return Err(invalid());
-    };
-    let len = table.raw_len();
-    if !(1..=MAX_PRESETS).contains(&len) {
-        return Err(invalid());
-    }
-    // Lua's length operator can skip holes. Check all keys and use zero
-    // (outside the accepted ratio range) to detect missing entries.
-    let mut widths = vec![0; len];
-    for pair in table.pairs::<Value, Value>() {
-        let (key, value) = pair?;
-        let Value::Integer(i) = key else {
-            return Err(invalid());
-        };
-        if !(1..=len as i64).contains(&i) {
-            return Err(invalid());
+/// The border, and the settings of the standard window manager.
+fn layout(lua: &Lua, table: Table) -> Result<()> {
+    let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
+    let schema = builder.known[0].schema();
+    let mut known = schema::names(schema.fields());
+    known.push("border");
+    let rest = lua.create_table()?;
+    let mut border = builder.border;
+    for (name, value) in fields(table)? {
+        check_option("layout", &name, &known)?;
+        if name != "border" {
+            rest.raw_set(name, value)?;
+            continue;
         }
-        widths[i as usize - 1] = ratio(&format!("layout.column_widths[{i}]"), value)?;
+        border = value
+            .as_integer()
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| (0..=256).contains(n))
+            .ok_or_else(|| Error::runtime("layout.border must be an integer in 0..=256"))?;
     }
-    if widths.contains(&0) {
-        return Err(invalid());
-    }
-    Ok(widths)
+    let options = schema::options("layout", schema.fields(), rest)?;
+    schema.validate(&options).map_err(Error::runtime)?;
+    merge(&mut builder.layout, options);
+    builder.border = border;
+    Ok(())
 }
 
-// Config and generated editor types share the legacy pixel alias.
-pub(super) const COLUMN_WIDTH: &str = "default_column_width";
-pub(super) const COLUMN_PIXELS: &str = "column_width_px";
-
-const LAYOUT: &[&str] = &[
-    "border",
-    "column_widths",
-    COLUMN_WIDTH,
-    COLUMN_PIXELS,
-    "gaps",
-    "margin",
-    "center_focused_column",
-];
-
-/// The scope names the table in a message, such as layout or a plugin.
-fn layout(config: &mut Config, table: Table, scope: &str) -> Result<()> {
-    let mut entries = Vec::new();
-    let mut border = config.layout.border;
-    for (mut name, value) in fields(table)? {
-        let field = match name.as_str() {
-            "border" => {
-                match value {
-                    Value::Integer(n) if (0..=256).contains(&n) => border = n as i32,
-                    _ => {
-                        return Err(Error::runtime(
-                            "layout.border must be an integer in 0..=256",
-                        ));
-                    }
-                }
-                continue;
-            }
-            "column_widths" => Setting::Ratios(column_widths(value)?),
-            COLUMN_WIDTH | COLUMN_PIXELS => {
-                let width = size(&name, value)?;
-                name = COLUMN_WIDTH.into();
-                Setting::Size(width)
-            }
-            "gaps" | "margin" | "center_focused_column" => match value {
-                Value::Boolean(b) => Setting::Boolean(b),
-                Value::Integer(n) => Setting::Integer(n),
-                _ => {
-                    return Err(Error::runtime(format!(
-                        "{scope}.{name} must be an integer or true or false"
-                    )));
-                }
-            },
-            _ => return Err(unknown_option(scope, &name, LAYOUT)),
-        };
-        entries.push((name, field));
-    }
-    let settings = config
-        .scrolling()
-        .edited(&entries)
-        .map_err(Error::runtime)?;
-    config.layout = settings.layout;
-    config.layout.border = border;
-    config.column_widths = settings.column_widths;
-    Ok(())
+/// Later values win.
+fn merge(options: &mut Options, newer: Options) {
+    options.retain(|(name, _)| !newer.iter().any(|(other, _)| other == name));
+    options.extend(newer);
 }
 
 fn switch(

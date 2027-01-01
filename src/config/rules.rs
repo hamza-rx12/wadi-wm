@@ -2,7 +2,7 @@
 use super::{Config, fault::check_option, script::fields};
 use mlua::{Error, Result, Table, Value};
 use wadi::desktop::Placement;
-use wadi_engine::{Size, WindowId};
+use wadi_engine::{Size, WindowId, descriptor::MAX_PIXELS};
 
 #[derive(Default, Debug, Clone)]
 pub struct WindowInfo {
@@ -42,7 +42,7 @@ impl Rule {
                 ("title", Value::String(s)) => rule.title = Some(s.to_str()?.to_owned()),
                 ("has_parent", Value::Boolean(b)) => rule.has_parent = Some(b),
                 ("floating", Value::Boolean(b)) => p.floating = Some(b),
-                ("workspace", value) => p.workspace = Some(workspace_number(value)?),
+                ("workspace", value) => p.workspace = Some(number(&key, value)?),
                 ("width" | "width_px", value) if p.width.is_none() => {
                     p.width = Some(size(&key, value)?)
                 }
@@ -95,29 +95,29 @@ impl Config {
     }
 }
 
-pub(super) fn workspace_number(value: Value) -> Result<u32> {
+pub(super) fn number(field: &str, value: Value) -> Result<u32> {
     match value {
         Value::Integer(n) if (1..=i64::from(u32::MAX)).contains(&n) => Ok(n as u32),
-        _ => Err(Error::runtime(
-            "workspace must be an integer in 1..=4294967295",
-        )),
+        _ => Err(Error::runtime(format!(
+            "{field} must be an integer in 1..=4294967295"
+        ))),
     }
 }
 
 pub(super) fn size(field: &str, value: Value) -> Result<Size> {
     if field.ends_with("_px") {
-        return match value {
-            Value::Integer(n)
-                if (1..=i64::from(wadi_engine::descriptor::MAX_PIXELS)).contains(&n) =>
-            {
-                Ok(Size::Pixels(n as i32))
-            }
-            _ => Err(Error::runtime(format!(
-                "{field} must be an integer in 1..=65535"
-            ))),
-        };
+        return pixels(field, value);
     }
     ratio(field, value).map(Size::Ratio)
+}
+
+pub(super) fn pixels(field: &str, value: Value) -> Result<Size> {
+    match value {
+        Value::Integer(n) if (1..=i64::from(MAX_PIXELS)).contains(&n) => Ok(Size::Pixels(n as i32)),
+        _ => Err(Error::runtime(format!(
+            "{field} must be an integer in 1..={MAX_PIXELS}"
+        ))),
+    }
 }
 
 pub(super) fn ratio(field: &str, value: Value) -> Result<u16> {

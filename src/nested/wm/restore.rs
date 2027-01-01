@@ -1,7 +1,7 @@
 //! What survives a failed WM. The host keeps the state it last accepted
 //! without reading it, and the exact changes that came after.
 use super::{
-    Active, Input, Runner,
+    Input, Runner,
     wire::{Message, Snapshot},
 };
 use crate::config::{Event as Notification, WindowInfo};
@@ -10,10 +10,7 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
-use wadi_engine::{
-    Accepted, Change, Event, Inventory, Live, WindowId,
-    state::{Reader, put},
-};
+use wadi_engine::{Accepted, Change, Event, Inventory, Live, WindowId};
 
 /// A failure this soon after a restart means that the restart did not help.
 const PROBATION: Duration = Duration::from_secs(60);
@@ -168,47 +165,11 @@ impl Checkpoint {
     }
 }
 
-fn save(active: &Active, out: &mut Vec<u8>) -> bool {
-    match active {
-        Active::Native(w) => {
-            put(out, 0);
-            w.save(out)
-        }
-        Active::Float(w) => {
-            put(out, 1);
-            w.save(out)
-        }
-        Active::Lua(w) => {
-            put(out, 2);
-            w.save(out)
-        }
-        #[cfg(feature = "nested-fixture")]
-        Active::Canvas(w) => {
-            put(out, 3);
-            w.save(out)
-        }
-    }
-}
-
-fn load(active: &mut Active, inventory: Inventory, state: &[u8]) -> Result<(), String> {
-    let kind = Reader::new(state).number();
-    let rest = state.get(1..).unwrap_or_default();
-    match (active, kind) {
-        (Active::Native(w), Some(0)) => w.restore(inventory, rest).map(|_| ()),
-        (Active::Float(w), Some(1)) => w.restore(inventory, rest).map(|_| ()),
-        (Active::Lua(w), Some(2)) => w.restore(inventory, rest).map(|_| ()),
-        #[cfg(feature = "nested-fixture")]
-        (Active::Canvas(w), Some(3)) => w.restore(inventory, rest).map(|_| ()),
-        _ => return Err("it belongs to another window manager".into()),
-    }
-    .map_err(|e| format!("{e:?}"))
-}
-
 impl Runner {
     /// Compare with the last report, so an unchanged state costs no bytes.
     pub(super) fn report_state(&mut self) {
         self.scratch.clear();
-        let kept = save(&self.active, &mut self.scratch);
+        let kept = self.active.save(&mut self.scratch);
         if !kept {
             if self.reported.take().is_some() {
                 self.state = State::None;
@@ -250,7 +211,7 @@ impl Runner {
         let focus = restore.accepted.focus();
         if let Some(state) = &restore.state {
             restore.accepted.publish(&mut inventory)?;
-            let result = load(&mut self.active, inventory, state);
+            let result = self.active.restore(inventory, state);
             let Err(error) = result else {
                 self.announce_focus();
                 return Ok(());

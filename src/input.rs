@@ -1,17 +1,25 @@
 //! Actions and key descriptions shared by defaults, scripts and the adapter.
-use wadi::desktop::{Command, OutputAction};
-use wadi_engine::{Direction, WindowId};
+use crate::managers;
+use std::{collections::BTreeMap, rc::Rc};
+use wadi_engine::{Direction, WindowId, descriptor::Argument};
 use xkbcommon::xkb::{self, keysyms::*};
 
-pub use wadi::desktop::Axis;
+/// An action of one window manager. Without the ID, a shortcut could run
+/// whatever another one has in the same place.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WmAction {
+    pub wm: Rc<str>,
+    /// In the list of its definition, which also says whether it repeats.
+    pub place: usize,
+    pub argument: Option<Argument>,
+    pub repeats: bool,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
     Focus(WindowId),
     Navigate(Direction),
-    Scroll(Command),
-    Lua(usize),
-    Float(crate::floating_rust::Command),
+    Wm(WmAction),
     Fullscreen,
     Close,
     Stop,
@@ -53,10 +61,11 @@ impl Action {
     /// Repeating a live shortcut must never invoke arbitrary Lua or launch,
     /// close or toggle something while the user holds a key.
     pub fn repeatable(&self) -> bool {
-        matches!(
-            self,
-            Self::Navigate(_) | Self::Scroll(Command::Shift(_) | Command::Resize(..))
-        )
+        match self {
+            Self::Navigate(_) => true,
+            Self::Wm(action) => action.repeats,
+            _ => false,
+        }
     }
 }
 
@@ -128,7 +137,9 @@ impl Key {
     }
 }
 
-pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
+/// The shortcuts of the standard window manager. Another one gets those that
+/// belong to none.
+pub fn defaults() -> BTreeMap<Key, Action> {
     use Direction::*;
     let logo = |symbol| Key {
         symbol,
@@ -139,77 +150,66 @@ pub fn defaults() -> std::collections::BTreeMap<Key, Action> {
         shift: true,
         ..logo(symbol)
     };
-    let mut keys = std::collections::BTreeMap::from([
+    let all = |symbol| Key {
+        ctrl: true,
+        ..logo(symbol)
+    };
+    let mut keys = BTreeMap::from([
         (logo(KEY_Return), Action::Spawn(vec!["foot".into()])),
-        (
-            logo(KEY_o),
-            Action::Scroll(Command::NextOutput(OutputAction::Focus)),
-        ),
-        (
-            shifted(KEY_o),
-            Action::Scroll(Command::NextOutput(OutputAction::MoveWindow)),
-        ),
-        (
-            Key {
-                ctrl: true,
-                ..logo(KEY_o)
-            },
-            Action::Scroll(Command::NextOutput(OutputAction::MoveWorkspace)),
-        ),
-        (
-            logo(KEY_Page_Up),
-            Action::Scroll(Command::CycleWorkspace { forward: false }),
-        ),
-        (
-            logo(KEY_Page_Down),
-            Action::Scroll(Command::CycleWorkspace { forward: true }),
-        ),
-        (
-            logo(KEY_minus),
-            Action::Scroll(Command::Resize(Axis::Horizontal, -64)),
-        ),
-        (
-            logo(KEY_equal),
-            Action::Scroll(Command::Resize(Axis::Horizontal, 64)),
-        ),
-        (
-            shifted(KEY_minus),
-            Action::Scroll(Command::Resize(Axis::Vertical, -64)),
-        ),
-        (
-            shifted(KEY_equal),
-            Action::Scroll(Command::Resize(Axis::Vertical, 64)),
-        ),
-        (logo(KEY_0), Action::Scroll(Command::ResetSize)),
-        (logo(KEY_space), Action::Scroll(Command::SwitchLayer)),
-        (shifted(KEY_space), Action::Scroll(Command::ToggleFloating)),
         (logo(KEY_f), Action::Fullscreen),
         (logo(KEY_q), Action::Close),
         (shifted(KEY_Escape), Action::Stop),
         (shifted(KEY_r), Action::Reload),
-        (logo(KEY_comma), Action::Scroll(Command::Stack)),
-        (logo(KEY_period), Action::Scroll(Command::Split)),
+        (logo(KEY_h), Action::Navigate(Left)),
+        (logo(KEY_l), Action::Navigate(Right)),
+        (logo(KEY_k), Action::Navigate(Up)),
+        (logo(KEY_j), Action::Navigate(Down)),
     ]);
-    for number in 1..=9 {
+    let named = [
+        (logo(KEY_o), "focus_next_output"),
+        (shifted(KEY_o), "move_to_next_output"),
+        (all(KEY_o), "move_workspace_to_next_output"),
+        (logo(KEY_Page_Up), "previous_workspace"),
+        (logo(KEY_Page_Down), "next_workspace"),
+        (logo(KEY_minus), "narrow"),
+        (logo(KEY_equal), "widen"),
+        (shifted(KEY_minus), "shrink"),
+        (shifted(KEY_equal), "grow"),
+        (logo(KEY_0), "reset_size"),
+        (logo(KEY_space), "switch_layer"),
+        (shifted(KEY_space), "toggle_floating"),
+        (logo(KEY_comma), "stack_left"),
+        (logo(KEY_period), "split_right"),
+        (shifted(KEY_h), "move_left"),
+        (shifted(KEY_l), "move_right"),
+        (shifted(KEY_k), "move_up"),
+        (shifted(KEY_j), "move_down"),
+    ];
+    let numbered = (1..=9).flat_map(|number| {
         let symbol = KEY_1 + number - 1;
-        keys.insert(
-            logo(symbol),
-            Action::Scroll(Command::Workspace {
-                number,
-                carry: false,
-            }),
-        );
-        keys.insert(
-            shifted(symbol),
-            Action::Scroll(Command::Workspace {
-                number,
-                carry: true,
-            }),
-        );
-    }
-    for (symbol, dir) in [(KEY_h, Left), (KEY_l, Right), (KEY_k, Up), (KEY_j, Down)] {
-        keys.insert(logo(symbol), Action::Navigate(dir));
-        keys.insert(shifted(symbol), Action::Scroll(Command::Shift(dir)));
+        let argument = Some(Argument::Number(number));
+        [
+            (logo(symbol), "workspace", argument),
+            (shifted(symbol), "move_to_workspace", argument),
+        ]
+    });
+    let standard = managers::standard();
+    let actions: BTreeMap<_, _> = managers::actions(standard.schema())
+        .map(|(action, command)| (action.name.as_str(), command))
+        .collect();
+    let named = named.map(|(key, name)| (key, name, None));
+    for (key, name, argument) in named.into_iter().chain(numbered) {
+        // A test finds every name.
+        if let Some(command) = actions.get(name) {
+            let command = command.clone();
+            keys.insert(
+                key,
+                Action::Wm(WmAction {
+                    argument,
+                    ..command
+                }),
+            );
+        }
     }
     keys
 }
@@ -221,6 +221,7 @@ mod tests {
     #[test]
     fn only_direct_focus_move_and_resize_shortcuts_can_repeat() {
         let bindings = defaults();
+        assert_eq!(bindings.len(), 45);
         for name in [
             "Super+H",
             "Super+Shift+J",
@@ -244,5 +245,25 @@ mod tests {
             assert!(!bindings[&Key::parse(name).unwrap()].repeatable(), "{name}");
         }
         assert!(!Action::Callback(0).repeatable());
+        let mut held = Vec::new();
+        for id in managers::names() {
+            let wm = managers::load(id).unwrap();
+            for (action, command) in managers::actions(wm.schema()) {
+                if Action::Wm(command).repeatable() {
+                    held.push(format!("{id} {}", action.name));
+                }
+            }
+        }
+        let expected = [
+            "move_left",
+            "move_right",
+            "move_up",
+            "move_down",
+            "widen",
+            "narrow",
+            "grow",
+            "shrink",
+        ];
+        assert_eq!(held, expected.map(|name| format!("scrolling {name}")));
     }
 }

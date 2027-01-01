@@ -72,6 +72,10 @@ impl<'a> Reader<'a> {
         self.0 = rest;
         Some(bytes)
     }
+    /// Everything that is left.
+    pub fn rest(self) -> &'a [u8] {
+        self.0
+    }
     pub fn finished(&self) -> bool {
         self.0.is_empty()
     }

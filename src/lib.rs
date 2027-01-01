@@ -40,3 +40,4 @@ pub mod desktop;
 pub mod floating_rust;
 pub mod input;
 pub mod layout;
+pub mod managers;

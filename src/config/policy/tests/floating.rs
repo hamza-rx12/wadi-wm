@@ -1,5 +1,5 @@
-use super::LuaPolicy;
-use crate::{config::Config, floating_rust};
+use super::{LuaPolicy, settings as table_settings};
+use crate::{config::Config, floating_rust, managers::tests::unpack};
 use floating_rust::{Command::*, Floating, Settings, definition};
 use wadi::desktop::{OutputAction, Scrolling, scrolling_definition};
 use wadi_engine::{
@@ -27,7 +27,7 @@ struct Pair {
 impl Pair {
     fn parts(distance: i64) -> (Settings, LuaPolicy, super::super::Settings) {
         let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
-        let (policy, settings) = *config.lua.take().unwrap();
+        let (policy, settings) = unpack::<LuaPolicy>(config.take_wm());
         assert_eq!(policy.definition.schema().id(), "floating");
         assert_eq!(
             settings.options,
@@ -41,7 +41,7 @@ impl Pair {
             options.set(name, size).unwrap();
         }
         options.set("snap_distance", distance).unwrap();
-        let settings = policy.settings(options, settings.border).unwrap();
+        let settings = table_settings(&policy, options, settings.border).unwrap();
         let rust = Settings::new(&settings.options, settings.border).unwrap();
         (rust, policy, settings)
     }
@@ -662,7 +662,7 @@ fn a_new_window_takes_a_share_of_the_screen_until_it_is_resized() {
         let defaults = definition().unwrap().schema().validate(&[]).unwrap();
         if lua {
             let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
-            let (policy, settings) = *config.lua.take().unwrap();
+            let (policy, settings) = unpack::<LuaPolicy>(config.take_wm());
             wm.lua = Engine::new(policy, settings);
         } else {
             wm.rust = Engine::new(Floating::default(), Settings::new(&defaults, 2).unwrap());

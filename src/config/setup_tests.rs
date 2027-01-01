@@ -1,5 +1,6 @@
 //! Setups, the local folder and switching, with real files.
-use super::*;
+use super::{tests::scrolling, *};
+use crate::managers::tests::unpack;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 struct Folder(PathBuf);
@@ -39,6 +40,10 @@ impl Drop for Folder {
     }
 }
 
+fn gap(config: &mut Config) -> i32 {
+    scrolling(config).layout.gap
+}
+
 fn running(config: &Config) -> &str {
     &config.setup.as_ref().unwrap().running
 }
@@ -65,10 +70,9 @@ fn later_parts_win_and_this_computer_comes_last() {
             "w.layout {border=4} w.output('eDP-1', {scale=1.5})",
         ),
     ]);
-    let config = folder.load().unwrap();
-    assert_eq!(config.layout.gap, 2);
-    assert_eq!(config.layout.margin, 3);
-    assert_eq!(config.layout.border, 4);
+    let mut config = folder.load().unwrap();
+    let layout = scrolling(&mut config).layout;
+    assert_eq!((layout.gap, layout.margin, layout.border), (2, 3, 4));
     assert_eq!(config.outputs["eDP-1"], 180);
     assert_eq!(running(&config), "one");
     assert_eq!(config.setup_note(), ", setup one");
@@ -77,10 +81,10 @@ fn later_parts_win_and_this_computer_comes_last() {
 #[test]
 fn every_folder_except_the_root_file_is_optional() {
     let folder = Folder::new(&[("init.lua", "w.layout {gaps=7}")]);
-    let config = folder.load().unwrap();
-    assert_eq!((config.layout.gap, config.setup), (7, None));
+    let mut config = folder.load().unwrap();
+    assert_eq!((gap(&mut config), config.setup), (7, None));
     folder.write("local/init.lua", "w.layout {gaps=8}");
-    assert_eq!(folder.load().unwrap().layout.gap, 8);
+    assert_eq!(gap(&mut folder.load().unwrap()), 8);
 }
 
 #[test]
@@ -109,7 +113,7 @@ fn each_part_loads_its_own_modules_and_can_share_those_of_the_root() {
         ),
         ("local/sizes.lua", &gaps(3)),
     ]);
-    assert_eq!(folder.load().unwrap().layout.gap, 3);
+    assert_eq!(gap(&mut folder.load().unwrap()), 3);
 }
 
 #[test]
@@ -122,7 +126,7 @@ fn a_setup_finds_its_own_window_manager_before_that_of_the_root() {
     let error = folder.error();
     assert!(error.contains("setups/one/policy.lua"), "{error}");
     fs::write(folder.0.join("policy.lua"), &policy).unwrap();
-    let place = |config: Config| config.lua.unwrap().0.path;
+    let place = |mut config: Config| unpack::<policy::LuaPolicy>(config.take_wm()).0.path;
     assert_eq!(place(folder.load().unwrap()), folder.0.join("policy.lua"));
     fs::write(folder.0.join("setups/one/policy.lua"), &policy).unwrap();
     assert_eq!(
@@ -149,8 +153,8 @@ fn a_switch_lasts_until_the_root_names_another_setup() {
     assert_eq!(key(&one, "F2"), Some(Action::Setup("two".into())));
     assert_eq!(one.reachable.iter().collect::<Vec<_>>(), ["one", "two"]);
 
-    let two = folder.next(&one, Some("two")).unwrap();
-    assert_eq!((two.layout.gap, running(&two)), (2, "two"));
+    let mut two = folder.next(&one, Some("two")).unwrap();
+    assert_eq!((gap(&mut two), running(&two)), (2, "two"));
     // The shortcuts back come from the root, so they are still there.
     assert_eq!(key(&two, "F1"), Some(Action::Setup("one".into())));
     let again = folder.next(&two, None).unwrap();

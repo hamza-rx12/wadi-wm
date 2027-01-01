@@ -5,13 +5,13 @@ mod restore;
 mod wire;
 
 use crate::{
-    active::{self, Active},
     config::policy::Trouble,
     config::{
         Choice, Config, Event as Notification, Fault, Idle, Keyboard, Setup, Touchpad, Tried,
         WindowInfo,
     },
     input::{Action, Key},
+    managers::{self, Running},
 };
 pub use restore::Restart;
 use restore::{Checkpoint, Restarts, State};
@@ -178,7 +178,7 @@ impl Report {
 }
 
 struct Runner {
-    active: Active,
+    active: Box<dyn Running>,
     config: Config,
     path: Option<PathBuf>,
     actions: BTreeMap<u64, Action>,
@@ -207,10 +207,6 @@ struct Runner {
     reported: Option<Vec<u8>>,
     scratch: Vec<u8>,
 }
-fn trouble(config: &Config) -> Trouble {
-    let policy = config.lua.as_ref();
-    policy.map(|lua| lua.0.trouble()).unwrap_or_default()
-}
 
 impl Runner {
     fn open(
@@ -234,13 +230,6 @@ impl Runner {
         };
         let own = config.is_some();
         let (mut runner, mut profile) = Self::new(config.unwrap_or_default(), path);
-        // Never in place of the defaults, which have to work when nothing else does.
-        #[cfg(feature = "nested-fixture")]
-        if own && let Some(canvas) = Active::canvas(&runner.config) {
-            runner.active = canvas;
-            runner.config.abilities = Abilities::default();
-            profile = runner.bindings();
-        }
         if let Some(fault) = fault {
             runner.failed(fault);
         } else if own {
@@ -259,8 +248,9 @@ impl Runner {
     }
 
     fn new(mut config: Config, path: Option<&Path>) -> (Self, Profile) {
-        let trouble = trouble(&config);
-        let active = Active::new(&mut config);
+        let wm = config.take_wm();
+        let trouble = wm.trouble();
+        let active = wm.start();
         let mut runner = Self {
             active,
             config,
@@ -301,16 +291,18 @@ impl Runner {
                 Action::DisplaysOff => Shortcut::DisplaysOff,
                 Action::Spawn(argv) => Shortcut::Program(argv.clone()),
                 _ => {
-                    // Keep compatible typed commands across a swap. VM-local
-                    // indices never identify an action in a different script.
+                    // Keep the same action across a swap. A place in a script
+                    // means nothing in a different one.
+                    let stable = match action {
+                        Action::Callback(_) => false,
+                        Action::Wm(action) => managers::built_in(&action.wm),
+                        _ => true,
+                    };
                     let id = self
                         .ids
                         .get(&key)
                         .copied()
-                        .filter(|id| {
-                            !matches!(action, Action::Callback(_) | Action::Lua(_))
-                                && self.actions.get(id) == Some(action)
-                        })
+                        .filter(|id| stable && self.actions.get(id) == Some(action))
                         .unwrap_or_else(|| {
                             self.next += 1;
                             self.next
@@ -331,7 +323,7 @@ impl Runner {
         }
         self.actions = actions;
         self.ids = ids;
-        let can = self.config.abilities;
+        let can = self.active.schema().abilities();
         Profile {
             motion: self.config.animation.enabled.then_some((
                 self.config.animation.duration,
@@ -379,16 +371,18 @@ impl Runner {
     fn replace(&mut self) -> Result<(), Fault> {
         let switch = self.switch.take();
         self.retry.clone_from(&switch);
-        let next = self.config.next(self.path.as_deref(), switch)?;
+        let mut next = self.config.next(self.path.as_deref(), switch)?;
         let tried = next.tried.clone();
-        let trouble = trouble(&next);
-        // Active validates a trial against all live objects and swaps only
-        // after its first decision succeeds. A failed trial retains both VMs.
-        self.active.reload(&mut self.config, next).map_err(|e| {
+        let wm = next.take_wm();
+        let trouble = wm.trouble();
+        // It makes a first decision about all live windows before it takes over.
+        // After a failure, the old one and its configuration go on.
+        wm.replace(&mut self.active).map_err(|e| {
             let fault = trouble.take(&tried);
             let fault = fault.unwrap_or_else(|| Fault::new(format!("{e:?}")));
             Fault { tried, ..fault }
         })?;
+        self.config = next;
         self.trouble = trouble;
         self.retry = None;
         self.profile = Some(self.bindings());
@@ -399,9 +393,7 @@ impl Runner {
         let event = match action {
             Action::Navigate(d) => Event::Navigate(d),
             Action::Focus(id) => Event::Reveal(id),
-            Action::Scroll(c) => Event::Command(active::Action::Scroll(c)),
-            Action::Float(c) => Event::Command(active::Action::Float(c)),
-            Action::Lua(i) => Event::Command(active::Action::Lua(i)),
+            Action::Wm(action) => Event::Command(action),
             Action::Callback(i) => {
                 match self.config.callback(i) {
                     Ok(actions) => {

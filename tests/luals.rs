@@ -52,7 +52,9 @@ fn exact_modules_preserve_factory_identity_and_layout_spelling() {
             assert!(!module.contains(&format!("---@field {reserved}?")));
         }
         if id == "scrolling" {
-            assert!(module.contains("---@field default_column_width? number #"));
+            assert!(
+                module.contains("---@field default_column_width? number|{ pixels: integer } #")
+            );
             assert!(module.contains("---@field column_width_px? integer"));
             assert!(module.contains("---@field column_widths? number[]"));
             assert!(!module.contains("snap_distance"));

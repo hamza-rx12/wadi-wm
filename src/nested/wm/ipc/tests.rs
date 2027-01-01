@@ -435,6 +435,89 @@ fn a_fullscreen_shortcut_in_a_function_takes_the_window_it_just_chose() {
 }
 
 #[test]
+fn after_a_switch_no_shortcut_runs_an_action_of_the_old_wm() {
+    use crate::wm::Manager;
+    let dir = tempfile::tempdir().unwrap();
+    let files = every_wm(dir.path());
+    let path = dir.path().join("init.lua");
+    let strangers = "
+        local w = require('wadi')
+        w.bind('Super+A', function()
+            for name, run in pairs(w) do
+                if name:find('^move_') or name:find('stack') or name:find('workspace') then
+                    pcall(run)
+                end
+            end
+            w.move_to_workspace(3) w.column_width(0.9) w.widen() w.toggle_floating()
+        end)";
+    for embedded in [true, false] {
+        std::fs::write(
+            &path,
+            "local w = require('wadi') w.bind('Super+B', w.stack_left)",
+        )
+        .unwrap();
+        let mut m = Manager::new(embedded, Some(&path)).unwrap();
+        for event in [connect(1, 0), connect(2, 800), open(1), open(2)] {
+            settle(&mut m, event);
+        }
+        let shortcut = |m: &Manager, key: &str| {
+            let Shortcut::Policy(id) = m.keys[&Key::parse(key).unwrap()].shortcut else {
+                panic!("{key} belongs to no window manager")
+            };
+            id
+        };
+        let old = shortcut(&m, "Super+B");
+        for file in &files[1..] {
+            let source = std::fs::read_to_string(file).unwrap() + strangers;
+            std::fs::write(&path, source).unwrap();
+            let reload = shortcut(&m, "Super+Shift+R");
+            settle(&mut m, Input::Binding(reload));
+            assert!(!m.keys.contains_key(&Key::parse("Super+B").unwrap()));
+            let before = m.accepted().clone();
+            for id in [old, shortcut(&m, "Super+A")] {
+                settle(&mut m, Input::Binding(id));
+                assert_eq!(m.accepted(), &before, "{file:?}, {embedded}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shortcut_keeps_its_number_while_it_means_the_same() {
+    use crate::wm::Manager;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("init.lua");
+    let start = "local w = require('wadi') ";
+    for embedded in [true, false] {
+        let write = |more: &str| std::fs::write(&path, format!("{start}{more}")).unwrap();
+        write("w.bind('F1', w.stack_left) w.bind('F2', w.stack_left)");
+        let mut m = Manager::new(embedded, Some(&path)).unwrap();
+        settle(&mut m, connect(1, 0));
+        let number = |m: &Manager, key: &str| match m.keys[&Key::parse(key).unwrap()].shortcut {
+            Shortcut::Policy(id) => id,
+            _ => panic!("{key} belongs to no window manager"),
+        };
+        let mut reload = |more: &str, keys: [&str; 2]| {
+            let before = keys.map(|key| number(&m, key));
+            write(more);
+            let reload = number(&m, "Super+Shift+R");
+            settle(&mut m, Input::Binding(reload));
+            let after = keys.map(|key| number(&m, key));
+            [before[0] == after[0], before[1] == after[1]]
+        };
+        // F1 is the same, and F2 is another action.
+        let more = "w.bind('F1', w.stack_left) w.bind('F2', w.split_right) w.layout {gaps = 9}";
+        assert_eq!(reload(more, ["F1", "F2"]), [true, false]);
+        // A workspace is more than its action.
+        assert_eq!(reload("", ["Super+1", "Super+2"]), [true, true]);
+        // A function can be another one, even if it looks the same.
+        let more = "w.bind('Super+1', function() end)";
+        assert_eq!(reload(more, ["Super+1", "Super+2"]), [false, true]);
+        assert_eq!(reload(more, ["Super+1", "Super+2"]), [false, true]);
+    }
+}
+
+#[test]
 fn floating_overlap_and_survivors_in_child() {
     assert_eq!(
         floating("examples/floating-rust.lua"),

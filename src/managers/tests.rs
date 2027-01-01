@@ -1,5 +1,8 @@
 use super::*;
-use crate::input::{Action as KeyAction, Key};
+use crate::{
+    config::Config,
+    input::{Action as KeyAction, Key},
+};
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
@@ -9,9 +12,57 @@ use std::{
     time::{Duration, Instant},
 };
 use wadi_engine::{
-    Change, Decision, Direction, Invalid, Live, Now, Output, OutputId, Rect, Slot, Target, Window,
-    WindowId,
+    Change, Decision, Direction, Invalid, Live, Now, Output, OutputId, Past, Rect, Size, Slot,
+    Target, Window, WindowId,
+    descriptor::{Argument, Takes},
 };
+
+/// What a configuration chose, with its type.
+pub(crate) fn unpack<W: Plugin>(chosen: Box<dyn Chosen>) -> (W, W::Settings) {
+    let chosen: Box<dyn Any> = chosen;
+    let ready = *chosen.downcast::<Ready<W>>().ok().expect("another one");
+    (ready.prepared.wm, ready.settings)
+}
+
+pub(crate) fn action(wm: &str, name: &str, argument: Option<Argument>) -> KeyAction {
+    let wm = load(wm).unwrap();
+    let mut all = actions(wm.schema());
+    let (_, command) = all.find(|(action, _)| action.name == name).unwrap();
+    KeyAction::Wm(WmAction {
+        argument,
+        ..command
+    })
+}
+
+fn start(config: &mut Config) -> Box<dyn Running> {
+    config.take_wm().start()
+}
+
+/// What the compositor does for a reload.
+fn reload(
+    active: &mut Box<dyn Running>,
+    config: &mut Config,
+    mut next: Config,
+) -> Result<bool, Error> {
+    let changed = next.take_wm().replace(active)?;
+    *config = next;
+    Ok(changed)
+}
+
+fn engine<W: Plugin>(active: &dyn Running) -> Option<&Engine<W>> {
+    let active: &dyn Any = active;
+    Some(&active.downcast_ref::<Started<W>>()?.engine)
+}
+
+/// The only action of the plugins below.
+fn test() -> WmAction {
+    WmAction {
+        wm: "tiny".into(),
+        place: 0,
+        argument: None,
+        repeats: false,
+    }
+}
 
 struct Profile(PathBuf);
 
@@ -68,7 +119,7 @@ const SECOND: WindowId = WindowId(u64::MAX);
 struct Probe(Vec<&'static str>);
 
 impl Wm for Probe {
-    type Command = Action;
+    type Command = WmAction;
     type Placement = Placement;
     type Settings = ();
 
@@ -81,7 +132,7 @@ impl Wm for Probe {
     fn update(
         &mut self,
         now: Now<'_, ()>,
-        event: Event<Action, Placement>,
+        event: Event<WmAction, Placement>,
     ) -> Result<bool, &'static str> {
         self.0.push(match event {
             Event::Change(Change::Connect(o)) => {
@@ -116,7 +167,7 @@ impl Wm for Probe {
                 assert!(now.live.window(FIRST).is_none());
                 "close"
             }
-            Event::Command(Action::Lua(0)) => "command",
+            Event::Command(action) if action == test() => "command",
             _ => panic!("unexpected semantic event"),
         });
         assert_eq!(now.dirty, self.0.len() > 2);
@@ -207,10 +258,10 @@ fn lua_matches_rust_semantic_batch_and_keeps_full_width_ids() {
         }
     "#);
     let key = Key::parse("Super+T").unwrap();
-    let KeyAction::Lua(command) = config.keys[&key] else {
+    let KeyAction::Wm(command) = config.keys[&key].clone() else {
         panic!("expected a direct Lua policy binding");
     };
-    let mut lua = Active::new(&mut config);
+    let mut lua = start(&mut config);
     let mut rust = Engine::new(Probe::default(), ());
     let mut updated = Window::new(SECOND);
     updated.parent = Some(FIRST);
@@ -235,7 +286,7 @@ fn lua_matches_rust_semantic_batch_and_keeps_full_width_ids() {
             Event::Focus(FIRST),
             Event::Navigate(Direction::Left),
             Event::Change(Change::Close(FIRST)),
-            Event::Command(Action::Lua(command)),
+            Event::Command(command.clone()),
         ]
     };
     for event in events() {
@@ -305,11 +356,11 @@ fn lua_rejects_invalid_proposals_atomically() {
         ),
     ] {
         let mut config = profile.load(&policy(invalid, ""));
-        let mut active = Active::new(&mut config);
+        let mut active = start(&mut config);
         populate(&mut active);
         let accepted = active.finish().unwrap().clone();
         assert_eq!(accepted.focus(), Some(FIRST));
-        active.push(Event::Command(Action::Lua(0))).unwrap();
+        active.push(Event::Command(test())).unwrap();
         let error = active.finish().unwrap_err();
         if let Some(expected) = expected {
             assert_eq!(error, Error::Invalid(expected), "{invalid}");
@@ -321,7 +372,7 @@ fn lua_rejects_invalid_proposals_atomically() {
     }
 }
 
-fn populate(active: &mut Active) {
+fn populate(active: &mut Box<dyn Running>) {
     active.push(Event::Change(Change::Connect(OUTPUT))).unwrap();
     for id in [FIRST, SECOND] {
         active
@@ -333,8 +384,7 @@ fn populate(active: &mut Active) {
 #[test]
 fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
     const CASE: &str = "WADI_TEST_LUA_POLICY_FAULT";
-    let test = std::env::var(CASE);
-    if let Ok(index) = test {
+    if let Ok(index) = std::env::var(CASE) {
         let fault = [
             "error('deliberate policy failure')",
             "while true do pcall(function() while true do end end) end",
@@ -342,10 +392,10 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
         ][index.parse::<usize>().unwrap()];
         let profile = Profile::new();
         let mut config = profile.load(&policy("return {hide_rest=true}", fault));
-        let mut active = Active::new(&mut config);
+        let mut active = start(&mut config);
         populate(&mut active);
         active.finish().unwrap();
-        assert!(active.push(Event::Command(Action::Lua(0))).is_err());
+        assert!(active.push(Event::Command(test())).is_err());
         assert!(active.failed());
         assert_eq!(
             active.push(Event::Change(Change::Close(FIRST))),
@@ -355,14 +405,14 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
         assert_eq!(active.live().windows(), &[Window::new(SECOND)]);
 
         let mut native_config = Config::default();
-        let mut native = Active::new(&mut native_config);
+        let mut native = start(&mut native_config);
         populate(&mut native);
         let accepted = native.finish().unwrap().clone();
         let bindings = native_config.keys.clone();
         let next = profile.load(&policy(fault, "").replace("if changed then", "if true then"));
-        assert!(native.reload(&mut native_config, next).is_err());
+        assert!(reload(&mut native, &mut native_config, next).is_err());
         assert_eq!(native.accepted(), &accepted);
-        assert!(matches!(native, Active::Native(_)));
+        assert!(engine::<Scrolling>(&*native).is_some());
         assert_eq!(native_config.keys, bindings);
         return;
     }
@@ -371,7 +421,7 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
         let mut child = Process::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "active::tests::lua_faults_are_bounded_and_keep_inventory_recoverable",
+                "managers::tests::lua_faults_are_bounded_and_keep_inventory_recoverable",
             ])
             .env_clear()
             .env(CASE, index.to_string())
@@ -397,7 +447,7 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
 fn a_change_of_one_window_keeps_the_focus_of_a_plugin() {
     let profile = Profile::new();
     let mut config = profile.load(&policy("", ""));
-    let mut active = Active::new(&mut config);
+    let mut active = start(&mut config);
     populate(&mut active);
     assert_eq!(active.finish().unwrap().focus(), Some(FIRST));
     let mut updated = Window::new(FIRST);
@@ -413,7 +463,7 @@ fn settings_trial_cannot_mutate_running_lua_state() {
     let source = r#"
         local state = {}
         return {
-            state=state, descriptor={id='trial',version=1,actions={'test'}},
+            state=state, descriptor={id='tiny',version=1,actions={'test'}},
             initialize=function(_,s)
                 if s.border == 5 then state.x=77; error('reject changed settings') end
                 state.x=state.x or 0
@@ -430,10 +480,10 @@ fn settings_trial_cannot_mutate_running_lua_state() {
         }
     "#;
     let mut config = profile.load(source);
-    let mut active = Active::new(&mut config);
+    let mut active = start(&mut config);
     populate(&mut active);
-    let move_window = |active: &mut Active, x| {
-        active.push(Event::Command(Action::Lua(0))).unwrap();
+    let move_window = |active: &mut Box<dyn Running>, x| {
+        active.push(Event::Command(test())).unwrap();
         let Some(Target::Placed(_, slot)) = active.finish().unwrap().target(FIRST) else {
             panic!()
         };
@@ -452,13 +502,13 @@ fn settings_trial_cannot_mutate_running_lua_state() {
         .unwrap();
         profile.load(source)
     };
-    assert!(active.reload(&mut config, candidate(5)).is_err());
+    assert!(reload(&mut active, &mut config, candidate(5)).is_err());
     assert_eq!(config.keys, keys);
     assert_eq!(active.accepted(), &accepted);
     move_window(&mut active, 2);
-    assert!(active.reload(&mut config, candidate(3)).unwrap().0);
+    assert!(reload(&mut active, &mut config, candidate(3)).unwrap());
     move_window(&mut active, 3);
-    assert!(!active.reload(&mut config, candidate(3)).unwrap().0);
+    assert!(!reload(&mut active, &mut config, candidate(3)).unwrap());
     move_window(&mut active, 4);
 }
 
@@ -504,13 +554,11 @@ fn homes_of_a_plugin_are_checked_and_a_mistake_costs_only_them() {
             &format!("homes = function() {body} end, propose ="),
         );
         let mut config = profile.load(&source);
-        let mut active = Active::new(&mut config);
+        let mut active = start(&mut config);
         populate(&mut active);
         active.finish().unwrap();
-        active.reload(&mut config, Config::default()).unwrap();
-        let Active::Native(wm) = &active else {
-            panic!()
-        };
+        reload(&mut active, &mut config, Config::default()).unwrap();
+        let wm = engine::<Scrolling>(&*active).unwrap();
         let homes = wm.wm().homes();
         let number = |id| homes.iter().find(|h| h.window == id).map(|h| h.number);
         assert_eq!([number(FIRST), number(SECOND)], expected, "{body}");
@@ -523,15 +571,13 @@ fn homes_of_a_plugin_are_checked_and_a_mistake_costs_only_them() {
 fn a_plugin_finds_the_workspaces_of_the_one_before() {
     let profile = Profile::new();
     let mut config = Config::default();
-    let mut active = Active::new(&mut config);
+    let mut active = start(&mut config);
     populate(&mut active);
-    let command = wadi::desktop::Command::Workspace {
-        number: 4,
-        carry: true,
+    let KeyAction::Wm(go) = action("scrolling", "move_to_workspace", Some(Argument::Number(4)))
+    else {
+        panic!()
     };
-    active
-        .push(Event::Command(Action::Scroll(command)))
-        .unwrap();
+    active.push(Event::Command(go)).unwrap();
     active.finish().unwrap();
     let check = format!(
         "initialize = function(_, _, past)
@@ -543,12 +589,10 @@ fn a_plugin_finds_the_workspaces_of_the_one_before() {
         OUTPUT.id.0, FIRST.0, SECOND.0
     );
     let source = policy("", "").replace("initialize = function() end,", &check);
-    active.reload(&mut config, profile.load(&source)).unwrap();
+    reload(&mut active, &mut config, profile.load(&source)).unwrap();
     // It has none itself, and passes on what it found.
-    active.reload(&mut config, Config::default()).unwrap();
-    let Active::Native(wm) = &active else {
-        panic!()
-    };
+    reload(&mut active, &mut config, Config::default()).unwrap();
+    let wm = engine::<Scrolling>(&*active).unwrap();
     let shown = wm.accepted().groups().iter().find(|g| g.shown).unwrap();
     assert_eq!(shown.number, 1, "the plugin focused the first window");
     let numbers: Vec<_> = wm.wm().homes().iter().map(|h| h.number).collect();
@@ -559,15 +603,13 @@ fn a_plugin_finds_the_workspaces_of_the_one_before() {
 fn new_settings_of_a_plugin_with_state_keep_what_it_passes_on() {
     let profile = Profile::new();
     let mut config = Config::default();
-    let mut active = Active::new(&mut config);
+    let mut active = start(&mut config);
     populate(&mut active);
-    let command = wadi::desktop::Command::Workspace {
-        number: 4,
-        carry: true,
+    let KeyAction::Wm(go) = action("scrolling", "move_to_workspace", Some(Argument::Number(4)))
+    else {
+        panic!()
     };
-    active
-        .push(Event::Command(Action::Scroll(command)))
-        .unwrap();
+    active.push(Event::Command(go)).unwrap();
     active.finish().unwrap();
     let source = policy("", "").replace("descriptor =", "state = {}, descriptor =");
     for border in [2, 3] {
@@ -575,14 +617,184 @@ fn new_settings_of_a_plugin_with_state_keep_what_it_passes_on() {
             "local w=require('wadi'); w.use(w.lua('policy.lua')); w.layout{{border={border}}}"
         );
         fs::write(profile.0.join("init.lua"), init).unwrap();
-        assert!(active.reload(&mut config, profile.load(&source)).unwrap().0);
+        assert!(reload(&mut active, &mut config, profile.load(&source)).unwrap());
     }
-    active.reload(&mut config, Config::default()).unwrap();
-    let Active::Native(wm) = &active else {
-        panic!()
-    };
+    reload(&mut active, &mut config, Config::default()).unwrap();
+    let wm = engine::<Scrolling>(&*active).unwrap();
     let numbers: Vec<_> = wm.wm().homes().iter().map(|h| h.number).collect();
     assert_eq!(numbers, [1, 4]);
+}
+
+#[test]
+fn every_window_manager_of_the_program_loads_and_starts() {
+    let ids: Vec<_> = names().collect();
+    assert_eq!(ids[..2], ["scrolling", "floating_rust"]);
+    assert_eq!(ids.contains(&"canvas"), cfg!(feature = "nested-fixture"));
+    assert!(!built_in("floating"), "a file");
+    assert!(load("floating").is_none());
+    for id in ids {
+        let wm = load(id).unwrap();
+        assert_eq!(wm.schema().id(), id);
+        // Only the standard one has rules for now.
+        assert_eq!(wm.uses_rules(), id == "scrolling");
+        let mut active = wm.choose(&[], 2).unwrap().start();
+        populate(&mut active);
+        assert_eq!(active.finish().unwrap().focus(), Some(SECOND), "{id}");
+    }
+    // Without a configuration, the standard one has its own border.
+    let mut config = Config::default();
+    let (_, settings) = unpack::<Scrolling>(config.take_wm());
+    assert_eq!(settings, Default::default());
+}
+
+#[test]
+fn an_action_runs_only_in_its_own_window_manager() {
+    let plugins = std::path::absolute("share/wadi/plugins").unwrap();
+    let profile = Profile::new();
+    std::os::unix::fs::symlink(plugins, profile.0.join("plugins")).unwrap();
+    let init = profile.0.join("init.lua");
+    let all = |id: &str| {
+        let wm = load(id).unwrap();
+        let all: Vec<_> = actions(wm.schema()).map(|(_, command)| command).collect();
+        all
+    };
+    for (name, strangers) in [
+        ("scrolling", all("floating_rust")),
+        ("floating_rust", all("scrolling")),
+        ("floating", all("floating_rust")),
+    ] {
+        let source = format!("local w=require('wadi') w.use(w.plugin('{name}'))");
+        fs::write(&init, source).unwrap();
+        let mut active = start(&mut Config::load(Some(&init)).unwrap());
+        populate(&mut active);
+        let before = active.finish().unwrap().clone();
+        assert!(strangers.len() > 20);
+        for action in strangers {
+            let place = action.place;
+            for argument in [None, Some(Argument::Number(3))] {
+                let action = WmAction {
+                    argument,
+                    ..action.clone()
+                };
+                assert!(!active.push(Event::Command(action)).unwrap());
+            }
+            assert_eq!(active.finish().unwrap(), &before, "{name}, place {place}");
+        }
+        // Without an argument that it needs, its own does nothing either.
+        if name == "scrolling" {
+            for (action, command) in actions(load(name).unwrap().schema()) {
+                let wrong = match action.takes {
+                    Takes::Nothing => Some(Argument::Number(3)),
+                    _ => None,
+                };
+                let command = WmAction {
+                    argument: wrong,
+                    ..command
+                };
+                assert!(!active.push(Event::Command(command)).unwrap());
+            }
+            let KeyAction::Wm(go) = action(name, "workspace", Some(Argument::Number(3))) else {
+                panic!()
+            };
+            assert!(active.push(Event::Command(go)).unwrap());
+        }
+    }
+}
+
+#[test]
+fn a_placement_rule_reaches_the_standard_one_and_no_other() {
+    let placement = Placement {
+        floating: Some(true),
+        width: Some(Size::Pixels(300)),
+        ..Placement::default()
+    };
+    for id in ["scrolling", "floating_rust"] {
+        let mut active = load(id).unwrap().choose(&[], 2).unwrap().start();
+        active.push(Event::Change(Change::Connect(OUTPUT))).unwrap();
+        let open = Event::OpenWith(Window::new(FIRST), placement);
+        active.push(open).unwrap();
+        let Some(Target::Placed(_, slot)) = active.finish().unwrap().target(FIRST) else {
+            panic!()
+        };
+        assert!(slot.raised, "{id}");
+        let width = slot.local_rect().unwrap().width;
+        assert_eq!(width == 300, id == "scrolling", "{id}: {width}");
+    }
+}
+
+#[test]
+fn a_changed_gap_keeps_columns_and_sizes() {
+    let mut config = Config::default();
+    let mut active = start(&mut config);
+    active.push(Event::Change(Change::Connect(OUTPUT))).unwrap();
+    for id in 1..=3 {
+        let window = Window::new(WindowId(id));
+        active.push(Event::Change(Change::Open(window))).unwrap();
+    }
+    let width = Argument::Size(Size::Pixels(300));
+    for (name, argument) in [("stack_left", None), ("column_width", Some(width))] {
+        let KeyAction::Wm(command) = action("scrolling", name, argument) else {
+            panic!()
+        };
+        assert!(active.push(Event::Command(command)).unwrap());
+    }
+    let places = |active: &mut Box<dyn Running>| {
+        let decision = active.finish().unwrap();
+        [1, 2, 3].map(|id| match decision.target(WindowId(id)) {
+            Some(Target::Placed(_, slot)) => {
+                let r = slot.local_rect().unwrap();
+                (r.x, r.y, r.width, r.height)
+            }
+            other => panic!("{other:?}"),
+        })
+    };
+    let before = places(&mut active);
+    // The last two share a column of the chosen width.
+    assert_eq!((before[1].0, before[1].2), (before[2].0, 300));
+    assert!(before[1].1 < before[2].1);
+    let init = Profile::new();
+    let init = init.0.join("init.lua");
+    fs::write(&init, "require('wadi').layout{gaps=40}").unwrap();
+    let next = Config::load(Some(&init)).unwrap();
+    assert!(reload(&mut active, &mut config, next).unwrap());
+    let after = places(&mut active);
+    assert_eq!((after[1].0, after[1].2), (after[2].0, 300));
+    assert_eq!(after[2].1 - after[1].1 - after[1].3, 40);
+    // The same settings again change nothing.
+    let next = Config::load(Some(&init)).unwrap();
+    assert!(!reload(&mut active, &mut config, next).unwrap());
+    assert_eq!(places(&mut active), after);
+}
+
+#[test]
+fn saved_state_returns_only_to_the_window_manager_that_wrote_it() {
+    let started = |id: &str| load(id).unwrap().choose(&[], 2).unwrap().start();
+    let copy = |from: &dyn Running| {
+        let mut inventory = Inventory::default();
+        for &o in from.live().outputs() {
+            inventory.apply(Change::Connect(o)).unwrap();
+        }
+        for &w in from.live().windows() {
+            inventory.apply(Change::Open(w)).unwrap();
+        }
+        inventory
+    };
+    for id in ["scrolling", "floating_rust"] {
+        let mut active = started(id);
+        populate(&mut active);
+        let accepted = active.finish().unwrap().clone();
+        let mut state = Vec::new();
+        assert!(active.save(&mut state));
+        let mut same = started(id);
+        same.restore(copy(&*active), &state).unwrap();
+        assert_eq!(same.accepted().targets(), accepted.targets());
+        let other = ["floating_rust", "scrolling"][usize::from(id != "scrolling")];
+        let error = started(other).restore(copy(&*active), &state).unwrap_err();
+        assert!(error.contains("another window manager"), "{error}");
+        // The byte after the ID is the version of its definition.
+        state[1 + id.len()] += 1;
+        assert!(started(id).restore(copy(&*active), &state).is_err());
+    }
 }
 
 #[test]
@@ -592,7 +804,7 @@ fn a_window_manager_can_still_maximize_after_new_settings_and_a_switch() {
     std::os::unix::fs::symlink(plugins, profile.0.join("plugins")).unwrap();
     let init = profile.0.join("init.lua");
     let mut config = Config::default();
-    let mut active = Active::new(&mut config);
+    let mut active = start(&mut config);
     populate(&mut active);
     active.finish().unwrap();
     for name in ["floating", "floating_rust"] {
@@ -602,7 +814,7 @@ fn a_window_manager_can_still_maximize_after_new_settings_and_a_switch() {
             );
             fs::write(&init, source).unwrap();
             let next = Config::load(Some(&init)).unwrap();
-            assert!(active.reload(&mut config, next).unwrap().0);
+            assert!(reload(&mut active, &mut config, next).unwrap());
             active.push(Event::Maximize(FIRST, false)).unwrap();
             active.push(Event::Maximize(FIRST, true)).unwrap();
             let Some(Target::Placed(_, slot)) = active.finish().unwrap().target(FIRST) else {
@@ -631,10 +843,10 @@ fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
         logo: true,
         ..Key::default()
     };
-    let KeyAction::Lua(go) = config.keys[&key] else {
+    let KeyAction::Wm(go) = config.keys[&key].clone() else {
         panic!("no shortcut for workspace 3")
     };
-    let mut active = Active::new(&mut config);
+    let mut active = start(&mut config);
     for event in [
         Event::Change(Change::Connect(OUTPUT)),
         Event::Change(Change::Open(Window::new(FIRST))),
@@ -642,7 +854,7 @@ fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
         active.push(event).unwrap();
     }
     assert_eq!(active.finish().unwrap().focus(), Some(FIRST));
-    active.push(Event::Command(Action::Lua(go))).unwrap();
+    active.push(Event::Command(go)).unwrap();
     assert_eq!(active.finish().unwrap().focus(), None);
 }
 
@@ -661,7 +873,7 @@ fn every_window_manager_answers_a_shortcut_once_and_a_frame_never() {
                 Config::load(Some(file.as_ref())).unwrap()
             }
         };
-        let mut active = Active::new(&mut config);
+        let mut active = start(&mut config);
         active.push(Event::Change(Change::Connect(OUTPUT))).unwrap();
         for n in 1..=3 {
             let window = Window::new(WindowId(n));
@@ -672,7 +884,7 @@ fn every_window_manager_answers_a_shortcut_once_and_a_frame_never() {
         active.finish().unwrap();
         let floats = name != "scrolling";
         let lua = name == "floating";
-        assert_eq!(matches!(active, Active::Lua(_)), lua);
+        assert_eq!(!built_in(active.schema().id()), lua);
         let before = LUA_CALLS.get();
         for (direction, focus, stack, scrolled) in [
             (Left, 2, [1, 3, 2], 1),

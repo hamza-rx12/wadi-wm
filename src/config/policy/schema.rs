@@ -1,16 +1,22 @@
 //! Decode descriptor and configuration tables without coercion or metamethods.
 use super::{array, keys, text};
-use crate::config::{fault::unknown_option, rules};
+use crate::{
+    config::{
+        fault::{Problem, unknown_option},
+        rules,
+    },
+    managers,
+};
 use mlua::{Error, Result, Table, Value};
 use wadi_engine::{
-    Abilities,
+    Abilities, Size,
     descriptor::{Definition, Field, Kind, MAX_PRESETS, Options, Value as Setting},
 };
 
 pub(super) fn definition(t: Table) -> Result<Definition<usize>> {
     keys(&t, &["id", "version", "actions", "fields", "can"])?;
     let id = text(t.raw_get("id")?)?;
-    if matches!(id.as_str(), "scrolling" | "floating_rust") {
+    if managers::built_in(&id) {
         return Err(Error::runtime("duplicate built-in policy ID"));
     }
     let version = t
@@ -109,20 +115,43 @@ fn fields(list: Table, depth: usize, remaining: &mut usize) -> Result<Vec<Field>
     Ok(result)
 }
 
+// An older name of a size, for pixels only.
+pub(in crate::config) const SIZE: &str = "default_column_width";
+pub(in crate::config) const SIZE_PIXELS: &str = "column_width_px";
+
+/// What a configuration can set, for a message about a name that is not there.
+pub(in crate::config) fn names(fields: &[Field]) -> Vec<&str> {
+    let names = fields.iter().map(|f| f.name.as_str());
+    let has = |name| fields.iter().any(|f| f.name == name);
+    let older = has(SIZE) && !has(SIZE_PIXELS);
+    names.chain(older.then_some(SIZE_PIXELS)).collect()
+}
+
 fn setting(name: &str, kind: &Kind, value: Value) -> Result<Setting> {
     Ok(match (kind, value) {
         (Kind::Integer { .. }, Value::Integer(n)) => Setting::Integer(n),
+        (Kind::Integer { .. }, _) => {
+            return Err(Error::runtime(format!("{name} expected integer")));
+        }
         (Kind::Boolean, Value::Boolean(b)) => Setting::Boolean(b),
+        (Kind::Boolean, _) => {
+            return Err(Error::runtime(format!("{name} must be true or false")));
+        }
         (Kind::Choice(_), v) => Setting::Choice(text(v)?),
         (Kind::Group(fields), Value::Table(t)) => Setting::Group(options(name, fields, t)?),
         (Kind::Size, Value::Table(t)) => {
             keys(&t, &["pixels"])?;
-            Setting::Size(rules::size("size_px", t.raw_get("pixels")?)?)
+            Setting::Size(rules::pixels(name, t.raw_get("pixels")?)?)
         }
-        (Kind::Size, v) => Setting::Size(rules::size("size", v)?),
+        (Kind::Size, v) => Setting::Size(rules::ratio(name, v).map(Size::Ratio)?),
         (Kind::Ratios, Value::Table(t)) => Setting::Ratios(
-            array(&t, MAX_PRESETS)?
-                .map(|i| rules::ratio(name, t.raw_get(i)?))
+            array(&t, MAX_PRESETS)
+                .map_err(|_| {
+                    Error::runtime(format!(
+                        "{name} expects an array of 1 to {MAX_PRESETS} ratios"
+                    ))
+                })?
+                .map(|i| rules::ratio(&format!("{name}[{i}]"), t.raw_get(i)?))
                 .collect::<Result<_>>()?,
         ),
         _ => return Err(Error::runtime(format!("{name} invalid setting"))),
@@ -138,15 +167,21 @@ pub(in crate::config) fn options(id: &str, fields: &[Field], t: Table) -> Result
     });
     for (key, value) in pairs {
         let name = text(key)?;
-        let field = fields.iter().find(|f| f.name == name).ok_or_else(|| {
-            let known = fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>();
-            unknown_option(id, &name, &known)
-        })?;
-        if matches!(field.kind, Kind::Integer { .. }) && !matches!(value, Value::Integer(_)) {
-            return Err(Error::runtime(format!("{id}.{name} expected integer")));
+        let path = format!("{id}.{name}");
+        let known = names(fields);
+        if name == "border" && !known.contains(&"border") {
+            return Err(Problem::new(format!("{id} has no option {name:?}"))
+                .option(&name)
+                .hint(Some("use wadi.layout for the border".into()))
+                .into());
         }
-        let value = setting(&name, &field.kind, value)?;
-        entries.push((name, value));
+        if !known.contains(&name.as_str()) {
+            return Err(unknown_option(id, &name, &known));
+        }
+        entries.push(match fields.iter().find(|f| f.name == name) {
+            Some(field) => (name, setting(&path, &field.kind, value)?),
+            None => (SIZE.into(), Setting::Size(rules::pixels(&path, value)?)),
+        });
     }
     Ok(entries)
 }
