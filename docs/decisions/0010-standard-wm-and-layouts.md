@@ -189,6 +189,7 @@ a state with decimal numbers and with tables inside tables.
 | Shared shortcuts | A known action that the WM or layout lacks does nothing, and `wadi --check-config` lists it. An unknown name stays an error |
 | The owner's files | All three setups work unchanged. `main_stack` runs as it is until the last step, and the owner decides about a converted one |
 | River | Its adapter stays through A02. A03 tags the last version and removes it |
+| Three more layout functions | `focused`, `order` and `copy`, which an independent review found missing. Accepted on 1 January 2027 |
 
 ## What it costs
 
@@ -230,9 +231,9 @@ is a guess until A05 measures it.
 These came up while writing and reviewing the milestones and are not decisions of the
 owner. They can change with evidence.
 
-- The owner saw `Layout` without `focused`, `order` and `copy`, and without the rules below the
-  sketches. An independent review on 1 January 2027 found that today's behavior and the
-  two examples need them. A layout built on `List` gets them for free.
+- The rules below the sketches come from the same review. Today's behavior and the two
+  examples need them.
+- A layout built on `List` gets `focused`, `order` and `copy` for free.
 - A WM without saved state hears `Displays`, then `Opened` for each window, then which one
   had the focus. It needs no separate start function (A10).
 - A focused window out of sight then gets no keys. Today the whole decision is refused, and
