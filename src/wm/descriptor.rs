@@ -98,11 +98,7 @@ fn definitions(path: &str, fields: &[Field]) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn validate(
-    path: &str,
-    fields: &[Field],
-    input: &[(String, Value)],
-) -> Result<Options, String> {
+fn validate(path: &str, fields: &[Field], input: &[(String, Value)]) -> Result<Options, String> {
     for (i, (name, _)) in input.iter().enumerate() {
         if !fields.iter().any(|f| &f.name == name) {
             let allowed: Vec<_> = fields.iter().map(|f| f.name.as_str()).collect();

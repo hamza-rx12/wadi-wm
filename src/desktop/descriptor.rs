@@ -123,7 +123,7 @@ impl Settings {
     /// Apply a partial edit. The legacy Lua width aliases map to one size.
     pub fn edited(&self, input: &[(String, Value)]) -> Result<Self, String> {
         let mut result = self.clone();
-        for (name, value) in crate::wm::descriptor::validate("scrolling", &fields(), input)? {
+        for (name, value) in scrolling_definition()?.schema().validate(input)? {
             if !input.iter().any(|(n, _)| *n == name) {
                 continue;
             }
