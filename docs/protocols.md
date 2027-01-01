@@ -1,5 +1,8 @@
 # River feasibility and protocol notes
 
+**History.** Wadi ran on River until 1 January 2027. The tag `river-final` has the code and the
+XML files that this report describes.
+
 ## Target and evidence
 
 The starting tree was a Rust 2024 hello-world binary, with no commits,
@@ -24,9 +27,9 @@ clients.
 
 | Global | Wadi binds | If missing or too old |
 |---|---|---|
-| [river_window_manager_v1](../protocols/river-window-management-v1.xml) | v3–6 | Refuse startup because content clipping requires v3 |
-| [river_xkb_bindings_v1](../protocols/river-xkb-bindings-v1.xml) | v1–3 | Warn and continue without keyboard shortcuts |
-| [river_layer_shell_v1](../protocols/river-layer-shell-v1.xml) | v1 | Warn and use the full output rectangle |
+| river_window_manager_v1 | v3–6 | Refuse startup because content clipping requires v3 |
+| river_xkb_bindings_v1 | v1–3 | Warn and continue without keyboard shortcuts |
+| river_layer_shell_v1 | v1 | Warn and use the full output rectangle |
 
 Newer advertisements are capped at the highest version compiled into
 Wadi. `--probe` lists advertised River versions without binding the manager.
@@ -129,7 +132,7 @@ placement rules. Use a configuration reload to keep the current layout.
 
 Two details of River 0.5.2 matter during recovery.
 
-- The [session lock event](../protocols/river-window-management-v1.xml#L242)
+- The session lock event
   is specified for the first manage sequence if the session is locked.
   [WindowManager.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/WindowManager.zig)
   can update the last reported state while there is no manager to receive
@@ -145,7 +148,7 @@ Two details of River 0.5.2 matter during recovery.
   resends the app ID, title and size hints on a fresh object. It only
   sends a parent if the remembered relation changed. In a trace with
   an open xdg-shell dialog, the first manager saw `parent` and the second
-  did not. Wadi follows the [parent event contract](../protocols/river-window-management-v1.xml#L532).
+  did not. Wadi follows the parent event contract.
   Inferring parentage from a shared app ID could target the wrong window.
   Use Super+Shift+Space to float the dialog or a matching [placement
   rule](configuration.md) if its metadata distinguishes it.
@@ -162,7 +165,7 @@ responsible for protecting the session.
 ## Browser windows and popups
 
 The web API name does not identify the Wayland role. In the
-[Chromium test](testing.md#chromium), `window.open()` with the popup option
+Chromium test, `window.open()` with the popup option
 created an independent `xdg_toplevel`. Chromium 159 did not set a parent
 on that window. River announced it to Wadi, which gave it a column and
 focus. A parent rule would have no effect in this case. The first title
@@ -185,7 +188,7 @@ can run at both management and rendering finish, since an X11 window needs
 its position as well as its size. River 0.5.2 substitutes the current size
 for a zero dimension, converts coordinates and sizes to 16-bit fields and
 doesn't wait for an acknowledgement. A configure therefore needn't mean
-updated pixels are available immediately. The [GTK test](testing.md#gtk-and-xwayland)
+updated pixels are available immediately. The GTK test
 checks final pixels and keyboard delivery for both backends.
 
 ## Limits and precedents
@@ -257,7 +260,7 @@ A failed policy batch triggers one native rebuild at the management
 boundary. If rebuilding fails, Wadi finishes management and releases the
 manager role. Clients stay with River.
 
-The recovery chord uses the existing [XKB binding protocol](../protocols/river-xkb-bindings-v1.xml).
+The recovery chord uses the existing XKB binding protocol.
 The XML matches River 0.5.2. [XkbBinding.zig](https://codeberg.org/river/river/src/tag/v0.5.2/river/XkbBinding.zig)
 checks requested enablement before matching. Each seat installs recovery
 independently of configured keys, with the same management-only enable and
@@ -266,7 +269,7 @@ required. Lock clears the request and removing its seat invalidates it.
 
 ## Render list order
 
-The [node XML](../protocols/river-window-management-v1.xml) leaves initial
+The node XML leaves initial
 order undefined and allows `place_top` during management. In River 0.5.2,
 [Window.manageStart](https://codeberg.org/river/river/src/tag/v0.5.2/river/Window.zig)
 appends newly announced nodes and removes closing ones.

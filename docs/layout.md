@@ -11,7 +11,7 @@ With the optional paired shortcuts, a single tile joins below the selected
 row of the requested neighbor. If there is no neighbor the tile stays put.
 A tile in a stack splits out on the requested side. In both cases the same
 window keeps focus. Each command runs to completion before layout, so
-intermediate changes in column order never reach River.
+intermediate changes in column order never reach the screen.
 
 Arrange uses logical pixels. Subtract margins, then resolve widths. A ratio
 of 500 thousandths allocates half of (usable width + gap), rounded down,
@@ -97,7 +97,7 @@ wadi.rule { app_id = "config", width_px = 620 }
 wadi.rule { app_id = "probe", width_px = 460 }
 ```
 
-In a disposable River session, open `foot -a config`, then `foot -a probe`,
+In [a window](running.md#in-a-window) with this configuration, open `foot -a config`, then `foot -a probe`,
 then another Foot window. Press Super+Comma to stack the third below the
 second. Open one more window. Press Super+H twice, then Super+L twice.
 Watch the border follow focus and the middle stack move as a unit. The

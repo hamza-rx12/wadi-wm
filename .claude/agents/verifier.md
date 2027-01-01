@@ -32,7 +32,6 @@ the feature builds are not optional.
 
 ## Harnesses, when asked
 
-- River: `python3 -B scripts/headless.py` after a release build with examples.
 - Nested: build `--release --features nested-fixture --bin wadi-nested` and
   the examples, then `python3 -B scripts/nested.py` with the requested
   phase, once with `--mode ipc` and once with `--mode embedded`.

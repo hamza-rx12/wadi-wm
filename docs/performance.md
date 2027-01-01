@@ -1,13 +1,14 @@
 # Performance baseline
 
-Run in the repository root on Linux with the [headless test tools](testing.md).
+Run in the repository root on Linux.
 
 ```sh
-cargo build --release --locked
 cargo bench --locked --bench layout
 cargo bench --locked --bench scrolling
-python3 -B scripts/measure.py
 ```
+
+Sections that name River, `scripts/measure.py` or `scripts/stress.py` are from before 1 January 2027.
+The local tag `river-final` has what they describe.
 
 The layout harness uses one warm-up batch and nine measured batches of
 1,048,576 / column count steps. Each step navigates, reversing at an edge,
@@ -75,7 +76,7 @@ different navigation and frame work and cannot isolate validation.
 
 ### Dispatch through the River adapter
 
-The [release benchmark](../src/river/evaluation.rs) lives in the
+The release benchmark lives in the
 binary's tests to keep host internals private. It creates River's real
 `State` without proxies, verifies the direct Super+H/L mappings and queues
 one action at a time. `apply_actions` converts it to a semantic event.
@@ -334,7 +335,7 @@ thread bookkeeping. Profiling timings are excluded from the table above.
 
 After `cargo build --release --locked`, run
 `for run in 1 2 3; do timeout 90s python3 -B scripts/measure.py; done`.
-Use the [private session prerequisites](testing.md#private-integration-session).
+Use the private session prerequisites.
 River 0.5.2, pixman, two headless 1280×720 outputs, Foot 1.28.0, wtype 0.4,
 defaults and no CPU pinning. Each run measured ten starts then two separate
 100-key passes with three terminals. Startup is the median to the first

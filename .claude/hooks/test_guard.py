@@ -36,7 +36,7 @@ class Guard(unittest.TestCase):
     def test_work(self):
         self.check("work", [
             "cargo test --workspace --locked 2>&1 | tail -20", "git diff --stat",
-            "timeout -k 5s 100s python3 -B scripts/headless.py > /tmp/x.log",
+            "timeout -k 5s 100s python3 -B scripts/nested.py > /tmp/x.log",
             "target/release/wadi --check-config examples/init.lua", "rm -rf /tmp/wadi-check",
             "grep -rn git push docs", "for i in 1 2; do cargo test --lib; done",
         ], [

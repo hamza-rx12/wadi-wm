@@ -15,11 +15,10 @@ there still holds.
 
 ## What happens to River
 
-The River adapter stays buildable and tested. It is a comparison point for
-performance and layout behavior, and still the default binary today.
-New features need no River support. Reject unsupported settings there with
-a clear message. Decide whether to retire it once Wadi's own host covers
-daily use.
+It was removed on 1 January 2027, in A03 of the [redesign](0010-standard-wm-and-layouts.md). Until then
+the River adapter stayed buildable as a comparison for performance and layout behavior. Every change
+of the engine had to be made there too, and Wadi's own host covers what it did. The local tag
+`river-final` is the last version with both.
 
 ## Effects must be optional
 

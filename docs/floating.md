@@ -38,21 +38,14 @@ target/release/wadi --check-config "$trial/floating.lua"
 target/release/wadi --check-config "$trial/floating-rust.lua"
 ```
 
-Only in a disposable River session with its own socket and no other
-manager, run `target/release/wadi --config "$trial/floating.lua"` or
-`target/release/wadi --config "$trial/floating-rust.lua"`. Edit the
-selected file and press Super+Shift+R to reload. For a small experiment,
+Run `wadi-nested --config "$trial/floating.lua"` or
+`wadi-nested --config "$trial/floating-rust.lua"` [in a window](running.md#in-a-window). Edit the
+selected file, which reloads it. For a small experiment,
 open three windows with snapping set to zero. Move the third left three
 times. Its requested x is now 24. Set the distance to 24 and reload to
 snap it to zero. Setting it back to zero restores x=24. Switching
 implementations instead rebuilds the cascade from the live windows.
-Super+Ctrl+Shift+Escape recovers scrolling. Super+Shift+Escape releases
-the manager role and leaves River running.
-
-For a hands-off trial, use the [private client checks](testing.md#live-floating-clients).
-The harness creates its own socket, records input inside temporary Foot
-clients and disables only a virtual output. Never run the input or output
-commands separately against a personal session.
+Super+Ctrl+Shift+Escape goes back to default scrolling.
 
 ## Implement the policy
 
@@ -75,7 +68,7 @@ are those of scrolling. Positions are local to the usable origin of the output,
 so a window that changes output keeps its place there. An open starts at 40 × (1 + live count
 before open modulo 8) on both axes, at the top of the stack. A window opens in
 the size that its app chose, also when another setup resized it before. With
-`natural_size = false`, or on River, it takes a share of the usable area
+`natural_size = false` it takes a share of the usable area
 instead, `default_width` 0.6 and `default_height` 0.7. Each also accepts
 `{ pixels = 800 }`. Fit content hints
 with the shared border and clamp to the usable rectangle, shrinking the border
@@ -123,9 +116,8 @@ another output yet.
 
 ### Maximized and minimized windows
 
-These work in Wadi's own compositor through the buttons of an app, a double click on
-its title bar, bars and keys. The setup uses Super+M, Super+N and Super+Shift+N. River
-has only the keys.
+These work through the buttons of an app, a double click on
+its title bar, bars and keys. The setup uses Super+M, Super+N and Super+Shift+N.
 
 - **A maximized window** fills the usable area, so a bar stays visible, and has no border,
   round corners or shadow. Its old place and size are kept. It stays maximized through a

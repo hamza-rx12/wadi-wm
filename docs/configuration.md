@@ -13,16 +13,16 @@ target/release/wadi --check-config
 
 Use `local wadi = require("wadi")`. Lua 5.5 modules alongside init.lua can
 be loaded with `require("keys")` from keys.lua or keys/init.lua. Use trusted
-files only. Super+Shift+R or SIGHUP reloads. A valid candidate takes effect
-in the next manage sequence. An invalid one leaves the previous bindings,
+files only. Super+Shift+R reloads. A valid candidate takes effect
+with the next decision. An invalid one leaves the previous bindings,
 closures and layout intact. Deleting the default file restores defaults on reload.
 
 ### Saving applies
 
-In Wadi's own compositor, saving a file applies it at once. This covers every file
+Saving a file applies it at once. This covers every file
 that the configuration used or looked for, such as modules, setups, plugins and
 `local/init.lua`, but not the files that a package installed or a module that only a
-function of a shortcut loads. A save without a change does nothing. On River, use the shortcut.
+function of a shortcut loads. A save without a change does nothing.
 
 ```lua
 wadi.auto_reload(false) -- only the shortcut reloads
@@ -47,14 +47,10 @@ panel. Mistakes that show only when a shortcut runs a function are in the log on
 The panel shows up to three lines of your file, so keep passwords out of the
 configuration. The screen lock covers it.
 
-Use `wadi --config FILE` to run a particular configuration, such as
-`target/release/wadi --config examples/arrows.lua` in a private River
-session. Wadi checks an explicit file before taking control. A missing or
-invalid file at startup exits with an error on River. Wadi's own compositor exits
-only for a missing one. Both reload methods read that
+Use `wadi-nested --config FILE` to run a particular configuration, such as
+`examples/arrows.lua`. Wadi exits if that file is missing at startup. A reload reads the
 same path. If it disappears, Wadi keeps the last working configuration.
-Modules are relative to the chosen script. The [nested session example](../README.md#try-it)
-uses this option without changing the XDG environment for other apps.
+Modules are relative to the chosen script. See [how to try it](../README.md#try-it).
 
 The main script and module files must be regular UTF-8 text files up to
 1 MiB each. Dotted names such as `require("helpers.keys")` find
@@ -166,42 +162,38 @@ catches a setting error with `pcall`, the previous values stay in place.
 - `wadi.appearance { focused_border = "#70CAC0", inactive_border = "#404650" }`
   sets the two border colors. The example shows the defaults. Both accept
   opaque `#RRGGBB`. Set `wadi.layout { border = 0 }` to hide borders.
-- `wadi.appearance { title_bars = true }` lets apps draw their own title bars in
-  [Wadi's own compositor](nested.md#fullscreen-and-title-bars). Without it, apps
-  leave them out if they can. It has no effect on River.
+- `wadi.appearance { title_bars = true }` lets apps draw their own
+  [title bars](nested.md#fullscreen-and-title-bars). Without it, apps
+  leave them out if they can.
 - `wadi.appearance { corner_radius = 12 }` rounds the corners of windows and their
-  borders in Wadi's own compositor. It takes 0–64 logical pixels. The default 0
-  turns it off. It needs a GPU and has no effect on River. See
+  borders. It takes 0–64 logical pixels. The default 0
+  turns it off. It needs a GPU. See
   [visual effects](effects.md).
 - `wadi.appearance { focused_opacity = 1, inactive_opacity = 0.9 }` lets windows
-  show what is behind them in Wadi's own compositor. Both take 0.1–1 and default
-  to 1, which is opaque. They need a GPU and have no effect on River. See
+  show what is behind them. Both take 0.1–1 and default
+  to 1, which is opaque. They need a GPU. See
   [visual effects](effects.md#transparency).
 - `wadi.appearance { shadow_size = 24, shadow_opacity = 0.5 }` draws soft shadows
-  around windows in Wadi's own compositor. The size takes 0–64 logical pixels, and
+  around windows. The size takes 0–64 logical pixels, and
   the default 0 turns them off. The opacity takes 0.1–1 and defaults to 0.5. They
-  need a GPU and have no effect on River. See [visual effects](effects.md#shadows).
-- `wadi.appearance { blur_size = 20 }` blurs what shows through transparent windows
-  in Wadi's own compositor. It takes 0–64 logical pixels, and the default 0 turns it
-  off. It needs an opacity below 1 and a GPU, and has no effect on River. See
+  need a GPU. See [visual effects](effects.md#shadows).
+- `wadi.appearance { blur_size = 20 }` blurs what shows through transparent windows.
+  It takes 0–64 logical pixels, and the default 0 turns it
+  off. It needs an opacity below 1 and a GPU. See
   [visual effects](effects.md#blur).
-- `wadi.x11(false)` turns off [X11 apps](nested.md#x11-apps) in Wadi's own
-  compositor. They are on by default. A reload applies a change, and turning
+- `wadi.x11(false)` turns off [X11 apps](nested.md#x11-apps). They are on by default. A reload applies a change, and turning
   them off closes the open ones.
 - `wadi.bind("Super+H", wadi.focus_left)` adds or replaces a binding.
   `wadi.unbind("Super+H")` removes it. Names are case insensitive. Combine
   Super, Shift, Ctrl or Alt with an XKB keysym such as Return, comma or F2.
   Wadi uses the active keyboard layout. The limit is 512 active bindings
   including defaults. Replacing a binding frees its previous callback.
+  Super+Ctrl+Shift+Escape is reserved for [starting over](nested.md#failure-handling).
 - `wadi.bind("Super+B", { "firefox", "--new-window" })` starts a program, given
   as a list of 1 to 128 strings. There is no shell. All bound programs together
   can take 16 KiB. See [media keys](#media-keys) for its options.
 
 ### Keyboard layout and typing
-
-These settings apply to [Wadi's own compositor](nested.md). On River, Wadi
-checks them, prints one line saying they have no effect and leaves the
-keyboard to River.
 
 ```lua
 wadi.keyboard {
@@ -230,9 +222,6 @@ shortcuts use the Latin letter that another configured layout has on that key.
 [Recovery](nested.md#failure-handling) keeps the current keyboard settings.
 
 ### Monitor scale
-
-This applies to [Wadi's own compositor](nested.md). On River, Wadi checks it
-and prints one line saying it has no effect.
 
 ```lua
 wadi.output("eDP-1", { scale = 1.6 })
@@ -268,12 +257,9 @@ The eligible actions are `focus_left`, `focus_right`, `focus_up`,
 these actions still runs only once per press. Launch, close, toggles,
 workspace and monitor changes also run once.
 
-Releasing the key, pressing another key, reaching a limit, changing the
-layout externally or installing a new configuration cancels repeat.
-The next key press starts a new delay. Wadi needs River XKB bindings v2
-or later to stop when an unbound key interrupts a shortcut.
-In Wadi's own compositor, a changed modifier, a lock, a console switch or a
-newly opened window also cancels it. Reaching a limit does not.
+Releasing the key, pressing another key, a changed modifier, a lock, a console switch, a
+newly opened window or a new configuration cancels repeat. Reaching a limit does not.
+The next key press starts a new delay.
 
 ### Media keys
 
@@ -293,8 +279,7 @@ wadi.bind("XF86AudioPlay", { "playerctl", "play-pause" }, { locked = true })
   waits until the previous program has exited. Direct focus, move and resize
   actions accept it too, without turning on repeat for the others.
 
-These two options apply only to Wadi's own compositor. River ignores them and
-Wadi says so. The compositor starts these programs itself, so they also work
+The compositor starts these programs itself, so they also work
 while the WM worker is stuck. After repeated crashes the
 [default shortcuts](nested.md#failure-handling) replace them.
 
@@ -332,9 +317,8 @@ axis it started on. Nothing bound runs under a lock.
 Once a number of fingers has a binding, apps no longer see swipes with it.
 They get every other swipe, and all pinches and resting fingers.
 
-This applies only to Wadi's own compositor when it drives the display. In a
-window, the outer desktop owns the touchpad. River ignores it too and Wadi
-says so.
+This applies only when Wadi drives the display. In a window, the outer desktop owns the
+touchpad.
 
 ### Locking when idle
 
@@ -406,7 +390,7 @@ times and `before_sleep` off and add `wadi.lid(false)`. Such programs still lear
 [wlopm](https://git.sr.ht/~leon_plickat/wlopm) can switch displays.
 
 All of this needs a Wadi that owns the displays. Inside another desktop, that
-desktop locks. River ignores these settings and Wadi says so.
+desktop locks.
 
 ### Starting programs with the session
 
@@ -417,7 +401,7 @@ wadi.autostart { "waybar" }
 `wadi.autostart` starts one program per call, once per session. A reload or a
 restarted WM never starts it again. If the configuration is broken at login,
 the programs start after the first reload that works. Wadi does not restart a
-program that exits. River ignores `autostart` and Wadi says so.
+program that exits.
 
 ## Window rules
 
@@ -556,15 +540,15 @@ wadi.bind("Super+Tab", function()
 end)
 ```
 
-`focus_window` ignores stale IDs. In Wadi's own compositor the scrolling WM
-switches to the workspace of the window. On River it ignores hidden workspaces. Selecting a column outside the viewport scrolls it into view. Errors in observers are diagnosed
-and other callbacks remain available.
+`focus_window` ignores stale IDs. The scrolling WM
+switches to the workspace of the window. Selecting a column outside the viewport scrolls it
+into view. Errors in observers are diagnosed and other callbacks remain available.
 
 ## Pointer
 
 Super+left drag detaches a tile and moves it as a floating window. Super+right
 drag adjusts the bottom-right corner or the tile's column and row sizes.
-In Wadi's own compositor a plain left drag also resizes a floating window by its
+A plain left drag also resizes a floating window by its
 edges and corners. They can be grabbed on the border and up to 8 pixels outside
 it, where the cursor changes. A Lua WM turns this on for a window by placing it
 with `floating = true`, and should then accept `begin_drag` with `edges`.
@@ -575,16 +559,10 @@ Client requests can specify other edges. On tiles the grid controls placement.
 The two bindings accept modifiers and Left or Right. Use false to disable.
 
 ```lua
-wadi.mouse { move = "Alt+Left", resize = "Alt+Right", focus_follows_mouse = true }
+wadi.mouse { move = "Alt+Left", resize = "Alt+Right" }
 ```
 
-Click to focus by default. With `focus_follows_mouse`, entering a window
-can also focus it if the pointer moved since the last management batch.
-The first coordinate sample establishes a baseline. A new window scrolling
-under a still pointer does not take focus just because of the crossing.
-Explicit input, layer focus, fullscreen, drags and changes to the underlying
-layout take precedence. River reports position opportunistically, so this
-is an estimate of movement between batches.
+Click a window to focus it. `focus_follows_mouse` is refused, since Wadi cannot do that yet.
 
 ## Experimental motion
 
@@ -601,9 +579,7 @@ changes snap. Animation uses no Lua callbacks. Hardware pacing is unverified.
 ## Choose a local policy
 
 Scrolling is selected when an init file has no `wadi.use` call. To try the
-Rust floating policy, start Wadi in a private River session with
-`wadi --config examples/floating-rust.lua`. The profile is also valid
-with `wadi --check-config examples/floating-rust.lua`.
+Rust floating policy, start `wadi-nested --config examples/floating-rust.lua`.
 
 ```lua
 local wadi = require("wadi")
@@ -618,8 +594,7 @@ module. Assignments can use computed keys. Wadi validates the selected
 table after evaluating the init file. `wadi.wm.scrolling` is also available
 for explicit selection. Use the legacy `wadi.layout {border = 2}` for the
 shared border width with either policy. Existing border colors still use
-`wadi.appearance`. River rejects requests for blur, rounded corners and
-shadows.
+`wadi.appearance`.
 
 Call `wadi.action(name)` after selection to resolve names into direct
 bindings. The floating policy supplies `move_left`, `move_right` and
@@ -633,9 +608,7 @@ Reload keeps client IDs and focus when eligible. Changing implementation
 rebuilds its private window state. Editing the snap distance updates
 placement from remembered coordinates. Appearance or binding edits
 preserve the active policy and positions. A failed reload keeps the old
-policy and keys. Native recovery drops floating-only bindings and restores
-scrolling defaults for available keys. Reload the profile to select the
-floating policy again.
+policy and keys.
 
 The [Lua profile](../examples/floating.lua) selects the shipped plugin
 `floating` with the same options and actions. See [both examples and the snapping experiment](floating.md).
@@ -744,7 +717,7 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
   contains `id`, optional `parent`, `focusable` and `hints` with
   `min_width`, `min_height`, `max_width` and `max_height`. Its `width` and
   `height` are the size that the app chose for its first frame. Zero means
-  unknown, as always on River.
+  unknown.
   `live.outputs` contains `id`, full `area` and optional `usable` rectangles.
   `past` says what the last window manager had, see [workspaces](#workspaces-of-a-plugin).
 - `update(view, event)` runs in delivery order. The view contains `live`,
@@ -769,7 +742,7 @@ Each callback gets fresh snapshots. Mutating one cannot change host state.
 | `workspace` | `output` and `number` of a workspace that the last decision reported, chosen in a bar |
 | `navigate` | `direction` is `left`, `right`, `up` or `down` |
 | `command` | Declared action `name` |
-| `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags. `grip` has the pointer as `x` and `y` from the outer corner of the window, on River always its middle |
+| `begin_drag` | Last submitted slot `sample` with work `area`, boolean `moving`, and for resize only, `edges` with left, right, top and bottom flags. `grip` has the pointer as `x` and `y` from the outer corner of the window |
 | `drag` | `id` and cumulative logical deltas `dx`, `dy` |
 
 Return the ID of the window that has the focus now as a second value, or `false` if
@@ -862,7 +835,7 @@ call or guarantee a wall-clock deadline.
 
 #### Explicit reload and private state
 
-Super+Shift+R or SIGHUP re-evaluates the configuration and its local
+Super+Shift+R re-evaluates the configuration and its local
 modules with a fresh module cache. Nothing watches files in the background.
 If the selected policy path, source bytes, descriptor, state opt-in and
 validated settings (including border width) match, Wadi keeps the running
@@ -877,7 +850,7 @@ reload. Rebuild any derived data from live facts during initialization.
 Only the table contents transfer. The floating example retains positions
 and stacking and ends any grab on a settings change.
 
-In Wadi's own compositor the same table also survives
+The same table also survives
 [a crash of the WM](nested.md#failure-handling). Wadi copies it after each
 decision without running plugin code, so keep it small. More than 16 KiB is
 not kept.
@@ -888,32 +861,4 @@ comments) also starts fresh. The new policy receives the live inventory,
 the [workspaces](#workspaces-of-a-plugin) of the old one and a chance to honor
 the previous focus. A failed candidate keeps the
 old policy and bindings. A failed active callback or invalid
-decision triggers [native recovery](#native-recovery), removing direct Lua
-policy commands and restoring available scrolling defaults.
-
-## Native recovery
-
-This section describes the River client. Wadi's own compositor
-[restores the arrangement first](nested.md#failure-handling).
-
-Press **Super+Ctrl+Shift+Escape** to reset window placement when the
-manager is responsive. This reserved XKB shortcut bypasses Lua bindings
-and the policy command handler. Binding or unbinding it is a load error.
-It is disabled under lock. The separate **Super+Shift+Escape** default
-and `wadi.stop()` still release the manager role.
-
-At management, recovery cancels the grab, held key, queued actions and
-pending replacement. It clears fullscreen and rebuilds workspace 1 from
-live IDs in opening order on the first usable screen. Parent hints still
-allow floating dialogs. Hidden windows return. Old workspaces, sizing
-edits and stacking history can be lost. The last accepted eligible focus
-is preferred, then the newest eligible client. With no output, clients
-remain parked until reconnect. The active configuration remains installed.
-
-A returned policy error or an invalid proposal triggers the same rebuild
-once. Failed code receives no more updates. Later lifecycle events still
-update the inventory. A failed rebuild releases Wadi's manager role without
-closing clients or ending River. Native code is trusted. A call that never
-returns, a panic, an abort or a process crash can disable Wadi. In-process
-recovery requires control to return. The private test exercises the chord
-after the Lua instruction budget interrupts a callback.
+decision [restarts the policy](nested.md#failure-handling) from its last accepted state.

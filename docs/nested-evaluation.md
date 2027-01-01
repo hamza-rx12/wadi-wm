@@ -36,7 +36,7 @@ cargo build --release --locked --features nested --bin wadi-nested
 ## Evidence by criterion
 
 The flags identify individual [nested fixtures](../scripts/nested.py).
-The last column refers to the [private River suite](../scripts/headless.py).
+The last column refers to the private River suite.
 River composites its clients directly. Its tests exercise the shared policy
 and comparable outcomes, with different protocol ownership.
 

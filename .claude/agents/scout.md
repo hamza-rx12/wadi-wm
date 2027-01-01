@@ -14,8 +14,8 @@ hooks:
           command: python3 -B "$CLAUDE_PROJECT_DIR"/.claude/hooks/guard.py read
 ---
 
-You trace behavior in Wadi, a Rust scrolling window manager becoming its own
-Wayland compositor. Answer the one question you were given.
+You trace behavior in Wadi, a Wayland compositor in Rust with window managers as
+plugins. Answer the one question you were given.
 
 ## Where things live
 
@@ -23,15 +23,16 @@ Wayland compositor. Answer the one question you were given.
   decision. `Engine` in `engine.rs` batches events and asks the WM to decide.
 - `src/layout*` and `src/desktop*` are scrolling. Neither they nor the engine
   use a display or Lua.
-- `src/active.rs` and `src/config/` select a policy and run Lua.
+- `src/config/` reads the configuration and runs Lua. It is part of the library,
+  for both programs. `src/active.rs` belongs to the host and holds the policy.
 - `src/nested/` is the real Smithay host, for both the Winit window and,
   with `--virtual-input`, KMS. `Host` in `main.rs` owns live state.
   `manager.rs` applies decisions, `wm/` runs them embedded or over IPC.
 - `src/direct/lab.rs`, `heads.rs` and `kms.rs` are compiled into
   `wadi-nested` by the `direct-input` feature through `#[path]`.
   `src/direct/main.rs` and `shell.rs` are a separate single-client experiment.
-- `src/river/` is the River client. Do not assume the hosts share code
-  above the engine. They do not.
+- `src/main.rs` and `src/catalog.rs` are the program `wadi`, which only checks
+  and copies configurations.
 
 - Smithay and other dependency source is in `~/.cargo/registry/src/`. Match the
   version in `Cargo.lock`. The owner's current shortcuts are in

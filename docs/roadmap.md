@@ -2,9 +2,8 @@
 
 See [current status](status.md) for active problems, recent evidence and the next check.
 
-Wadi manages an end-to-end scrolling desktop on River and in its own nested
-Smithay host. The goal is now [its own compositor](decisions/0006-own-compositor.md)
-for daily use, with [window managers as plugins](decisions/0007-wm-factory.md).
+Wadi is [its own compositor](decisions/0006-own-compositor.md). The goal is
+daily use, with [window managers as plugins](decisions/0007-wm-factory.md).
 
 ## Own compositor
 
@@ -50,7 +49,7 @@ sustained daily trials.
 
 [Decision 10](decisions/0010-standard-wm-and-layouts.md) gives Wadi a smaller engine, one
 standard WM with interchangeable layouts, and optional libraries. The owner accepted it on
-31 December 2026. **Only A01 and A02 are built.**
+31 December 2026. **A01, A02 and the first part of A03 are built.**
 
 The work happens on the branch `wm-redesign` and reaches `master` once, when everything works.
 Scrolling stays the default, and every step is tested in both engine modes. The owner uses
@@ -60,7 +59,7 @@ the redesign for a day after A05, A08 and A09, and for several days after A11.
 |---|---|
 | A01 · Engine crate | The engine builds alone, with neutral types. Replays match exactly. **Done**, see [the two crates](architecture.md#where-to-start-reading) and [their cost](performance.md#the-engine-as-a-crate). |
 | A02 · Canvas | A WM without our libraries passes the tests and survives a crash. What it cannot do is listed. **Done**, see [the canvas](testing.md#the-canvas) and [its list](status.md#what-a-window-manager-of-your-own-cannot-do-yet). |
-| A03 · One catalog | River is tagged and removed. The host reads only the decision, and a WM is registered in one line. |
+| A03 · One catalog | River is tagged and removed, which is **done**. The host reads only the decision, and a WM is registered in one line. |
 | A04 · Last resort | After a third quick failure one window at a time stays usable, instead of none. |
 | A05 · Standard WM | Scrolling is a layout inside it. Replays match exactly. |
 | A06 · Shared actions | One set of shortcuts loads for every layout. The compiler checks the settings of a Rust plugin. |
@@ -70,7 +69,9 @@ the redesign for a day after A05, A08 and A09, and for several days after A11.
 | A10 · Your own WM | The canvas of decision 10 runs in Lua, moved with the mouse. |
 | A11 · Finish | Guides work word for word, and nothing exists twice. Then the owner decides about `master`. |
 
-## What runs today
+## How it started
+
+This table and the [River review](#river-milestone-review) are from the time on River.
 
 The first functional manager used the standalone layout engine. This let us
 test the same geometry in a unit test and in a real River transaction.
@@ -84,7 +85,7 @@ without restarting the desktop.
 | 2–4. First manager | Discover versions, manage objects, interact by keyboard and release the role without ending applications | Private session with real terminals, duplicate manager rejection and handoff |
 | 5–6. Scrolling | Preserve membership and focus under generated operations, reveal off-screen columns and clip real buffers | [Layout tests](../tests/layout.rs) and pixel checks with accepting, oversized and undersized clients |
 | 7. Lua | Start with defaults, validate settings, bind actions and reject a broken reload | [CLI tests](../tests/cli.rs) and live reload including a blocked module path |
-| 8. Interaction | Stack, split, float, resize, restore fullscreen and cancel interrupted drags | Virtual keyboard, pointer, xdg-shell and [GTK dialog tests](testing.md#gtk-and-xwayland) |
+| 8. Interaction | Stack, split, float, resize, restore fullscreen and cancel interrupted drags | Virtual keyboard, pointer, xdg-shell and GTK dialog tests |
 | 9. Workspaces | Keep independent views and sizes across transfers and unplug events | [Desktop tests](../tests/desktop.rs), rotated and scaled virtual displays, zero-output startup of a client |
 | 10. Motion | Interrupt a translation, settle exactly and stop requesting work | Opt-in motion passed headless reversal and idle checks. Display pacing remains open. |
 | 11. Scripting | Compile rules, load modules, isolate observer errors and replace bindings atomically | [Lua scenarios](testing.md) including stale IDs and a protocol trace of a callback-only reload |
@@ -92,9 +93,7 @@ without restarting the desktop.
 
 ## Nested development
 
-S01 runs a native client on a [private Smithay output](nested.md). The
-River executable remains the default. This development host has no physical
-session support.
+S01 runs a native client on a [private Smithay output](nested.md).
 
 S02 [embedded scrolling](nested.md#embedded-scrolling) passed three private
 Foot clients, delayed configure and focus checks. The host still lacks a
@@ -204,8 +203,8 @@ unverified. See the [boundary decision](decisions/0004-scrolling-contract.md).
 | R03 · Decisions | [Validation tests](../tests/decisions.rs) cover atomic rejection and 5,000 lifecycle steps including zero outputs. |
 | R04 · Scrolling actions | [Desktop tests](../tests/desktop.rs) cover ordered edits, sizing, transfers and stale drags. |
 | R05 · Rust engine | [Replay](../tests/scrolling_replay.rs) checks accepted stack, focus, targets and frames. |
-| R06 · River input | [Private suite](testing.md#private-integration-session) checks focus requests, output changes and lock interruption. |
-| R07 · Presentation | [Scene](../src/river/scene.rs) applies validated stacking and visibility. Pixel checks exercise clipping and overlap. |
+| R06 · River input | Private suite checks focus requests, output changes and lock interruption. |
+| R07 · Presentation | The scene applied validated stacking and visibility. Pixel checks exercise clipping and overlap. |
 | R08 · Descriptors | [Catalog tests](../tests/descriptors.rs) validate schemas and typed commands independently of construction. |
 | R09 · Rust floating | The [public Rust example](../examples/floating_rust/mod.rs) passes the three-window fixture and snapping boundaries. |
 | R10 · Recovery | [Quarantine replay](../tests/recovery.rs) retains late arrivals and retires closed clients. The private suite checks the recovery chord and lock suppression. |
@@ -214,45 +213,30 @@ unverified. See the [boundary decision](decisions/0004-scrolling-contract.md).
 | R13 · Lua policy | [Adapter tests](../src/active/tests.rs) preserve full-width IDs and contain invalid decisions, loops and memory faults in timed tests. |
 | R14 · Parity | [Paired replay](testing.md#floating-parity-and-reload) compares both implementations. Settings preserve positions. Replacing source resets private history. |
 | R15 · Editor support | [LuaLS 3.19.1](testing.md#luals-settings) completed both factories and diagnosed unknown fields. Refresh explicitly after schema edits. |
-| R16 · Real clients | [Screenshots and input records](testing.md#live-floating-clients) show both survivors reachable after unplug, recovery and handoff. |
+| R16 · Real clients | Screenshots and input records show both survivors reachable after unplug, recovery and handoff. |
 | R17 · Costs | [Measurements](performance.md#r17-river-evaluation) show no recurring native allocations in the tested sweeps. Validation overhead, Lua allocations and higher Wadi process memory remain open. |
-
-Use the [disposable trial](floating.md#configure-the-example) or the private
-suite before any personal session. Super+Ctrl+Shift+Escape rebuilds
-scrolling when Wadi is responsive and unlocked. This can discard private
-placement history. Super+Shift+Escape releases management and leaves River
-running. Avoid handoff under lock. Review the [recovery limits](configuration.md#native-recovery)
-before testing failures.
 
 ## Known issues and next trials
 
 1. **Recover from real client failures.** Keep testing simultaneous exits with
-   both the xdg-shell fixture and ordinary applications. River can report
-   configure timeouts during mass termination. Foot 1.28.0 has an intermittent
-   protocol failure during concurrent termination, also seen in a separate
-   Sway session. Keep the strict check and retest newer versions. Exercise
+   both the xdg-shell fixture and ordinary applications, as the
+   [crowd](testing.md#many-apps-at-once) does. Exercise
    browser dialogs, popups and size-constrained applications on hardware.
    On virtual outputs the [xdg-shell fixture](testing.md) verifies changing
-   dialog limits and [Chromium](testing.md#chromium) exercises secondary
-   windows and native pickers. Follow up on the X11 property and window
-   errors at GTK shutdown.
+   dialog limits and [GTK and Chromium](testing.md#gtk-and-chromium) open real
+   dialogs, secondary windows and native pickers.
 2. **Verify on hardware.** In a disposable session, try a physical keyboard,
-   mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume,
-   repeated monitor power cycles and recovery after replacing Wadi. The
-   headless tests exercise abrupt replacement under a lock. Review the
-   [limits on recovering locks and dialog parents](protocols.md#replacing-the-manager).
+   mouse, hotplug, mixed DPI and rotation. Test a real locker, suspend, resume
+   and repeated monitor power cycles.
    Confirm that no windows become inaccessible. Reconnected monitors get new logical
    identities. Workspace placement is in memory for the current process.
 3. **Establish a longer baseline.** Compare idle and active samples over a
    full working day, including memory, descriptors, CPU, battery use and
    input latency. Measure displayed frame intervals on several refresh rates
    before considering enabling animation by default.
-4. **Decide which extensions earn their cost.** All seats currently share
-   focus. Evaluate independent seat policy and the opt-in
+4. **Decide which extensions earn their cost.** Evaluate the opt-in
    [key repeat settings](configuration.md#repeating-held-keys) with real
-   input hardware. The tested River extensions
-   provide no global touchpad swipe binding or general WM animation clock.
-   Revisit gestures when protocol support changes. Add IPC only for a
+   input hardware, and `focus_follows_mouse`, which Wadi refuses so far. Add IPC only for a
    concrete runtime control need.
 
 Before distributing Wadi, select a project license and review dependency

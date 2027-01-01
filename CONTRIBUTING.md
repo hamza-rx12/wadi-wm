@@ -1,7 +1,6 @@
 # Developing Wadi
 
-Use stable Rust with rustfmt and Clippy. Start with [the protocol
-notes](docs/protocols.md) and [architecture](docs/architecture.md).
+Use stable Rust with rustfmt and Clippy. Start with the [architecture](docs/architecture.md).
 Pick a narrow acceptance criterion from [the roadmap](docs/roadmap.md).
 Update [current status](docs/status.md) in the same commit as progress,
 new findings, resolved problems or changes in priority.
@@ -50,9 +49,8 @@ Use `actionlint .github/workflows/ci.yml` to check workflow changes.
 When upgrading a pinned action, verify its commit against the upstream
 release tag and keep the version comment current.
 
-CI also runs the release binaries in [headless River](docs/testing.md#river-in-ci).
-Use the [private River procedure](docs/testing.md#private-integration-session)
-for a local run without a container. Include the compositor version,
+CI also runs [private sessions](docs/testing.md#compositor-in-ci) of the compositor. Before a merge,
+run [every check at once](docs/testing.md#every-check-at-once). Include the version,
 the exact failing scenario and a minimal reproduction in a bug report.
 Redact private titles, configuration and command arguments from logs.
 Report observed behavior separately from expected behavior. Include the

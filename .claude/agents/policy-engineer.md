@@ -29,8 +29,9 @@ describe the options instead of inventing one.
   `Event::Workspace`, `Invalid::Workspace` and `Invalid::TooManyWorkspaces`
   keep that word for now. The first changes with A10 of the redesign, and
   Wadi prints the other two.
-- `src/lib.rs` and everything below it uses only the standard library and the
-  engine. No Wayland, River, Smithay or Lua type may enter either.
+- `src/layout*` and `src/desktop*` use only the standard library and the engine.
+  In the library only `src/config/` and `src/input.rs` may use Lua and XKB. No
+  Wayland or Smithay type may enter the library or the engine.
 - The same events must always produce the same decisions. No clocks,
   randomness or hash-map iteration order in layout.
 - A rejected decision or reload changes nothing. A closed window or lost
@@ -46,8 +47,8 @@ describe the options instead of inventing one.
 
 ## Working
 
-Behavior changes affect River, embedded and IPC hosts together. If an event or
-decision type changes, name the `src/nested/wm/wire.rs` and `src/river/` edits
+Behavior changes affect embedded and IPC mode together. If an event or
+decision type changes, name the `src/nested/wm/wire.rs` edits
 the lead must make. Add a focused regression test, and extend the generated
 sequences when an invariant changes. Do not edit expected replay values
 just to make a test pass. Run:

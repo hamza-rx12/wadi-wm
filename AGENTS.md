@@ -1,12 +1,11 @@
 # Working on Wadi
 
-Wadi is becoming its own Wayland compositor, written in Rust on Smithay and
+Wadi is its own Wayland compositor, written in Rust on Smithay and
 configured in Lua. Its engine is a factory for window managers. It provides
 the mechanisms and Rust or Lua plugins define the behavior. Native scrolling
-is the default and recovery policy. The default binary is still a client of
-River. Keep it working as a performance and behavior reference, but never
-limit Wadi to what River supports. See docs/decisions/0006-own-compositor.md
-and docs/decisions/0007-wm-factory.md.
+is the default and recovery policy. The compositor is `wadi-nested`. The program
+`wadi` only checks and copies configurations. See
+docs/decisions/0006-own-compositor.md and docs/decisions/0007-wm-factory.md.
 
 The owner will use Wadi on their main computer. Aim for very low latency,
 long battery life, a small footprint and daily reliability, in code they can
@@ -47,7 +46,7 @@ project's identity, interaction model or long-term direction.
    overhead, stability and alternatives.
 9. Check official protocol XML and version-matched upstream source before
    depending on a protocol or Smithay feature. Follow version, lifecycle and
-   transaction rules. Stopping Wadi on River must never end the session.
+   transaction rules.
 10. Wadi must work without a shell. `wadi-shell` is a separate future project,
    out of scope until Wadi is ready for daily use.
 
@@ -88,7 +87,8 @@ project's identity, interaction model or long-term direction.
   maintenance instructions in that file.
 - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace` and `cargo build --release`. The default build has
-  no Smithay code. For compositor work also run clippy and tests with
+  no Smithay code, and the tests of `src/active` run only with the feature
+  `nested`. For compositor work also run clippy and tests with
   `--features direct-input,nested-fixture`. While working, run only the affected
   live tests with `scripts/check.py --only`, and all of them once before merging.
   Never hide failures.

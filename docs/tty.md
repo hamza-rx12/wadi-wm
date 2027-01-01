@@ -15,7 +15,7 @@ cd packaging/arch && makepkg -si
 | Installed | Purpose |
 |---|---|
 | `/usr/bin/wadi-session` | Start Wadi on the console you logged in to |
-| `/usr/bin/wadi` | Check a configuration, list and copy setups and plugins. Started alone it still looks for River. |
+| `/usr/bin/wadi` | Check a configuration, list and copy setups and plugins. |
 | `/usr/lib/wadi/` | The compositor and its helper |
 | `/usr/share/wayland-sessions/wadi.desktop` | An entry for [login screens](#login-screens) |
 | `/usr/share/wadi/` | Shipped [plugins and setups](configuration.md#plugins-and-shipped-files) |

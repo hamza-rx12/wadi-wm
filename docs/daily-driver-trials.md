@@ -17,9 +17,9 @@ power setting, login configuration or user profile changed.
 | Open measurement | No end-to-end latency, dropped-frame, energy or battery verdict is available. | Use the controlled hardware plan below. Record renderer selection to catch silent software fallback. |
 
 The [hardware gates](hardware-readiness.md#before-touching-a-display)
-still apply. An interactive alternative today is [nested Smithay](running.md#nested-smithay).
+still apply. An interactive alternative today is [nested Smithay](running.md#in-a-window).
 For an isolated TTY with a compositor that owns physical devices, see
-[River from a TTY](running.md#river-from-a-tty). That path was checked
+River from a TTY. That path was checked
 headlessly only.
 
 ## Guest recovery and rollback
@@ -158,7 +158,7 @@ Each trial ran once in a private session unless noted.
 | 16 Foot clients, 25 cycles of mixed termination | `scripts/stress.py --cycles 25 --windows 16 --exit-mode mixed` | **Failed** after 22 complete cycles |
 
 The failure is a Foot client that attached a buffer before a new configure
-while terminating. Its trace matches the [known intermittent error](testing.md#stress-and-shutdown-diagnostics),
+while terminating. Its trace matches the known intermittent error,
 which also occurs under Sway without Wadi. Wadi kept running and reached
 zero windows. Keep the check strict.
 

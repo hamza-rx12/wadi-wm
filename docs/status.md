@@ -1,16 +1,15 @@
 # Wadi status
 
 **H05 assessed in the guest and private sessions. Standalone daily use is deferred.**
-Wadi is becoming [its own compositor](decisions/0006-own-compositor.md).
-River is still the default build and a comparison point. The optional
-direct host runs in the [disposable Arch guest](virtual-lab.md), and
-[`--tty`](tty.md) allows a short trial on a real computer.
+Wadi is [its own compositor](decisions/0006-own-compositor.md) and no longer runs on River.
+It runs in a window, in the [disposable Arch guest](virtual-lab.md), and with
+[`--tty`](tty.md) for a short trial on a real computer.
 The [running guide](running.md) covers interactive sessions and guest
-tests. The River startup command was checked headlessly. The
-owner ran one short [physical trial](tty.md#evidence).
+tests. The owner ran one short [physical trial](tty.md#evidence).
 
-**Next** — A03 of the [WM redesign](roadmap.md#wm-redesign), which removes River and registers each
-window manager in one place. A01 and A02 are done. The
+**Next** — The second part of A03 of the [WM redesign](roadmap.md#wm-redesign): the host reads only the
+decision of a window manager. The third part then registers each one in one place. A01, A02 and the
+removal of River are done. The
 [design](decisions/0010-standard-wm-and-layouts.md) was accepted on 31 December 2026. Most of it is not
 built yet, and its two Lua examples ran only against stand-ins. It happens
 on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
@@ -48,6 +47,18 @@ give up or work around something.
 
 ## Verified progress
 
+- **A03, first part** — Wadi no longer runs on River. The local tag `river-final` keeps the last version that
+  did. About 7,500 lines went: 2,400 of Rust, 1,900 of test scripts and 2,550 of protocol descriptions.
+  The program `wadi` now only checks and copies configurations, and without arguments it prints its help. Both
+  programs read the configuration through one library, and the compiler then found four functions that
+  only River had used. The default build contains no Wayland library. `focus_follows_mouse` worked only on
+  River, so it is refused with a message.
+  Before the River suite went, its checks were compared with those of Wadi's own compositor. Rules,
+  callbacks, the arrow example, a grab in the middle of a scroll, a full disk for messages, dialogs of
+  GTK 3 on Wayland and X11, and a second window and picker of Chromium have a check there now, in both engine
+  modes. [24 apps that end at once](testing.md#many-apps-at-once) during a reload are new too.
+  What only River had is no longer tested: a WM that hands over to another one while the apps and
+  the lock stay, River's configure timeouts, and the time Wadi took to start and to answer a key there.
 - **The checks no longer depend on the speed of the computer.** With 16 private sessions and 24 busy
   processes at once, 16 of 320 runs failed. Nearly all of those checks guessed how long something
   takes. They [ask Wadi](testing.md#waiting-in-a-private-session) now whether the picture is final.
@@ -540,9 +551,7 @@ give up or work around something.
 - **P10** (`e73b58f`) — Removed the lock grant based on a second redraw.
   The private observer remains a test fixture.
 
-The [roadmap](roadmap.md) tracks wider milestones and [River issues](roadmap.md#known-issues-and-next-trials).
-On River 0.5.2, use reload while locked because [manager replacement](protocols.md#replacing-the-manager)
-can miss the initial lock notification.
+The [roadmap](roadmap.md) tracks wider milestones and [known issues](roadmap.md#known-issues-and-next-trials).
 
 ## Keeping this file current
 

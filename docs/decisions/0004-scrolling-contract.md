@@ -10,7 +10,7 @@ against both the current code and each step of extraction.
 
 ## Ownership before extraction
 
-The [River adapter](../../src/river/mod.rs) owns live objects, client reports,
+The River adapter owns live objects, client reports,
 seat focus, locks, negotiation and presentation. It also interprets actions
 such as resizing and detaching a dragged tile. The Rust [Desktop](../../src/desktop.rs)
 owns output-local workspaces and selection. Each [Space](../../src/desktop/space.rs)
