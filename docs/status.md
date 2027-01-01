@@ -10,7 +10,7 @@ tests. The River startup command was checked headlessly. The
 owner ran one short [physical trial](tty.md#evidence).
 
 **Next** — A03 of the [WM redesign](roadmap.md#wm-redesign), which removes River and registers each
-window manager in one place. A02 is finished on the branch `wm/a02-canvas` and waits for the owner. The
+window manager in one place. A01 and A02 are done. The
 [design](decisions/0010-standard-wm-and-layouts.md) was accepted on 31 December 2026. Most of it is not
 built yet, and its two Lua examples ran only against stand-ins. It happens
 on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
