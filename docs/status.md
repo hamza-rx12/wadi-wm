@@ -61,6 +61,9 @@ give up or work around something.
   too patient: they allow more time now, but not more work. One double click is still repeated, since
   foot allows only 0.3 s for it.
   The full run passed all 120 live and unit checks.
+  Later `vm-login-gpu` failed once in the quiet profile. Its test read the question of the previous login and
+  pressed Enter before the console of the new one was ready, which discards the key. With one second of delay
+  there it failed 4 of 4 times. It waits for the new login now, and passes with the same delay.
   Known and open: if the window manager never answers from the login on, twice, Wadi does not notice
   the saved fix, and only Super+Shift+R loads it. This is older than these changes. A file that hangs
   the window manager and is written twice, within a minute of another failure, can end without any. The
@@ -82,9 +85,7 @@ give up or work around something.
   The complete run, in the quiet profile of the laptop at 2 GHz, passed 121 of 122 checks. `vm-login-gpu` failed
   once and passed alone. The review fixes came after that run. They change tests, and one condition that only
   test builds have, so the unit tests and the checks `canvas` and `restore` ran again and passed.
-  The failure is a mistake in the test, which `master` has too: it asks for the question of a new login, can
-  still read that of the previous one, and then presses Enter too early. Open: `session-beside` in
-  `scripts/lab/input.sh` has to wait for the new login. That belongs in a branch from `master`.
+  That was a mistake in the test, which is fixed, see the entry above.
   The engine did not change. What the canvas cannot do is [listed above](#what-a-window-manager-of-your-own-cannot-do-yet).
 - **A01** — The engine is a [crate of its own](architecture.md#where-to-start-reading) that uses only
   the standard library. The compiler now refuses an engine that needs a window manager. Its types have

@@ -49,11 +49,24 @@ start_login() {
         sc start $unit || { sc status -n 0 $unit; return 1; }
     done
 }
-# Start a new login on the first console that runs one command.
+# Start a new login on the first console that runs one command, and wait until it
+# speaks. Until then the log still ends with what the last one said, and a key
+# would be lost, because the service empties the console before it starts.
 login() {
+    local before= log i
+    if [[ -e /run/host ]]; then before=$(</run/host); fi
     printf '%s\n' 'echo "LOGIN $XDG_SESSION_ID $XDG_SESSION_TYPE $XDG_SEAT $XDG_VTNR"' "$1" >/run/login-run
     sc start wadi-login.service
     host=$(sc show -P MainPID wadi-login.service)
+    for ((i=0; i<500; ++i)); do
+        if [[ -e /run/host ]]; then
+            log=$(</run/host)
+            if [[ ${log:${#before}} == *"LOGIN "* ]]; then return; fi
+        fi
+        sleep .02
+    done
+    echo "LAB FAILED the login did not start"
+    return 1
 }
 # The installed command, with a shipped setup, the given compositor folder and
 # more words for the command line.
