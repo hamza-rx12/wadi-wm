@@ -22,7 +22,7 @@ class Guard(unittest.TestCase):
 
     def test_read(self):
         self.check("read", [
-            "grep -rn 'a|b; c' src | head -5", "sed -n '10,40p' src/wm.rs",
+            "grep -rn 'a|b; c' src | head -5", "sed -n '10,40p' src/lib.rs",
             "git log --oneline -5 2>/dev/null && git diff HEAD~1 -- src", "cargo tree --locked",
             "cd src\nls -la", "find src -name '*.rs' 2>&1 | wc -l", "git --no-pager show HEAD",
         ], [
@@ -49,8 +49,8 @@ class Guard(unittest.TestCase):
 
     def test_paths(self):
         root = GUARD.resolve().parents[2]
-        for path, expected in (("docs/a.md", 0), ("README.md", 0), ("src/wm.rs", 2),
-                               ("docs/../src/wm.rs", 2), ("/etc/passwd", 2), ("README.md.x", 2)):
+        for path, expected in (("docs/a.md", 0), ("README.md", 0), ("src/lib.rs", 2),
+                               ("docs/../src/lib.rs", 2), ("/etc/passwd", 2), ("README.md.x", 2)):
             for target in {path, str(root / path)}:
                 with self.subTest(path=target):
                     self.assertEqual(code(["paths", "docs/", "README.md"], file_path=target),

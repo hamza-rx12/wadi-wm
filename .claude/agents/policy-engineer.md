@@ -1,6 +1,6 @@
 ---
 name: policy-engineer
-description: Implements one bounded change in the display-independent core and configuration (src/layout, src/desktop, src/wm, src/active, src/config, examples, benches). Use for layouts, workspaces, policy API, Lua API, rules and settings.
+description: Implements one bounded change in the display-independent core and configuration (crates/engine, src/layout, src/desktop, src/active, src/config, examples, benches). Use for layouts, workspaces, policy API, Lua API, rules and settings.
 model: claude-sonnet-5-5
 effort: high
 tools: Read, Grep, Glob, Edit, Write, Bash
@@ -15,7 +15,7 @@ hooks:
     - matcher: "Edit|Write"
       hooks:
         - type: command
-          command: python3 -B "$CLAUDE_PROJECT_DIR"/.claude/hooks/guard.py paths src/layout.rs src/layout/ src/desktop.rs src/desktop/ src/wm.rs src/wm/ src/active.rs src/active/ src/config/ src/input.rs src/lib.rs examples/ tests/ benches/
+          command: python3 -B "$CLAUDE_PROJECT_DIR"/.claude/hooks/guard.py paths crates/engine/src/ src/layout.rs src/layout/ src/desktop.rs src/desktop/ src/active.rs src/active/ src/config/ src/input.rs src/lib.rs examples/ tests/ benches/
 ---
 
 You implement one agreed change in Wadi's policy core and hand it back
@@ -24,11 +24,13 @@ describe the options instead of inventing one.
 
 ## Invariants
 
-- `src/lib.rs` and everything below it uses only the standard library. No
-  Wayland, River, Smithay or Lua type may enter it.
+- `crates/engine` uses only the standard library and knows no way to arrange
+  windows. No column, tile, floating layer or workspace may enter it.
+- `src/lib.rs` and everything below it uses only the standard library and the
+  engine. No Wayland, River, Smithay or Lua type may enter either.
 - The same events must always produce the same decisions. No clocks,
   randomness or hash-map iteration order in layout.
-- A rejected proposal or reload changes nothing. A closed window or lost
+- A rejected decision or reload changes nothing. A closed window or lost
   output still retires immediately and cannot be resurrected.
 - Every live window has exactly one target. Focus must be visible, focusable
   and on the active output.

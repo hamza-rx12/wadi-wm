@@ -19,9 +19,10 @@ Wayland compositor. Answer the one question you were given.
 
 ## Where things live
 
-- `src/layout*`, `src/desktop*`, `src/wm*` form the pure library. `Inventory`
-  in `src/wm.rs` validates every decision. `Engine` in `src/wm/engine.rs`
-  batches events and proposals.
+- `crates/engine/src/` is the engine. `Inventory` in `lib.rs` validates every
+  decision. `Engine` in `engine.rs` batches events and asks the WM to decide.
+- `src/layout*` and `src/desktop*` are scrolling. Neither they nor the engine
+  use a display or Lua.
 - `src/active.rs` and `src/config/` select a policy and run Lua.
 - `src/nested/` is the real Smithay host, for both the Winit window and,
   with `--virtual-input`, KMS. `Host` in `main.rs` owns live state.
