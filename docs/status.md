@@ -61,6 +61,7 @@ give up or work around something.
   A press now costs one more decision, less than 1.1 µs for the WMs in Rust and 110 µs for floating in Lua. Nothing else
   changed beyond noise: a step of scrolling with 8 columns took 214 ns before and after, and one drag event
   of scrolling through the worker 10.5 to 10.8 µs (release, quiet profile, medians of 1000).
+  An independent review found nothing serious. All 129 jobs of `check.py` passed in 510 s afterwards.
 - **A03, first part** — Wadi no longer runs on River. The local tag `river-final` keeps the last version that
   did. About 7,500 lines went: 2,400 of Rust, 1,900 of test scripts and 2,550 of protocol descriptions.
   The program `wadi` now only checks and copies configurations, and without arguments it prints its help. Both
