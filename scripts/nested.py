@@ -751,16 +751,22 @@ def restore(root, outer):
         setup = root / f"faulty/setups/{name}/init.lua"
         setup.parent.mkdir(parents=True)
         setup.write_text("local w = require('wadi')\nw.use(w.plugin('floating'))\n"
-                         "w.bind('Super+Space', w.action('bring_to_front'))\n")
+                         "w.bind('Super+Space', w.focus_left)\n")
+    policy = root / "faulty/plugins/floating/init.lua"
+    line = 'elseif kind == "navigate" then'
+    assert policy.read_text().count(line) == 1
+    policy.write_text(policy.read_text().replace(line, line + ' error("planted")'))
     config = root / "faulty/switch.lua"
     config.write_text("local w = require('wadi')\nw.setup('one')\nw.bind('Super+F2', w.switch_setup('two'))\n")
     with desk(config, 1) as (host, clients, add, idle):
         chord(host, 125, 57)
         until(lambda: "restoring the" in errors.read_text() and idle() and status(root, host)[-1])
-        chord(host, 125, 60)
-        # Not calm yet, because that look comes only after 75 ms.
-        until(lambda: "reloaded, setup two" in errors.read_text() and status(root, host)[1:3] == (0, 0))
-        chord(host, 125, 57)
+        # That look comes 75 ms after the load. Both shortcuts arrive at once, so
+        # that a slow test cannot be too late for it. Another setup still knows a
+        # shortcut of Wadi, but not one of a plugin.
+        keys = [(125, 1), (60, 1), (60, 0), (57, 1), (57, 0), (125, 0)]
+        host.stdin.write(b"".join(struct.pack("<BHH", 0, *key) for key in keys))
+        host.stdin.flush()
         until(lambda: "using default scrolling" in errors.read_text())
         rest(root, host)
         assert errors.read_text().count("configuration reloaded") == 1, errors.read_text()
@@ -4704,6 +4710,12 @@ def fault_panel(root, outer):
             shown = until(panel)
             time.sleep(.3)
             assert panel() == shown, (name, shown, panel())
+            # The red headline names the file and the line, or only says
+            # "Configuration". An error at run time shows no code.
+            x, y, w, *_ = shown
+            shot = screenshot(outer)
+            end = max(px for px in range(x + 10, x + w) for py in range(y + 5, y + 40) if pixel(shot, px, py) == red)
+            assert (end - x > 200) == (name != "refused"), (name, end - x)
             assert "keeping previous" not in errors.read_text(), errors.read_text()
             plugin.write_text(good)
             until(lambda: "configuration reloaded" in errors.read_text())
