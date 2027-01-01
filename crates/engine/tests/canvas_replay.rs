@@ -308,7 +308,7 @@ fn event(r: &mut Random, now: &Engine<Canvas>, step: u64, held: Option<WindowId>
         (9, Some(id), _) => Event::Reveal(id),
         (10 | 11, Some(id), _) => Event::Focus(id),
         // Without these abilities, the WM never hears of them.
-        (12, Some(id), _) if step % 2 == 0 => Event::Maximize(id, true),
+        (12, Some(id), _) if step.is_multiple_of(2) => Event::Maximize(id, true),
         (12, Some(id), _) => Event::Minimize(id),
         (13 | 14, Some(id), _) if held.is_none() => match now.accepted().focus() {
             // Most others are out of sight, where no mouse can hold them.

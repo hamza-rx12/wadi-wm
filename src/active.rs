@@ -1,4 +1,9 @@
 //! Single live engine. Only the selected variant receives semantic events.
+/// Only for tests, and the River client never starts it.
+#[cfg(feature = "nested-fixture")]
+#[allow(dead_code)]
+#[path = "../crates/engine/tests/canvas/mod.rs"]
+mod canvas;
 #[cfg(test)]
 #[path = "active/tests.rs"]
 mod tests;
@@ -12,6 +17,8 @@ pub enum Active {
     Native(Engine<Scrolling>),
     Lua(Engine<LuaPolicy>),
     Float(Engine<float::Floating>),
+    #[cfg(feature = "nested-fixture")]
+    Canvas(Engine<canvas::Canvas>),
 }
 
 impl Default for Active {
@@ -26,6 +33,8 @@ macro_rules! delegate {
             Self::Native($wm) => $body,
             Self::Lua($wm) => $body,
             Self::Float($wm) => $body,
+            #[cfg(feature = "nested-fixture")]
+            Self::Canvas($wm) => $body,
         }
     };
 }
@@ -79,6 +88,17 @@ impl Active {
             Self::Native(Engine::new(Scrolling::default(), config.scrolling()))
         }
     }
+    /// The canvas instead of what the configuration chose, if a test asks for it.
+    #[cfg(feature = "nested-fixture")]
+    #[allow(dead_code)]
+    pub fn canvas(config: &Config) -> Option<Self> {
+        std::env::var_os("WADI_NESTED_CANVAS")?;
+        let settings = canvas::Settings {
+            border: config.layout.border,
+            trap: std::env::var_os("WADI_NESTED_CANVAS_TRAP").is_some(),
+        };
+        Some(Self::Canvas(Engine::new(Default::default(), settings)))
+    }
     pub fn live(&self) -> &Live {
         delegate!(self,w=>w.live())
     }
@@ -117,6 +137,8 @@ impl Active {
             Self::Native(w) => w.wm().selected(),
             Self::Lua(w) => w.wm().selected.filter(|id| w.live().window(*id).is_some()),
             Self::Float(w) => w.wm().focus(w.live()),
+            #[cfg(feature = "nested-fixture")]
+            Self::Canvas(w) => w.wm().focus(w.live(), w.settings()),
         }
     }
     pub fn dragging(&self, id: WindowId) -> bool {
@@ -169,6 +191,8 @@ impl Active {
                 },
             )
             .map_or(Ok(false), |e| w.push(e)),
+            #[cfg(feature = "nested-fixture")]
+            Self::Canvas(w) => translate(event, |_| (), |_| None).map_or(Ok(false), |e| w.push(e)),
         }
     }
     fn switch<W: Wm>(
@@ -183,6 +207,14 @@ impl Active {
         current: &mut Config,
         mut next: Config,
     ) -> Result<(bool, Config), Error> {
+        #[cfg(feature = "nested-fixture")]
+        if let Self::Canvas(w) = self {
+            let settings = canvas::Settings {
+                border: next.layout.border,
+                ..w.settings().clone()
+            };
+            return Candidate::new(settings, next).apply(w, current);
+        }
         let (engine, config) = if let Some(lua) = next.lua.take() {
             let (mut policy, settings) = *lua;
             if let Self::Lua(w) = self

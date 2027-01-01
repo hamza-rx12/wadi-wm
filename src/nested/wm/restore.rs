@@ -182,6 +182,11 @@ fn save(active: &Active, out: &mut Vec<u8>) -> bool {
             put(out, 2);
             w.save(out)
         }
+        #[cfg(feature = "nested-fixture")]
+        Active::Canvas(w) => {
+            put(out, 3);
+            w.save(out)
+        }
     }
 }
 
@@ -192,6 +197,8 @@ fn load(active: &mut Active, inventory: Inventory, state: &[u8]) -> Result<(), S
         (Active::Native(w), Some(0)) => w.restore(inventory, rest).map(|_| ()),
         (Active::Float(w), Some(1)) => w.restore(inventory, rest).map(|_| ()),
         (Active::Lua(w), Some(2)) => w.restore(inventory, rest).map(|_| ()),
+        #[cfg(feature = "nested-fixture")]
+        (Active::Canvas(w), Some(3)) => w.restore(inventory, rest).map(|_| ()),
         _ => return Err("it belongs to another window manager".into()),
     }
     .map_err(|e| format!("{e:?}"))
