@@ -66,7 +66,7 @@ const SECOND: WindowId = WindowId(u64::MAX);
 #[derive(Default)]
 struct Probe(Vec<&'static str>);
 
-impl Policy for Probe {
+impl Wm for Probe {
     type Command = Action;
     type Placement = Placement;
     type Settings = ();
@@ -515,7 +515,7 @@ fn homes_of_a_plugin_are_checked_and_a_mistake_costs_only_them() {
         let Active::Native(wm) = &active else {
             panic!()
         };
-        let homes = wm.policy().homes();
+        let homes = wm.wm().homes();
         let number = |id| homes.iter().find(|h| h.window == id).map(|h| h.number);
         assert_eq!([number(FIRST), number(SECOND)], expected, "{body}");
         assert!(!active.failed());
@@ -554,11 +554,11 @@ fn a_plugin_finds_the_workspaces_of_the_one_before() {
         panic!()
     };
     assert_eq!(
-        wm.policy().workspace(),
+        wm.wm().workspace(),
         1,
         "the plugin focused the first window"
     );
-    let numbers: Vec<_> = wm.policy().homes().iter().map(|h| h.number).collect();
+    let numbers: Vec<_> = wm.wm().homes().iter().map(|h| h.number).collect();
     assert_eq!(numbers, [1, 4]);
 }
 
@@ -588,6 +588,6 @@ fn new_settings_of_a_plugin_with_state_keep_what_it_passes_on() {
     let Active::Native(wm) = &active else {
         panic!()
     };
-    let numbers: Vec<_> = wm.policy().homes().iter().map(|h| h.number).collect();
+    let numbers: Vec<_> = wm.wm().homes().iter().map(|h| h.number).collect();
     assert_eq!(numbers, [1, 4]);
 }

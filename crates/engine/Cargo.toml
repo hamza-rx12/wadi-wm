@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-# Lets the tests of the compositor count the calls into a policy.
+# Lets the tests of the compositor count the calls into a window manager.
 count-calls = []

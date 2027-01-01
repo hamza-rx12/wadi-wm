@@ -8,7 +8,7 @@ use local::{Active, Prepared};
 use wadi::desktop::{Command as Scroll, Scrolling};
 use wadi_engine::{
     Candidate, Change, Direction, Engine, Error, Event, Home, Invalid, Live, Output, OutputId,
-    Past, Policy, Proposal, Rect, Target, View, Window, WindowId as W,
+    Past, Proposal, Rect, Target, View, Window, WindowId as W, Wm,
     descriptor::{Binding, Definition, Source::*, Value},
 };
 
@@ -79,7 +79,7 @@ fn replace_both_ways_at_the_live_boundary() {
     let Active::Scrolling(old, keys) = &mut active else {
         panic!()
     };
-    assert_eq!(old.policy().workspace(), 2);
+    assert_eq!(old.wm().workspace(), 2);
     assert_eq!(old.settings().layout.margin, 40);
     assert_eq!(old.decisions().target(W(1)), Some(Target::Hidden(W(1))));
     old.dispatch([close(4), open(5), key(keys[&'h'])]).unwrap();
@@ -170,7 +170,7 @@ fn replace_both_ways_at_the_live_boundary() {
         panic!()
     };
     assert_eq!(wm.decisions().focus(), Some(W(2)));
-    assert_eq!(wm.policy().workspace(), 1);
+    assert_eq!(wm.wm().workspace(), 1);
     assert_eq!(wm.decisions().target(W(5)), None);
     assert_eq!(wm.decisions().targets().len(), 4);
     wm.dispatch([key(keys[&'h'])]).unwrap();
@@ -187,7 +187,7 @@ fn replace_both_ways_at_the_live_boundary() {
 struct Trial {
     counter: usize,
 }
-impl Policy for Trial {
+impl Wm for Trial {
     type Command = ();
     type Placement = ();
     type Settings = bool;
@@ -240,7 +240,7 @@ fn trial_failure_leaves_active_state_and_keys_untouched() {
     let (mut trial, mut binding) = Candidate::new(false, Direction::Right)
         .switch(&wm, Trial::default())
         .unwrap();
-    let count = trial.policy().counter;
+    let count = trial.wm().counter;
     let before = trial.decisions().clone();
     assert_eq!(before.focus(), Some(W(1)));
     assert!(matches!(before.target(W(1)), Some(Target::Placed(..))));
@@ -250,12 +250,12 @@ fn trial_failure_leaves_active_state_and_keys_untouched() {
         Err(Error::Invalid(Invalid::Focus(W(1))))
     );
     assert_eq!(trial.decisions(), &before);
-    assert_eq!(trial.policy().counter, count);
+    assert_eq!(trial.wm().counter, count);
     assert!(!trial.failed());
     assert!(!trial.settings());
     assert_eq!(binding, Direction::Right);
     trial.dispatch([Event::Navigate(binding)]).unwrap();
-    assert_eq!(trial.policy().counter, count + 2);
+    assert_eq!(trial.wm().counter, count + 2);
     let mut fresh = Scrolling::recover(trial, Default::default());
     assert_eq!(fresh.finish().unwrap().targets().len(), 2);
 }
@@ -275,7 +275,7 @@ enum Says {
 #[derive(Default)]
 struct Plain(Option<OutputId>, Option<W>, Says);
 
-impl Policy for Plain {
+impl Wm for Plain {
     type Command = ();
     type Placement = ();
     type Settings = ();
@@ -359,7 +359,7 @@ fn spread() -> Engine<Scrolling> {
 }
 
 fn homes(wm: &Engine<Scrolling>) -> Vec<(u64, u64, u32)> {
-    let homes = wm.policy().homes().into_iter();
+    let homes = wm.wm().homes().into_iter();
     let mut homes: Vec<_> = homes.map(|h| (h.window.0, h.output.0, h.number)).collect();
     homes.sort_unstable();
     homes

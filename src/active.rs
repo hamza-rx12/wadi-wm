@@ -5,7 +5,7 @@ mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::desktop::{Command, Placement, Scrolling};
 use wadi_engine::{
-    Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, Policy, WindowId,
+    Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, WindowId, Wm,
 };
 
 // There is only one, and it never moves on a busy path.
@@ -90,7 +90,7 @@ impl Active {
     /// River does not ask a client for these.
     #[allow(dead_code)]
     pub fn abilities(&self) -> Abilities {
-        delegate!(self,w=>w.policy().abilities())
+        delegate!(self,w=>w.wm().abilities())
     }
     pub fn dirty(&self) -> bool {
         delegate!(self,w=>w.dirty())
@@ -109,27 +109,24 @@ impl Active {
             return self.decisions().focus();
         }
         match self {
-            Self::Lua(w) if w.policy().undecided => self.decisions().focus(),
+            Self::Lua(w) if w.wm().undecided => self.decisions().focus(),
             _ => self.selected(),
         }
     }
 
     pub fn selected(&self) -> Option<WindowId> {
         match self {
-            Self::Native(w) => w.policy().selected(),
-            Self::Lua(w) => w
-                .policy()
-                .selected
-                .filter(|id| w.live().window(*id).is_some()),
-            Self::Float(w) => w.policy().focus(w.live()),
+            Self::Native(w) => w.wm().selected(),
+            Self::Lua(w) => w.wm().selected.filter(|id| w.live().window(*id).is_some()),
+            Self::Float(w) => w.wm().focus(w.live()),
         }
     }
     pub fn dragging(&self, id: WindowId) -> bool {
-        delegate!(self,w=>w.policy().dragging(id))
+        delegate!(self,w=>w.wm().dragging(id))
     }
     pub fn workspace(&self) -> u32 {
         match self {
-            Self::Native(w) => w.policy().workspace(),
+            Self::Native(w) => w.wm().workspace(),
             _ => 0,
         }
     }
@@ -176,12 +173,12 @@ impl Active {
             .map_or(Ok(false), |e| w.push(e)),
         }
     }
-    fn switch<P: Policy>(
+    fn switch<W: Wm>(
         &self,
-        plan: Candidate<P, Config>,
-        policy: P,
-    ) -> Result<(Engine<P>, Config), Error> {
-        delegate!(self,w=>plan.switch(w,policy))
+        plan: Candidate<W, Config>,
+        wm: W,
+    ) -> Result<(Engine<W>, Config), Error> {
+        delegate!(self,w=>plan.switch(w,wm))
     }
     pub fn reload(
         &mut self,
@@ -191,7 +188,7 @@ impl Active {
         let (engine, config) = if let Some(lua) = next.lua.take() {
             let (mut policy, settings) = *lua;
             if let Self::Lua(w) = self
-                && policy.same_code(w.policy())
+                && policy.same_code(w.wm())
                 && (w.settings() == &settings || policy.retains_state())
             {
                 return Candidate::new(settings, next).apply_with(

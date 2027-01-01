@@ -6,7 +6,7 @@ use floating_rust as float;
 use wadi::desktop::{Axis, Command, OutputAction, Placement, Scrolling, Settings, WorkspaceStep};
 use wadi_engine::{
     Change, Decisions, Direction, DragKind, Edges, Engine, Error, Event, Inventory, Live, Output,
-    OutputId, Policy, Rect, Size, SizeHints, Target, Window, WindowId,
+    OutputId, Rect, Size, SizeHints, Target, Window, WindowId, Wm,
 };
 
 struct Random(u64);
@@ -43,7 +43,7 @@ fn copy(live: &Live, decisions: &Decisions) -> Inventory {
     inventory
 }
 
-fn restored<P: Policy + Default>(from: &Engine<P>) -> Engine<P>
+fn restored<P: Wm + Default>(from: &Engine<P>) -> Engine<P>
 where
     P::Settings: Clone,
 {
@@ -60,7 +60,7 @@ where
     engine
 }
 
-fn replay<P: Policy + Default>(
+fn replay<P: Wm + Default>(
     seed: u64,
     settings: P::Settings,
     command: impl Fn(&mut Random) -> P::Command,
@@ -286,7 +286,7 @@ fn floating_continues_from_any_point() {
     }
 }
 
-fn sample<P: Policy + Default>(settings: P::Settings) -> (Engine<P>, Vec<u8>) {
+fn sample<P: Wm + Default>(settings: P::Settings) -> (Engine<P>, Vec<u8>) {
     let area = Rect {
         x: 0,
         y: 0,
@@ -311,7 +311,7 @@ fn sample<P: Policy + Default>(settings: P::Settings) -> (Engine<P>, Vec<u8>) {
 }
 
 /// Any damage is refused or gives a complete, valid decision. Never a panic.
-fn survive<P: Policy + Default>(settings: P::Settings)
+fn survive<P: Wm + Default>(settings: P::Settings)
 where
     P::Settings: Clone,
 {

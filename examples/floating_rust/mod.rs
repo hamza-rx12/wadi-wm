@@ -2,8 +2,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use wadi::desktop::{OutputAction, resize_rect};
 use wadi_engine::{
-    Abilities, Change, Direction, DragKind, Edges, Event, Group, Live, OutputId, Past, Policy,
-    Proposal, Rect, Size, Slot, Target, View, Window, WindowId,
+    Abilities, Change, Direction, DragKind, Edges, Event, Group, Live, OutputId, Past, Proposal,
+    Rect, Size, Slot, Target, View, Window, WindowId, Wm,
     descriptor::{Definition, Field, Kind, Value},
     state,
 };
@@ -640,7 +640,7 @@ impl Floating {
     }
 }
 
-impl Policy for Floating {
+impl Wm for Floating {
     type Command = Command;
     type Placement = ();
     type Settings = Settings;

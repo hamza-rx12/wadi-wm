@@ -9,7 +9,7 @@ use wadi_engine::{
     Direction::*,
     DragKind, Edges, Engine, Event,
     Event::{Minimize, *},
-    Home, Output, OutputId as O, Policy, Rect, Size, Target, Window, WindowId as W,
+    Home, Output, OutputId as O, Rect, Size, Target, Window, WindowId as W, Wm,
     descriptor::{Binding, Source, Value, lookup},
 };
 
@@ -69,7 +69,7 @@ impl Pair {
             homes.sort_by_key(|h| h.window);
             homes
         };
-        let homes = sorted(self.rust.policy().homes());
+        let homes = sorted(self.rust.wm().homes());
         assert_eq!(homes.len(), self.rust.live().windows().len());
         let old = self.decisions();
         let minimized = |t: &Target| matches!(t, Target::Minimized(_));
@@ -83,10 +83,10 @@ impl Pair {
             }
         }
         for found in [
-            self.lua.policy().homes(),
-            scrolling.policy().homes(),
-            next.rust.policy().homes(),
-            next.lua.policy().homes(),
+            self.lua.wm().homes(),
+            scrolling.wm().homes(),
+            next.rust.wm().homes(),
+            next.lua.wm().homes(),
         ] {
             assert_eq!(sorted(found), homes, "step {step}");
         }
@@ -132,7 +132,7 @@ impl Pair {
                     let (name, _) = found.expect("use a drag for arbitrary displacements");
                     let Some(Binding::Command(index)) = self
                         .lua
-                        .policy()
+                        .wm()
                         .definition
                         .resolve(name, Source::Explicit)
                         .unwrap()
@@ -776,7 +776,7 @@ fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, 
         };
         let count = live.windows().len();
         let mut all = live.windows().iter().map(|w| w.id);
-        let held = all.find(|id| pair.rust.policy().dragging(*id));
+        let held = all.find(|id| pair.rust.wm().dragging(*id));
         let event = match (seed >> 57) % 32 {
             0..=3 if count < 12 => {
                 windows += 1;
@@ -835,12 +835,7 @@ fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, 
             _ => Command(commands[pick(commands.len())]),
         };
         pair.dispatch([event]);
-        let dragged = |id: W| {
-            (
-                pair.rust.policy().dragging(id),
-                pair.lua.policy().dragging(id),
-            )
-        };
+        let dragged = |id: W| (pair.rust.wm().dragging(id), pair.lua.wm().dragging(id));
         for w in pair.rust.live().windows() {
             let (rust, lua) = dragged(w.id);
             assert_eq!(rust, lua, "step {step}, window {:?}", w.id);
@@ -885,7 +880,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
             kind,
             grip: (0, 0),
         }]);
-        assert!(pair.rust.policy().dragging(W(1)) && pair.lua.policy().dragging(W(1)));
+        assert!(pair.rust.wm().dragging(W(1)) && pair.lua.wm().dragging(W(1)));
     };
     grab(&mut pair, DragKind::Move);
     pair.dispatch([
@@ -913,7 +908,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
         delta: (6, 6),
     }]);
     assert_eq!(placed(&pair, 1), before);
-    assert!(!pair.rust.policy().dragging(W(1)) && !pair.lua.policy().dragging(W(1)));
+    assert!(!pair.rust.wm().dragging(W(1)) && !pair.lua.wm().dragging(W(1)));
 }
 
 #[test]
@@ -1087,10 +1082,7 @@ fn a_change_of_size_ends_the_drag() {
         // The other window does not matter to it.
         pair.dispatch([drag(first), Maximize(W(1), true), Maximize(W(1), false)]);
         let dragging = |pair: &Pair| {
-            let both = [
-                pair.rust.policy().dragging(W(2)),
-                pair.lua.policy().dragging(W(2)),
-            ];
+            let both = [pair.rust.wm().dragging(W(2)), pair.lua.wm().dragging(W(2))];
             assert_eq!(both[0], both[1]);
             both[0]
         };

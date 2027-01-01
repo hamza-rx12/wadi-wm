@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use wadi_engine::{
-    Abilities, Event, Home, Live, Past, Policy, Proposal, View, WindowId,
+    Abilities, Event, Home, Live, Past, Proposal, View, WindowId, Wm,
     descriptor::{Definition, Options},
     state::{LIMIT, Reader, put, put_bytes, put_signed},
 };
@@ -265,7 +265,7 @@ impl LuaPolicy {
     }
 }
 
-impl Policy for LuaPolicy {
+impl Wm for LuaPolicy {
     type Command = usize;
     type Placement = ();
     type Settings = Settings;

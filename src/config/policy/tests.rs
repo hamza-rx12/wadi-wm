@@ -10,7 +10,7 @@ struct CountedNative {
     proposals: usize,
 }
 
-impl Policy for CountedNative {
+impl Wm for CountedNative {
     type Command = desktop::Command;
     type Settings = desktop::Settings;
     type Placement = desktop::Placement;
@@ -40,7 +40,7 @@ impl Policy for CountedNative {
     }
 }
 
-fn replay<P: Policy>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
+fn replay<P: Wm>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
     let area = Rect {
         x: 0,
         y: 0,
@@ -59,7 +59,7 @@ fn replay<P: Policy>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize
             Event::Change(Change::Open(Window::new(WindowId(2)))),
         ])
         .unwrap();
-    assert_eq!(counts(engine.policy()), (3, 1));
+    assert_eq!(counts(engine.wm()), (3, 1));
     let accepted = engine.decisions().clone();
     for _ in 0..256 {
         let d = engine.finish().unwrap();
@@ -71,9 +71,9 @@ fn replay<P: Policy>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize
             assert!(slot.frame((slot.width, slot.height)).is_some());
         }
     }
-    assert_eq!(counts(engine.policy()), (3, 1));
+    assert_eq!(counts(engine.wm()), (3, 1));
     assert!(!engine.push(Event::Change(Change::Output(output))).unwrap());
-    assert_eq!(counts(engine.policy()), (3, 1));
+    assert_eq!(counts(engine.wm()), (3, 1));
     for i in 0..64 {
         let dir = if i % 2 == 0 {
             Direction::Left
@@ -83,7 +83,7 @@ fn replay<P: Policy>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize
         let d = engine.dispatch([Event::Navigate(dir)]).unwrap();
         assert_eq!(d.focus(), Some(WindowId(1 + i % 2)));
     }
-    assert_eq!(counts(engine.policy()), (67, 65));
+    assert_eq!(counts(engine.wm()), (67, 65));
     println!(
         "{}: redraw 0/0, navigate 64/64 updates/proposals",
         std::any::type_name::<P>()
@@ -257,7 +257,7 @@ fn a_lua_policy_reports_workspaces_and_shows_the_chosen_one() {
 fn a_wrong_workspace_from_lua_is_an_invalid_decision() {
     let said = |extra: &str| {
         let mut engine = tags(extra);
-        let trouble = engine.policy().trouble();
+        let trouble = engine.wm().trouble();
         let error = format!("{:?}", engine.finish().unwrap_err());
         let cause = trouble.0.borrow_mut().take();
         assert!(engine.decisions().groups().is_empty());
@@ -450,7 +450,7 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
         grip: (0, 0),
     })
     .unwrap();
-    assert!(e.policy().dragging(id) && !e.dirty());
+    assert!(e.wm().dragging(id) && !e.dirty());
     e.push(Event::Drag {
         id,
         delta: (-17, 1),
@@ -458,7 +458,7 @@ fn accept_drag_without_relayout_and_cancel_on_unplug() {
     .unwrap();
     e.push(Event::Change(Change::Disconnect(output.id)))
         .unwrap();
-    assert!(!e.policy().dragging(id));
+    assert!(!e.wm().dragging(id));
     e.dispatch([Event::EndDrag(id)]).unwrap();
 }
 

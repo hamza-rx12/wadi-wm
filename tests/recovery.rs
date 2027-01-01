@@ -1,7 +1,7 @@
 use wadi::desktop::{Placement, Scrolling, Settings};
 use wadi_engine::{
     Change::*, Engine, Error, Event, Event::*, Invalid, Live, Output as Screen, OutputId as O,
-    Past, Policy, Proposal, Rect, Slot, Target, View, Window, WindowId as W,
+    Past, Proposal, Rect, Slot, Target, View, Window, WindowId as W, Wm,
 };
 
 const AREA: Rect = Rect {
@@ -30,7 +30,7 @@ struct Broken {
     fault: Fault,
     calls: usize,
 }
-impl Policy for Broken {
+impl Wm for Broken {
     type Settings = ();
     type Command = ();
     type Placement = ();
@@ -106,7 +106,7 @@ fn quarantine_once_and_rebuild_with_late_changes() {
             ]),
             Err(Error::Failed)
         );
-        assert_eq!(active.policy().calls, 1);
+        assert_eq!(active.wm().calls, 1);
         let mut wm = Scrolling::recover(active, Settings::default());
         let parked = wm.finish().unwrap();
         assert_eq!(parked.focus(), None);

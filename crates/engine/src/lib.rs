@@ -14,10 +14,10 @@ thread_local! {
 
 #[cfg(feature = "count-calls")]
 #[doc(hidden)]
-pub fn policy_calls() -> (u64, u64) {
+pub fn wm_calls() -> (u64, u64) {
     CALLS.get()
 }
-pub use engine::{Candidate, DragKind, Edges, Engine, Error, Event, Policy, Proposal, View};
+pub use engine::{Candidate, DragKind, Edges, Engine, Error, Event, Proposal, View, Wm};
 pub use geometry::{Direction, Frame, Rect, Size, SizeHints, Slot};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -40,7 +40,7 @@ pub struct Window {
     pub id: WindowId,
     /// A parent can disappear independently. Resolve it against live IDs.
     pub parent: Option<WindowId>,
-    /// Preferred content bounds. A policy that has to fill a space can ignore them.
+    /// Preferred content bounds. A WM that has to fill a space can ignore them.
     pub hints: SizeHints,
     pub focusable: bool,
 }
@@ -86,17 +86,17 @@ impl Target {
     }
 }
 
-/// What a policy can do with a window besides placing it. Apps and bars offer
-/// only that. The policy never hears of the rest.
+/// What a WM can do with a window besides placing it. Apps and bars offer only
+/// that. The WM never hears of the rest.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Abilities {
     pub maximize: bool,
-    /// Such a policy also brings a window back on [Event::Reveal].
+    /// Such a WM also brings a window back on [Event::Reveal].
     pub minimize: bool,
 }
 
-/// Windows that an output can show together, such as a workspace or a tag. A
-/// policy reports its groups for bars. The engine only passes them on.
+/// Windows that an output can show together, such as a workspace or a tag. A WM
+/// reports its groups for bars. The engine only passes them on.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Group {
     pub output: OutputId,
@@ -127,9 +127,9 @@ pub struct Home {
     pub number: u32,
 }
 
-/// What a policy finds when it takes over from another one. It names only live
-/// windows and outputs, and is empty at a start or after a failure. A policy
-/// without groups in between passes on what it found.
+/// What a WM finds when it takes over from another one. It names only live
+/// windows and outputs, and is empty at a start or after a failure. A WM without
+/// groups in between passes on what it found.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Past {
     active: Option<OutputId>,
@@ -158,8 +158,8 @@ impl Past {
         Some(self.homes[i])
     }
 
-    /// Leave this behind, with what the policy in use says now. The windows of
-    /// an output that is gone keep their number on the active one.
+    /// Leave this behind, with what the WM in use says now. The windows of an
+    /// output that is gone keep their number on the active one.
     fn after(&self, live: &Live, last: &Decisions, homes: Vec<Home>) -> Self {
         let active = last.active();
         // Without an answer, older facts count only if there are no newer ones.
@@ -194,8 +194,8 @@ impl Past {
     }
 }
 
-/// Wadi prints these names for whoever writes a policy. A wrong [Group] is a
-/// `Workspace` here, because a policy in Lua returns `workspaces`.
+/// Wadi prints these names for whoever writes a WM. A wrong [Group] is a
+/// `Workspace` here, because a WM in Lua returns `workspaces`.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Invalid {
     Window(WindowId),
@@ -261,7 +261,7 @@ impl Decisions {
     pub fn focus(&self) -> Option<WindowId> {
         self.focus
     }
-    /// By output and number. Empty if the policy has none.
+    /// By output and number. Empty if the WM has none.
     pub fn groups(&self) -> &[Group] {
         &self.groups
     }
@@ -273,8 +273,8 @@ impl Decisions {
     }
 }
 
-/// Each live window has exactly one target, regardless of private policy
-/// groups. Lifecycle invalidation is immediate and survives a rejected batch.
+/// Each live window has exactly one target, regardless of how a WM groups them.
+/// Lifecycle invalidation is immediate and survives a rejected batch.
 #[derive(Default)]
 pub struct Inventory {
     live: Live,

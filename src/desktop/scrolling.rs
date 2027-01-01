@@ -1,7 +1,7 @@
 //! The native scrolling policy. Its grouping and numbered workspaces stay here.
 use super::*;
 use wadi_engine::{
-    Change, Engine, Event, Home, Live, Past, Policy, Proposal, Target, View, state::Reader,
+    Change, Engine, Event, Home, Live, Past, Proposal, Target, View, Wm, state::Reader,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,10 +44,10 @@ pub struct Scrolling {
 }
 
 impl Scrolling {
-    /// Take over from any policy, even a failed one. Discard its private
-    /// state, preserving every live fact. Call finish once to publish the
-    /// fresh layout. If it fails, hand off without retrying.
-    pub fn recover<P: Policy>(engine: Engine<P>, settings: Settings) -> Engine<Self> {
+    /// Take over from any WM, even a failed one. Discard its private state,
+    /// preserving every live fact. Call finish once to publish the fresh
+    /// layout. If it fails, hand off without retrying.
+    pub fn recover<W: Wm>(engine: Engine<W>, settings: Settings) -> Engine<Self> {
         let scrolling = Self {
             restore: engine.decisions().focus(),
             ..Self::default()
@@ -69,7 +69,7 @@ impl Scrolling {
     }
 }
 
-impl Policy for Scrolling {
+impl Wm for Scrolling {
     type Command = Command;
     type Placement = Placement;
     type Settings = Settings;

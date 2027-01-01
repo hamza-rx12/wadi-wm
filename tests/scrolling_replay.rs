@@ -152,7 +152,7 @@ fn scrolling_replay() {
                     .eq(live.iter().copied())
             );
             if let Select(number) = event {
-                assert_eq!(engine.policy().workspace(), *number);
+                assert_eq!(engine.wm().workspace(), *number);
             }
         }
     }

@@ -1,5 +1,5 @@
-//! Metadata and typed bindings for window management policies.
-//! No policy instance is required to inspect the catalog.
+//! Metadata and typed bindings for window managers.
+//! No running one is required to inspect the catalog.
 //!
 //! ```
 //! use wadi_engine::descriptor::*;

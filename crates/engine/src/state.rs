@@ -1,8 +1,8 @@
-//! Bytes for private policy state that outlives a crashed engine process.
-//! Hosts keep them without reading them. A policy checks every value again,
+//! Bytes for the private state of a WM that outlives a crashed engine process.
+//! Hosts keep them without reading them. A WM checks every value again,
 //! because the bytes may be damaged or come from another version.
 
-/// The most a host keeps for one policy.
+/// The most a host keeps for one WM.
 pub const LIMIT: usize = 16 * 1024;
 
 /// Append a number in at most ten bytes. Small numbers take one.

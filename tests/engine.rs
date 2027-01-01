@@ -1,7 +1,7 @@
 use wadi::desktop::{Command, Scrolling, Settings};
 use wadi_engine::{
-    Change, Direction, Engine, Error, Event, Invalid, Live, Output, OutputId, Past, Policy,
-    Proposal, Rect, Target, View, Window, WindowId,
+    Change, Direction, Engine, Error, Event, Invalid, Live, Output, OutputId, Past, Proposal, Rect,
+    Target, View, Window, WindowId, Wm,
 };
 
 #[derive(Default)]
@@ -9,7 +9,7 @@ struct Probe {
     updates: usize,
     proposals: usize,
 }
-impl Policy for Probe {
+impl Wm for Probe {
     type Command = ();
     type Placement = ();
     type Settings = bool;
@@ -56,7 +56,7 @@ fn coalesce_changes_and_quarantine_a_failed_policy() {
             Event::Navigate(Direction::Left),
         ])
         .unwrap();
-    let calls = |e: &Engine<Probe>| (e.policy().updates, e.policy().proposals);
+    let calls = |e: &Engine<Probe>| (e.wm().updates, e.wm().proposals);
     assert_eq!(calls(&engine), (3, 1));
     engine.configure(false);
     for _ in 0..100 {
@@ -112,9 +112,9 @@ fn connect<C, P>(n: u64) -> Event<C, P> {
 fn only_a_reported_workspace_reaches_the_policy() {
     let mut silent = Engine::new(Probe::default(), false);
     silent.dispatch([connect(1)]).unwrap();
-    assert_eq!(silent.policy().updates, 1);
+    assert_eq!(silent.wm().updates, 1);
     silent.dispatch([Event::Workspace(OutputId(1), 1)]).unwrap();
-    assert_eq!((silent.policy().updates, silent.dirty()), (1, false));
+    assert_eq!((silent.wm().updates, silent.dirty()), (1, false));
 
     let mut engine = Engine::new(Scrolling::default(), Settings::default());
     let open = |n| Event::Change(Change::Open(Window::new(WindowId(n))));
@@ -194,8 +194,8 @@ fn failed_update_still_consumes_later_facts() {
     ]);
     assert_eq!(result, Err(Error::Policy("aborted update")));
     assert_eq!(engine.live().windows().len(), 1);
-    assert_eq!(engine.policy().updates, 1);
-    assert_eq!(engine.policy().proposals, 0);
+    assert_eq!(engine.wm().updates, 1);
+    assert_eq!(engine.wm().proposals, 0);
 }
 
 #[test]
@@ -246,11 +246,11 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
         grip: (0, 0),
     };
     engine.push(begin).unwrap();
-    assert!(engine.policy().dragging(dialog.id));
+    assert!(engine.wm().dragging(dialog.id));
     engine
         .push(Event::Change(Change::Disconnect(OutputId(1))))
         .unwrap();
-    assert!(!engine.policy().dragging(dialog.id));
+    assert!(!engine.wm().dragging(dialog.id));
     let delta = Event::Drag {
         id: dialog.id,
         delta: (25, 50),
@@ -261,7 +261,7 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
         panic!("dialog lost on unplug")
     };
     assert_eq!(output, OutputId(2));
-    assert!(!engine.policy().dragging(dialog.id));
+    assert!(!engine.wm().dragging(dialog.id));
     engine
         .push(Event::BeginDrag {
             sample,
@@ -270,7 +270,7 @@ fn drag_deltas_cannot_follow_a_transfer_or_a_closed_dialog() {
             grip: (0, 0),
         })
         .unwrap();
-    assert!(engine.policy().dragging(dialog.id));
+    assert!(engine.wm().dragging(dialog.id));
     engine
         .push(Event::Change(Change::Close(dialog.id)))
         .unwrap();

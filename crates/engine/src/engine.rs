@@ -14,7 +14,7 @@ pub enum DragKind {
     Resize(Edges),
 }
 
-/// Semantic inputs. A policy with no extra commands can use `C = ()`.
+/// Semantic inputs. A WM with no extra commands can use `C = ()`.
 #[derive(Debug, Clone, Copy)]
 pub enum Event<C, Placement = ()> {
     /// Open after the host has compiled the initial metadata batch.
@@ -38,7 +38,7 @@ pub enum Event<C, Placement = ()> {
     /// Bring a window to the user, wherever it is. It can be minimized.
     Reveal(WindowId),
     /// Fill the usable area with a window, or return it to its old place. The
-    /// policy can refuse, for example a window that cannot grow.
+    /// WM can refuse, for example a window that cannot grow.
     Maximize(WindowId, bool),
     /// Put a window away until it is revealed.
     Minimize(WindowId),
@@ -48,9 +48,11 @@ pub enum Event<C, Placement = ()> {
     Command(C),
 }
 
+/// Wadi prints these names too, as it does with [Invalid].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid(Invalid),
+    /// The WM gave up.
     Policy(&'static str),
     Failed,
     /// A candidate cannot displace an unfinished batch.
@@ -67,18 +69,18 @@ pub struct View<'a, S> {
     pub old_window: Option<Window>,
 }
 
-/// A single policy owns its private grouping and selection. Initialization
-/// rebuilds from all current facts. Each ordered update returns whether it
-/// needs a new decision. Settings changes also trigger a proposal.
-pub trait Policy {
+/// A window manager. It alone owns its private grouping and selection.
+/// Initialization rebuilds from all current facts. Each ordered update returns
+/// whether it needs a new decision. Settings changes also trigger a proposal.
+pub trait Wm {
     type Command;
     type Placement;
     type Settings: PartialEq;
     fn abilities(&self) -> Abilities {
         Abilities::default()
     }
-    /// Begin with these facts. A policy with groups leaves each window where
-    /// the `past` has it.
+    /// Begin with these facts. A WM with groups leaves each window where the
+    /// `past` has it.
     fn initialize(
         &mut self,
         live: &Live,
@@ -96,22 +98,22 @@ pub trait Policy {
         out: &mut Proposal,
     ) -> Result<(), &'static str>;
 
-    /// The group of each window, for another policy that takes over. It may
-    /// still be refused, so change nothing. Empty without groups.
+    /// The group of each window, for another WM that takes over. It may still
+    /// be refused, so change nothing. Empty without groups.
     fn homes(&self) -> Vec<Home> {
         Vec::new()
     }
 
-    /// Append everything a fresh policy needs to continue from here. Leave
-    /// out active grabs, which end with the process. Called after each
-    /// accepted batch, so keep it cheap. Return false to start over instead.
+    /// Append everything a fresh WM needs to continue from here. Leave out
+    /// active grabs, which end with the process. Called after each accepted
+    /// batch, so keep it cheap. Return false to start over instead.
     fn save(&self, _out: &mut Vec<u8>) -> bool {
         false
     }
 
-    /// Replaces `initialize` on a fresh policy. `live` holds the facts from
-    /// the moment of saving. Refuse state that does not match them exactly.
-    /// Later changes arrive through `update`.
+    /// Replaces `initialize` on a fresh WM. `live` holds the facts from the
+    /// moment of saving. Refuse state that does not match them exactly. Later
+    /// changes arrive through `update`.
     fn restore(
         &mut self,
         _state: &[u8],
@@ -186,9 +188,9 @@ impl Proposal {
 
 /// Apply input in order and publish at most once per batch. An empty batch
 /// reuses the cache. On failure keep feeding lifecycle facts, then extract
-/// the inventory to initialize a fresh policy. Never resume a failed policy.
+/// the inventory to initialize a fresh WM. Never resume a failed one.
 ///
-/// This complete policy shows one window at a time and hides the others.
+/// This complete WM shows one window at a time and hides the others.
 ///
 /// ```
 /// use wadi_engine::*;
@@ -196,7 +198,7 @@ impl Proposal {
 /// #[derive(Default)]
 /// struct OneAtATime { chosen: Option<WindowId> }
 ///
-/// impl Policy for OneAtATime {
+/// impl Wm for OneAtATime {
 ///     type Command = ();
 ///     type Placement = ();
 ///     type Settings = ();
@@ -248,10 +250,10 @@ impl Proposal {
 /// let third = wm.dispatch([Event::Change(Change::Close(WindowId(1)))]).unwrap();
 /// assert_eq!(third.focus(), Some(WindowId(2)));
 /// ```
-pub struct Engine<P: Policy> {
+pub struct Engine<W: Wm> {
     inventory: Inventory,
-    policy: P,
-    settings: P::Settings,
+    wm: W,
+    settings: W::Settings,
     proposal: Proposal,
     past: Past,
     dirty: bool,
@@ -259,17 +261,17 @@ pub struct Engine<P: Policy> {
     initialized: bool,
 }
 
-impl<P: Policy> Engine<P> {
+impl<W: Wm> Engine<W> {
     /// Begin empty. Initialization is fallible and leaves the inventory
     /// available even on error. Use `from_inventory` for existing clients.
-    pub fn new(policy: P, settings: P::Settings) -> Self {
-        Self::from_inventory(policy, settings, Inventory::default())
+    pub fn new(wm: W, settings: W::Settings) -> Self {
+        Self::from_inventory(wm, settings, Inventory::default())
     }
 
-    pub fn from_inventory(policy: P, settings: P::Settings, inventory: Inventory) -> Self {
+    pub fn from_inventory(wm: W, settings: W::Settings, inventory: Inventory) -> Self {
         Self {
             inventory,
-            policy,
+            wm,
             settings,
             proposal: Proposal::default(),
             past: Past::default(),
@@ -284,7 +286,7 @@ impl<P: Policy> Engine<P> {
             return Ok(());
         }
         self.failed = true;
-        self.policy
+        self.wm
             .initialize(self.inventory.live(), &self.past, &self.settings)
             .map_err(Error::Policy)?;
         self.dirty |= !self.live().windows().is_empty() || !self.live().outputs().is_empty();
@@ -293,16 +295,16 @@ impl<P: Policy> Engine<P> {
         Ok(())
     }
 
-    /// Continue from state saved by the same kind of policy. The inventory
-    /// holds the facts and decisions accepted with it. Discard this engine
-    /// on failure, since its policy may be half filled.
+    /// Continue from state saved by the same kind of WM. The inventory holds
+    /// the facts and decisions accepted with it. Discard this engine on
+    /// failure, since its WM may be half filled.
     pub fn restore(&mut self, inventory: Inventory, state: &[u8]) -> Result<&Decisions, Error> {
         if self.initialized || self.failed {
             return Err(Error::Failed);
         }
         self.failed = true;
         self.inventory = inventory;
-        self.policy
+        self.wm
             .restore(state, self.inventory.live(), &self.settings)
             .map_err(Error::Policy)?;
         self.initialized = true;
@@ -317,7 +319,7 @@ impl<P: Policy> Engine<P> {
         self.initialized
             && !self.failed
             && !self.dirty
-            && self.policy.save(out)
+            && self.wm.save(out)
             && out.len() <= super::state::LIMIT
     }
 
@@ -330,7 +332,7 @@ impl<P: Policy> Engine<P> {
     pub fn into_inventory(self) -> Inventory {
         self.inventory
     }
-    pub fn settings(&self) -> &P::Settings {
+    pub fn settings(&self) -> &W::Settings {
         &self.settings
     }
     pub fn dirty(&self) -> bool {
@@ -339,20 +341,20 @@ impl<P: Policy> Engine<P> {
     pub fn failed(&self) -> bool {
         self.failed
     }
-    pub fn policy(&self) -> &P {
-        &self.policy
+    pub fn wm(&self) -> &W {
+        &self.wm
     }
 
-    /// Direct input to the active policy. A subsequent failure quarantines
-    /// that policy. Use [Candidate::apply] for a rejectable reload.
-    pub fn configure(&mut self, settings: P::Settings) {
+    /// Direct input to the active WM. A subsequent failure quarantines that WM.
+    /// Use [Candidate::apply] for a rejectable reload.
+    pub fn configure(&mut self, settings: W::Settings) {
         if self.settings != settings {
             self.settings = settings;
             self.dirty = true;
         }
     }
 
-    pub fn push(&mut self, event: Event<P::Command, P::Placement>) -> Result<bool, Error> {
+    pub fn push(&mut self, event: Event<W::Command, W::Placement>) -> Result<bool, Error> {
         let initialization = self.initialize();
         let mut old_window = None;
         let change = match &event {
@@ -379,7 +381,7 @@ impl<P: Policy> Engine<P> {
             return Err(Error::Failed);
         }
         // Bars can ask for what is gone by now, and apps for the impossible.
-        let can = self.policy.abilities();
+        let can = self.wm.abilities();
         let sensible = match event {
             Event::Workspace(output, number) => {
                 let mut known = self.decisions().groups().iter();
@@ -404,7 +406,7 @@ impl<P: Policy> Engine<P> {
             let (u, p) = c.get();
             c.set((u + 1, p));
         });
-        match self.policy.update(view, event) {
+        match self.wm.update(view, event) {
             Ok(changed) => {
                 self.dirty |= changed || lifecycle;
                 Ok(changed || lifecycle)
@@ -439,7 +441,7 @@ impl<P: Policy> Engine<P> {
             let (u, p) = c.get();
             c.set((u, p + 1));
         });
-        self.policy.propose(view, out).map_err(Error::Policy)?;
+        self.wm.propose(view, out).map_err(Error::Policy)?;
         if let Some(e) = out.invalid.take() {
             return Err(Error::Invalid(e));
         }
@@ -483,7 +485,7 @@ impl<P: Policy> Engine<P> {
     /// Consume all facts even if an earlier update fails.
     pub fn dispatch(
         &mut self,
-        events: impl IntoIterator<Item = Event<P::Command, P::Placement>>,
+        events: impl IntoIterator<Item = Event<W::Command, W::Placement>>,
     ) -> Result<&Decisions, Error> {
         let mut error = None;
         for event in events {
@@ -498,29 +500,29 @@ impl<P: Policy> Engine<P> {
     }
 }
 
-impl<P: Policy + Default> Default for Engine<P>
+impl<W: Wm + Default> Default for Engine<W>
 where
-    P::Settings: Default,
+    W::Settings: Default,
 {
     fn default() -> Self {
-        Self::new(P::default(), P::Settings::default())
+        Self::new(W::default(), W::Settings::default())
     }
 }
 
 /// Typed settings and the complete host bundle (bindings, callbacks, etc.).
 /// Resolve names and validate external inputs before construction. No live
 /// state is captured until the host finishes its old batch and commits.
-pub struct Candidate<P: Policy, B> {
-    settings: P::Settings,
+pub struct Candidate<W: Wm, B> {
+    settings: W::Settings,
     bundle: B,
 }
 
-impl<P: Policy, B> Candidate<P, B> {
-    pub fn new(settings: P::Settings, bundle: B) -> Self {
+impl<W: Wm, B> Candidate<W, B> {
+    pub fn new(settings: W::Settings, bundle: B) -> Self {
         Self { settings, bundle }
     }
 
-    fn ready<Q: Policy>(active: &Engine<Q>) -> Result<(), Error> {
+    fn ready<Old: Wm>(active: &Engine<Old>) -> Result<(), Error> {
         if active.failed {
             Err(Error::Failed)
         } else if active.dirty || !active.initialized {
@@ -534,20 +536,20 @@ impl<P: Policy, B> Candidate<P, B> {
     /// Only a settings change requires a trial layout. On success return
     /// whether targets were recalculated and the previous bundle so its
     /// owner can drain deferred notifications after publication.
-    pub fn apply(self, active: &mut Engine<P>, bundle: &mut B) -> Result<(bool, B), Error>
+    pub fn apply(self, active: &mut Engine<W>, bundle: &mut B) -> Result<(bool, B), Error>
     where
-        P: Clone,
+        W: Clone,
     {
         self.apply_with(active, bundle, |p, _, _| Ok(p.clone()))
     }
 
-    /// Like apply, with a fallible, isolated copy for policies that cannot
-    /// clone their runtime. The copy must be ready to propose immediately.
+    /// Like apply, with a fallible, isolated copy for a WM that cannot clone
+    /// its runtime. The copy must be ready to propose immediately.
     pub fn apply_with(
         self,
-        active: &mut Engine<P>,
+        active: &mut Engine<W>,
         bundle: &mut B,
-        copy: impl FnOnce(&P, &Live, &P::Settings) -> Result<P, Error>,
+        copy: impl FnOnce(&W, &Live, &W::Settings) -> Result<W, Error>,
     ) -> Result<(bool, B), Error> {
         Self::ready(active)?;
         let changed = self.settings != active.settings;
@@ -558,8 +560,8 @@ impl<P: Policy, B> Candidate<P, B> {
                 committed: active.inventory.committed,
                 ..Inventory::default()
             };
-            let policy = copy(&active.policy, &inventory.live, &self.settings)?;
-            let mut trial = Engine::from_inventory(policy, self.settings, inventory);
+            let wm = copy(&active.wm, &inventory.live, &self.settings)?;
+            let mut trial = Engine::from_inventory(wm, self.settings, inventory);
             trial.past = active.past.clone();
             trial.initialized = true;
             trial.dirty = true;
@@ -569,10 +571,10 @@ impl<P: Policy, B> Candidate<P, B> {
         Ok((changed, std::mem::replace(bundle, self.bundle)))
     }
 
-    /// Build a different policy at the commit boundary. Publish the returned
+    /// Build a different WM at the commit boundary. Publish the returned
     /// pair together before accepting more events. No old targets can leak
     /// through omissions in the first proposal.
-    pub fn switch<Q: Policy>(self, active: &Engine<Q>, policy: P) -> Result<(Engine<P>, B), Error> {
+    pub fn switch<Old: Wm>(self, active: &Engine<Old>, wm: W) -> Result<(Engine<W>, B), Error> {
         Self::ready(active)?;
         let mut inventory = Inventory {
             live: active.live().clone(),
@@ -582,13 +584,13 @@ impl<P: Policy, B> Candidate<P, B> {
             inventory.accepted.targets.push(Target::Hidden(w.id));
             inventory.accepted.stack.push(w.id);
         }
-        let homes = active.policy.homes();
+        let homes = active.wm.homes();
         let past = active.past.after(active.live(), active.decisions(), homes);
-        let mut trial = Engine::from_inventory(policy, self.settings, inventory);
+        let mut trial = Engine::from_inventory(wm, self.settings, inventory);
         trial.past = past;
         trial.dirty = true;
         if let Some(id) = active.decisions().focus() {
-            // It may have had its group before the policy in use.
+            // It may have had its group before the WM in use.
             trial.push(Event::Reveal(id))?;
         }
         trial.finish()?;
