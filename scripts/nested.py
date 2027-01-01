@@ -766,21 +766,6 @@ def restore(root, outer):
         assert errors.read_text().count("configuration reloaded") == 1, errors.read_text()
         config.touch()
         until(lambda: errors.read_text().count("configuration reloaded") == 2)
-        if ipc:
-            # A save also counts if the worker ends before Wadi looks at the file.
-            # Wadi does that after 75 ms, which a busy computer can miss.
-            def saved():
-                config.touch()
-                return not idle()
-
-            until(idle)
-            until(saved)
-            os.kill(host.pid, signal.SIGSTOP)
-            kill(*workers(host))
-            time.sleep(.1)
-            os.kill(host.pid, signal.SIGCONT)
-            until(lambda: errors.read_text().count("using default scrolling") == 2)
-            until(lambda: errors.read_text().count("configuration reloaded") == 3)
     with desk(root / "hopeless/init.lua", 1) as (host, clients, add, idle):
         until(lambda: status(root, host)[-1] and widths(outer)[0] > 200)
         text = errors.read_text()
@@ -4625,6 +4610,10 @@ def fault_panel(root, outer):
         with errors.open("wb") as err, session(root, dict(outer, WADI_NESTED_PATIENCE="60"), "--config", config,
                                                stderr=err) as (host, _):
             packet(host, 1, 1)
+            # This search takes years, so the worker never answers. Ended before it
+            # has read the file, it would leave that to the next one.
+            endless = base + "local _ = ('a'):rep(40):find(('a?'):rep(40) .. ('a'):rep(40))\n"
+            used = lambda: int(Path(f"/proc/{workers(host)[0]}/stat").read_text().split()[13])
             # The third failure comes soon after the others, so it is enough.
             for hide, failures in ((False, 2), (True, 1)):
                 config.write_text(base + "w.close_windowz()\n")
@@ -4636,11 +4625,8 @@ def fault_panel(root, outer):
                     packet(host, 3, 0x110, 0)
                     until(lambda: panel() is None)
                     until(lambda: not panels_of(host))
-                # This search takes years, so the worker never answers. Ended
-                # before it has read the file, it would leave that to the next one.
-                used = lambda: int(Path(f"/proc/{workers(host)[0]}/stat").read_text().split()[13])
                 before = used()
-                config.write_text(base + "local _ = ('a'):rep(40):find(('a?'):rep(40) .. ('a'):rep(40))\n")
+                config.write_text(endless)
                 until(lambda: used() > before + 20)
                 for _ in range(failures):
                     pid, = workers(host)
@@ -4650,6 +4636,15 @@ def fault_panel(root, outer):
                 until(lambda: (shown := panel()) and shown[4] is None)
                 config.write_text(base)
                 until(lambda: panel() is None)
+            # A fix that is saved while nobody answers waits for the next worker.
+            before, done = used(), errors.read_text().count("configuration reloaded")
+            config.write_text(endless)
+            until(lambda: used() > before + 20)
+            config.write_text(base)
+            time.sleep(.3)  # Wadi has noticed it by then.
+            kill(*workers(host))
+            until(lambda: errors.read_text().count("configuration reloaded") > done)
+            until(lambda: panel() is None)
 
     # A window manager that fails later than its file loads, under a name that
     # is no text.

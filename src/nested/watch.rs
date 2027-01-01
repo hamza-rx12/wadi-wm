@@ -226,11 +226,13 @@ impl Watch {
 }
 
 impl Host {
-    /// Nobody can load a file while the window manager is being replaced. The
-    /// save waits for the next one, which can be the defaults.
+    /// A save waits while the window manager is busy or being replaced. One that
+    /// never answers would take it along, and the next one can be the defaults.
+    /// The answer or the replacement wakes the host.
     pub(super) fn watch_timeout(&self) -> Option<Duration> {
         let replacing = matches!(self.management, Management::Replacing(_));
-        self.watch.timeout().filter(|_| !replacing)
+        let free = !replacing && !self.engine.busy();
+        self.watch.timeout().filter(|_| free)
     }
 
     /// Show the mistake of the last load, or that there is none any more.
