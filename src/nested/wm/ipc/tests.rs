@@ -315,6 +315,8 @@ fn every_wm(dir: &Path) -> Vec<PathBuf> {
                 return {targets = targets, active = o and o.id, focus = w and w.id, hide_rest = true}
             end}"#;
     std::fs::write(dir.join("policy.lua"), policy).unwrap();
+    let plugins = std::path::absolute("share/wadi/plugins").unwrap();
+    std::os::unix::fs::symlink(plugins, dir.join("plugins")).unwrap();
     let floating = ["examples/floating-rust.lua", "examples/floating.lua"];
     let floating = floating.iter().map(PathBuf::from);
     [init].into_iter().chain(floating).chain([plugin]).collect()

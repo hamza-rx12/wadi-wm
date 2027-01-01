@@ -157,6 +157,7 @@ impl Pair {
         let lua = self.lua.finish().unwrap();
         assert_eq!(rust.active(), lua.active(), "step {step} active output");
         assert_eq!(rust.focus(), lua.focus(), "step {step} focus");
+        assert_eq!(rust.grab(), lua.grab(), "step {step} grab");
         assert_eq!(rust.stack(), lua.stack(), "step {step} stack");
         assert_eq!(rust.groups(), lua.groups(), "step {step} workspaces");
         assert_eq!(

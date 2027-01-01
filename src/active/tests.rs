@@ -586,6 +586,36 @@ fn new_settings_of_a_plugin_with_state_keep_what_it_passes_on() {
 }
 
 #[test]
+fn a_window_manager_can_still_maximize_after_new_settings_and_a_switch() {
+    let profile = Profile::new();
+    let plugins = std::path::absolute("share/wadi/plugins").unwrap();
+    std::os::unix::fs::symlink(plugins, profile.0.join("plugins")).unwrap();
+    let init = profile.0.join("init.lua");
+    let mut config = Config::default();
+    let mut active = Active::new(&mut config);
+    populate(&mut active);
+    active.finish().unwrap();
+    for name in ["floating", "floating_rust"] {
+        for border in [3, 4] {
+            let source = format!(
+                "local w=require('wadi') w.use(w.plugin('{name}')) w.layout{{border={border}}}"
+            );
+            fs::write(&init, source).unwrap();
+            let next = Config::load(Some(&init)).unwrap();
+            assert!(active.reload(&mut config, next).unwrap().0);
+            active.push(Event::Maximize(FIRST, false)).unwrap();
+            active.push(Event::Maximize(FIRST, true)).unwrap();
+            let Some(Target::Placed(_, slot)) = active.finish().unwrap().target(FIRST) else {
+                panic!("hidden window")
+            };
+            assert!(slot.maximized, "{name}, border {border}");
+            active.push(Event::Maximize(FIRST, false)).unwrap();
+            active.finish().unwrap();
+        }
+    }
+}
+
+#[test]
 fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
     let profile = Profile::new();
     let plugins = std::path::absolute("share/wadi/plugins").unwrap();
