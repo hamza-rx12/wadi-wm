@@ -239,7 +239,11 @@ def exercise(address, mode, control, qmp, logs):
             rel(6 if i % 20 < 10 else -6, 0)
             time.sleep(max(0, start + (i + 1) / 250 - time.monotonic()))
         elapsed = time.monotonic() - start
-        return (ticks() - first) * 10 / elapsed
+        used = (ticks() - first) * 10 / elapsed
+        # Every step is accelerated by its timing, so the pointer has wandered.
+        # On a busy computer it can even leave the window.
+        goto(-730, 190)
+        return used
 
     # A client that leaves takes its image with it.
     goto(-730, 190)
