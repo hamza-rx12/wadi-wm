@@ -40,9 +40,10 @@ kit          workspaces, floating, nearest window, strip             crates/kit
 
 - **Dependencies point one way.** The engine needs only the standard library. The kit
   needs the engine, and the standard WM needs both. The compiler refuses the reverse.
-- **The host reads nothing but the decision.** It holds the places, the stacking order,
-  the focus, whether the WM accepts a grab, and groups for bars. A window that it leaves
-  out is hidden.
+- **The host reads nothing but the decision.** It holds the places, which windows are
+  minimized, the stacking order, the focus, the active display, whether the WM accepts a
+  grab, and groups for bars. A window that it leaves out is hidden. The active display is
+  that of the focused window unless the WM names another.
 - **A definition declares what is fixed**: settings, actions, and whether the WM can
   maximize and minimize.
 - **A WM gets no raw input**, only wishes and grabs. There is one seat, so nothing names
@@ -79,14 +80,29 @@ trait Layout {
     fn insert(&mut self, tile: Tile);
     fn remove(&mut self, id: WindowId) -> Option<Tile>;
     fn focus(&mut self, id: WindowId);
+    /// The layout chooses the next one after a removal.
+    fn focused(&self) -> Option<WindowId>;
+    /// For the layout that follows.
+    fn order(&self) -> Vec<WindowId>;
+    /// For a reload that can still be refused.
+    fn copy(&self) -> Result<Box<dyn Layout>>;
     fn arrange(&mut self, room: &Room, out: &mut Vec<Place>) -> Result<()>;
-    // Optional: focus and move by direction, resize, own actions, save and restore.
+    // Optional: focus and move by direction, resize, maximize, own actions, save and restore.
 }
 ```
 
 Each workspace has its own layout and keeps the state of every layout it used. A wrapper
 called `List` turns one `arrange` function into a complete layout. If a layout fails,
 only its workspace changes to scrolling.
+
+Some rules do not show in the sketches:
+
+- `now` still has the old window during `Changed` and `Closed`.
+- A WM hears `Drag` only between a `Grab` that it accepted and exactly one `Release`. The
+  engine sends that `Release` too when the window closes. A new WM starts without a grab.
+- Without a display a focus counts as none. Lua sees only displays with a usable area.
+- An action is the ID of its WM or layout, its place in that list, and an optional number
+  or size.
 
 The configuration names one or more layouts. With a single one it reads as today.
 
@@ -211,9 +227,12 @@ is a guess until A05 measures it.
 
 ## Details that followed
 
-These came up while writing the milestones and are not decisions of the owner. They can
-change with evidence.
+These came up while writing and reviewing the milestones and are not decisions of the
+owner. They can change with evidence.
 
+- The owner saw `Layout` without `focused`, `order` and `copy`, and without the rules below the
+  sketches. An independent review on 1 January 2027 found that today's behavior and the
+  two examples need them. A layout built on `List` gets them for free.
 - A WM without saved state hears `Displays`, then `Opened` for each window, then which one
   had the focus. It needs no separate start function (A10).
 - A focused window out of sight then gets no keys. Today the whole decision is refused, and

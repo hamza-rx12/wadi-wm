@@ -11,7 +11,8 @@ owner ran one short [physical trial](tty.md#evidence).
 
 **Next** — A01 of the [WM redesign](roadmap.md#wm-redesign), which makes the engine a crate of its
 own. The owner accepted the [design](decisions/0010-standard-wm-and-layouts.md) on 31 December
-2026. It is not built yet, and its two Lua examples ran only against stand-ins. It happens on the
+2026. It is not built yet, and its two Lua examples ran only against stand-ins. An independent
+review found 22 gaps in the design and the plan, which are closed in the text. It happens on the
 branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
