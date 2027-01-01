@@ -362,6 +362,28 @@ impl<W: Wm> Engine<W> {
         &self.wm
     }
 
+    /// Whether another WM or other settings can take over now.
+    fn ready(&self) -> Result<(), Error> {
+        if self.failed {
+            Err(Error::Failed)
+        } else if self.dirty || !self.initialized {
+            Err(Error::Pending)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// For a different WM. This one goes on until the other has made a decision.
+    pub fn handover(&self) -> Result<Handover, Error> {
+        self.ready()?;
+        let homes = self.wm.homes();
+        Ok(Handover {
+            live: self.live().clone(),
+            focus: self.accepted().focus(),
+            past: self.past.after(self.live(), self.accepted(), homes),
+        })
+    }
+
     /// Direct input to the active WM. A subsequent failure quarantines that WM.
     /// Use [Candidate::apply] for a rejectable reload.
     pub fn configure(&mut self, settings: W::Settings) {
@@ -565,16 +587,6 @@ impl<W: Wm, B> Candidate<W, B> {
         Self { settings, bundle }
     }
 
-    fn ready<Old: Wm>(active: &Engine<Old>) -> Result<(), Error> {
-        if active.failed {
-            Err(Error::Failed)
-        } else if active.dirty || !active.initialized {
-            Err(Error::Pending)
-        } else {
-            Ok(())
-        }
-    }
-
     /// Update the same implementation. Clone must isolate private state.
     /// Only a settings change requires a trial layout. On success return
     /// whether targets were recalculated and the previous bundle so its
@@ -594,7 +606,7 @@ impl<W: Wm, B> Candidate<W, B> {
         bundle: &mut B,
         copy: impl FnOnce(&W, &Live, &W::Settings) -> Result<W, Error>,
     ) -> Result<(bool, B), Error> {
-        Self::ready(active)?;
+        active.ready()?;
         let changed = self.settings != active.settings;
         if changed {
             let inventory = Inventory {
@@ -616,30 +628,42 @@ impl<W: Wm, B> Candidate<W, B> {
         Ok((changed, std::mem::replace(bundle, self.bundle)))
     }
 
-    /// Build a different WM at the commit boundary. Publish the returned
-    /// pair together before accepting more events. No old targets can leak
-    /// through omissions in the first decision. A grab ends here. Follow with
-    /// [Engine::with_abilities].
+    /// Build a different WM at the commit boundary, see [Handover]. Publish the
+    /// returned pair together before accepting more events.
     pub fn switch<Old: Wm>(self, active: &Engine<Old>, wm: W) -> Result<(Engine<W>, B), Error> {
-        Self::ready(active)?;
+        let engine = active.handover()?.start(wm, self.settings)?;
+        Ok((engine, self.bundle))
+    }
+}
+
+/// What a WM leaves to a different one: the facts, the focus and where the
+/// windows belong. It says nothing about the kind of WM that it came from.
+pub struct Handover {
+    live: Live,
+    focus: Option<WindowId>,
+    past: Past,
+}
+
+impl Handover {
+    /// The new WM with its first decision. No old targets can leak through what
+    /// that leaves out. A grab ends here. Follow with [Engine::with_abilities].
+    pub fn start<W: Wm>(self, wm: W, settings: W::Settings) -> Result<Engine<W>, Error> {
         let mut inventory = Inventory {
-            live: active.live().clone(),
+            live: self.live,
             ..Inventory::default()
         };
         for w in inventory.live.windows() {
             inventory.accepted.targets.push(Target::Hidden(w.id));
             inventory.accepted.stack.push(w.id);
         }
-        let homes = active.wm.homes();
-        let past = active.past.after(active.live(), active.accepted(), homes);
-        let mut trial = Engine::from_inventory(wm, self.settings, inventory);
-        trial.past = past;
-        trial.dirty = true;
-        if let Some(id) = active.accepted().focus() {
+        let mut engine = Engine::from_inventory(wm, settings, inventory);
+        engine.past = self.past;
+        engine.dirty = true;
+        if let Some(id) = self.focus {
             // It may have had its group before the WM in use.
-            trial.push(Event::Reveal(id))?;
+            engine.push(Event::Reveal(id))?;
         }
-        trial.finish()?;
-        Ok((trial, self.bundle))
+        engine.finish()?;
+        Ok(engine)
     }
 }
