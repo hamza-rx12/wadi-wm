@@ -1,9 +1,10 @@
 //! Compile only for the disposable test session. Each input record is a single
 //! atomic write to the private stdin pipe. No input goes to the outer display.
-use super::{Host, Result};
+use super::{Host, Management, Result, manager::View};
 use smithay::{
     backend::input::KeyState,
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+    wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
 use std::{io, time::Duration};
 
@@ -187,6 +188,7 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
                     }
                     println!();
                 }
+                22 => println!("waiting {}", host.waiting()),
                 7 if x <= 4 => host.topology(host.outputs.size, x),
                 _ => return Err(io::Error::other("invalid input record")),
             }
@@ -194,6 +196,34 @@ pub(super) fn register(sources: &LoopHandle<'_, Host>) -> Result<()> {
         },
     )?;
     Ok(())
+}
+
+impl Host {
+    /// What the picture still waits for: an answer of the window manager, a look
+    /// at the saved files, a frame that Wadi has to draw, and every window in
+    /// sight that has not drawn the size it got last. A window out of sight may
+    /// never draw it.
+    fn waiting(&self) -> usize {
+        let late = |view: &&View| {
+            with_states(view.top.wl_surface(), |states| {
+                let role = states.data_map.get::<XdgToplevelSurfaceData>();
+                role.and_then(|role| role.lock().ok()).is_some_and(|role| {
+                    let told = role.last_acked.as_ref().map(|state| state.size);
+                    !role.pending_configures().is_empty()
+                        || told.is_some_and(|size| size != role.current.size)
+                })
+            })
+        };
+        let places = self.presented.iter().filter(|p| p.popup.is_none());
+        let windows = places.filter_map(|p| self.mapped.get(&p.slot.id));
+        let (_, queue, busy) = self.engine.status();
+        let own = [
+            busy || matches!(self.management, Management::Replacing(_)),
+            self.watch_timeout().is_some(),
+            self.dirty || self.cursor.changed,
+        ];
+        queue + own.map(usize::from).iter().sum::<usize>() + windows.filter(late).count()
+    }
 }
 
 // Smithay reports the current context at initialization. Subscribe only

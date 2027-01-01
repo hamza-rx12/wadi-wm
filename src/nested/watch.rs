@@ -5,7 +5,7 @@
 //! themselves. A folder that nothing in it can matter for is only watched for its
 //! own end.
 use super::{
-    Host,
+    Host, Management,
     wm::{Input, Restart},
 };
 use rustix::{
@@ -40,6 +40,8 @@ pub(super) struct Watch {
     stale: bool,
     /// The first and the last event since the last check.
     changed: Option<(Instant, Instant)>,
+    /// One of them was a file, not only a load.
+    saved: bool,
     warned: bool,
 }
 
@@ -97,6 +99,7 @@ impl Watch {
             folders: Folders::new(),
             stale: false,
             changed: None,
+            saved: false,
             warned: false,
         }
     }
@@ -118,6 +121,23 @@ impl Watch {
         let now = Instant::now();
         let first = self.changed.map_or(now, |(first, _)| first);
         self.changed = Some((first, now));
+    }
+
+    /// What was loaded does not work. Only a file that changes can be the fix,
+    /// not the check that follows each load.
+    pub fn expect_fix(&mut self) {
+        if !self.saved {
+            self.changed = None;
+        }
+    }
+
+    /// What changed until now needs no look any more. Returns whether a file was
+    /// saved.
+    pub fn forget(&mut self) -> bool {
+        self.changed = None;
+        // A folder can be another one since.
+        self.watch();
+        std::mem::take(&mut self.saved)
     }
 
     fn timeout(&self) -> Option<Duration> {
@@ -180,6 +200,7 @@ impl Watch {
             .sources
             .insert_source(events, |_, queue, host| {
                 if host.watch.read(&**queue)? {
+                    host.watch.saved = true;
                     host.watch.touch();
                 }
                 Ok(PostAction::Continue)
@@ -214,20 +235,32 @@ impl Watch {
 }
 
 impl Host {
+    /// A save waits while the window manager is busy or being replaced. One that
+    /// never answers would take it along, and the next one can be the defaults.
+    /// The answer or the replacement wakes the host.
     pub(super) fn watch_timeout(&self) -> Option<Duration> {
-        self.watch.timeout()
+        let replacing = matches!(self.management, Management::Replacing(_));
+        let free = !replacing && !self.engine.busy();
+        self.watch.timeout().filter(|_| free)
+    }
+
+    /// Show the mistake of the last load, or that there is none any more.
+    /// Returns whether there is one.
+    pub(super) fn apply_report(&mut self) -> bool {
+        let Some(mut report) = self.engine.report.take() else {
+            return false;
+        };
+        self.watch.set(report.paths());
+        self.show_fault(report.fault.as_ref(), report.defaults);
+        report.fault.is_some()
     }
 
     /// The engine compares the content, since a save can leave it as it was.
     pub(super) fn apply_watch(&mut self) {
         self.move_panel();
-        if let Some(mut report) = self.engine.report.take() {
-            self.watch.set(report.paths());
-            self.show_fault(report.fault.as_ref(), report.defaults);
-        }
-        if self.watch.timeout().is_some_and(|wait| wait.is_zero()) {
-            self.watch.changed = None;
-            self.watch.watch();
+        self.apply_report();
+        if self.watch_timeout().is_some_and(|wait| wait.is_zero()) {
+            self.watch.forget();
             if self.managed() {
                 self.dispatch(Input::Saved);
             } else if self.gave_up {

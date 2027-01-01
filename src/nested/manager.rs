@@ -1,5 +1,6 @@
 use super::{
     Host, Management,
+    config::Fault,
     popup::Owner,
     wm::{Input as Event, Restart},
 };
@@ -342,7 +343,13 @@ impl Host {
     }
     pub(super) fn failed(&mut self, reason: &str) {
         diagnostic!("wadi-nested: management failed: {reason}");
-        match self.engine.after_failure() {
+        // Its files loaded before it failed. Said later, that would hide why.
+        let explained = self.apply_report();
+        let next = self.engine.after_failure();
+        if next != Some(Restart::Same) {
+            self.watch.expect_fix();
+        }
+        match next {
             Some(restart) => {
                 diagnostic!(
                     "wadi-nested: {}",
@@ -351,8 +358,9 @@ impl Host {
                         Restart::Defaults => "failed again, using default scrolling",
                     }
                 );
-                if restart == Restart::Defaults {
-                    self.show_failure(&format!("The window manager failed twice: {reason}"));
+                if restart == Restart::Defaults && !explained {
+                    let text = format_args!("The window manager failed twice: {reason}");
+                    self.show_fault(Some(&Fault::new(text)), true);
                 }
                 self.replace_manager(restart);
             }
@@ -461,6 +469,12 @@ impl Host {
         self.reap();
         if self.retired.is_some() {
             return;
+        }
+        // The next one reads the files anew, also after the defaults if one was
+        // saved. A file that it cannot use must not reach the defaults later,
+        // only because it was written twice.
+        if restart == Restart::Same && self.watch.forget() {
+            self.engine.leave_defaults();
         }
         self.management = Management::Running;
         // Displays may have changed while nobody could say which one is active.

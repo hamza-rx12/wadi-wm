@@ -307,17 +307,39 @@ tests. While working, run only the affected jobs with `--only`, and everything
 once at the end. Linting is separate.
 
 A job that fails runs again alone. This tells a busy computer from a broken
-test, but the result stays a failure. A failed VM keeps its logs and pictures in
+test, but the result stays a failure. A job that hangs is stopped, together with
+its container or virtual machine. A failed VM keeps its logs and pictures in
 `NAME-failed.d`. Use fewer at once with `--desktops` and `--guests` on a smaller
 or slower computer. A VM can take up to 4 GiB of memory.
 
 On the owner's laptop, with 24 threads and 30 GiB, 100 jobs took 201 s instead of
 2347 s one after another, with 11 GiB of memory left. Everything passed twice.
 The longest VM test takes 130 to 150 s, so more at once gains little. In its quiet
-profile with a ceiling of 2 GHz, eight of each kind were too many, and
-[some tests failed](status.md#open-problems-in-priority-order). With
-`--desktops 4 --guests 4`, all 120 jobs passed there in 466 s. Don't use this for
-measurements of CPU time, since the jobs disturb each other.
+profile with a ceiling of 2 GHz, 6 of 120 jobs failed once. Their checks are
+[repaired](status.md#verified-progress) since. The private sessions passed under heavy
+load, but the complete run was not repeated in that profile. There, `--desktops 4 --guests 4` took
+466 s and passed. Don't use this for measurements of CPU time, since the jobs disturb
+each other.
+
+### Waiting in a private session
+
+A check must not guess how long something takes. On a busy computer a pause that was
+long enough yesterday is too short today, and two equal pictures in a row can also mean
+that an app is slow. So [nested.py](../scripts/nested.py) asks Wadi, which answers in
+builds with `nested-fixture`:
+
+- `calm` is true once the window manager has answered, no saved file waits to be
+  looked at, every window in sight has drawn its new size and Wadi has shown that. Wait for
+  it before a click, a measurement or a comparison of pictures. An app that holds back its
+  size on purpose is never calm, so `check_repaint` has `held=True` for it.
+- `rest` waits until Wadi has done nothing for 0.3 s. Use it before counting the work
+  of an idle session, and for what an app draws by itself, such as a text cursor.
+- `packet` returns once Wadi has read the input. What an app asks for afterwards comes
+  after it.
+- `sync` waits until `test-xdg` has read its commands and everything that Wadi sent it.
+- `crash` ends the worker and waits until the next one has taken over.
+
+A pause is right only for showing that something does *not* happen.
 
 ## Decision presentation
 

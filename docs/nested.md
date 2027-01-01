@@ -175,7 +175,13 @@ X11 and Wayland apps does not work.
 
 Version 0.8.3 can miss the window of an app that starts the X server and opens
 its window within milliseconds. It appears with the next event, for example a
-display change. Upstream has fixed this after that release.
+display change. In the same way, a paste can wait until the pointer moves over an
+X11 window. Upstream has fixed both after that release.
+
+It can also forget what you copied. When an X11 app ends that had marked text or owned
+the clipboard, other X11 apps can no longer paste what a Wayland app copied meanwhile.
+Wayland apps still can, and copying it again helps. On 1 January 2027 the newest source
+still did this.
 
 `scripts/nested.py --x11` runs xterm, xclip and the real program in both engine
 modes: typing, mouse, resize, clipboard in both directions, a menu, changing
@@ -396,7 +402,11 @@ seconds without a reply. In embedded mode it is an error from the WM.
    disk, and hands it the last accepted state. Workspaces, sizes, positions,
    stacking, focus and scrolling return.
 3. A second failure within 60 seconds starts default scrolling with default
-   settings instead. A third stops management. No timer runs meanwhile. After
+   settings instead. `wadi-panel` then shows the error in the plugin, or the
+   failure itself if no line is to blame. Your configuration returns when you
+   save one of its files or reload. If the worker never answered since the login,
+   Wadi knows no files yet, so only Super+Shift+R helps. A failure of these
+   defaults within 60 seconds stops management. No timer runs meanwhile. After
    60 healthy seconds the next failure starts at step 2 again.
 
 Windows and outputs that changed during the outage are replayed in order, so
@@ -432,8 +442,11 @@ load tried, also after a failure, and the host watches their folders with inotif
 Folders are needed because most editors replace a file. For a symbolic link it
 watches both ends, and for a missing file the nearest folder that exists. The host
 acts on a save after 75 ms without another event, or 500 ms after the first one.
-The engine then compares the content before it loads anything. No timer runs
-otherwise.
+After a load that used other files than the one before, it also looks once, since one
+can have changed meanwhile, unless the defaults had to take over. While the WM is busy
+or being replaced, a save waits. A WM that starts again reads the files anyway, which
+settles what was saved before. The engine compares the content before it loads
+anything. No timer runs otherwise.
 
 `wadi-panel` shows a mistake. It is a separate program with an overlay layer surface,
 so no font code enters the compositor. The host starts it for a mistake, writes each
@@ -697,7 +710,7 @@ Bars can show the workspaces of each display and switch between them with
 `ext_workspace_manager_v1`. **Every program may use it**, like the window list.
 
 - Wadi knows no workspaces itself. It passes on what the window manager
-  [reports](configuration.md#decisions), and the click as a `workspace` event. Without a
+  [reports](configuration.md#workspaces-of-a-plugin), and the click as a `workspace` event. Without a
   report the list is empty, as with `main_stack`.
 - Each display is a group. A workspace has a name, its number as the only coordinate, and is
   active while its display shows it. Several can be active for a plugin with tags.

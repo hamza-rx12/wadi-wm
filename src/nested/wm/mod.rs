@@ -453,6 +453,12 @@ impl Runner {
     }
     fn apply(&mut self, batch: &[Input]) -> Result<&Accepted, String> {
         let result = self.run(batch);
+        self.explain(result)?;
+        Ok(self.active.accepted())
+    }
+
+    /// An error inside a plugin says more than the failure it leads to.
+    fn explain(&mut self, result: Result<(), String>) -> Result<(), String> {
         if result.is_err()
             && let Some(fault) = self.trouble.take(&self.config.tried)
         {
@@ -462,8 +468,7 @@ impl Runner {
                 ..Report::new(&self.config.tried, Some(fault), &self.config)
             });
         }
-        result?;
-        Ok(self.active.accepted())
+        result
     }
 
     fn run(&mut self, batch: &[Input]) -> Result<(), String> {
@@ -895,6 +900,10 @@ impl Manager {
     pub fn try_configuration(&mut self) {
         self.restarts = Restarts::default();
     }
+    /// The next start reads the user's files. What failed before still counts.
+    pub fn leave_defaults(&mut self) {
+        self.restarts.defaults = false;
+    }
     pub fn recovery_requested(&mut self) {
         self.restarts.requested(std::time::Instant::now());
     }
@@ -914,8 +923,13 @@ impl Manager {
                 Ok(false)
             }
             Backend::Embedded(runner) => {
-                runner.resume(restore, defaults)?;
-                runner.apply(&batch)?;
+                let result = runner
+                    .resume(restore, defaults)
+                    .and_then(|()| runner.apply(&batch).map(|_| ()));
+                if runner.report.is_some() {
+                    self.report = runner.report.take();
+                }
+                result?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
                 let d = runner.active.accepted();
                 adopt(&mut self.inventory, d)?;

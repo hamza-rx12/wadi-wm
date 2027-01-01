@@ -121,13 +121,6 @@ impl Host {
         self.show_panel();
     }
 
-    /// For a failure that no load can explain. A better message stays.
-    pub(super) fn show_failure(&mut self, reason: &str) {
-        if self.panel.text.is_none() {
-            self.show_fault(Some(&Fault::new(reason)), true);
-        }
-    }
-
     /// Show it on another display.
     pub(super) fn move_panel(&mut self) {
         if self.panel.lost && !self.outputs.heads.is_empty() {

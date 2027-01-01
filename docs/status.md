@@ -27,13 +27,33 @@ on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical
 | 5. X11 apps and games are untried in daily use | [X11 apps](nested.md#x11-apps) and [mouse capture](nested.md#games-that-capture-the-mouse) work in private sessions only so far. | Try real X11 apps and a game on the owner's laptop. |
 | 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
-| 8. Some checks fail on a slow or busy computer | Also on `master`. With a ceiling of 2 GHz and another project compiling, 6 of 120 checks failed, and each passed alone. Four of them are private sessions with the worker. Repeated under an artificial load, those four failed 20 of 80 times with the build before A01 and 10 of 80 times after it. The tests are at fault: `bars`, `windows` and `workspaces` do not wait for the worker or an app, `setups` takes a panel that has just closed for a worker, the mouse check lets the pointer wander out of the window, and the seat check is close to its time limit. In a fresh checkout `check.py` also builds programs that its containers may not read, and after a timeout it leaves a virtual machine running. | Repair them in a branch from `master`. Until then, run fewer at once with `--desktops 4 --guests 4`. |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
+- **The checks no longer depend on the speed of the computer.** With 16 private sessions and 24 busy
+  processes at once, 16 of 320 runs failed. Nearly all of those checks guessed how long something
+  takes. They [ask Wadi](testing.md#waiting-in-a-private-session) now whether the picture is final.
+  Under the same load none of 160 runs failed. `check.py` also ends the container or virtual machine
+  of a job that hangs.
+  The search found mistakes in Wadi around a window manager that fails, each fixed with a test that
+  fails without the fix. The error panel did not name the wrong line of a plugin that failed twice.
+  Wadi then loaded that plugin once more by itself. And a file saved while the window manager was
+  hanging or being replaced did not count.
+  An independent review found the save during a hang, two mistakes in its first fixes, and checks that had become
+  too patient: they allow more time now, but not more work. One double click is still repeated, since
+  foot allows only 0.3 s for it.
+  The full run passed all 120 live and unit checks.
+  Known and open: if the window manager never answers from the login on, twice, Wadi does not notice
+  the saved fix, and only Super+Shift+R loads it. This is older than these changes. A file that hangs
+  the window manager and is written twice, within a minute of another failure, can end without any. The
+  next save or Super+Ctrl+Shift+Escape starts one again. X11 apps can
+  [forget what was copied](nested.md#x11-apps), a bug of xwayland-satellite. A mistake that comes in the
+  instant in which a clicked panel ends is only in the log. An experiment that stops random programs of
+  a session still failed in 1 of 240 runs: foot can confirm a new size before it draws it, and a
+  comparison of two pictures can fall in between.
 - **A01** — The engine is a [crate of its own](architecture.md#where-to-start-reading) that uses only
   the standard library. The compiler now refuses an engine that needs a window manager. Its types have
   neutral names. Lua, saved state and messages keep theirs, so nobody notices a change.
