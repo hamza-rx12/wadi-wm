@@ -133,6 +133,7 @@ pub struct Decision {
     /// Let the mouse hold the window of the last [Event::BeginDrag], which needs the
     /// focus for it. Without this a grab ends and never comes back, so say it in
     /// every decision until [Event::EndDrag]. It means nothing when no grab is open.
+    /// If the focus is elsewhere, the grab ends without an [Event::EndDrag].
     pub grab: bool,
     pub hide_rest: bool,
     /// Raise the validated focus after any explicit restacking.
@@ -404,6 +405,8 @@ impl<W: Wm> Engine<W> {
                 }
                 self.held = Some(sample.id);
             }
+            // The mouse can move on before the host hears that the grab ended.
+            Event::Drag { id, .. } if self.held != Some(*id) => return Ok(false),
             Event::EndDrag(id) if self.held == Some(*id) => {
                 self.held = None;
                 self.inventory.release();

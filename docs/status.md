@@ -53,10 +53,14 @@ give up or work around something.
   a window is part of its definition. A fullscreen shortcut finishes the open decision and reads its focus,
   also for a Lua plugin that never said what it chose, where it took the wrong window before. In both
   engine modes, tests cover a drag that the WM refuses, a window that opens during one, and a fullscreen
-  shortcut inside a Lua function. Each of eight deliberate faults made a test fail.
+  shortcut inside a Lua function. Each of eleven deliberate faults made a test fail.
+  Such a function now works like separate shortcuts in two more ways: a floating window that it focuses
+  on the way to another one is raised, and a drag ends if another window has the focus in between.
+  The mouse no longer moves a window whose grab has ended, which happened through the worker when a
+  window opened during a fast drag.
   A press now costs one more decision, less than 1.1 µs for the WMs in Rust and 110 µs for floating in Lua. Nothing else
   changed beyond noise: a step of scrolling with 8 columns took 214 ns before and after, and one drag event
-  through the worker 10.5 to 10.8 µs (release, quiet profile, medians of 1000).
+  of scrolling through the worker 10.5 to 10.8 µs (release, quiet profile, medians of 1000).
 - **A03, first part** — Wadi no longer runs on River. The local tag `river-final` keeps the last version that
   did. About 7,500 lines went: 2,400 of Rust, 1,900 of test scripts and 2,550 of protocol descriptions.
   The program `wadi` now only checks and copies configurations, and without arguments it prints its help. Both

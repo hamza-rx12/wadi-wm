@@ -12,6 +12,7 @@ const AREA: Rect = Rect {
 /// every grab in every decision, and never asks for a new one itself.
 struct Eager {
     chosen: Option<WindowId>,
+    dragged: usize,
     accepts: bool,
     decided: usize,
 }
@@ -28,6 +29,7 @@ impl Wm for Eager {
     fn update(&mut self, _: Now<()>, event: Event<bool>) -> Result<bool, &'static str> {
         match event {
             Event::Command(accepts) => self.accepts = accepts,
+            Event::Drag { .. } => self.dragged += 1,
             Event::Focus(id) => self.chosen = Some(id),
             Event::Change(Change::Open(w)) => self.chosen = Some(w.id),
             _ => return Ok(false),
@@ -57,6 +59,7 @@ const TWO: WindowId = WindowId(2);
 fn two() -> Engine<Eager> {
     let wm = Eager {
         chosen: None,
+        dragged: 0,
         accepts: true,
         decided: 0,
     };
@@ -117,6 +120,24 @@ fn a_grab_that_ended_does_not_come_back() {
         // The next one is a new one.
         assert_eq!(engine.dispatch([begin(TWO)]).unwrap().grab(), Some(TWO));
     }
+}
+
+#[test]
+fn a_mouse_that_moves_on_after_its_grab_moves_nothing() {
+    let drag = Event::Drag {
+        id: TWO,
+        delta: (9, 9),
+    };
+    let mut engine = two();
+    engine.dispatch([drag]).unwrap();
+    assert_eq!(engine.wm().dragged, 0);
+    engine.dispatch([begin(TWO), drag]).unwrap();
+    engine.dispatch([drag]).unwrap();
+    assert_eq!(engine.wm().dragged, 2);
+    engine.dispatch([Event::Focus(ONE)]).unwrap();
+    engine.dispatch([drag]).unwrap();
+    engine.dispatch([Event::EndDrag(TWO), drag]).unwrap();
+    assert_eq!(engine.wm().dragged, 2);
 }
 
 #[test]
