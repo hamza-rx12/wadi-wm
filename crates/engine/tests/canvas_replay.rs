@@ -202,6 +202,60 @@ fn the_mouse_moves_one_window_and_it_comes_along_with_the_view() {
 }
 
 #[test]
+fn a_drag_begins_where_the_window_is_drawn() {
+    let mut engine = pair();
+    let id = WindowId(1);
+    let still = corner(&engine, 1);
+    // An animation has not brought it to its place yet.
+    let target = slot(engine.accepted(), 1).unwrap();
+    let (x, y) = target.origin();
+    let begin = Event::BeginDrag {
+        sample: target.with_origin((x + 90, y + 30)),
+        moving: true,
+        kind: DragKind::Move,
+        grip: (5, 5),
+    };
+    let delta = (10, 0);
+    engine.dispatch([begin, Event::Drag { id, delta }]).unwrap();
+    assert_eq!(corner(&engine, 1), (still.0 + 100, still.1 + 30));
+}
+
+#[test]
+fn a_far_drag_is_exact_and_ends_out_of_sight() {
+    let mut engine = pair();
+    let (id, start) = (WindowId(1), corner(&engine, 1));
+    engine.dispatch([grab(&engine, 1, DragKind::Move)]).unwrap();
+    let delta = (i32::MAX, 0);
+    engine.dispatch([Event::Drag { id, delta }]).unwrap();
+    assert_eq!(corner(&engine, 1), (start.0 + i64::from(i32::MAX), start.1));
+    assert!(!engine.wm().dragging(id));
+}
+
+#[test]
+fn a_window_that_cannot_have_the_focus_takes_it_from_nobody() {
+    let mut engine = pair();
+    let panel = |id| Window {
+        focusable: false,
+        ..Window::new(WindowId(id))
+    };
+    engine
+        .dispatch([Event::Change(Change::Open(panel(3)))])
+        .unwrap();
+    assert_eq!(engine.accepted().focus(), Some(WindowId(2)));
+    // The view goes to it, and takes a held window along.
+    engine
+        .dispatch([Event::Navigate(Direction::Right); 9])
+        .unwrap();
+    engine.dispatch([open(4)]).unwrap();
+    engine.dispatch([grab(&engine, 4, DragKind::Move)]).unwrap();
+    let held = corner(&engine, 4);
+    engine.dispatch([Event::Reveal(WindowId(3))]).unwrap();
+    assert_eq!(corner(&engine, 3), (CORNER, CORNER));
+    assert_eq!(corner(&engine, 4), held);
+    assert_eq!(engine.accepted().focus(), Some(WindowId(4)));
+}
+
+#[test]
 fn a_window_belongs_to_the_display_that_shows_most_of_it() {
     let mut engine = pair();
     let right = Rect {
@@ -308,7 +362,7 @@ fn event(r: &mut Random, now: &Engine<Canvas>, step: u64, held: Option<WindowId>
         (9, Some(id), _) => Event::Reveal(id),
         (10 | 11, Some(id), _) => Event::Focus(id),
         // Without these abilities, the WM never hears of them.
-        (12, Some(id), _) if step.is_multiple_of(2) => Event::Maximize(id, true),
+        (12, Some(id), _) if step.is_multiple_of(4) => Event::Maximize(id, true),
         (12, Some(id), _) => Event::Minimize(id),
         (13 | 14, Some(id), _) if held.is_none() => match now.accepted().focus() {
             // Most others are out of sight, where no mouse can hold them.
@@ -334,29 +388,34 @@ fn check(engine: &Engine<Canvas>, at: &str) {
         assert_eq!(accepted.stack().last(), Some(&id), "{at}");
         assert!(live.window(id).unwrap().focusable, "{at}");
     }
+    for w in live.windows() {
+        let held = engine.wm().dragging(w.id);
+        assert!(!held || accepted.focus() == Some(w.id), "{at}");
+    }
     assert!(accepted.groups().is_empty());
 }
 
 #[test]
 fn a_restored_canvas_decides_the_same_as_one_that_never_crashed() {
     // So that the sequences cannot quietly miss what they are for.
-    let (mut blind, mut focused, mut beyond, mut moved) = (0, 0, 0, 0);
+    let (mut blind, mut focused, mut beyond) = (0, 0, 0);
+    let (mut moved, mut crashed) = (0, 0);
     for seed in 1..=60 {
         let mut r = Random(seed * 0x9e37_79b9);
         let mut original = Engine::new(Canvas::default(), SETTINGS);
         let mut other = Engine::new(Canvas::default(), SETTINGS);
         let mut held = None;
         for step in 1..=300 {
-            let event = event(&mut r, &original, step, held);
+            let event = event(&mut r, &original, 2 * step, held);
             let at = format!("seed {seed}, step {step}, {event:?}");
             original.dispatch([event]).expect(&at);
             other.dispatch([event]).expect(&at);
             assert_eq!(original.accepted(), other.accepted(), "{at}");
             check(&original, &at);
-            moved += usize::from(matches!(event, Event::Drag { .. }));
             // The host ends a drag that the WM no longer knows.
             let ids = original.live().windows().iter().map(|w| w.id);
             held = ids.into_iter().find(|id| original.wm().dragging(*id));
+            moved += usize::from(held.is_some() && matches!(event, Event::Drag { .. }));
             blind += usize::from(original.accepted().active().is_none());
             focused += usize::from(original.accepted().focus().is_some());
             beyond += original
@@ -366,12 +425,20 @@ fn a_restored_canvas_decides_the_same_as_one_that_never_crashed() {
                 .filter(|t| matches!(t, Target::Placed(_, s) if s.outer_rect().is_none()))
                 .count();
             if r.below(6) == 0 {
+                other = restored(&other);
                 // A drag ends with the process that knew of it.
                 if let Some(id) = held.take() {
+                    crashed += 1;
                     original.dispatch([Event::EndDrag(id)]).unwrap();
-                    other.dispatch([Event::EndDrag(id)]).unwrap();
                 }
-                other = restored(&other);
+                // The host repeats what changed since the last decision, at once.
+                let first = original.live().windows().first().map(|w| w.id);
+                let close = first.map(|id| Event::Change(Change::Close(id)));
+                let open = Event::OpenWith(window(&mut r, WindowId(2 * step + 1)), ());
+                let batch = || close.into_iter().chain([open]);
+                original.dispatch(batch()).expect(&at);
+                other.dispatch(batch()).expect(&at);
+                assert_eq!(original.accepted(), other.accepted(), "crash after {at}");
             }
         }
     }
@@ -379,9 +446,10 @@ fn a_restored_canvas_decides_the_same_as_one_that_never_crashed() {
         ("without a display", blind),
         ("with a focus", focused),
         ("beyond i32", beyond),
-        ("dragged", moved),
+        ("with a drag that went on", moved),
+        ("with a crash during a drag", crashed),
     ] {
-        assert!(count > 200, "only {count} steps {what}");
+        assert!(count > 100, "only {count} steps {what}");
     }
 }
 

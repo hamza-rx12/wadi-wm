@@ -113,7 +113,7 @@ impl Canvas {
         if slot.and_then(|(_, slot)| shown(slot)).is_none() {
             let (_, corner) = self.here(live, settings);
             let from = add(corner, (CORNER, CORNER));
-            self.view = add(self.view, sub(self.places[&w.id], from));
+            self.go(sub(self.places[&w.id], from));
         }
         if w.focusable {
             self.chosen = Some(w.id);
