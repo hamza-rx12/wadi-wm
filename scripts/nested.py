@@ -794,15 +794,16 @@ def canvas(root, outer):
     left, down, up, right = ((125, code) for code in (35, 36, 37, 38))
 
     @contextmanager
-    def desk(**env):
+    def desk(*flags, **env):
         with errors.open("wb") as err, \
-             session(root, dict(outer, WADI_NESTED_CANVAS="1", **env), stderr=err) as (host, inner), \
+             session(root, dict(outer, WADI_NESTED_CANVAS="1", **env), *flags, stderr=err) as (host, inner), \
              ExitStack() as stack:
             packet(host, 1, 1)
             for i, color in enumerate(COLORS):
+                # They outlive the check, however slow it is.
                 apps.append(stack.enter_context(run(
                     inner, "foot", "-d", "error", "-o", f"colors-dark.background={color}",
-                    "--window-size-pixels", "384x400", "sleep", "60")))
+                    "--window-size-pixels", "384x400", "sleep", "300")))
                 until(lambda: status(root, host)[3] == i + 1 and calm(root, host))
                 until(lambda: colors[i] in screenshot(outer))
             yield host
@@ -823,6 +824,12 @@ def canvas(root, outer):
 
     def moved(by, places):
         return [(x + by[0], y + by[1]) for x, y in places]
+
+    def scrolls(host):
+        """Scrolling gives every window the whole height."""
+        shot = still(host)
+        heights = [box[3] for box in (bounds(shot, color) for color in colors) if box]
+        assert heights and min(heights) > 600, heights
 
     apps = []
     with desk() as host:
@@ -890,16 +897,20 @@ def canvas(root, outer):
         assert press(host, *right) == before
         chord(host, *up)
         until(lambda: "using default" in errors.read_text() and status(root, host)[-1] and calm(root, host))
-        # Scrolling gives every window the whole height.
-        shot = still(host)
-        heights = [box[3] for box in (bounds(shot, color) for color in colors) if box]
-        assert heights and min(heights) > 600, heights
+        scrolls(host)
         # The key that failed is harmless now.
         press(host, *up)
         text = errors.read_text()
         assert [text.count(s) for s in ("fell into its trap", "restoring the", "using default", "stopped, press")] == [2, 1, 1, 0], text
         assert "fresh arrangement" not in text and all(app.poll() is None for app in apps), text
         print("PASS a canvas that fails returns with the same picture, and after two failures scrolling starts")
+
+    broken = root / "broken.lua"
+    broken.write_text("nonsense(")
+    with desk("--config", broken) as host:
+        assert "using the defaults" in errors.read_text(), errors.read_text()
+        scrolls(host)
+    print("PASS the defaults for a broken configuration are not the canvas")
 
 
 BLUE, ORANGE, BAR = (bytes.fromhex(c) for c in ("2266aa", "e08723", "ca5e18"))
