@@ -33,7 +33,7 @@ const HELP: &str = "Usage: wadi [--list | --copy-setup NAME NEW | --copy-plugin 
        wadi [--check-config [FILE] | --luals POLICY | --version | --help]
 Check and copy configurations. The compositor itself is wadi-nested.
   --check-config [FILE]  Validate a configuration without starting anything
-  --luals POLICY         Print LuaLS types for scrolling, floating_rust or a Lua policy file
+  --luals POLICY         Print LuaLS types for a built-in window manager or a Lua policy file
   --list                 Show every setup and plugin, yours and the shipped ones
   --copy-setup NAME NEW  Copy a setup to ~/.config/wadi/setups/NEW
   --copy-plugin NAME NEW Copy a plugin to ~/.config/wadi/plugins/NEW";
