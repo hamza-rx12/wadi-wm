@@ -61,14 +61,16 @@ give up or work around something.
   action that takes none is refused. `column_width_px` works for a plugin with a size named
   `default_column_width`.
   An independent review found four mistakes, which are fixed and have tests. One was older: after a reload that changed
-  nothing, an error inside a Lua plugin lost its file and line.
+  nothing, an error inside a Lua plugin lost its file and line. A second look at the fixes found nothing else to
+  fix in the code. All 129 jobs of `check.py` passed in 527 s afterwards.
   The tests of window managers run in a plain `cargo test` again. New ones, in both engine modes where it matters, cover
   actions of another window manager, a changed gap that keeps columns and sizes, the number of a shortcut after
   a reload, placement rules and foreign state. Each of seventeen deliberate faults made a test fail.
   Measured on mains power in the power-saver profile, before and after: a step of scrolling with 8 columns takes
   402 ns through the old `enum` and through the new interface, and 396 ns without either. So both cost about 6 ns. One drag
-  event through the worker stays at 10.3 µs for scrolling, with both builds pinned to two cores and run in turn. Without
-  that, single runs of either reached 17 µs. Floating stays at 11 µs in Rust and 125 µs in Lua.
+  event through the worker stays at 10.3 µs for scrolling, with both builds pinned to two cores and run in turn. Not
+  pinned and each in its own folder, the new build was slower in six of nine runs, up to 24 µs. From one folder, both had
+  medians near 11 µs and single runs up to 17, so the cause is probably not the code. Floating stays at 11 µs in Rust and 125 µs in Lua.
   Loading a configuration became slower by 0.03 to 0.2 ms, since the default shortcuts are looked up by name.
   A reload takes 0.54 ms instead of 0.47 with scrolling, and 1.87 instead of 1.70 with floating in Lua.
   The program did not get shorter. Without tests and comments it has 201 lines more, because the definitions, checks
