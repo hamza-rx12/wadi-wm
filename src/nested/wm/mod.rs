@@ -455,6 +455,12 @@ impl Runner {
     }
     fn apply(&mut self, batch: &[Input]) -> Result<&wadi::wm::Decisions, String> {
         let result = self.run(batch);
+        self.explain(result)?;
+        Ok(self.active.decisions())
+    }
+
+    /// An error inside a plugin says more than the failure it leads to.
+    fn explain(&mut self, result: Result<(), String>) -> Result<(), String> {
         if result.is_err()
             && let Some(fault) = self.trouble.take(&self.config.tried)
         {
@@ -464,8 +470,7 @@ impl Runner {
                 ..Report::new(&self.config.tried, Some(fault), &self.config)
             });
         }
-        result?;
-        Ok(self.active.decisions())
+        result
     }
 
     fn run(&mut self, batch: &[Input]) -> Result<(), String> {
@@ -917,8 +922,13 @@ impl Manager {
                 Ok(false)
             }
             Backend::Embedded(runner) => {
-                runner.resume(restore, defaults)?;
-                runner.apply(&batch)?;
+                let result = runner
+                    .resume(restore, defaults)
+                    .and_then(|()| runner.apply(&batch).map(|_| ()));
+                if runner.report.is_some() {
+                    self.report = runner.report.take();
+                }
+                result?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
                 let d = runner.active.decisions();
                 adopt(&mut self.inventory, d)?;

@@ -220,6 +220,11 @@ impl Runner {
     /// costs the arrangement, never the chosen WM or its settings.
     /// Rules and observers have already seen these windows.
     pub(super) fn resume(&mut self, restore: Restore, defaults: bool) -> Result<(), String> {
+        let result = self.take_over(restore, defaults);
+        self.explain(result)
+    }
+
+    fn take_over(&mut self, restore: Restore, defaults: bool) -> Result<(), String> {
         let rebuild = |runner: &mut Self| -> Result<Inventory, String> {
             let mut inventory = Inventory::default();
             for fact in &restore.facts {

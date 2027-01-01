@@ -807,6 +807,68 @@ fn a_plugin_without_state_clears_the_state_of_another() {
 }
 
 #[test]
+fn a_restart_that_fails_says_where() {
+    use crate::wm::{Manager, Restart};
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("init.lua");
+    let policy = dir.path().join("plugins/floating/init.lua");
+    fs::create_dir_all(policy.parent().unwrap()).unwrap();
+    fs::copy("examples/floating.lua", &path).unwrap();
+    let source = fs::read_to_string("share/wadi/plugins/floating/init.lua").unwrap();
+    let after = |line: &str, more: &str| {
+        let at = source.find(line).unwrap() + line.len();
+        let number = u32::try_from(source[..at].lines().count()).unwrap() + 1;
+        let (head, tail) = source.split_at(at);
+        (format!("{head}{more}\n{tail}"), number)
+    };
+    let deciding = after(
+        "local function propose(view)\n",
+        "if next(windows) then error('not today') end",
+    );
+    // Without saved state, it fails while it hears again what is open.
+    let (text, number) = after("elseif kind == \"focus\" then\n", "error('not today')");
+    let hearing = (text.replace("state = state, ", ""), number);
+    assert_ne!(hearing.0, text);
+
+    let says = |m: &mut Manager, result: crate::Result<bool>| {
+        let mut failed = result.is_err();
+        while !failed && m.busy() {
+            let mut fds = [PollFd::new(m.socket().unwrap(), PollFlags::IN)];
+            let limit = Timespec {
+                tv_sec: 5,
+                tv_nsec: 0,
+            };
+            assert_eq!(poll(&mut fds, Some(&limit)).unwrap(), 1);
+            failed = m.receive().is_err();
+        }
+        assert!(failed);
+        let fault = m.report.take().and_then(|report| report.fault);
+        fault.map(|fault| (fault.file.unwrap(), fault.line.unwrap(), fault.message))
+    };
+    for embedded in [true, false] {
+        for (text, line) in [&deciding, &hearing] {
+            fs::write(&policy, text).unwrap();
+            let mut m = Manager::new(embedded, Some(&path)).unwrap();
+            settle(&mut m, connect(1, 0));
+            let last = if line == &deciding.1 {
+                open(1)
+            } else {
+                settle(&mut m, open(1));
+                settle(&mut m, open(2));
+                Input::Focus(W(1))
+            };
+            let wrong = (policy.to_str().unwrap().into(), *line, "not today".into());
+            let result = m.dispatch(last).map_err(Into::into);
+            assert_eq!(says(&mut m, result), Some(wrong.clone()));
+            drop(m.stop().map(|mut child| child.wait()));
+            let result = m.recover(embedded, Restart::Same);
+            assert_eq!(says(&mut m, result), Some(wrong), "embedded {embedded}");
+        }
+    }
+}
+
+#[test]
 fn a_restart_keeps_a_switched_setup() {
     use crate::wm::{Manager, Restart};
     let dir = tempfile::tempdir().unwrap();

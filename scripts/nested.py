@@ -4567,6 +4567,38 @@ def fault_panel(root, outer):
         config.write_text(base)
         until(lambda: panel() is None)
 
+    # A window manager that ends without a word. What the screen said before is
+    # about something else, even if a click hid it.
+    if outer.get("TEST_MODE") != "embedded":
+        with errors.open("wb") as err, session(root, dict(outer, WADI_NESTED_PATIENCE="60"), "--config", config,
+                                               stderr=err) as (host, _):
+            packet(host, 1, 1)
+            # The third failure comes soon after the others, so it is enough.
+            for hide, failures in ((False, 2), (True, 1)):
+                config.write_text(base + "w.close_windowz()\n")
+                x, y, _, _, line = until(panel)
+                assert line
+                if hide:
+                    packet(host, 2, x + 40, y + 40)
+                    packet(host, 3, 0x110, 1)
+                    packet(host, 3, 0x110, 0)
+                    until(lambda: panel() is None)
+                    until(lambda: not panels_of(host))
+                # This search takes years, so the worker never answers. Ended
+                # before it has read the file, it would leave that to the next one.
+                used = lambda: int(Path(f"/proc/{workers(host)[0]}/stat").read_text().split()[13])
+                before = used()
+                config.write_text(base + "local _ = ('a'):rep(40):find(('a?'):rep(40) .. ('a'):rep(40))\n")
+                until(lambda: used() > before + 20)
+                for _ in range(failures):
+                    pid, = workers(host)
+                    kill(pid)
+                    until(lambda: workers(host) not in ([], [pid]))
+                # It names no line.
+                until(lambda: (shown := panel()) and shown[4] is None)
+                config.write_text(base)
+                until(lambda: panel() is None)
+
     # A window manager that fails later than its file loads, under a name that
     # is no text.
     folder = root / "policy"
@@ -4583,12 +4615,52 @@ def fault_panel(root, outer):
         until(lambda: "using default scrolling" in errors.read_text())
         until(panel)
         assert "init.lua" in errors.read_text() and "not today" in errors.read_text()
+        # It started only once there was something to connect to.
+        assert "wadi-panel" not in errors.read_text(), errors.read_text()
         with run(inner, "foot", "-d", "error", "sleep", "60"):
             until(lambda: status(root, host)[3] == 1)
             plugin.write_text(good)
             until(lambda: "configuration reloaded" in errors.read_text())
             until(lambda: panel() is None)
             assert status(root, host)[3] == 1
+
+    # One that works at first. Nothing reads its files again when it breaks, so
+    # the message of the failure itself has to stay.
+    propose, focus = "local function propose(view)\n", '    elseif kind == "focus" then\n'
+    foot = lambda i: run(inner, "foot", "-d", "error", "-o", f"colors-dark.background={COLORS[i]}", "sleep", "60")
+    for name, changes in {
+            "decides": {propose: propose + "    if next(windows) then error('not today') end\n"},
+            # Wadi refuses the decision, and no line is to blame.
+            "refused": {"stack = table.move(state, 1, #state, 1, {})": "stack = {}"},
+            # Without saved state it fails again while it hears what is open.
+            "forgets": {focus: focus + "        error('not today')\n", "state = state, ": ""}}.items():
+        text = good
+        for old, new in changes.items():
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        plugin.write_text(text)
+        with errors.open("wb") as err, session(root, outer, "--config", main, stderr=err) as (host, inner), \
+                ExitStack() as stack:
+            packet(host, 1, 1)
+            until(lambda: calm(root, host))
+            assert not errors.read_text() and panel() is None
+            stack.enter_context(foot(0))
+            if name == "forgets":
+                x, y, *_ = until(lambda: bounds(screenshot(outer), bytes.fromhex(COLORS[0])))
+                stack.enter_context(foot(1))
+                until(lambda: bytes.fromhex(COLORS[1]) in screenshot(outer))
+                assert not errors.read_text()
+                packet(host, 2, x + 2, y + 2)
+                packet(host, 3, 0x110, 1)
+                packet(host, 3, 0x110, 0)
+            until(lambda: "using default scrolling" in errors.read_text())
+            shown = until(panel)
+            time.sleep(.3)
+            assert panel() == shown, (name, shown, panel())
+            assert "keeping previous" not in errors.read_text(), errors.read_text()
+            plugin.write_text(good)
+            until(lambda: "configuration reloaded" in errors.read_text())
+            until(lambda: panel() is None)
     print("PASS a mistake shows until it is fixed or clicked away")
 
 

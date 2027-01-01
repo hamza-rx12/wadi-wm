@@ -1,5 +1,6 @@
 use super::{
     Host, Management,
+    config::Fault,
     popup::Owner,
     wm::{Input as Event, Restart},
 };
@@ -346,6 +347,8 @@ impl Host {
     }
     pub(super) fn failed(&mut self, reason: &str) {
         diagnostic!("wadi-nested: management failed: {reason}");
+        // Its files loaded before it failed. Said later, that would hide why.
+        let explained = self.apply_report();
         match self.engine.after_failure() {
             Some(restart) => {
                 diagnostic!(
@@ -355,8 +358,9 @@ impl Host {
                         Restart::Defaults => "failed again, using default scrolling",
                     }
                 );
-                if restart == Restart::Defaults {
-                    self.show_failure(&format!("The window manager failed twice: {reason}"));
+                if restart == Restart::Defaults && !explained {
+                    let text = format_args!("The window manager failed twice: {reason}");
+                    self.show_fault(Some(&Fault::new(text)), true);
                 }
                 self.replace_manager(restart);
             }

@@ -409,17 +409,6 @@ fn main() -> Result<()> {
         display_probe: None,
         covers: Vec::new(),
     };
-    match &mut backend {
-        Backend::Window(window) => state.resize(window.window_size()),
-        #[cfg(feature = "direct-input")]
-        Backend::Lab(lab) => lab.resume(&mut state, &sources)?,
-    }
-    smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
-    smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Host>(&display.handle());
-    smithay::wayland::pointer_gestures::PointerGesturesState::new::<Host>(&display.handle());
-    pointer::constraint::offer(&display.handle());
-    smithay::wayland::viewporter::ViewporterState::new::<Host>(&display.handle());
-    smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Host>(&display.handle());
     let runtime = tempfile::Builder::new()
         .prefix("wadi-")
         .permissions(Permissions::from_mode(0o700))
@@ -436,6 +425,18 @@ fn main() -> Result<()> {
             Ok(PostAction::Continue)
         },
     )?;
+    // An embedded window manager can already fail here, and a program tells of it.
+    match &mut backend {
+        Backend::Window(window) => state.resize(window.window_size()),
+        #[cfg(feature = "direct-input")]
+        Backend::Lab(lab) => lab.resume(&mut state, &sources)?,
+    }
+    smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Host>(&display.handle());
+    smithay::wayland::output::OutputManagerState::new_with_xdg_output::<Host>(&display.handle());
+    smithay::wayland::pointer_gestures::PointerGesturesState::new::<Host>(&display.handle());
+    pointer::constraint::offer(&display.handle());
+    smithay::wayland::viewporter::ViewporterState::new::<Host>(&display.handle());
+    smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Host>(&display.handle());
     // Keep mutable dispatch outside callbacks so one wake yields at most one submission.
     let fd = display.as_fd().try_clone_to_owned()?;
     sources.insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, _, _| {

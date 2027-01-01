@@ -218,13 +218,21 @@ impl Host {
         self.watch.timeout()
     }
 
+    /// Show the mistake of the last load, or that there is none any more.
+    /// Returns whether there is one.
+    pub(super) fn apply_report(&mut self) -> bool {
+        let Some(mut report) = self.engine.report.take() else {
+            return false;
+        };
+        self.watch.set(report.paths());
+        self.show_fault(report.fault.as_ref(), report.defaults);
+        report.fault.is_some()
+    }
+
     /// The engine compares the content, since a save can leave it as it was.
     pub(super) fn apply_watch(&mut self) {
         self.move_panel();
-        if let Some(mut report) = self.engine.report.take() {
-            self.watch.set(report.paths());
-            self.show_fault(report.fault.as_ref(), report.defaults);
-        }
+        self.apply_report();
         if self.watch.timeout().is_some_and(|wait| wait.is_zero()) {
             self.watch.changed = None;
             self.watch.watch();
