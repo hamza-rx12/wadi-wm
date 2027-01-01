@@ -1,7 +1,7 @@
 # 10. One standard WM with layouts, and an engine that knows no desktop
 
 **Accepted by the owner on 31 December 2026.** Of this, only the engine as a crate of its
-own is built (A01). The [roadmap](../roadmap.md#wm-redesign) orders the steps A01 to A11.
+own (A01) and a canvas that tests it (A02) are built. The [roadmap](../roadmap.md#wm-redesign) orders the steps A01 to A11.
 
 The engine gets smaller and knows no particular idea of a desktop. One complete WM ships
 with Wadi and takes interchangeable layouts. Libraries are optional. That gives two ways

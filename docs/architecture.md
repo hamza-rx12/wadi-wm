@@ -20,8 +20,9 @@ arrange windows. `wadi` holds everything else: a library with scrolling, and
 the programs. It needs the engine. The engine cannot need it back, because
 Cargo refuses two crates that need each other. Neither library needs a
 graphical session or a Lua VM to run. `cargo test -p wadi-engine` builds the
-engine alone and runs its own few tests. Those that hand it wrong decisions are
-in `tests/`, next to the ones that need a window manager. Try `cargo test --doc`
+engine alone and runs its own tests, among them [a canvas](testing.md#the-canvas)
+that needs nothing else. More of its tests are in the
+`tests/` of `wadi`, next to those that need a window manager of ours. Try `cargo test --doc`
 to step through a window manager of a few lines and a three-column layout.
 
 | Path | Responsibility |

@@ -341,6 +341,22 @@ builds with `nested-fixture`:
 
 A pause is right only for showing that something does *not* happen.
 
+## The canvas
+
+[The canvas](../crates/engine/tests/canvas/mod.rs) is a window manager for tests. Windows lie on an endless
+plane, and Super+H, J, K and L move the view over it. It knows no workspaces, columns or layers, and uses
+only `wadi-engine`. If a change of the engine breaks it, the engine learned something about desktops that
+it should not know.
+
+`cargo test -p wadi-engine --test canvas_replay` runs it without a display. To see what the engine
+refuses, read the nine wrong decisions at the end of
+[canvas_replay.rs](../crates/engine/tests/canvas_replay.rs), change one and run
+`cargo test -p wadi-engine --test canvas_replay wrong`.
+
+Builds with `nested-fixture` also run it with real windows, which `--canvas` of
+[nested.py](../scripts/nested.py) checks. `WADI_NESTED_CANVAS=1` chooses it instead of what the configuration
+says, except for the defaults after two failures. With `WADI_NESTED_CANVAS_TRAP=1`, Super+K makes it fail.
+
 ## Decision presentation
 
 Run `cargo test --locked --bin wadi scene::tests` to follow an overlapping

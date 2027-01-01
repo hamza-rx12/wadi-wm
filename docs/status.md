@@ -9,10 +9,10 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. The
 owner ran one short [physical trial](tty.md#evidence).
 
-**Next** — A02 of the [WM redesign](roadmap.md#wm-redesign), which tries the engine with a WM that
-uses none of our libraries. A01 is finished on the branch `wm/a01-engine-crate` and waits for the
-owner, who accepted the [design](decisions/0010-standard-wm-and-layouts.md) on 31 December 2026.
-The rest of it is not built yet, and its two Lua examples ran only against stand-ins. It happens
+**Next** — A03 of the [WM redesign](roadmap.md#wm-redesign), which removes River and registers each
+window manager in one place. A02 is finished on the branch `wm/a02-canvas` and waits for the owner. The
+[design](decisions/0010-standard-wm-and-layouts.md) was accepted on 31 December 2026. Most of it is not
+built yet, and its two Lua examples ran only against stand-ins. It happens
 on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
@@ -27,6 +27,21 @@ on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical
 | 5. X11 apps and games are untried in daily use | [X11 apps](nested.md#x11-apps) and [mouse capture](nested.md#games-that-capture-the-mouse) work in private sessions only so far. | Try real X11 apps and a game on the owner's laptop. |
 | 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+
+### What a window manager of your own cannot do yet
+
+The [canvas](testing.md#the-canvas) of A02 uses nothing but the engine. These are the places where it had to
+give up or work around something.
+
+| Gap | Solved in |
+|---|---|
+| A drag cannot start on the background, so the mouse cannot move the view. | A10 |
+| A focused window that moves out of sight makes the whole decision invalid. The canvas asks for itself what is in sight, with the same function as the engine, and drops the focus. | A10 |
+| A WM cannot know which app a window belongs to. | A10 |
+| Nothing tells a WM which display the user is on, except through a focused window. Without one, the canvas opens a new window on the first display. | A10 |
+| The two engine modes differ for a window beyond `i32`. The worker refuses the decision with `unrepresentable slot` and is restarted. The embedded engine hides the window, but after a later failure it can restore neither the canvas nor the defaults, so window management ends until the window closes. One drag by `i32::MAX` showed both. | A10 |
+| Registering the canvas took ten places by hand in three files, and it has no settings, actions or editor types yet. | A03 |
+| Zoom, and one window across two displays. The canvas puts a window on the display that shows most of it. | Later, needs work in the host |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
@@ -54,6 +69,14 @@ explained this. Keep those draws and recheck if output batching changes.
   instant in which a clicked panel ends is only in the log. An experiment that stops random programs of
   a session still failed in 1 of 240 runs: foot can confirm a new size before it draws it, and a
   comparison of two pictures can fall in between.
+- **A02** — A [canvas](testing.md#the-canvas) without workspaces, columns or layers runs on the engine and
+  needs none of our libraries. It lives in the tests of the engine, so the compiler proves that. An ordinary
+  release build does not contain it. 18,000 random events with up to three displays, and with none, gave a
+  valid decision every time, and a canvas restored in between decided the same as one that never stopped.
+  Nine wrong decisions are refused, and the last good one stays. Private sessions in both engine modes
+  moved the view and one window, and the picture after a failure equals the one before. After two quick
+  failures scrolling starts, not the canvas. Four mistakes made on purpose each failed these checks.
+  The engine did not change. What the canvas cannot do is [listed above](#what-a-window-manager-of-your-own-cannot-do-yet).
 - **A01** — The engine is a [crate of its own](architecture.md#where-to-start-reading) that uses only
   the standard library. The compiler now refuses an engine that needs a window manager. Its types have
   neutral names. Lua, saved state and messages keep theirs, so nobody notices a change.
@@ -64,10 +87,8 @@ explained this. Keep those draws and recheck if output batching changes.
   engine modes, with four sessions and four virtual machines at once.
   An independent review found no change in behavior. It found one gap that the public crate opens: a window
   manager in Rust can place a window at any `i64`, and a debug build of the engine panicked at the ends.
-  Such a window is hidden now, with a test. One thing is left for A02, since no window manager of Wadi
-  gets there: a window beyond `i32`. The worker refuses that decision and is restarted. The embedded
-  engine hides the window, but cannot restore the decision. One later failure of that window manager
-  then ends window management until the window closes.
+  Such a window is hidden now, with a test. One thing stays open, since no window
+  manager of Wadi gets there: a [window beyond `i32`](#what-a-window-manager-of-your-own-cannot-do-yet).
 - **X11 apps survive a change of title bars.** The owner lost VLC twice when switching to a setup with
   another `title_bars` value. Wadi withdrew the KDE decoration global and offered it again, and
   xwayland-satellite 0.8.3 crashes when a global that it does not know goes away. Wadi keeps the global

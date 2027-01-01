@@ -50,7 +50,7 @@ sustained daily trials.
 
 [Decision 10](decisions/0010-standard-wm-and-layouts.md) gives Wadi a smaller engine, one
 standard WM with interchangeable layouts, and optional libraries. The owner accepted it on
-31 December 2026. **Only A01 is built.**
+31 December 2026. **Only A01 and A02 are built.**
 
 The work happens on the branch `wm-redesign` and reaches `master` once, when everything works.
 Scrolling stays the default, and every step is tested in both engine modes. The owner uses
@@ -59,7 +59,7 @@ the redesign for a day after A05, A08 and A09, and for several days after A11.
 | Milestone | Done when |
 |---|---|
 | A01 · Engine crate | The engine builds alone, with neutral types. Replays match exactly. **Done**, see [the two crates](architecture.md#where-to-start-reading) and [their cost](performance.md#the-engine-as-a-crate). |
-| A02 · Canvas | A WM without our libraries passes the tests and survives a crash. What it cannot do is listed. |
+| A02 · Canvas | A WM without our libraries passes the tests and survives a crash. What it cannot do is listed. **Done**, see [the canvas](testing.md#the-canvas) and [its list](status.md#what-a-window-manager-of-your-own-cannot-do-yet). |
 | A03 · One catalog | River is tagged and removed. The host reads only the decision, and a WM is registered in one line. |
 | A04 · Last resort | After a third quick failure one window at a time stays usable, instead of none. |
 | A05 · Standard WM | Scrolling is a layout inside it. Replays match exactly. |
