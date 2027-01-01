@@ -173,21 +173,65 @@ impl Proposal {
 /// reuses the cache. On failure keep feeding lifecycle facts, then extract
 /// the inventory to initialize a fresh policy. Never resume a failed policy.
 ///
+/// This complete policy shows one window at a time and hides the others.
+///
 /// ```
-/// use wadi::desktop::{OutputId, Scrolling, Settings};
-/// use wadi::layout::{Direction, Rect, WindowId};
-/// use wadi::wm::{Change, Engine, Event, Output, Window};
-/// let mut wm = Engine::new(Scrolling::default(), Settings::default());
+/// use wadi::{desktop::OutputId, layout::{Rect, Slot, WindowId}, wm::*};
+///
+/// #[derive(Default)]
+/// struct OneAtATime { chosen: Option<WindowId> }
+///
+/// impl Policy for OneAtATime {
+///     type Command = ();
+///     type Placement = ();
+///     type Settings = ();
+///
+///     fn initialize(&mut self, live: &Live, _: &Past, _: &()) -> Result<(), &'static str> {
+///         self.chosen = live.windows().last().map(|w| w.id);
+///         Ok(())
+///     }
+///
+///     fn update(&mut self, view: View<()>, event: Event<()>) -> Result<bool, &'static str> {
+///         match event {
+///             Event::Focus(id) | Event::Reveal(id) => self.chosen = Some(id),
+///             Event::Change(Change::Open(w)) => self.chosen = Some(w.id),
+///             Event::Change(Change::Close(id)) if self.chosen == Some(id) => {
+///                 self.chosen = view.live.windows().last().map(|w| w.id);
+///             }
+///             _ => return Ok(false),
+///         }
+///         Ok(true)
+///     }
+///
+///     fn propose(&mut self, view: View<()>, out: &mut Proposal) -> Result<(), &'static str> {
+///         out.hide_rest = true;
+///         let Some(Output { id, usable: Some(area), .. }) = view.live.outputs().first() else {
+///             return Ok(());
+///         };
+///         out.active = Some(*id);
+///         if let Some(w) = self.chosen.and_then(|id| view.live.window(id)) {
+///             let slot = Slot::new(w.id, *area, *area, 0, false).ok_or("no room")?;
+///             out.target(Target::Placed(*id, slot));
+///             out.focus = w.focusable.then_some(w.id);
+///         }
+///         Ok(())
+///     }
+/// }
+///
+/// let mut wm = Engine::new(OneAtATime::default(), ());
 /// let area = Rect { x: 0, y: 0, width: 800, height: 600 };
 /// let output = Output { id: OutputId(1), area, usable: Some(area) };
-/// let batch = wm.dispatch([
+/// let first = wm.dispatch([
 ///     Event::Change(Change::Connect(output)),
 ///     Event::Change(Change::Open(Window::new(WindowId(1)))),
 ///     Event::Change(Change::Open(Window::new(WindowId(2)))),
-///     Event::Navigate(Direction::Left),
 /// ]).unwrap();
-/// assert_eq!(batch.focus(), Some(WindowId(1)));
-/// assert_eq!(wm.decisions().stack(), &[WindowId(2), WindowId(1)]);
+/// assert_eq!(first.focus(), Some(WindowId(2)));
+/// let second = wm.dispatch([Event::Focus(WindowId(1))]).unwrap();
+/// assert_eq!(second.focus(), Some(WindowId(1)));
+/// assert_eq!(second.target(WindowId(2)), Some(Target::Hidden(WindowId(2))));
+/// let third = wm.dispatch([Event::Change(Change::Close(WindowId(1)))]).unwrap();
+/// assert_eq!(third.focus(), Some(WindowId(2)));
 /// ```
 pub struct Engine<P: Policy> {
     inventory: Inventory,

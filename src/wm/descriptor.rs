@@ -2,13 +2,25 @@
 //! No policy instance is required to inspect the catalog.
 //!
 //! ```
-//! use wadi::{desktop::{scrolling_definition, Command}, wm::descriptor::*};
-//! let scrolling = scrolling_definition()?;
-//! let schema = lookup(&[scrolling.schema()], "scrolling")?;
-//! assert_eq!(schema.version(), 1);
-//! assert_eq!(schema.validate(&[])?.len(), 5);
-//! let action = scrolling.resolve("stack_left", Source::Explicit)?;
-//! assert_eq!(action, Some(Binding::Command(Command::Stack)));
+//! use wadi::wm::descriptor::*;
+//!
+//! #[derive(Clone, Copy, Debug, PartialEq)]
+//! enum Command { ShowNext }
+//!
+//! let margin = Field {
+//!     name: "margin".into(),
+//!     description: "Space around the window in logical pixels".into(),
+//!     kind: Kind::Integer { min: 0, max: 100 },
+//!     default: Value::Integer(8),
+//! };
+//! let actions = vec![("show_next".into(), Command::ShowNext)];
+//! let tiny = Definition::new("one_at_a_time", 1, vec![margin], actions)?;
+//!
+//! let schema = lookup(&[tiny.schema()], "one_at_a_time")?;
+//! assert_eq!(schema.validate(&[])?, [("margin".into(), Value::Integer(8))]);
+//! assert!(schema.validate(&[("margin".into(), Value::Integer(-1))]).is_err());
+//! let action = tiny.resolve("show_next", Source::Explicit)?;
+//! assert_eq!(action, Some(Binding::Command(Command::ShowNext)));
 //! # Ok::<(), String>(())
 //! ```
 use crate::layout::{Direction, Size};

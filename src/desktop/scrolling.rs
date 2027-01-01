@@ -19,6 +19,24 @@ impl Default for Settings {
     }
 }
 
+/// Columns on an endless strip, in workspaces on every output.
+///
+/// ```
+/// use wadi::desktop::{OutputId, Scrolling, Settings};
+/// use wadi::layout::{Direction, Rect, WindowId};
+/// use wadi::wm::{Change, Engine, Event, Output, Window};
+/// let mut wm = Engine::new(Scrolling::default(), Settings::default());
+/// let area = Rect { x: 0, y: 0, width: 800, height: 600 };
+/// let output = Output { id: OutputId(1), area, usable: Some(area) };
+/// let batch = wm.dispatch([
+///     Event::Change(Change::Connect(output)),
+///     Event::Change(Change::Open(Window::new(WindowId(1)))),
+///     Event::Change(Change::Open(Window::new(WindowId(2)))),
+///     Event::Navigate(Direction::Left),
+/// ]).unwrap();
+/// assert_eq!(batch.focus(), Some(WindowId(1)));
+/// assert_eq!(wm.decisions().stack(), &[WindowId(2), WindowId(1)]);
+/// ```
 #[derive(Default, Clone)]
 pub struct Scrolling {
     desktop: Desktop,

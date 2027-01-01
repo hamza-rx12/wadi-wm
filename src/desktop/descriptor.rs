@@ -41,6 +41,18 @@ fn fields() -> Vec<Field> {
     ]
 }
 
+/// The settings and actions that a configuration can use.
+///
+/// ```
+/// use wadi::{desktop::{scrolling_definition, Command}, wm::descriptor::*};
+/// let scrolling = scrolling_definition()?;
+/// let schema = lookup(&[scrolling.schema()], "scrolling")?;
+/// assert_eq!(schema.version(), 1);
+/// assert_eq!(schema.validate(&[])?.len(), 5);
+/// let action = scrolling.resolve("stack_left", Source::Explicit)?;
+/// assert_eq!(action, Some(Binding::Command(Command::Stack)));
+/// # Ok::<(), String>(())
+/// ```
 pub fn scrolling_definition() -> Result<Definition<Command>, String> {
     let mut commands = Vec::new();
     let mut add = |name: &str, action| commands.push((name.to_owned(), action));
