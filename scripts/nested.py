@@ -1,6 +1,7 @@
 """Exercise the nested host entirely inside a disposable headless Sway."""
 from contextlib import contextmanager, ExitStack, suppress
 import argparse
+import fcntl
 import json
 import struct
 import shutil
@@ -11,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import subprocess
 import tempfile
+import termios
 import time
 
 
@@ -37,6 +39,12 @@ def run(env, *cmd, stdout=None, stderr=None):
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     raise
+
+
+def listens(path):
+    """Whether a program accepts connections there. The socket exists before that."""
+    with socketlib.socket(socketlib.AF_UNIX) as client:
+        return path.is_socket() and client.connect_ex(str(path)) == 0
 
 
 def screenshot(env):
@@ -83,12 +91,20 @@ def session(root, outer, *extra, stderr=None, binary="target/release/wadi-nested
             return len(engines) == (0 if mode == "embedded" else 1)
 
         until(started)
+        # Its window starts small. The outer display then gives it the whole screen.
+        until(lambda: screenshot(dict(outer, PATH=os.environ["PATH"]))[-3:] != bytes(3))
+        if "WADI_NESTED_FIXTURE" in outer:
+            until(lambda: calm(root, host))  # The configuration is in use from now on.
         yield host, inner
         stat = Path(f"/proc/{host.pid}/stat")
-        time.sleep(0.2)
-        before = stat.read_text().split()[13:15]
-        time.sleep(0.3)
-        assert stat.read_text().split()[13:15] == before, "host still busy after exit"
+
+        def rests_after_exit():
+            # Closing the last windows can take a while, but not forever.
+            before = stat.read_text().split()[13:15]
+            time.sleep(0.3)
+            return stat.read_text().split()[13:15] == before
+
+        until(rests_after_exit)
         host.terminate()
         assert host.wait(timeout=3) == 0
         assert not socket.parent.exists()
@@ -114,8 +130,13 @@ COLORS = ("aa1122", "22bb33", "3344cc")
 
 
 def packet(host, op, a, b=0):
+    """Give the host one input. It has handled it before it reads anything later of an app."""
     host.stdin.write(struct.pack("<BHH", op, a, b))
     host.stdin.flush()
+    deadline = time.monotonic() + 6
+    while any(fcntl.ioctl(host.stdin, termios.FIONREAD, bytes(4))) and host.poll() is None:
+        assert time.monotonic() < deadline, "the host does not read its input"
+        time.sleep(.0002)
 
 
 def chord(host, *keys):
@@ -156,7 +177,7 @@ def negotiation(root, outer):
         chord(host, 125, 12)
         until(lambda: "holding 557x696" in trace.read_text())
         until(lambda: screenshot(outer).count(blue) == 557 * 696)
-        check_repaint(root, outer, host)
+        check_repaint(root, outer, host, held=True)
         client.stdin.close()
         assert client.wait(timeout=3) == 0
         print("PASS delayed and superseded configure, actual size and oversized clip")
@@ -253,6 +274,7 @@ def pointer(root, outer):
             return data.find(rgb) // 3, data.count(rgb)
 
         def click(x, index):
+            until(lambda: calm(root, host))  # It lands on what is drawn there.
             seen = [log.read_bytes().count(b"\x1b[<0;") for log in logs]
             motion(x)
             button(left, True)
@@ -260,7 +282,7 @@ def pointer(root, outer):
             seen[index] += 2  # SGR reports both press and release
             until(lambda: [log.read_bytes().count(b"\x1b[<0;") for log in logs] == seen)
 
-        until(lambda: widths(outer)[0] == 0)
+        until(lambda: widths(outer)[0] == 0 and calm(root, host))
         baseline = counts()[0]
         for x in range(0, 1280, 5):
             motion(x)
@@ -288,7 +310,7 @@ def pointer(root, outer):
         # Restore the pair, then detach the right terminal across the left.
         click(950, 2)
         chord(host, 125, 11)
-        until(lambda: widths(outer)[2] in range(610, 622))
+        until(lambda: calm(root, host) and widths(outer)[2] in range(610, 622))
         old_x, old_width = span(2)
         drag(left, (950, 350), (650, 350))
         until(lambda: span(2) == (old_x - 300, old_width))
@@ -305,7 +327,7 @@ def pointer(root, outer):
         assert before == [log.read_bytes().count(b"\x1b[<0;") for log in logs]
         click(450, 2)
         drag(right, (800, 500), (650, 400))
-        until(lambda: 440 < widths(outer)[2] < 490)
+        until(lambda: calm(root, host) and 440 < widths(outer)[2] < 490)
         settled = span(2)
         time.sleep(0.2)
         released = counts()
@@ -338,7 +360,7 @@ def pointer(root, outer):
         motion(300)
         button(right, False)
         click(300, 0)
-        time.sleep(0.3)
+        rest(root, host)
         idle = counts()
         time.sleep(0.3)
         assert counts() == idle
@@ -355,8 +377,12 @@ def query(root, host, op, expected):
     return tuple(map(int, data))
 
 
-def check_repaint(root, outer, host):
-    """Compare a settled incremental frame with a fresh full draw of the same scene."""
+def check_repaint(root, outer, host, held=False):
+    """Compare a settled incremental frame with a fresh full draw of the same scene.
+
+    An app can hold back its new size on purpose, and then it is never calm.
+    """
+    until(lambda: held or calm(root, host))
     before = query(root, host, 6, "metrics")[3]
     pixels = screenshot(outer)
     packet(host, 10, 0)
@@ -368,9 +394,46 @@ def status(root, host):
     return query(root, host, 5, "wm")
 
 
+def calm(root, host):
+    """Whether the picture is final at this moment.
+
+    The window manager has answered, no saved file waits to be looked at, every
+    window in sight has drawn the size it got last, and Wadi has shown that. Two
+    equal pictures in a row prove less, since an app on a busy computer can take
+    longer than that. What an app draws by itself is not known here. After a
+    reload it also means that the new settings are in use, since the worker logs
+    one before its answer arrives.
+    """
+    return query(root, host, 22, "waiting") == (0,)
+
+
+def rest(root, host):
+    """Wait until nothing happened for a while. A busy computer draws late."""
+    last, since = None, 0
+
+    def still():
+        nonlocal last, since
+        # Without the wakes, since each of these questions is one.
+        now = query(root, host, 6, "metrics")[1:]
+        if now != last:
+            last, since = now, time.monotonic()
+        return time.monotonic() - since > .3
+    until(still)
+
+
+def sync(app, log):
+    """Wait until test-xdg has seen everything that the host sent it so far."""
+    before = log.read_text().count("synced")
+    app.stdin.write(b"sync\n")
+    app.stdin.flush()
+    until(lambda: log.read_text().count("synced") > before)
+
+
 @contextmanager
 def measure(root, host, name, *, idle=False, actions=0):
     pids = [host.pid, *workers(host)]
+    if idle:
+        rest(root, host)
 
     def snapshot():
         counters = query(root, host, 6, "metrics")
@@ -428,7 +491,6 @@ def pacing(root, outer):
     ) as client:
         packet(host, 1, 1)
         until(lambda: trace.read_text().count("frame") == 1)
-        time.sleep(0.3)
         with measure(root, host, "idle", idle=True):
             time.sleep(2)
         with measure(root, host, "pixels"):
@@ -446,24 +508,21 @@ def pacing(root, outer):
         start = left()
         with measure(root, host, "motion", actions=1):
             chord(host, 125, 42, 38)
-            time.sleep(0.6)
+            until(lambda: calm(root, host))
             assert left() == start + 32
         with measure(root, host, "interrupt", actions=2):
             chord(host, 125, 42, 35)
-            time.sleep(0.14)
-            mid = left()
-            assert start < mid < start + 32
+            until(lambda: start < left() < start + 32)
             chord(host, 125, 42, 38)
-            time.sleep(0.6)
+            until(lambda: calm(root, host))
             assert left() == start + 32
         with measure(root, host, "settled", idle=True):
             time.sleep(2)
     with trio(root, outer) as (host, _, _):
-        time.sleep(0.3)
+        rest(root, host)
         with measure(root, host, "resize", actions=1):
             chord(host, 125, 13)
-            until(lambda: widths(outer)[2] > 660)
-            time.sleep(0.3)
+            until(lambda: widths(outer)[2] > 660 and calm(root, host))
 
 
 def damage(root, outer):
@@ -485,15 +544,15 @@ def damage(root, outer):
             swaps = query(root, host, 6, "metrics")[3]
             chord(host, 125, key)
             until(lambda: query(root, host, 6, "metrics")[3] > swaps)
-            check_repaint(root, outer, host)
+            check_repaint(root, outer, host, held=True)
         print("PASS border pixels while both clients withhold activation commits")
 
     rng = random.Random(732)
     with trio(root, outer) as (host, _, _):
         for _ in range(24):
             chord(host, 125, rng.choice((35, 38, 12, 13)))
-            until(lambda: status(root, host)[1:] == (0, 0, 3, 1))
-            time.sleep(.15)
+            until(lambda: status(root, host)[1:] == (0, 0, 3, 1) and calm(root, host))
+            rest(root, host)  # Foot draws its cursor anew for the focus.
             check_repaint(root, outer, host)
         print("PASS 24 incremental/full RGB comparisons for focus, scrolling and resize")
 
@@ -536,7 +595,7 @@ def restore(root, outer):
                 until(lambda: idle() and status(root, host)[3] == len(clients))
                 until(lambda: bytes.fromhex(COLORS[i]) in screenshot(outer))
 
-            idle = lambda: status(root, host)[1:3] == (0, 0)
+            idle = lambda: calm(root, host)
             clients = []
             for i in range(count):
                 add(i)
@@ -732,7 +791,7 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
     count = lambda color: picture().count(color)
 
     with window(root, outer, "--config", config) as (host, inner, client, log, tell, size), ExitStack() as stack:
-        idle = lambda: status(root, host)[1:3] == (0, 0)
+        idle = lambda: calm(root, host)
         assert "capabilities [3, 0, 0, 0]" in log.read_text()
 
         def full(expected="size 1280 720 false"):
@@ -741,8 +800,7 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
 
         with probe(root, inner, "panel") as (panel, request):
             request("none")
-            until(lambda: count(BAR) == 1280 * 48 and 0 < count(BLUE) < 700_000)
-            time.sleep(.1)
+            until(lambda: count(BAR) == 1280 * 48 and 0 < count(BLUE) < 700_000 and idle())
             normal, tiled = picture(), size()
             chord(host, 125, 33)
             full()
@@ -761,7 +819,8 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
             until(lambda: "button Released" in log.read_text()[before:])
             packet(host, 2, 640, 400)
             chord(host, 125, 33)
-            until(lambda: picture() == normal)
+            # The large picture looks the same, cut to the size of the tile.
+            until(lambda: picture() == normal and idle())
             assert size() == tiled
             tell("fullscreen")
             full()
@@ -800,7 +859,7 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
     print("PASS fullscreen by key, by app, over a bar, below a launcher and overlay, small, with a dialog")
 
     with window(root, outer, "--config", config) as (host, inner, client, log, tell, size), ExitStack() as stack:
-        idle = lambda: status(root, host)[1:3] == (0, 0)
+        idle = lambda: calm(root, host)
         half = 640 * 720
         green = bytes.fromhex(COLORS[1])
         # Acknowledging a size from before an unmap is an error, so settle.
@@ -865,7 +924,7 @@ w.bind('Super+G', function() w.focus_left() w.toggle_fullscreen() end)
     config.write_text("local w = require('wadi') w.output('nested-0', {scale=1.6}) "
                       "w.output('nested-1', {scale=1.25})\n")
     with window(root, outer, "--config", config) as (host, inner, client, log, tell, size):
-        idle = lambda: status(root, host)[1:3] == (0, 0)
+        idle = lambda: calm(root, host)
         until(lambda: (b := bounds(picture(), BLUE)) and b[2] > 320 * 1.6)
         until(idle)
         before = picture()
@@ -918,6 +977,7 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         with errors.open("wb") as err, session(
                 root, dict(outer, PATH="/nonexistent"), "--config", config, stderr=err) as (host, _):
             packet(host, 1, 1)
+            until(lambda: calm(root, host))  # The setting comes with the first answer.
             time.sleep(.2)
             assert ("is not installed, so X11" in errors.read_text()) == on and not lock.exists()
     setting(True)
@@ -939,7 +999,7 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
             done = errors.read_text().count("configuration reloaded")
             setting(on, more)
             chord(host, 125, 42, 19)
-            until(lambda: errors.read_text().count("configuration reloaded") > done)
+            until(lambda: errors.read_text().count("configuration reloaded") > done and calm(root, host))
 
         until(socket.exists)
         assert display() == ":0" and not servers(host)
@@ -966,13 +1026,13 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         for more in ("w.appearance({title_bars = true}) w.use(w.plugin('floating'))\n", "",
                      "w.appearance({title_bars = true})\n", ""):
             reload(True, more)
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             time.sleep(.2)
             assert servers(host) == [server] and status(root, host)[3] == 1, errors.read_text()
         # Neither must a display that comes and goes.
         for plugged in (1, 0):
             packet(host, 7, plugged)
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             time.sleep(.2)
             assert servers(host) == [server] and status(root, host)[3] == 1, errors.read_text()
         chord(host, 125, 2)
@@ -1025,22 +1085,23 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         for layout in (1, 3, 0, 2, 1, 4, 3, 0):
             packet(host, 7, layout)
             # Some of these replace a display in the same instant.
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             tool("xprop", "-root", "_NET_SUPPORTED")
         until(lambda: widths(outer)[0] > 560)
         assert servers(host) == [server]
 
-        # A crash takes only X11 apps along.
+        # A crash takes only X11 apps along. Its X server still takes connections
+        # until it notices, and they end with it.
         chord(host, 125, 48)
         until(lambda: widths(outer)[1] > 560)
         os.kill(server, signal.SIGKILL)
-        until(lambda: widths(outer)[0] == 0 and widths(outer)[1] > 560 and not servers(host))
+        until(lambda: widths(outer)[0] == 0 and widths(outer)[1] > 560 and not xservers())
         for more in (True, False):
             chord(host, 125, 30)
             server, = until(lambda: servers(host))
             until(lambda: widths(outer)[0] > 0)
             os.kill(server, signal.SIGKILL)
-            until(lambda: not servers(host) and widths(outer)[0] == 0)
+            until(lambda: not xservers() and widths(outer)[0] == 0)
             until(lambda: more or "keeps ending" in errors.read_text())
         assert display() == "none" and not lock.exists() and not socket.exists()
         reload(True)
@@ -1056,15 +1117,16 @@ w.bind('Super+C', function() w.spawn('sh', '-c', 'echo "${{DISPLAY-none}}" > {ro
         tool("wmctrl", "-i", "-a", hex(first))
         until(lambda: active() == first)
         chord(host, 125, 35)
-        time.sleep(.2)
+        until(lambda: calm(root, host))
         tool("wmctrl", "-i", "-a", hex(second))
         time.sleep(.2)
         chord(host, 125, 38)
         until(lambda: active() == first)
         for _ in range(2):
+            count = status(root, host)[3]
             chord(host, 125, 16)
-            time.sleep(.2)
-        until(lambda: widths(outer)[0] == 0)
+            until(lambda: status(root, host)[3] < count and calm(root, host))
+        assert widths(outer)[0] == 0
 
         reload(False)
         until(lambda: not servers(host) and not lock.exists())
@@ -1100,7 +1162,7 @@ def windows(root, outer):
     listed, xdg, tells = root / "listed", root / "xdg-windows", {}
     with session(root, outer) as (host, inner), ExitStack() as stack:
         packet(host, 1, 1)
-        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+        settled = lambda: until(lambda: calm(root, host))
 
         def app(*cmd, log=None):
             return stack.enter_context(run(inner, *cmd, stdout=stack.enter_context(log.open("wb")) if log else None))
@@ -1174,7 +1236,7 @@ def windows(root, outer):
         make("dialog")
         shows({"a1": here(), "a2": here("", "a1", "active")})
         # Closing asks the app, and the focus returns.
-        assert "closed a2" in tell("close a2", "sync")
+        tell("close a2")
         shows({"a1": here(states="active")})
 
         # The one that was active hears of it first. known() checks that.
@@ -1187,6 +1249,7 @@ def windows(root, outer):
         # Windows of a hidden workspace stay in the list of their display.
         chord(host, 125, 3)
         shows({"a1": here(), "a3": term()})
+        settled()
         assert BLUE not in screenshot(outer)
         tell("activate a1")
         shows({"a1": here(states="active"), "a3": term()})
@@ -1241,7 +1304,7 @@ def windows(root, outer):
         shows(both())
         assert "finished" in tell("stop")
         # What it has still works, but it hears of no new window.
-        assert "closed b3" in tell("close b3", "sync")
+        tell("close b3")
         shows({"a1": here(states="active"), "b1": here(states="active"), "a3": term(), "b2": term()})
         tell("activate b2", "drop b1", "drop b2")
         until(lambda: known()["a3"] == term("active"))
@@ -1391,7 +1454,7 @@ def windows(root, outer):
             for last in (False, False, True):
                 if last:
                     chord(host, 125, 3)
-                    until(lambda: status(root, host)[1:3] == (0, 0))
+                    until(lambda: calm(root, host))
                 pid, = workers(host)
                 os.kill(pid, signal.SIGKILL)
                 until(lambda: not Path(f"/proc/{pid}").exists())
@@ -1524,7 +1587,7 @@ def spaces(root, outer, text):
         desk = SimpleNamespace(
             host=host, inner=inner, client=client, terminal=terminal, shows=shows, errors=errors, config=config,
             listed=listed, active=lambda: windows()[1], label=lambda title: windows()[0][title],
-            settled=lambda: until(lambda: status(root, host)[1:3] == (0, 0)))
+            settled=lambda: until(lambda: calm(root, host)))
         _, desk.look = client("test-windows", root / "listed")
         desk.look("list")
         desk.program, desk.bar = client("test-workspaces", listed)
@@ -1696,7 +1759,9 @@ def workspaces(root, outer):
         chord(host, 125, 5)
         desk.terminal("Two", COLORS[1])
         packet(host, 7, 1)
+        desk.settled()
         desk.bar("outputs", "list")
+        shows("|nested-0:1,4*|nested-1:1*")
         desk.bar("go a:nested-1:1")
         until(lambda: active() is None)
         chord(host, 125, 7)
@@ -1833,6 +1898,7 @@ def maximize(root, outer):
             def tell(command):
                 app.stdin.write((command + "\n").encode())
                 app.stdin.flush()
+                sync(app, log)
 
             def states(label="a1"):
                 look("sync")
@@ -2073,7 +2139,7 @@ w.bind('Super+A', function() w.spawn('sh', '-c', 'echo "$XDG_ACTIVATION_TOKEN" >
         chord(host, 125, 3)
         until(lambda: not focused(0) and not focused(1))
         ask(0, launched(), True)
-        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+        settled = lambda: until(lambda: calm(root, host))
         settled()
 
         # A press counts for the window below it, before that has the focus.
@@ -2128,7 +2194,7 @@ class Dragger:
         self.process = stack.enter_context(run(
             inner, "target/release/examples/test-drag", color, str(version),
             stdout=stack.enter_context(self.log.open("wb"))))
-        until(lambda: status(root, host)[3] == before + 1 and status(root, host)[1:3] == (0, 0))
+        until(lambda: status(root, host)[3] == before + 1 and calm(root, host))
         until(lambda: self.color in screenshot(outer))
 
     def lines(self):
@@ -2164,6 +2230,7 @@ class Dragger:
         self.mark = len(self.log.read_text().splitlines())
 
     def middle(self):
+        until(lambda: calm(self.root, self.host))  # It may still be on its way.
         x, y, w, h = bounds(screenshot(self.outer), self.color)
         return x + w // 2, y + h // 2
 
@@ -2212,7 +2279,7 @@ def drag(root, outer):
             move(who.middle())
             press()
             who.saw("pointer enter", "pointer press")
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
 
         def start(who, bits="3", *more):
             hold(who)
@@ -2366,8 +2433,7 @@ def drag(root, outer):
         until(lambda: find(gray) == (x - 7, y - 9, 40, 30))
         move((1279, 719))
         until(lambda: find(gray) == (1272, 710, 8, 10))
-        a.reset()
-        move((x, y))
+        over(b)
         a.tell("drop-icon")
         until(lambda: find(gray) is None)
         a.reset()
@@ -2397,7 +2463,7 @@ def drag(root, outer):
             release()
             after()
             assert "drag drop" not in b.lines()
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             click(a)
             click(b)
 
@@ -2565,7 +2631,7 @@ def mouse(root, outer):
             apps.append(stack.enter_context(run(
                 inner, "target/release/examples/test-mouse", stdout=stack.enter_context(log.open("wb")))))
             until(lambda: focused(i))
-        settle = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+        settle = lambda: until(lambda: calm(root, host))
 
         def tell(i, line):
             before = lines(i).count("done")
@@ -2758,13 +2824,12 @@ end
                            check=True, timeout=5, stdout=subprocess.DEVNULL)
             time.sleep(.3)
             chord(host, 125, key)
-            until(lambda: widths(outer)[0] > 0)
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: widths(outer)[0] > 0 and calm(root, host))
+            x, y, *_ = bounds(screenshot(outer), bytes.fromhex(COLORS[0]))
             packet(host, 2, 300, 350)
             for down in (1, 0):
                 packet(host, 3, 0x110, down)
             until(lambda: "grab 0" in log.read_text())
-            time.sleep(.2)
 
             def at():
                 path = root / "host"
@@ -2773,18 +2838,30 @@ end
                 until(lambda: len(path.read_text().splitlines()) > before)
                 return tuple(map(float, path.read_text().splitlines()[-1].split()[1:3]))
 
-            start, before = at(), len(words())
-            for _ in range(20):
-                packet(host, 16, 90, 0)
-                time.sleep(.02)
-            until(lambda: len(words()) > before)
-            time.sleep(.1)
+            def turn():
+                for _ in range(20):
+                    packet(host, 16, 90, 0)
+                    time.sleep(.02)
+
             if aim:
-                # Turning goes on for far longer than the window is wide.
-                assert at() == start and sum(x for x, _ in words()[before:]) > 1500
+                # Only a pointer that Xwayland has locked follows the cursor of
+                # the game, which goes back to the middle after each movement.
+                # So turning goes on for far longer than the window is wide.
+                middle = x + 200, y + 150
+                until(lambda: at() == middle)
+                before = len(words())
+                turn()
+                until(lambda: sum(x for x, _ in words()[before:]) > 1500 and at() == middle)
             else:
-                # It stops at the edge of the window, in the middle of the screen.
-                assert start[0] + 100 < at()[0] < 640
+                # It stops at the edge of the window, in the middle of the
+                # screen. Xwayland asks for that only after the grab.
+                def stops():
+                    packet(host, 2, 300, 350)
+                    turn()
+                    return 400 < at()[0] < 640
+
+                until(stops)
+                assert words()
     print("PASS X11 games that keep the pointer in the middle or inside their window")
 
 
@@ -2835,7 +2912,7 @@ w.bind('Super+B', w.toggle_fullscreen)
         # Tall, as a calculator.
         open_(COLORS[0], "300x420")
         x, y, w, h = until(lambda: box(COLORS[0]))
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         assert (w, h) == (300, 420), (w, h)
 
         # Outside, on the border, in the corners, and over the app itself.
@@ -2849,7 +2926,7 @@ w.bind('Super+B', w.toggle_fullscreen)
             packet(host, 2, *at)
             shape(name)
         packet(host, 2, x + 150, y + 200)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
 
         def drag(start, by):
             packet(host, 2, *start)
@@ -2873,7 +2950,7 @@ w.bind('Super+B', w.toggle_fullscreen)
         open_(COLORS[1], "200x150")
         a, b, c, d = until(lambda: box(COLORS[1]))
         assert (c, d) == (200, 150)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         drag((a + c + 5, b + d + 5), (30, 20))
         until(lambda: box(COLORS[1]) == (a, b, 230, 170))
         # An edge also brings its window forward.
@@ -2884,7 +2961,7 @@ w.bind('Super+B', w.toggle_fullscreen)
     with session(root, outer, "--config", config) as (host, inner), ExitStack() as stack:
         packet(host, 1, 1)
         packet(host, 17, 1)
-        settled = lambda: until(lambda: status(root, host)[1:3] == (0, 0))
+        settled = lambda: until(lambda: calm(root, host))
 
         # The frame follows an app that stays smaller than its slot.
         below = open_(COLORS[0], "300x420", cells="yes")
@@ -2956,7 +3033,7 @@ def titles(root, outer):
             done = errors.read_text().count("configuration reloaded")
             setting(on)
             chord(host, 125, 42, 19)
-            until(lambda: errors.read_text().count("configuration reloaded") > done)
+            until(lambda: errors.read_text().count("configuration reloaded") > done and calm(root, host))
 
         with log.open("wb") as out, run(
                 inner, "target/release/examples/test-decoration", stdout=out) as client:
@@ -2969,12 +3046,14 @@ def titles(root, outer):
                 client.stdin.flush()
                 # The protocol promises an answer even if nothing changed.
                 until(lambda: any(w.startswith("configure") for w in words()[seen:]))
+                until(lambda: len(modes()) >= before + len(expected))
                 time.sleep(.1)
                 assert modes()[before:] == list(expected), (command, words())
 
             def reload(on, *expected):
                 before = len(modes())
                 swap(on)
+                until(lambda: len(modes()) >= before + len(expected))
                 time.sleep(.1)
                 assert modes()[before:] == list(expected), (on, words())
 
@@ -3023,9 +3102,10 @@ def titles(root, outer):
                 "-o", "csd.color=ff00ff00", "-o", "csd.size=26", "sleep", "60", stderr=err):
             packet(host, 1, 1)
             until(lambda: screenshot(outer).count(BLUE) > 100_000)
+            bar = lambda: screenshot(outer).count(bytes.fromhex("00ff00"))
+            until(lambda: not on or bar() > 5000)
             time.sleep(.2)
-            bar = screenshot(outer).count(bytes.fromhex("00ff00"))
-            assert (bar > 5000) == on, (on, bar)
+            assert (bar() > 5000) == on, (on, bar())
             assert "no decoration manager" not in errors.read_text()
     print("Title bars passed")
 
@@ -3069,7 +3149,7 @@ w.bind('Super+B', w.toggle_fullscreen)
                 settled()
 
             def settled():
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
                 shot = [None]
 
                 def still():
@@ -3137,7 +3217,7 @@ w.bind('Super+B', w.toggle_fullscreen)
             if scale == "1":
                 reload(24)
                 packet(host, 7, 1)
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
                 chord(host, 125, 42, 24)  # One window on a rotated monitor at scale 2.
                 settled()
                 for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
@@ -3146,11 +3226,13 @@ w.bind('Super+B', w.toggle_fullscreen)
     # An app draws one opaque surface over another, which must not shine through
     # the edge. Its menu stays square.
     setting(0, border=0)
-    with errors.open("wb") as err, session(root, outer, "--config", config, stderr=err) as (host, inner), run(
-            inner, "target/release/examples/test-scale", "cover", "popup", stdout=subprocess.PIPE) as client:
+    log = root / "corners-menu"
+    with errors.open("wb") as err, log.open("wb") as out, session(
+            root, outer, "--config", config, stderr=err) as (host, inner), run(
+            inner, "target/release/examples/test-scale", "cover", "popup", stdout=out):
         packet(host, 1, 1)
-        until(lambda: BLUE in screenshot(outer))
-        time.sleep(.3)
+        until(lambda: "popup painted" in log.read_text())
+        rest(root, host)
         plain = screenshot(outer)
         x, y, w, h = bounds(plain, BLUE)
         done = errors.read_text().count("configuration reloaded")
@@ -3210,7 +3292,7 @@ w.bind('Super+B', w.toggle_fullscreen)
             packet(host, 1, 1)
 
             def settled():
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
                 last = [None]
 
                 def still():
@@ -3298,9 +3380,11 @@ w.bind('Super+B', w.toggle_fullscreen)
 
     # The surfaces of one app fade together. Its menu does not fade.
     with desk() as (host, inner, stack, terminal, reload, settled):
-        stack.enter_context(run(inner, "target/release/examples/test-scale", "cover", "popup"))
-        until(lambda: BLUE in screenshot(outer))
-        time.sleep(.3)
+        log = root / "opacity-menu"
+        stack.enter_context(run(inner, "target/release/examples/test-scale", "cover", "popup",
+                                stdout=stack.enter_context(log.open("wb"))))
+        until(lambda: "popup painted" in log.read_text())
+        rest(root, host)
         plain = settled()
         backdrop = pixel(plain, 2, 2)
         shot = reload(.5, .5)
@@ -3360,7 +3444,7 @@ w.bind('Super+B', w.toggle_fullscreen)
             packet(host, 1, 1)
 
             def settled():
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
                 last = [None]
 
                 def still():
@@ -3523,7 +3607,7 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
             made = lambda: query(root, host, 12, "resources")[8]
 
             def settled():
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
                 last = [None]
 
                 def still():
@@ -3598,14 +3682,18 @@ w.appearance {{ blur_size = {size}, corner_radius = {radius}, focused_opacity = 
             until(lambda: status(root, host)[3] == 3)
             settled()
             assert made() == before, (made(), before)
-            request("demand")  # The wallpaper commits again.
-            until(lambda: made() == before + 1)
+            # The wallpaper commits again, and once more for the answer. Two
+            # pictures, or one if both come in the same frame.
+            request("demand")
+            until(lambda: made() != before)
+            settled()
+            assert made() <= before + 2, (made(), before)
             # A floating window above a tile, on a rotated monitor at scale 2.
             packet(host, 7, 1)
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             for keys in ((125, 42, 24), (125, 24), (125, 42, 24), (125, 42, 57)):
                 chord(host, *keys)
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
             until(lambda: (shot := screenshot(outer)) and len({pixel(shot, px, 360) for px in range(640, 1280)}) > 8)
             for name, area in (("nested-0", (0, 0, 640, 720)), ("nested-1", (640, 0, 640, 720))):
                 until(lambda: (shot := grim(inner, "-o", name)) and shot[0] == area[2:]
@@ -3699,7 +3787,7 @@ def setups(root, outer):
             # Wadi writes one message in several pieces.
             start = len(text())
             chord(host, *keys)
-            until(lambda: all(words in text()[start:] for words in said))
+            until(lambda: all(words in text()[start:] for words in said) and calm(root, host))
             assert client.poll() is None
 
         def shows(color):
@@ -3800,7 +3888,7 @@ def capture(root, outer):
             if scale != "1":
                 continue
             packet(host, 7, 1)
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             chord(host, 125, 42, 24)  # One window on each monitor.
             until(lambda: (b := bounds(screenshot(outer), colors[1])) and b[0] >= 640)
             # The second one is rotated and has scale 2.
@@ -3811,7 +3899,7 @@ def capture(root, outer):
 
     with window(root, outer) as (host, inner, client, log, tell, size):
         until(lambda: (b := bounds(screenshot(outer), BLUE)) and b[2] > 400)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         x, y, *_ = bounds(screenshot(outer), BLUE)
         packet(host, 2, x + 100, y + 100)
         until(lambda: "enter parent" in log.read_text())
@@ -3824,7 +3912,7 @@ def capture(root, outer):
         # Copying must not open a window, so fullscreen and focus survive.
         chord(host, 125, 33)
         until(lambda: size() == "size 1280 720 false")
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         focus = log.read_text().count("blur")
         image = subprocess.check_output(["grim", "-"], env=inner, timeout=5)
         subprocess.run(["wl-copy", "-t", "image/png"], input=image, env=inner, check=True,
@@ -3859,7 +3947,7 @@ def capture(root, outer):
                 process.stdin.flush()
             return process, path.read_text, ask
 
-        settled = lambda: status(root, host)[1:3] == (0, 0)
+        settled = lambda: calm(root, host)
         until(lambda: (b := bounds(screenshot(outer), BLUE)) and b[2] > 400)
         until(settled)
         process, text, ask = tool("stream")
@@ -3944,7 +4032,7 @@ def client_drags(root, outer):
     box = lambda: bounds(picture(), BLUE)
     for policy in ("init", "floating-rust", "floating"):
         with window(root, outer, "--config", f"examples/{policy}.lua") as (host, inner, client, log, tell, size):
-            idle = lambda: status(root, host)[1:3] == (0, 0)
+            idle = lambda: calm(root, host)
             until(box)
             if policy == "init":
                 chord(host, 125, 42, 57)  # Float it.
@@ -4063,7 +4151,7 @@ def delayed(root, outer):
             inner, "target/release/examples/test-xdg", "--frame", stdout=log
         ) as client:
             until(lambda: screenshot(outer).count(blue) == 320 * 240)
-            until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
+            until(lambda: status(root, host)[1:] == (0, 0, 1, 1) and calm(root, host))
             pid, = workers(host)
             fd = os.pidfd_open(pid)
             try:
@@ -4197,7 +4285,7 @@ def floating(root, outer, profile):
             def left():
                 data = screenshot(outer)
                 return data[1280*140*3:1280*141*3].find(bytes.fromhex(COLORS[0])) // 3
-            until(lambda: left() in range(42, 52))
+            until(lambda: left() in range(42, 52) and calm(root, host))
             start = left()
             chord(host, 125, 42, 38)
             until(lambda: left() == start + 32)
@@ -4217,7 +4305,7 @@ def floating(root, outer, profile):
             packet(host, 2, 200, 200)
             packet(host, 3, 0x111, 0)
             packet(host, 0, 125, 0)
-            until(lambda: near(500, 400))
+            until(lambda: near(500, 400) and calm(root, host))
             # Foot resizes in whole cells, and Wadi centers it in its frame.
             assert abs(left() - start) < 10
             # The size stays through a move.
@@ -4325,8 +4413,9 @@ def autoreload(root, outer):
             broken.parent.mkdir()
             broken.write_text(border("aa00aa") + "w.oops()\n")
             keys = "local w = require('wadi')\nw.bind('Super+F9', w.switch_setup('broken'))\n"
+            before = lines("configuration reloaded")
             init.write_text(keys + "w.setup('mine')\n")
-            time.sleep(.4)
+            until(lambda: lines("configuration reloaded") > before and calm(root, host))
             chord(host, 125, 67)
             until(lambda: 'wadi has no "oops"' in text())
             broken.write_text(border("aa00aa") + "w.oopz()\n")
@@ -4376,6 +4465,9 @@ def autoreload(root, outer):
 
             assert workers(host) == worker
             # Nothing runs between two saves.
+            rest(root, host)
+            time.sleep(.3)  # The last question was a wake too.
+
             def wakes():
                 pids = [host.pid, *worker]
                 return [next(line for line in Path(f"/proc/{pid}/status").read_text().splitlines()
@@ -4442,11 +4534,15 @@ def fault_panel(root, outer):
             until(lambda: panel() is None)
             until(lambda: not panels_of(host))
 
+            def working(more):
+                done = errors.read_text().count("configuration reloaded")
+                config.write_text(base + more)
+                until(lambda: errors.read_text().count("configuration reloaded") > done and calm(root, host))
+                until(lambda: panel() is None)
+
             # No scale cuts letters off. The space at the right stays empty.
             for scale in (1.25, 1.5, 1.75, 2):
-                config.write_text(base + f"w.output('nested-0', {{ scale = {scale} }})\n")
-                until(lambda: panel() is None)
-                time.sleep(.2)
+                working(f"w.output('nested-0', {{ scale = {scale} }})\n")
                 config.write_text(base + "w.appearance { corner_radius = " + "{ 'long words' }, " * 9 + "}\n")
                 until(lambda: panel() and panel()[1] == round(16 * scale))
                 shot = screenshot(outer)
@@ -4458,8 +4554,7 @@ def fault_panel(root, outer):
             until(lambda: panel() is None)
 
             # Not whole pixels, and a click that only the panel gets.
-            config.write_text(base + "w.output('nested-0', { scale = 1.6 })\n")
-            time.sleep(.4)
+            working("w.output('nested-0', { scale = 1.6 })\n")
             config.write_text(base + "w.close_windows()\n")
             bx, by, bw, bh, line = until(panel)
             until(lambda: panel()[1] == 26)
@@ -4632,7 +4727,8 @@ def xdg(root, outer, policy):
             expect(f"click {name}\n", lambda: click(x + 8, y + 8))
 
         for _ in range(3):
-            until(lambda: locate(blue))
+            # An app must not confirm a size from before it unmaps.
+            until(lambda: locate(blue) and calm(root, host))
             send("unmap")
             until(lambda: not locate(blue))
             send("map")
@@ -4700,7 +4796,7 @@ def xdg(root, outer, policy):
         until(lambda: locate(orange, 520*470 if not flags else 460*470))
         send("clear-limits")
         until(lambda: locate(orange, (764*428 if not flags else 316*196)))
-        time.sleep(0.15)
+        rest(root, host)
         before = query(root, host, 6, "metrics")
         time.sleep(0.25)
         assert query(root, host, 6, "metrics")[1:] == before[1:], "configure loop"
@@ -4840,9 +4936,14 @@ def primary(root, outer):
             until(lambda: words.read_bytes()[before:] == expected)
 
         tool("wl-copy", "clipboard")
-        # A double click selects a word.
-        click(40, 21, 0x110, 2)
-        until(lambda: tool("wl-paste", "-n", "--primary") == b"fromfoot")
+        # A double click selects a word. On a busy computer it can take longer
+        # than the 0.3 s that foot allows, so it is done again after that time.
+        def selected():
+            click(40, 21, 0x110, 2)
+            time.sleep(.4)
+            return tool("wl-paste", "-n", "--primary") == b"fromfoot"
+
+        until(selected)
         assert tool("wl-paste", "-n") == b"clipboard"
         # The first click after a focus change arrives too.
         middle(b"fromfoot")
@@ -4891,6 +4992,7 @@ def observe_blank(root, outer, host, trace, exercise):
         assert ticket(root, host) == 0
         packet(host, 7, 0)
         current = until(lambda: ticket(root, host))
+        rest(root, host)
         before = query(root, host, 6, "metrics")
         time.sleep(.25)
         assert query(root, host, 6, "metrics")[1:4] == before[1:4]
@@ -5031,7 +5133,7 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
 
                 def still():
                     old, last[0] = last[0], (query(root, host, 6, "metrics")[3], screenshot(outer))
-                    return old == last[0] and status(root, host)[1:3] == (0, 0)
+                    return old == last[0] and calm(root, host)
                 until(still)
                 return last[0][1]
 
@@ -5096,6 +5198,8 @@ w.appearance {{ blur_size = {blur}, focused_opacity = {alpha}, inactive_opacity 
             # Content of a bar, small or whole, and of its subsurface.
             tell("add bar top tlr 0 20 20 ffca5e18")
             bar = 1280 * px(20)
+            # The engine answers the smaller area after the bar is there.
+            settled()
             before = query(root, host, 6, "metrics")[4:]
             only(areas("patch bar 10 4 50 8 ff000000"), bar, "patch")
             only(areas("fill bar ff1890ca"), bar, "fill")
@@ -5264,10 +5368,10 @@ w.output('nested-0', {{ scale = {scale} }})
                 """What both clients print meanwhile, the owner of the bar first."""
                 starts = [len(f.read_text()) for f in (log, trace)]
                 action()
-                status(root, host)
+                until(lambda: calm(root, host))
                 # A round trip of each client takes what the host has sent it.
                 tell("sync all")
-                time.sleep(.05)
+                sync(app, trace)
                 return [f.read_text()[at:].splitlines() for f, at in zip((log, trace), starts)]
 
             def tell(*commands):
@@ -5409,7 +5513,7 @@ w.output('nested-0', {{ scale = {scale} }})
         assert "key 30 parent" in key()[1]
 
         open_menu()
-        assert key() == [["key 30 menu", "processed"], []]
+        assert key() == [["key 30 menu", "processed"], ["synced"]]
         clicked = said(lambda: click(host, 110, 30))[0]
         assert "click menu" in clicked, clicked
         opened = tell("popup sub menu 0 10 140 20 tr br 100 60 ff29d7a3 grab")
@@ -5424,13 +5528,13 @@ w.output('nested-0', {{ scale = {scale} }})
         # A submenu that brings no picture yet changes nothing about the keyboard.
         tell("popup slow menu 0 10 140 20 tr br 100 60 ff29d7a3 grab empty")
         chord(host, 125, 13)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         assert "key 30 menu" in key()[0]
         tell("close slow")
         # A key press may open one too.
         assert "focus sub" in tell("popup sub menu 0 10 140 20 tr br 100 60 ff29d7a3 grab")
         # Nothing wakes the host while they are open and still.
-        time.sleep(.2)
+        rest(root, host)
         before = query(root, host, 6, "metrics")
         time.sleep(.3)
         after = query(root, host, 6, "metrics")
@@ -5473,7 +5577,7 @@ w.output('nested-0', {{ scale = {scale} }})
             assert "done menu" in said(action)[0]
             until(lambda: pink not in screenshot(outer))
             back()
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             assert "key 30 parent" in key()[1]
 
         ends(lambda: chord(host, 125, 33), lambda: chord(host, 125, 33))
@@ -5521,7 +5625,7 @@ w.output('nested-0', {{ scale = {scale} }})
 
     with desk() as (host, inner, client, app, tell, said):
         packet(host, 7, 1)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         # On the second display, at scale 2 and rotated, and not beyond it.
         tell("sync all")
         tell("add side top tlr 0 20 20 ff405060 1", "popup tip side 0 0 10 20 bl bl 40 30 ffd42ab1 slide")
@@ -5569,7 +5673,7 @@ def locked_bar(root, outer):
             for command, color in (("part", "2266aa"), ("tint", "ca5e18")):
                 request(command)
                 until(lambda: screenshot(outer).count(bytes.fromhex(color)) == 1600)
-            time.sleep(.2)
+            rest(root, host)
             before = swaps()
             for color in ("ff112233", "ff445566", "ff1890ca"):
                 tell(f"fill bar {color}")
@@ -5678,7 +5782,7 @@ def covers(root, outer):
     with session(root, outer) as (host, inner):
         packet(host, 1, 1)
         packet(host, 7, 1)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         with probe(root, inner, "lock", observer=(outer, host)) as (locker, request):
             log = request("pair")
             frame(purple, green)
@@ -5711,10 +5815,11 @@ def covers(root, outer):
             packet(host, 7, 2)
             frame(black, green)
             packet(host, 7, 1)
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             frame(black, green)
             request("clear")
             frame(black, black)
+            rest(root, host)
             before = query(root, host, 6, "metrics")
             time.sleep(.3)
             assert query(root, host, 6, "metrics")[1:4] == before[1:4]
@@ -5783,7 +5888,7 @@ def late_question(root, host, inner):
         bind(names["zxdg_output_manager_v1"][0], "zxdg_output_manager_v1", 3, 5)
         sync(6)
         packet(host, 7, 0)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         send(5, 1, 7, 4)
         assert all(target != 1 for target, _, _ in sync(8))
 
@@ -5792,7 +5897,7 @@ def outputs(root, outer):
     with session(root, outer) as (host, inner):
         packet(host, 1, 1)
         packet(host, 7, 1)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         late_question(root, host, inner)
     blue = bytes.fromhex("2266aa")
     trace = root / "xdg"
@@ -5803,7 +5908,7 @@ def outputs(root, outer):
 
             def layout(n):
                 packet(host, 7, n)
-                until(lambda: status(root, host)[1:3] == (0, 0))
+                until(lambda: calm(root, host))
 
             def registry():
                 return subprocess.check_output(["wayland-info", "-i", "wl_output"],
@@ -5965,7 +6070,7 @@ def cursor(root, outer):
         x, y, _, _ = box(blue)
         packet(host, 2, x + 50, y + 60)
         until(lambda: "enter parent 50 60" in trace.read_text())
-        time.sleep(.2)
+        rest(root, host)
         quiet = swaps()
         for _ in range(40):
             rel(1)
@@ -5991,7 +6096,7 @@ def cursor(root, outer):
             until(lambda: box(green))
             ask(hidden)
             until(lambda: box(green) is None)
-            time.sleep(.1)
+            rest(root, host)
             still = query(root, host, 6, "metrics")[2:4]
             rel(5)
             time.sleep(.2)
@@ -6036,7 +6141,7 @@ def cursor(root, outer):
 
         # Mixed scale and a missing corner beside the smaller right head.
         packet(host, 7, 1)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         assert shots()[0] == (319.5, 359.5), shots()
         rel(-300, 0)
         until(lambda: shots()[0] == (19.5, 359.5))
@@ -6050,15 +6155,15 @@ def cursor(root, outer):
         rel(150, 0)
         until(lambda: shots()[0] == (-1, 609.5))
         packet(host, 7, 3)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         until(lambda: box(gold) is None)
         rel(40, 40)
         packet(host, 7, 2)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         until(lambda: shots()[1])
         assert shots()[0] == (0, 359.5), shots()
         packet(host, 7, 0)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
 
         # A dying client takes its cursor along. The host keeps its own.
         x, y, _, _ = until(lambda: box(blue))
@@ -6068,6 +6173,7 @@ def cursor(root, outer):
         ask("cursor-red")
         until(lambda: box(red))
         check_repaint(root, outer, host)
+        rest(root, host)
         still = swaps()
         time.sleep(.5)
         assert swaps() == still, "a still cursor drew a frame"
@@ -6223,7 +6329,7 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
 
         def still(name):
             """Nothing more starts, and no timer is left behind."""
-            time.sleep(.15)
+            until(lambda: not programs(host))  # The last one can still write its mark.
             before, waits = count(name), query(root, host, 6, "metrics")[1]
             time.sleep(.5)
             assert count(name) == before, name
@@ -6251,6 +6357,7 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
         assert 8 <= count("up") - before <= 21, count("up") - before
         before = hold("mute", mute, .6)
         packet(host, 0, mute)
+        until(lambda: not programs(host))
         assert count("mute") == before + 1
         # A program that takes 300 ms cannot overlap itself.
         before = hold("down", down, 1.5)
@@ -6261,7 +6368,7 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
         def reload():
             seen = errors.read_text().count("configuration reloaded")
             chord(host, 125, 42, 19)
-            until(lambda: errors.read_text().count("configuration reloaded") > seen)
+            until(lambda: errors.read_text().count("configuration reloaded") > seen and calm(root, host))
 
         # Everything that ends a hold while the key itself stays down.
         for end in (lambda: chord(host, 30), lambda: chord(host, 42), reload,
@@ -6288,10 +6395,10 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
                 seen = errors.read_text().count("configuration reloaded")
                 chord(host, 125, 42, 19)
                 before = hold("up", up, .5)
-                assert count("up") > before + 1
+                until(lambda: count("up") > before + 1)
             finally:
                 os.kill(pid, signal.SIGCONT)
-            until(lambda: errors.read_text().count("configuration reloaded") > seen)
+            until(lambda: errors.read_text().count("configuration reloaded") > seen and calm(root, host))
             still("up")
             packet(host, 0, up)
             until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
@@ -6306,8 +6413,7 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
             for keys in ((mute,), (play,), (125, 28), (125, 16), (125, 42, 1)):
                 chord(host, *keys)
             before = hold("up", up, .8)
-            time.sleep(.2)
-            assert count("up") > before + 2
+            until(lambda: count("up") > before + 2)
             assert quiet == (count("mute"), count("play"), status(root, host)[3])
             locker.stdin.close()
             assert locker.wait(timeout=3) == 0
@@ -6322,22 +6428,23 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
         packet(host, 0, 12, 1)
         until(lambda: 0 < widths(outer)[0] < before - 192)
         packet(host, 0, 125)  # Without Super this is an ordinary key.
-        time.sleep(.2)
+        until(lambda: calm(root, host))
         shape = widths(outer)
         time.sleep(.3)
         assert widths(outer) == shape
         packet(host, 0, 12)
+        # Larger again, since a slow computer may have made it as small as possible.
         packet(host, 0, 125, 1)
-        packet(host, 0, 12, 1)
-        until(lambda: 0 < widths(outer)[0] < shape[0] - 64)
+        packet(host, 0, 13, 1)
+        until(lambda: widths(outer)[0] > shape[0] + 64)
         terminal(1)
         until(lambda: status(root, host)[3] == 2 and widths(outer)[1])
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         time.sleep(.2)
         shape = widths(outer)
         time.sleep(.4)
         assert widths(outer) == shape
-        packet(host, 0, 12)
+        packet(host, 0, 13)
         packet(host, 0, 125)
 
         # A bad option keeps the working bindings.
@@ -6365,7 +6472,7 @@ w.bind('Super+F2', function() w.displays_off() end)
     config.write_text(base)
 
     def seen(name):
-        """The changes one timer reported, and when, in milliseconds."""
+        """The changes one timer reported, and when, in milliseconds of this clock."""
         rows = [line.split() for line in log.read_text().splitlines()]
         return [(r[1], int(r[2])) for r in rows if r[0] == name]
 
@@ -6379,6 +6486,7 @@ w.bind('Super+F2', function() w.displays_off() end)
         assert started.read_text() == f"a {inner['WAYLAND_DISPLAY']}\n"
         until(lambda: len(programs(host)) == 1)
         packet(host, 1, 1)
+        began = [time.time() * 1000]
         with run(inner, "target/release/examples/test-xdg", "--idle", str(wait), stdout=out) as client:
             def say(text):
                 client.stdin.write(text.encode() + b"\n")
@@ -6394,6 +6502,7 @@ w.bind('Super+F2', function() w.displays_off() end)
             until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
             both("idled")
             for i in range(4):  # One key, a moving mouse and a button.
+                began.append(time.time() * 1000)
                 (tap, lambda: packet(host, 2, 200, 200), lambda: packet(host, 16, 3, 3),
                  lambda: packet(host, 3, 272))[i]()
                 both("resumed")
@@ -6401,10 +6510,10 @@ w.bind('Super+F2', function() w.displays_off() end)
             for name in ("user", "input"):
                 events = seen(name)
                 assert [e for e, _ in events] == ["idled", "resumed"] * 4 + ["idled"], events
-                times = [t for _, t in events]
-                assert times[0] >= wait - 5, events
-                assert all(b - a >= wait - 5 for a, b in zip(times[1::2], times[2::2])), events
+                # The app can hear of an input late, so count from before it.
+                assert all(at - start >= wait - 5 for start, (_, at) in zip(began, events[::2])), (began, events)
             # Everything that waited has fired. Nothing is left to wake for.
+            rest(root, host)
             before = query(root, host, 6, "metrics")
             time.sleep(.5)
             after = query(root, host, 6, "metrics")
@@ -6508,7 +6617,7 @@ w.swipe(3, 'right', w.close_window)
     config.write_text(base)
     with errors.open("wb") as err, log.open("wb") as out, \
             session(root, outer, "--config", config, stderr=err) as (host, inner), run(
-                inner, "target/release/examples/test-xdg", "--seat", stdout=out):
+                inner, "target/release/examples/test-xdg", "--seat", stdout=out) as app:
         packet(host, 1, 1)
         until(lambda: "configured" in log.read_text())
         until(lambda: status(root, host)[1:] == (0, 0, 1, 1))
@@ -6528,7 +6637,7 @@ w.swipe(3, 'right', w.close_window)
         def lines():
             """What the app saw, after the host handled everything before it."""
             status(root, host)
-            time.sleep(.1)
+            sync(app, log)
             return [s for s in log.read_text().splitlines() if s.startswith("swipe")]
 
         def settled(want):
@@ -6553,7 +6662,7 @@ w.swipe(3, 'right', w.close_window)
         def reload():
             seen = errors.read_text().count("configuration reloaded")
             chord(host, 125, 42, 19)
-            until(lambda: errors.read_text().count("configuration reloaded") > seen)
+            until(lambda: errors.read_text().count("configuration reloaded") > seen and calm(root, host))
 
         # A reload in the middle ends a bound swipe. Its end reaches nobody.
         packet(host, 19, 3)
@@ -6598,6 +6707,7 @@ w.swipe(3, 'right', w.close_window)
         packet(host, 19, 3)
         move(0, -10, 20)
         settled((2, 1, 3))
+        rest(root, host)
         before = query(root, host, 6, "metrics")
         time.sleep(.5)
         after = query(root, host, 6, "metrics")
@@ -6643,7 +6753,7 @@ def keyboard(root, outer):
             config.write_text(base + text)
             before = errors.read_text().count(message)
             chord(host, 125, 42, 19)
-            until(lambda: errors.read_text().count(message) > before)
+            until(lambda: errors.read_text().count(message) > before and calm(root, host))
 
         def hold():
             packet(host, 0, q, 1)
@@ -6740,6 +6850,7 @@ def scale(root, outer):
         host, inner
     ), ExitStack() as stack:
         packet(host, 1, 1)
+        until(lambda: calm(root, host))  # The scale comes with the first answer.
         logs = [root / f"scale-{i}" for i in range(2)]
         for log, flags in zip(logs, (["popup"], ["shadow"])):
             stack.enter_context(run(inner, client, *flags, stdout=stack.enter_context(log.open("wb"))))
@@ -6787,7 +6898,7 @@ def scale(root, outer):
             config.write_text(base + text)
             before = errors.read_text().count("configuration reloaded")
             chord(host, 125, 42, 19)
-            until(lambda: errors.read_text().count("configuration reloaded") > before)
+            until(lambda: errors.read_text().count("configuration reloaded") > before and calm(root, host))
             return until(lambda: drawn(expected, side))
 
         def at(index, x, y):
@@ -6841,7 +6952,7 @@ def scale(root, outer):
             until(lambda: "management failed" in errors.read_text())
             # Recovery closes popups and arranges the windows again.
             until(lambda: "popup dismissed" in logs[0].read_text())
-            until(lambda: status(root, host)[1:3] == (0, 0))
+            until(lambda: calm(root, host))
             # The mistake is still there, and so is the panel.
             shown, = until(lambda: panels_of(host))
             os.kill(shown, signal.SIGKILL)
@@ -6854,7 +6965,7 @@ def scale(root, outer):
             ExitStack() as stack:
         packet(host, 1, 1)
         packet(host, 7, 1)
-        until(lambda: status(root, host)[1:3] == (0, 0))
+        until(lambda: calm(root, host))
         info = subprocess.check_output(["wayland-info", "-i", "wl_output"], env=inner, text=True, timeout=3)
         assert info.count("scale: 2,") == 2 and "x: -400, y: 0" in info, info
         stack.enter_context(run(inner, client, stdout=stack.enter_context(log.open("wb"))))
@@ -6869,7 +6980,8 @@ def scale(root, outer):
         until(lambda: shown(192, False))
         for expected, side in ((150, True), (192, False)):
             chord(host, 125, 42, 24)  # Carry the window to the other output.
-            x, y, w, h = until(lambda: shown(expected, side))
+            # It can draw the new scale before it knows its new size.
+            x, y, w, h = until(lambda: calm(root, host) and shown(expected, side))
             assert border(screenshot(outer), (x, y, w, h)) == 3
             for px, py in ((x, y), (x + w - 1, y + h - 1)):
                 packet(host, 2, 1, 1)
@@ -6928,8 +7040,7 @@ def dmabuf(root, outer, node):
             tell(app, "repaint")
             chord(host, 125, 12 if i % 2 else 13)
             if i % 40 == 39:
-                time.sleep(.3)
-                status(root, host)
+                rest(root, host)
                 now = handles(host)
                 assert steady in (None, now), f"descriptors {steady} then {now}"
                 steady = now
@@ -6937,7 +7048,7 @@ def dmabuf(root, outer, node):
         assert app.wait(timeout=3) == 0
         until(lambda: status(root, host)[3] == 0)
         chord(host, 125, 13)
-        time.sleep(.3)
+        rest(root, host)
         assert handles(host) <= fresh + 2, f"{fresh} descriptors grew to {handles(host)}"
         modifiers = {" ".join(line.split()[2:]) for line in trace.read_text().splitlines()
                      if line.startswith("painted")}
@@ -7005,7 +7116,7 @@ def main():
             env.pop("LIBGL_ALWAYS_SOFTWARE")
             env.update(WLR_RENDERER="gles2", WLR_RENDER_DRM_DEVICE="/dev/dri/renderD128")
         with run(env, "sway", "-c", config):
-            display = until(lambda: next((s for s in root.glob("wayland-*") if s.is_socket()), None))
+            display = until(lambda: next((s for s in root.glob("wayland-*") if listens(s)), None))
             outer = dict(env, WAYLAND_DISPLAY=str(display))
             if args.mode:
                 outer["TEST_MODE"] = args.mode

@@ -1,6 +1,6 @@
 //! Report when the compositor calls the user idle, and hold that back.
 use super::Client;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
     globals::GlobalList,
@@ -36,8 +36,8 @@ impl Idle {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let notifier: ExtIdleNotifierV1 = globals.bind(qh, 2..=2, ())?;
         let timeout = timeout.as_millis() as u32;
-        notifier.get_idle_notification(timeout, seat, qh, ("user", Instant::now()));
-        notifier.get_input_idle_notification(timeout, seat, qh, ("input", Instant::now()));
+        notifier.get_idle_notification(timeout, seat, qh, "user");
+        notifier.get_input_idle_notification(timeout, seat, qh, "input");
         Ok(Self {
             manager: globals.bind(qh, 1..=1, ())?,
             inhibitor: None,
@@ -55,12 +55,12 @@ impl Idle {
     }
 }
 
-impl Dispatch<ExtIdleNotificationV1, (&'static str, Instant)> for Client {
+impl Dispatch<ExtIdleNotificationV1, &'static str> for Client {
     fn event(
         _: &mut Self,
         _: &ExtIdleNotificationV1,
         event: Event,
-        (name, start): &(&'static str, Instant),
+        name: &&'static str,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
@@ -69,6 +69,8 @@ impl Dispatch<ExtIdleNotificationV1, (&'static str, Instant)> for Client {
             Event::Resumed => "resumed",
             _ => return,
         };
-        println!("{name} {what} {}", start.elapsed().as_millis());
+        // A clock that the test can read as well.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        println!("{name} {what} {}", now.unwrap_or_default().as_millis());
     }
 }

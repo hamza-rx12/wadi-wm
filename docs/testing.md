@@ -316,6 +316,25 @@ On the owner's laptop, with 24 threads and 30 GiB, 100 jobs took 201 s instead o
 The longest VM test takes 130 to 150 s, so more at once gains little. Don't use
 this for measurements of CPU time, since the jobs disturb each other.
 
+### Waiting in a private session
+
+A check must not guess how long something takes. On a busy computer a pause that was
+long enough yesterday is too short today, and two equal pictures in a row can also mean
+that an app is slow. So [nested.py](../scripts/nested.py) asks Wadi, which answers in
+builds with `nested-fixture`:
+
+- `calm` is true once the window manager has answered, no saved file waits to be
+  looked at, every window in sight has drawn its new size and Wadi has shown that. Wait for
+  it before a click, a measurement or a comparison of pictures. An app that holds back its
+  size on purpose is never calm, so `check_repaint` has `held=True` for it.
+- `rest` waits until Wadi has done nothing for 0.3 s. Use it before counting the work
+  of an idle session, and for what an app draws by itself, such as a text cursor.
+- `packet` returns once Wadi has read the input. What an app asks for afterwards comes
+  after it.
+- `sync` waits until `test-xdg` has read its commands and everything that Wadi sent it.
+
+A pause is right only for showing that something does *not* happen.
+
 ## Decision presentation
 
 Run `cargo test --locked --bin wadi scene::tests` to follow an overlapping

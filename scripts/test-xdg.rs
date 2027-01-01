@@ -20,6 +20,7 @@ use wayland_client::{
         wl_buffer::{self, WlBuffer},
         wl_callback,
         wl_compositor::WlCompositor,
+        wl_display::WlDisplay,
         wl_registry,
         wl_shm::WlShm,
         wl_shm_pool::WlShmPool,
@@ -115,7 +116,11 @@ impl Pane {
     }
 }
 
+/// The host answers this after everything that it sent before.
+struct Synced;
+
 struct Client {
+    display: WlDisplay,
     input: menu::Input,
     compositor: WlCompositor,
     base: XdgWmBase,
@@ -172,6 +177,9 @@ impl Client {
                 self.idle.as_mut().ok_or("not idle")?.inhibit(surface, qh);
             }
             "release" => self.idle.as_mut().ok_or("not idle")?.release(),
+            "sync" => {
+                self.display.sync(qh, Synced);
+            }
             "animate" => {
                 self.frames = FRAMES;
                 self.animate(qh);
@@ -491,6 +499,19 @@ impl Dispatch<WlBuffer, ()> for Client {
     }
 }
 
+impl Dispatch<wl_callback::WlCallback, Synced> for Client {
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        _: &Synced,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        println!("synced");
+    }
+}
+
 impl Dispatch<wl_callback::WlCallback, ()> for Client {
     fn event(
         state: &mut Self,
@@ -513,6 +534,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (globals, mut queue) = registry_queue_init::<Client>(&conn)?;
     let qh = queue.handle();
     let mut client = Client {
+        display: conn.display(),
         input: Default::default(),
         compositor: globals.bind(&qh, 1..=4, ())?,
         base: globals.bind(&qh, 1..=5, ())?,
