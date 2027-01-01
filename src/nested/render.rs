@@ -245,7 +245,7 @@ impl Shadow {
 }
 
 fn work_area(projection: Projection, slot: Slot) -> Bounds {
-    let area = slot.area();
+    let area = slot.work_area();
     projection.project(Region::new(
         (area.x, area.y).into(),
         (area.width, area.height).into(),

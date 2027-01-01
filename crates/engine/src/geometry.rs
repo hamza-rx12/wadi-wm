@@ -223,6 +223,7 @@ impl Slot {
         })
     }
 
+    /// The work area that clips this slot.
     pub fn work_area(self) -> Rect {
         self.area
     }
@@ -236,11 +237,6 @@ impl Slot {
                 .checked_mul(2)
                 .and_then(|edges| self.width.max(self.height).checked_add(edges))
                 .is_some()
-    }
-
-    /// The work area that clips this slot.
-    pub fn area(self) -> Rect {
-        self.area
     }
 
     /// Border-inclusive rectangle relative to the work area.
