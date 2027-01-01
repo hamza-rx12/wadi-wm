@@ -153,7 +153,7 @@ catches a setting error with `pcall`, the previous values stay in place.
   Gaps between slots (`gaps`) and outer `margin` default to 10 and accept
   0–4096 logical pixels. The `border` defaults to 2 and accepts 0–256.
   `default_column_width` takes 0.001–1, rounded to thousandths, default 0.5.
-  Alternatively set `column_width_px` to 1–65535. Set the boolean
+  For pixels, write `{ pixels = 600 }` or set `column_width_px`, 1–65535. Set the boolean
   `center_focused_column` to true for centering. It defaults to false.
 - `wadi.layout { column_widths = { 0.45, 0.6, 0.75, 0.9, 1 } }` sets the
   width presets. Supply 1–64 ratios in increasing order, each distinct

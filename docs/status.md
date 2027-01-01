@@ -7,8 +7,8 @@ It runs in a window, in the [disposable Arch guest](virtual-lab.md), and with
 The [running guide](running.md) covers interactive sessions and guest
 tests. The owner ran one short [physical trial](tty.md#evidence).
 
-**Next** — The third part of A03 of the [WM redesign](roadmap.md#wm-redesign), which registers each window
-manager in one place. A01, A02, the removal of River, and a host that reads only the decision are done. The
+**Next** — A04 of the [WM redesign](roadmap.md#wm-redesign), a last resort inside the engine. A01 to A03
+are done. The
 [design](decisions/0010-standard-wm-and-layouts.md) was accepted on 31 December 2026. Most of it is not
 built yet, and its two Lua examples ran only against stand-ins. It happens
 on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
@@ -42,11 +42,29 @@ give up or work around something.
 | A WM cannot know which app a window belongs to. | A10 |
 | Nothing tells a WM which display the user is on, except through a focused window. Without one, the canvas opens a new window on the first display. | A10 |
 | The two engine modes differ for a window beyond `i32`. The worker refuses the decision with `unrepresentable slot` and is restarted. The embedded engine hides the window, but after a later failure it can restore neither the canvas nor the defaults, so window management ends until the window closes or the display changes. One drag by `i32::MAX` showed both. | A10 |
-| Registering the canvas took ten places by hand in three files, and it has no settings, actions or editor types yet. | A03 |
 | Zoom, and one window across two displays. The canvas puts a window on the display that shows most of it. | Later, needs work in the host |
 
 ## Verified progress
 
+- **A03, third part** — [One list](../src/managers.rs) names every window manager. Before, seven
+  files each listed them by hand. The canvas proves it: it is 35 lines of its own and one line in the list, and a
+  configuration chooses it like any other. It is only in test builds. The configuration and the host use one
+  interface and never ask which window manager is running. [How to add one](architecture.md#adding-a-window-manager-in-rust)
+  is described.
+  A shortcut names its window manager now, so it does nothing in another one, also inside a Lua function. Which
+  actions repeat while a key is held, and which need a number or a size, is part of a definition. Saved
+  state begins with the ID of its window manager.
+  Small things changed for a configuration. `default_column_width` also takes `{ pixels = 600 }`, as sizes of plugins
+  do. Some messages about wrong values of `wadi.layout` read differently. State that an older Wadi saved is not
+  read, which matters only if the worker dies during an update.
+  The tests of window managers run in a plain `cargo test` again. New ones, in both engine modes where it matters, cover
+  actions of another window manager, a changed gap that keeps columns and sizes, the number of a shortcut after
+  a reload, placement rules and foreign state. Each of twelve deliberate faults made a test fail.
+  Measured on mains power in the power-saver profile, before and after: a step of scrolling with 8 columns takes
+  402 ns through the old `enum` and through the new interface, and 396 ns without either. So both cost about 6 ns. One drag
+  event through the worker stays at 10.3 µs for scrolling, 10.9 µs for floating in Rust and 125 µs in Lua.
+  Loading a configuration became slower by 0.03 to 0.2 ms, since the default shortcuts are looked up by name.
+  A reload takes about 0.5 ms with scrolling and 1.9 ms with floating in Lua.
 - **A03, second part** — The host reads nothing but the decision of a window manager. Whether the mouse may
   hold a window is an answer in the decision now, and the engine ends a grab when the button is up, the
   window closes or another one has the focus. A grab that ended does not come back. What a WM can do with

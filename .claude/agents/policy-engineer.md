@@ -1,6 +1,6 @@
 ---
 name: policy-engineer
-description: Implements one bounded change in the display-independent core and configuration (crates/engine, src/layout, src/desktop, src/active, src/config, examples, benches). Use for layouts, workspaces, policy API, Lua API, rules and settings.
+description: Implements one bounded change in the display-independent core and configuration (crates/engine, src/layout, src/desktop, src/managers, src/config, examples, benches). Use for layouts, workspaces, policy API, Lua API, rules and settings.
 model: claude-sonnet-5-5
 effort: high
 tools: Read, Grep, Glob, Edit, Write, Bash
@@ -15,7 +15,7 @@ hooks:
     - matcher: "Edit|Write"
       hooks:
         - type: command
-          command: python3 -B "$CLAUDE_PROJECT_DIR"/.claude/hooks/guard.py paths crates/engine/src/ src/layout.rs src/layout/ src/desktop.rs src/desktop/ src/active.rs src/active/ src/config/ src/input.rs src/lib.rs examples/ tests/ benches/
+          command: python3 -B "$CLAUDE_PROJECT_DIR"/.claude/hooks/guard.py paths crates/engine/src/ src/layout.rs src/layout/ src/desktop.rs src/desktop/ src/managers.rs src/managers/ src/config/ src/input.rs src/lib.rs examples/ tests/ benches/
 ---
 
 You implement one agreed change in Wadi's policy core and hand it back

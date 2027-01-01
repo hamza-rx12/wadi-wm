@@ -276,8 +276,8 @@ refuses, read the nine wrong decisions at the end of
 `cargo test -p wadi-engine --test canvas_replay wrong`.
 
 Builds with `nested-fixture` also run it with real windows, which `--canvas` of
-[nested.py](../scripts/nested.py) checks. `WADI_NESTED_CANVAS=1` chooses it instead of what the configuration
-says, except for the defaults after two failures. With `WADI_NESTED_CANVAS_TRAP=1`, Super+K makes it fail.
+[nested.py](../scripts/nested.py) checks. A configuration chooses it there like any other, with
+`wadi.use(wadi.plugin("canvas"))`. With its option `trap = true`, Super+K makes it fail.
 
 ## GTK and Chromium
 

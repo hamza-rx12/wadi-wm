@@ -49,7 +49,7 @@ sustained daily trials.
 
 [Decision 10](decisions/0010-standard-wm-and-layouts.md) gives Wadi a smaller engine, one
 standard WM with interchangeable layouts, and optional libraries. The owner accepted it on
-31 December 2026. **A01, A02 and two of the three parts of A03 are built.**
+31 December 2026. **A01, A02 and A03 are built.**
 
 The work happens on the branch `wm-redesign` and reaches `master` once, when everything works.
 Scrolling stays the default, and every step is tested in both engine modes. The owner uses
@@ -59,7 +59,7 @@ the redesign for a day after A05, A08 and A09, and for several days after A11.
 |---|---|
 | A01 · Engine crate | The engine builds alone, with neutral types. Replays match exactly. **Done**, see [the two crates](architecture.md#where-to-start-reading) and [their cost](performance.md#the-engine-as-a-crate). |
 | A02 · Canvas | A WM without our libraries passes the tests and survives a crash. What it cannot do is listed. **Done**, see [the canvas](testing.md#the-canvas) and [its list](status.md#what-a-window-manager-of-your-own-cannot-do-yet). |
-| A03 · One catalog | River is tagged and removed, and the host reads only the decision, which are **done**. A WM is registered in one line. |
+| A03 · One catalog | River is tagged and removed, the host reads only the decision, and a WM is registered in one line. **Done**, see [how to add one](architecture.md#adding-a-window-manager-in-rust). |
 | A04 · Last resort | After a third quick failure one window at a time stays usable, instead of none. |
 | A05 · Standard WM | Scrolling is a layout inside it. Replays match exactly. |
 | A06 · Shared actions | One set of shortcuts loads for every layout. The compiler checks the settings of a Rust plugin. |
@@ -210,7 +210,7 @@ unverified. See the [boundary decision](decisions/0004-scrolling-contract.md).
 | R10 · Recovery | [Quarantine replay](../tests/recovery.rs) retains late arrivals and retires closed clients. The private suite checks the recovery chord and lock suppression. |
 | R11 · Replacement | [Atomic trials](../tests/replacement.rs) keep accepted state and bindings on failure. |
 | R12 · Lua selection | [CLI matrix](../tests/cli.rs) checks both floating IDs, computed options, unsupported actions and forged selections. |
-| R13 · Lua policy | [Adapter tests](../src/active/tests.rs) preserve full-width IDs and contain invalid decisions, loops and memory faults in timed tests. |
+| R13 · Lua policy | [Adapter tests](../src/managers/tests.rs) preserve full-width IDs and contain invalid decisions, loops and memory faults in timed tests. |
 | R14 · Parity | [Paired replay](testing.md#floating-parity-and-reload) compares both implementations. Settings preserve positions. Replacing source resets private history. |
 | R15 · Editor support | [LuaLS 3.19.1](testing.md#luals-settings) completed both factories and diagnosed unknown fields. Refresh explicitly after schema edits. |
 | R16 · Real clients | Screenshots and input records show both survivors reachable after unplug, recovery and handoff. |

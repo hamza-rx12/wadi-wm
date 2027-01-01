@@ -39,17 +39,16 @@ So `column_widths` with the floating WM is already an error today.
 
 ## Where scrolling still leaks out
 
-A01 ended the first point. A03 ends the next two and A06 the last two.
+A01 ended the first point and A03 the next two. A06 ends the last two.
 
 1. Shared types lived in scrolling modules. The engine imported `OutputId` and
    `DragKind` from `desktop`, and `WindowId`, `Slot`, `Direction` and `Size`
    from `layout`. Now it is a crate that cannot import from scrolling.
-2. Adding a native WM means editing [active.rs](../../src/active.rs),
-   [input.rs](../../src/input.rs), [Config](../../src/config/mod.rs) and the
-   reserved IDs in the [Lua schema decoder](../../src/config/policy/schema.rs).
-   Each lists every built-in policy by hand.
-3. `Config` always carries scrolling fields. `wadi.layout` mixes scrolling
-   settings with the shared border.
+2. Adding a native WM meant editing seven files that each listed every one by
+   hand. Now [managers.rs](../../src/managers.rs) has the only list.
+3. `Config` always carried scrolling fields. Now it holds the chosen WM with its
+   settings, whatever it is. `wadi.layout` still mixes the settings of the
+   standard WM with the shared border.
 4. Default shortcuts name scrolling commands directly.
 5. A Rust plugin lists its fields in a schema and again when converting
    values into its settings type. The compiler cannot catch a mismatch.

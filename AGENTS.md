@@ -87,8 +87,7 @@ project's identity, interaction model or long-term direction.
   maintenance instructions in that file.
 - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace` and `cargo build --release`. The default build has
-  no Smithay code, and the tests of `src/active` run only with the feature
-  `nested`. For compositor work also run clippy and tests with
+  no Smithay code. For compositor work also run clippy and tests with
   `--features direct-input,nested-fixture`. While working, run only the affected
   live tests with `scripts/check.py --only`, and all of them once before merging.
   Never hide failures.

@@ -32,7 +32,7 @@ to step through a window manager of a few lines and a three-column layout.
 | [src/layout/motion.rs](../src/layout/motion.rs) | Sample and interrupt position changes using explicit timestamps |
 | [src/desktop.rs](../src/desktop.rs) and [space.rs](../src/desktop/space.rs) | Own output-local workspaces, floating windows and focus policy |
 | [src/desktop/output.rs](../src/desktop/output.rs) | Choose a neighboring screen from current logical rectangles and transfer focus, a window or a workspace |
-| [src/active.rs](../src/active.rs) | Route semantic input to one scrolling, Rust floating or Lua policy and coordinate replacement |
+| [src/managers.rs](../src/managers.rs) | List every window manager, route events to the one in use, and replace it on a reload |
 | [src/main.rs](../src/main.rs) and [catalog.rs](../src/catalog.rs) | Parse the options of `wadi`, and list and copy setups and plugins |
 | [src/input.rs](../src/input.rs) | Define typed actions, XKB key descriptions and default shortcuts |
 | [src/config](../src/config/) | Load files, run Lua, validate settings, compile rules and dispatch observers |
@@ -43,6 +43,25 @@ to step through a window manager of a few lines and a three-column layout.
 [tests](../tests/) exercise both libraries and the CLI. [scripts](../scripts/)
 contains the private compositor harness and dev-only Wayland clients.
 [benches](../benches/) measures layout without those processes.
+
+## Adding a window manager in Rust
+
+Write a type that implements `Wm` of the [engine](../crates/engine/src/engine.rs). The documentation of `Engine`
+has a complete one of 40 lines. Then tell this program about it:
+
+1. Implement `Native` and `Plugin` from [managers.rs](../src/managers.rs) in a file of its own. The
+   [canvas of the tests](../src/managers/canvas.rs) needs 35 lines for that: its ID, its settings and actions,
+   how checked settings become its own type, and how a copy of it goes on after a reload.
+2. Add one line to `LIST` in `managers.rs`, and the `mod` line that Rust wants for a new file.
+
+`wadi.plugin("its_id")`, `wadi --list`, editor types, shortcuts, reloads, switches, saved state and both engine
+modes then work without another change. The first in the list is the standard one. It runs when nothing is
+configured and after failures, and the functions of `wadi`, such as `wadi.stack_left`, are its actions.
+
+The rest of the program sees three steps of a window manager and never its type: `Available` can be
+chosen, `Chosen` has its settings, and `Running` gets events. A shortcut carries the ID of its window manager and
+the place of its action in that definition, so it does nothing in another one. Lua plugins take the same way, except
+that their ID and definition come from a file.
 
 ## Who owns what
 

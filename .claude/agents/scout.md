@@ -24,7 +24,8 @@ plugins. Answer the one question you were given.
 - `src/layout*` and `src/desktop*` are scrolling. Neither they nor the engine
   use a display or Lua.
 - `src/config/` reads the configuration and runs Lua. It is part of the library,
-  for both programs. `src/active.rs` belongs to the host and holds the policy.
+  for both programs. `src/managers.rs` lists every window manager and holds the
+  one interface through which the configuration and the host use them.
 - `src/nested/` is the real Smithay host, for both the Winit window and,
   with `--virtual-input`, KMS. `Host` in `main.rs` owns live state.
   `manager.rs` applies decisions, `wm/` runs them embedded or over IPC.
