@@ -309,12 +309,15 @@ once at the end. Linting is separate.
 A job that fails runs again alone. This tells a busy computer from a broken
 test, but the result stays a failure. A failed VM keeps its logs and pictures in
 `NAME-failed.d`. Use fewer at once with `--desktops` and `--guests` on a smaller
-computer. A VM can take up to 4 GiB of memory.
+or slower computer. A VM can take up to 4 GiB of memory.
 
 On the owner's laptop, with 24 threads and 30 GiB, 100 jobs took 201 s instead of
 2347 s one after another, with 11 GiB of memory left. Everything passed twice.
-The longest VM test takes 130 to 150 s, so more at once gains little. Don't use
-this for measurements of CPU time, since the jobs disturb each other.
+The longest VM test takes 130 to 150 s, so more at once gains little. In its quiet
+profile with a ceiling of 2 GHz, eight of each kind were too many, and
+[some tests failed](status.md#open-problems-in-priority-order). With
+`--desktops 4 --guests 4`, all 120 jobs passed there in 466 s. Don't use this for
+measurements of CPU time, since the jobs disturb each other.
 
 ## Decision presentation
 

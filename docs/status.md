@@ -27,7 +27,7 @@ on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical
 | 5. X11 apps and games are untried in daily use | [X11 apps](nested.md#x11-apps) and [mouse capture](nested.md#games-that-capture-the-mouse) work in private sessions only so far. | Try real X11 apps and a game on the owner's laptop. |
 | 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
-| 8. Some checks fail on a slow or busy computer | Also on `master`. With a ceiling of 2 GHz and another project compiling, 6 of 120 checks failed, and each passed alone. Under the same load, the build before A01 failed in 20 of 80 private sessions and the one after it in 10. The tests are at fault: `bars`, `windows` and `workspaces` do not wait for the worker or an app, `setups` takes a panel that has just closed for a worker, the mouse check lets the pointer wander out of the window, and the seat check is close to its time limit. In a fresh checkout `check.py` also builds programs that its containers may not read, and after a timeout it leaves a virtual machine running. | Repair them in a branch from `master`. Until then, run fewer at once with `--desktops 4 --guests 4`. |
+| 8. Some checks fail on a slow or busy computer | Also on `master`. With a ceiling of 2 GHz and another project compiling, 6 of 120 checks failed, and each passed alone. Four of them are private sessions with the worker. Repeated under an artificial load, those four failed 20 of 80 times with the build before A01 and 10 of 80 times after it. The tests are at fault: `bars`, `windows` and `workspaces` do not wait for the worker or an app, `setups` takes a panel that has just closed for a worker, the mouse check lets the pointer wander out of the window, and the seat check is close to its time limit. In a fresh checkout `check.py` also builds programs that its containers may not read, and after a timeout it leaves a virtual machine running. | Repair them in a branch from `master`. Until then, run fewer at once with `--desktops 4 --guests 4`. |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.
@@ -39,13 +39,15 @@ explained this. Keep those draws and recheck if output batching changes.
   neutral names. Lua, saved state and messages keep theirs, so nobody notices a change.
   A program hashed every result of 379,239 random engine events, and of the strip, motion, switches and
   recovery. The hashes equal those of the old build. No test was removed, no expected value changed, and
-  six tests are new. The [benches](performance.md#the-engine-as-a-crate) cost the same. All 120 live and unit
-  checks passed in one run, in both engine modes, with four sessions and four virtual machines at once.
+  six tests are new. In the [benches](performance.md#the-engine-as-a-crate), direct scrolling got 6%
+  cheaper and the rest stays within the noise. All 120 live and unit checks passed in one run, in both
+  engine modes, with four sessions and four virtual machines at once.
   An independent review found no change in behavior. It found one gap that the public crate opens: a window
   manager in Rust can place a window at any `i64`, and a debug build of the engine panicked at the ends.
-  Such a window is hidden now, with a test. One difference is left for A02: the embedded engine hides a
-  window beyond `i32`, but the worker cannot send its place and is restarted. No window manager of Wadi
-  puts one there.
+  Such a window is hidden now, with a test. One thing is left for A02, since no window manager of Wadi
+  gets there: a window beyond `i32`. The worker refuses that decision and is restarted. The embedded
+  engine hides the window, but cannot restore the decision. One later failure of that window manager
+  then ends window management until the window closes.
 - **X11 apps survive a change of title bars.** The owner lost VLC twice when switching to a setup with
   another `title_bars` value. Wadi withdrew the KDE decoration global and offered it again, and
   xwayland-satellite 0.8.3 crashes when a global that it does not know goes away. Wadi keeps the global

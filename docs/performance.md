@@ -706,9 +706,10 @@ Median of seven runs on 1 January 2027, in millions of processor cycles for the 
 | The same with two windows | 1,795 | +19.4% | −1.4% | −0.2% |
 
 Before is `2ca54fa`, without marks is `b17dc20` and now is `d55ad99`. The last column is the
-old build a second time, which shows the noise. `layout` takes 1.5% more cycles for 21% fewer
-instructions. That comes from where its code lies in memory: with every function aligned to
-64 bytes, old and new differ by 0.2%.
+old build a second time. In another series it differed from itself by 2.5% in `layout`, and
+the same new program measured 1.0% less than the old one instead of 1.5% more. So only direct
+scrolling changed by more than the noise. It also matters where the code lies in memory: with
+every function aligned to 64 bytes, old and new `layout` differ by 0.2%.
 
 The builds ran in turn on one processor of an AMD Ryzen AI 9 HX 370, with rustc 1.97.1. The laptop
 was in its quiet profile with a ceiling of 2 GHz. Cycles in user space are compared, as
