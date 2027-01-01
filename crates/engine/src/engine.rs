@@ -154,6 +154,7 @@ impl Proposal {
         self.workspaces.clear();
     }
 
+    #[inline]
     pub fn target(&mut self, target: Target) {
         if self.targets.len() == self.limit {
             self.invalid = Some(Invalid::TooManyTargets);
@@ -163,6 +164,7 @@ impl Proposal {
     }
 
     /// The order does not matter.
+    #[inline]
     pub fn workspace(&mut self, workspace: Workspace) {
         if self.workspaces.len() == Workspace::LIMIT {
             self.invalid = Some(Invalid::TooManyWorkspaces);

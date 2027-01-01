@@ -1,5 +1,7 @@
 //! Logical inventory and atomic window decisions. No display handles or wire IDs.
 #![forbid(unsafe_code)]
+// `#[inline]` marks what runs for every window of a decision. Without it, other
+// crates pay for a call each time. Arranging then took up to 46% more cycles.
 pub mod descriptor;
 mod engine;
 mod geometry;

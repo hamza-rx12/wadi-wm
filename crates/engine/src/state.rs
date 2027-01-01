@@ -6,6 +6,7 @@
 pub const LIMIT: usize = 16 * 1024;
 
 /// Append a number in at most ten bytes. Small numbers take one.
+#[inline]
 pub fn put(out: &mut Vec<u8>, mut n: u64) {
     while n > 127 {
         out.push(n as u8 | 128);
@@ -15,6 +16,7 @@ pub fn put(out: &mut Vec<u8>, mut n: u64) {
 }
 
 /// Append a signed number, short for values near zero of either sign.
+#[inline]
 pub fn put_signed(out: &mut Vec<u8>, n: i64) {
     put(out, ((n << 1) ^ (n >> 63)) as u64);
 }

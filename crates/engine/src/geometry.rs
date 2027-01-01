@@ -19,6 +19,7 @@ pub enum Size {
 impl Size {
     /// Logical pixels, from one to what is available. The gap lies between
     /// two windows, so two halves and their gap fill the space exactly.
+    #[inline]
     pub fn resolve(self, available: i64, gap: i64) -> i64 {
         match self {
             Self::Ratio(parts) => (available + gap) * i64::from(parts) / 1000 - gap,
@@ -43,6 +44,7 @@ pub struct SizeHints {
 
 impl SizeHints {
     /// The outer size that shows the app as it chose.
+    #[inline]
     pub fn preferred(self, border: i32) -> Option<(i32, i32)> {
         let outer = |size: i32| (size > 0).then(|| size.saturating_add(2 * border.max(0)));
         outer(self.width).zip(outer(self.height))
@@ -51,6 +53,7 @@ impl SizeHints {
     /// Fit a floating window's border-inclusive size into a nonempty work
     /// area. If the minimum cannot fit, the work area wins. Inconsistent
     /// upper bounds must never make clamping panic.
+    #[inline]
     pub fn fit(self, width: i32, height: i32, area: Rect, border: i32) -> (i32, i32) {
         let limit = area.width.min(area.height).max(1);
         let edges = 2 * border.clamp(0, (limit - 1) / 2);
@@ -165,6 +168,7 @@ impl Slot {
 
     /// Place a window by its global outer corner and its outer size, however
     /// far away it is. The border shrinks if it leaves no room for content.
+    #[inline]
     pub fn at(
         id: WindowId,
         area: Rect,
@@ -251,6 +255,7 @@ impl Slot {
         })
     }
 
+    #[inline]
     fn fit(self, actual: (i32, i32)) -> Option<(i64, i64, i32, i32)> {
         let w = self.width.min(actual.0);
         let h = self.height.min(actual.1);
@@ -275,6 +280,7 @@ impl Slot {
     /// Fit the client's actual content into a stable slot. The outer clip
     /// includes borders and is relative to the content origin. An empty
     /// intersection must be hidden, since a zero clip would disable clipping.
+    #[inline]
     pub fn frame(self, actual: (i32, i32)) -> Option<Frame> {
         let (x, y, w, h) = self.fit(actual)?;
         let border = i64::from(self.border);
