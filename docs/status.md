@@ -59,6 +59,11 @@ give up or work around something.
   modes. [24 apps that end at once](testing.md#many-apps-at-once) during a reload are new too.
   What only River had is no longer tested: a WM that hands over to another one while the apps and
   the lock stay, River's configure timeouts, and the time Wadi took to start and to answer a key there.
+  The virtual keyboard of that suite and its protocol file are still in the tree, but nothing runs them.
+  An independent review found no change in the compositor by accident. It found five checks of the River suite
+  that were still missing, and weak new tests. Both are corrected, and the new profiles passed in 24
+  sessions at once. Before these last corrections of tests and documents, all 129 jobs of `check.py`
+  passed in 481 s in the quiet profile. Chromium runs only there, not on GitHub.
 - **The checks no longer depend on the speed of the computer.** With 16 private sessions and 24 busy
   processes at once, 16 of 320 runs failed. Nearly all of those checks guessed how long something
   takes. They [ask Wadi](testing.md#waiting-in-a-private-session) now whether the picture is final.

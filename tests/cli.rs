@@ -273,12 +273,16 @@ fn policy_selection_validates_evaluated_config() {
                 Some(" does not support scrolling"),
             ),
             (
+                "w.mouse{focus_follows_mouse=true}",
+                Some("mouse.focus_follows_mouse is not supported yet"),
+            ),
+            (
                 "w.appearance{blur=true}",
                 Some("appearance.blur is not an option, use blur_size"),
             ),
         ] {
             let message = error.map(|reason| {
-                if reason.starts_with("appearance.") {
+                if reason.starts_with("appearance.") || reason.starts_with("mouse.") {
                     reason.to_owned()
                 } else {
                     format!("{id}{reason}")

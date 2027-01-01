@@ -1,6 +1,6 @@
-# Private Smithay experiments
+# The compositor in private sessions
 
-Build the optional development executable and test clients from the repository root.
+Build the compositor and its test clients from the repository root.
 
 ```sh
 cargo build --release --features nested --locked --bin wadi-nested
@@ -558,16 +558,15 @@ whose window geometry starts at (4, 3) in its buffer. Using the drawing
 anchor directly for input would report (8, 8). The client records actual
 key and button recipients and disconnects with both menus still open.
 
-The same [River fixture](testing.md) and nested scrolling clip a 1000 × 600
-dialog to 764 × 428, display its 380 × 180 buffer, apply hints at 520 × 470
-and restore 764 × 428. Both floating examples instead allocate 316 × 196
+Scrolling clips a 1000 × 600
+dialog to 764 × 428, displays its 380 × 180 buffer, applies hints at 520 × 470
+and restores 764 × 428. Both floating examples instead allocate 316 × 196
 content, show 316 × 180 after shrinking, grow to 460 × 470 and restore
 316 × 196. The harness checks that activity settles, closes the parent
 and types into the survivor. It also holds two successive toplevel sizes
 and acknowledges the newest one.
 
-River handles its own popup grabs. These
-menu checks use the nested host only. This host defaults to one seat and one
+This host defaults to one seat and one
 scale-one output. It lacks touch grabs and modal dialog enforcement.
 It clips away drawing outside the window geometry of a window's popup,
 including shadows. [Popups of panels](#popups-of-panels) keep theirs. The fixture covers explicit
@@ -906,8 +905,7 @@ and authorized unlock. Separate sessions check the exact errors for
 duplicate output bindings, null buffers, wrong sizes and invalid serials.
 A protocol error disconnects the locker and leaves the session black.
 Both modes passed these cases, the locking, output, panel, XDG, input
-and pacing suites. The shared River shell fixture passed after keeping
-cover diagnostics exclusive to the interactive probe.
+and pacing suites.
 
 The output test also holds a resized cover black until the locker pumps
 the new configure and commits a matching buffer. A shared framebuffer
@@ -932,8 +930,7 @@ during a drag, counts surviving pixels on one head only, types into the
 survivor and reconnects after total output loss. IPC also loses the final
 head while its worker is paused. A locked hotplug shows black wherever
 the locker has supplied no cover. Destroying one lock role now
-retires only its cover. The River suite separately exercises transfer, rotation, scale
-and zero outputs. River owns its own rendering and input mapping.
+retires only its cover.
 
 These are synthetic integer scales and already oriented viewports.
 [Fractional scales](scale.md) have their own test.

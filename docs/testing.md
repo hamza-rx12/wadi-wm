@@ -104,7 +104,7 @@ real windows, next to the unit tests.
 | Set width and widen twice in one callback | The app hears only of the final size | `--scripts` |
 | Yield focus to a panel | A panel with the keyboard gets the keys, and the window gets the focus back | `--panels` |
 | Drag a tile, release or lose it | It floats, follows cumulative motion and stops on release or cancellation | `--input`, `--outputs` |
-| Grab a moving window | It stays where it was drawn in the middle of the scroll | `--scripts` |
+| Grab a moving window, or one half outside the screen | It stays where it was drawn, and the first pixel of movement counts | `--scripts` |
 | Super+Q, or focus left then close in one callback | An ordinary close removes the intended window. Changing focus first closes none | `--input`, `--scripts` |
 | Move a window or workspace | Selection follows the transfer | `--scripts`, `--workspaces` |
 | Lose the active output or the last one | Displaced tiles return, and apps survive a time without outputs | `--outputs` |
@@ -204,7 +204,7 @@ podman build --target nested --tag wadi-nested:check - < .github/headless.Contai
 podman run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     --read-only --tmpfs /tmp:rw,nosuid,nodev \
     -v "$PWD/scripts:/wadi/scripts:ro" -v "$PWD/examples:/wadi/examples:ro" \
-    -v "$PWD/target/release:/wadi/target/release:ro" \
+    -v "$PWD/share:/wadi/share:ro" -v "$PWD/target/release:/wadi/target/release:ro" \
     wadi-nested:check sh scripts/nested-suite.sh ipc
 ```
 
@@ -299,7 +299,7 @@ python3 -B scripts/check.py "$logs/browser" --only '^(gtk|chromium)-'
 
 ## Many apps at once
 
-The profile `--crowd` opens 24 apps at once, presses 66 shortcuts and ends all of them together with
+The profile `--crowd` opens 24 apps at once, presses 185 shortcuts and ends all of them together with
 SIGTERM and SIGKILL while the configuration reloads, once with a broken file. Nothing of them may stay
 in Wadi, and the next app opens as usual. It does this three times.
 

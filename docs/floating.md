@@ -138,7 +138,7 @@ its title bar, bars and keys. The setup uses Super+M, Super+N and Super+Shift+N.
 
 ## Three-window fixture
 
-Run `cargo test --locked --bin wadi config::policy::tests::floating` for
+Run `cargo test --locked --lib config::policy::tests::floating` for
 the [paired replay](../src/config/policy/tests/floating.rs). It checks the
 accepted decisions at every batch boundary, including clean redraws.
 

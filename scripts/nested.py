@@ -1089,7 +1089,7 @@ end)
     with desk(example) as d:
         d.add(red)
         d.press(125, ctrl, west)
-        for keys, want in (((27,), "621 341"), ((26,), "621 696"), ((19,), "748 696"), ((shift, 19), "557 696"),
+        for keys, want in (((27,), "621 341"), ((shift, 13), "621 405"), ((26,), "621 696"), ((19,), "748 696"), ((shift, 19), "557 696"),
                            ((shift, 19), "1256 696"), ((19,), "557 696"), ((11,), "621 696")):
             d.press(125, *keys)
             assert d.size() == f"size {want} false", (keys, d.size())
@@ -1132,23 +1132,77 @@ w.animation { enabled = true, duration = 2000, easing = "linear" }
 """) as d:
         d.add(red)
         end = box(red)[0]
-        packet(d.host, 2, 300, 350)
+        packet(d.host, 2, 600, 350)
         packet(d.host, 0, 125, 1)
-        packet(d.host, 0, 35, 1)
-        packet(d.host, 0, 35)
-        # Blue comes from the left, and is whole before its edge reaches the pointer.
-        until(lambda: (b := box(BLUE)) and b[0] > 20)
+        for _ in range(8):
+            packet(d.host, 0, 35, 1)
+            packet(d.host, 0, 35)
+            # Blue comes from the left. Its right edge has passed the pointer once it is whole.
+            if until(lambda: (b := box(BLUE)) and b[0] > 20 and b)[0] < 200:
+                break
+            # This picture came too late to press in the middle of the scroll.
+            until(lambda: calm(root, d.host))
+            packet(d.host, 0, 38, 1)
+            packet(d.host, 0, 38)
+            until(lambda: calm(root, d.host))
         packet(d.host, 3, 0x110, 1)
         until(lambda: calm(root, d.host))
         x, y, *_ = box(BLUE)
-        assert 20 < x < 300 < end, (x, end)
-        packet(d.host, 2, 400, 355)
+        assert 20 < x < end, (x, end)
+        packet(d.host, 2, 700, 355)
         until(lambda: calm(root, d.host))
         assert box(BLUE)[:2] == (x + 100, y + 5), (x, y, box(BLUE))
         packet(d.host, 3, 0x110)
         packet(d.host, 0, 125)
     print("PASS the mouse holds a window where it is drawn in the middle of a scroll")
 
+    with desk("""
+w.layout { center_focused_column = true }
+w.animation { enabled = true, duration = 2000, easing = "linear" }
+""") as d:
+        d.press(125, 42, 57)  # Float it.
+        packet(d.host, 2, 640, 350)
+        for _ in range(8):
+            start, y, width, height = box(BLUE)
+            chord(d.host, 125, 42, 38)
+            if until(lambda: (b := box(BLUE)) and b[0] > start + 2 and b)[0] < start + 20:
+                break
+            until(lambda: calm(root, d.host))
+        packet(d.host, 0, 125, 1)
+        packet(d.host, 3, 0x111, 1)
+        until(lambda: calm(root, d.host))
+        x = box(BLUE)[0]
+        assert start < x < start + 32, (start, x)
+        packet(d.host, 2, 680, 370)
+        until(lambda: calm(root, d.host))
+        assert box(BLUE) == (x, y, width + 40, height + 20), (x, y, width, height, box(BLUE))
+        packet(d.host, 3, 0x111)
+        packet(d.host, 0, 125)
+    print("PASS a key moves a floating window, and the mouse resizes it where it is drawn on the way")
+
+    with desk("w.layout { center_focused_column = true }") as d:
+        d.add(red)
+        d.press(125, 35)
+        assert box(red)[2] in range(300, 330)  # Only half of it is in sight.
+        packet(d.host, 2, 1150, 350)
+        packet(d.host, 0, 125, 1)
+        packet(d.host, 3, 0x110, 1)
+        lefts = []
+        for x in (1110, 1070, 1030):
+            packet(d.host, 2, x, 350)
+            until(lambda: calm(root, d.host))
+            left, _, width, _ = box(red)
+            lefts.append(left)
+            # It comes inside the screen, and the first 40 pixels of the mouse already count.
+            assert left + width in range(x + 120, x + 131), (x, left, width)
+        assert lefts == [lefts[0], lefts[0] - 40, lefts[0] - 80]
+        packet(d.host, 3, 0x110)
+        packet(d.host, 0, 125)
+    print("PASS a window half outside the screen follows the mouse from the first pixel on")
+
+    with open("/dev/full", "wb") as full, desk("broken(", stderr=full) as d:
+        d.press(125, 16)
+        assert d.client.wait(timeout=3) == 0
     with open("/dev/full", "wb") as full, desk("w.auto_reload(false)", stderr=full) as d:
         other = d.add(red)
         config.write_text(head + "w.layout { gaps = -2 }")
@@ -1157,7 +1211,7 @@ w.animation { enabled = true, duration = 2000, easing = "linear" }
         d.press(125, 16)
         assert d.client.wait(timeout=3) == 0
         assert other.poll() is None and box(red)
-    print("PASS a full disk for messages stops neither a failed reload nor a shortcut")
+    print("PASS a full disk for messages stops neither a broken start, a failed reload nor a shortcut")
 
 
 def crowd(root, outer):
@@ -1187,12 +1241,26 @@ def crowd(root, outer):
                     ("foot", "-d", "error", "-o", "workers=1", "sleep", "60")), stdout=subprocess.DEVNULL))
                     for i in range(24)]
                 until(lambda: windows()[0] == 24 and calm(root, host))
-                for key in [35] * 23 + [48] + [38] * 23 + [12] * 6 + [13] * 6 + [51] * 5 + [52] * 2:
+                picture = screenshot(outer)
+                narrow = [35] * 23 + [48] + [38] * 23 + [12] * 6
+                for key in narrow:
+                    chord(host, 125, key)
+                until(lambda: calm(root, host))
+                assert screenshot(outer) != picture
+                keys = [13] * 6 + [51] * 5 + [52] * 2 + narrow
+                for key in keys:
+                    chord(host, 125, key)
+                until(lambda: calm(root, host))
+                assert windows()[0] == 24 and [app.poll() for app in apps] == [None] * 24
+                for key in keys:  # Wadi still works on these when the apps end.
                     chord(host, 125, key)
                 config.write_text(source if good else "not valid!")
                 chord(host, 125, 42, 19)
                 for i, app in enumerate(apps):
                     app.send_signal(signal.SIGKILL if i % 2 else signal.SIGTERM)
+                # The signal ended them, and no protocol error before it. Foot has its own way to end.
+                assert all(app.wait(timeout=5) == -(signal.SIGKILL if i % 2 else signal.SIGTERM)
+                           for i, app in enumerate(apps) if i % 3 or i % 2)
                 # Nothing of them stays behind. A mistake brings Wadi's own panel.
                 until(lambda: windows() == (0, 0, 0, 0, 0 if good else 1) and calm(root, host))
             serve()  # The next app is served as usual.
@@ -1213,6 +1281,10 @@ w.rule { has_parent = true, width_px = 400, height_px = 260 }
     red, green = (bytes.fromhex(c) for c in COLORS[:2])
     with session(root, outer, "--config", config) as (host, inner):
         packet(host, 1, 1)
+        # On another computer, :0 could be a real desktop.
+        lock = Path("/tmp/.X0-lock")
+        until(lambda: lock.exists() and lock.read_text().strip())
+        assert int(lock.read_text()) == host.pid
         for backend in ("wayland", "x11"):
             env = dict(inner, DISPLAY=":0", GDK_BACKEND=backend, GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1")
 

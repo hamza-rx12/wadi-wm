@@ -54,6 +54,7 @@ sequences when an invariant changes. Do not edit expected replay values
 just to make a test pass. Run:
 
     cargo test --locked
+    cargo test --locked --features nested-fixture --bin wadi-nested
     cargo clippy --workspace --all-targets --locked --features direct-input,nested-fixture -- -D warnings
 
 ## Report
