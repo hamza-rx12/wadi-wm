@@ -911,26 +911,6 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
 }
 
 #[test]
-fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
-    let mut config = Config::load(Some("examples/floating.lua".as_ref())).unwrap();
-    let schema = config.lua.as_ref().unwrap().0.definition.schema();
-    let go = schema.actions().iter().position(|a| *a == "workspace_3");
-    let mut active = crate::active::Active::new(&mut config);
-    for event in [
-        Change(Connect(output(1, 0))),
-        Change(Open(Window::new(W(1)))),
-    ] {
-        active.push(event).unwrap();
-    }
-    active.finish().unwrap();
-    assert_eq!(active.focus_before_actions(), Some(W(1)));
-    let go = crate::active::Action::Lua(go.unwrap());
-    active.push(Command(go)).unwrap();
-    assert!(active.dirty());
-    assert_eq!(active.focus_before_actions(), None);
-}
-
-#[test]
 fn unplugging_a_display_with_many_workspaces_fits_the_budget_of_lua() {
     let mut pair = Pair::new(12);
     pair.dispatch([

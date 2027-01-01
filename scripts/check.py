@@ -61,7 +61,6 @@ def main():
     cargo.append(("unit-helper", [*test, "--features", "helper", "--test", "helper"], 400))
     cargo.append(("unit-panel", [*test, "--features", "panel", "--bin", "wadi-panel"], 400))
     # A limit is only for what hangs. At 2 GHz and under load, one session took 71 s.
-    desktops.append(("river", [*PODMAN, "--timeout=400", *mounts, "wadi-river:check"], 420))
     # A browser is too large for the image of the others, so it has its own.
     desktops += [(f"{profile}-{mode}", [*PODMAN, "--timeout=190", *mounts,
                                        f"wadi-{'chromium' if profile == 'chromium' else 'nested'}:check",

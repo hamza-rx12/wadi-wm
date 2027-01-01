@@ -121,10 +121,9 @@ def desktop(lab, repeat, fifo=None):
         pair(lab, "updates", paint, painted, .10, repeat * 2)
         if getattr(lab, "ordinary", False):
             return
-        if lab.mode != "river":
-            pair(lab, "outputs", lambda i: packet(lab.host, 7, 1-i%2),
-                 lambda data, i: (span(data, red)[1] > 500 if i%2 else
-                                  250 < span(data, red)[1] < 340), .22, repeat)
+        pair(lab, "outputs", lambda i: packet(lab.host, 7, 1-i%2),
+             lambda data, i: (span(data, red)[1] > 500 if i%2 else
+                              250 < span(data, red)[1] < 340), .22, repeat)
         # Keep the first client alive through subsequent phases.
         terminal(lab, green)
         until(lambda: widths(lab.outer)[1] > 560)
@@ -132,14 +131,10 @@ def desktop(lab, repeat, fifo=None):
 
 
 def interactions(lab, repeat):
-    river = lab.mode == "river"
     red, green, _ = COLORS
 
     def key(name):
-        if river:
-            lab.keyboard.press(name)
-        else:
-            chord(lab.host, 125, {"left": 35, "right": 38, "grow": 13}[name])
+        chord(lab.host, 125, {"left": 35, "right": 38, "grow": 13}[name])
 
     def focus(i):
         key("right" if i%2 else "left")
@@ -148,40 +143,28 @@ def interactions(lab, repeat):
         x = span(data, green if i%2 else red)[0] * 3
         return x >= 6 and bytes.fromhex("70cac0") in data[x-6:x]
 
-    def gesture(button, code, name):
-        if river:
-            lab.send("warp 2100 500")
-            lab.keyboard.press("hold-super")
-            lab.send(f"{button} down")
-        else:
-            packet(lab.host, 2, 1050, 500)
-            packet(lab.host, 0, 125, 1)
-            packet(lab.host, 3, code, 1)
+    def gesture(code, name):
+        packet(lab.host, 2, 1050, 500)
+        packet(lab.host, 0, 125, 1)
+        packet(lab.host, 3, code, 1)
         time.sleep(.12)
         dimension = 1 if name == "resize" else 0
         baseline = span(row(lab), green)[dimension]
 
         def move(i):
-            if river:
-                lab.send(f"move {96 if i%2 else -96} 0")
-            else:
-                packet(lab.host, 2, 1050 if i%2 else 954, 500)
+            packet(lab.host, 2, 1050 if i%2 else 954, 500)
 
         def moved(data, i):
             value = span(data, green)[dimension]
             return value == baseline if i%2 else 0 < value < baseline - 60
 
         pair(lab, name, move, moved, .17, repeat)
-        if river:
-            lab.send(f"{button} up")
-            lab.keyboard.press("release-super")
-        else:
-            packet(lab.host, 3, code)
-            packet(lab.host, 0, 125)
+        packet(lab.host, 3, code)
+        packet(lab.host, 0, 125)
 
     pair(lab, "static", lambda _: None, lambda data, _: focused(data, 1))
     pair(lab, "focus", focus, focused, repeat=repeat)
-    gesture("right", 0x111, "resize")
+    gesture(0x111, "resize")
     key("grow")
     until(lambda: widths(lab.outer)[1] > 660)
     def scrolled(data, i):
@@ -189,7 +172,7 @@ def interactions(lab, repeat):
         return focused(data, i) and (width < 600 if i%2 else width > 600)
 
     pair(lab, "scroll", focus, scrolled, repeat=repeat)
-    gesture("left", 0x110, "drag")
+    gesture(0x110, "drag")
 
     client = None
     def churn(i):
@@ -234,15 +217,14 @@ def trial(mode, reverse, repeat):
     with private_stack(mode) as lab:
         lab.order = (reverse, not reverse)
         desktop(lab, repeat)
-    if mode != "river":
-        with tempfile.TemporaryDirectory(prefix="wadi-motion-", dir="/tmp") as tmp:
-            config = Path(tmp) / "init.lua"
-            shutil.copytree("share/wadi/plugins", config.parent / "plugins")
-            config.write_text(Path("examples/floating.lua").read_text()
-                              + '\nwadi.animation{enabled=true,duration=180,easing="linear"}\n')
-            with private_stack(mode, "--config", str(config)) as lab:
-                lab.order = (reverse, not reverse)
-                motion(lab, repeat)
+    with tempfile.TemporaryDirectory(prefix="wadi-motion-", dir="/tmp") as tmp:
+        config = Path(tmp) / "init.lua"
+        shutil.copytree("share/wadi/plugins", config.parent / "plugins")
+        config.write_text(Path("examples/floating.lua").read_text()
+                          + '\nwadi.animation{enabled=true,duration=180,easing="linear"}\n')
+        with private_stack(mode, "--config", str(config)) as lab:
+            lab.order = (reverse, not reverse)
+            motion(lab, repeat)
 
 
 def summary(path):
@@ -278,8 +260,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--modes", nargs="+", default=["river", "embedded", "ipc"],
-                        choices=["river", "embedded", "ipc"])
+    parser.add_argument("--modes", nargs="+", default=["embedded", "ipc"],
+                        choices=["embedded", "ipc"])
     parser.add_argument("--summary")
     args = parser.parse_args()
     if args.summary:

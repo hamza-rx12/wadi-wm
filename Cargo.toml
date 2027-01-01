@@ -11,10 +11,10 @@ default-members = [".", "crates/engine"]
 
 [features]
 helper = ["dep:dbus", "rustix/pipe"]
-panel = ["dep:skrifa", "dep:zeno", "dep:wayland-protocols", "dep:wayland-protocols-wlr"]
+panel = ["dep:skrifa", "dep:zeno", "dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr"]
 direct = ["dep:smithay", "smithay/backend_gbm", "smithay/renderer_gl", "smithay/renderer_multi", "smithay/renderer_pixman", "dep:tempfile"]
 direct-input = ["direct", "nested", "smithay/backend_libinput", "smithay/backend_session_libseat", "smithay/backend_udev", "dep:udev"]
-nested = ["dep:xcursor", "smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
+nested = ["dep:xcursor", "dep:signal-hook", "smithay/desktop", "smithay/backend_winit", "dep:close_fds", "dep:smithay", "dep:tempfile", "dep:serde", "dep:postcard"]
 nested-fixture = ["nested", "dep:tracing-core", "wadi-engine/count-calls"]
 
 [[bin]]
@@ -50,6 +50,7 @@ dbus = { version = "0.9.12", optional = true, features = ["stdfd"] }
 # Only wadi-panel reads fonts and draws letters.
 skrifa = { version = "0.50", optional = true, default-features = false, features = ["std"] }
 zeno = { version = "0.3.3", optional = true, default-features = false, features = ["std", "eval"] }
+wayland-client = { version = "0.31.15", optional = true }
 wayland-protocols = { version = "0.32.13", optional = true, features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", optional = true, features = ["client"] }
 close_fds = { version = "0.3.2", optional = true }
@@ -58,14 +59,10 @@ serde = { version = "1", optional = true, features = ["derive"] }
 postcard = { version = "1.1.3", optional = true, default-features = false }
 smithay = { version = "0.7.1", optional = true, default-features = false, features = ["wayland_frontend"] }
 tempfile = { version = "3", optional = true }
-bitflags = "2"
 rustix = { version = "1.1", features = ["event", "fs", "net", "process"] }
-signal-hook = "0.4.5"
+signal-hook = { version = "0.4.5", optional = true }
 xkbcommon = { version = "0.9", default-features = false }
 mlua = { version = "0.12.3", features = ["lua55", "vendored"] }
-wayland-client = "0.31.15"
-wayland-backend = "0.3.17"
-wayland-scanner = "0.31.11"
 
 [lints.rust]
 # One documented copy in src/nested/capture.rs. Other crates forbid it.
@@ -74,13 +71,12 @@ unsafe_code = "deny"
 [dev-dependencies]
 # Already part of the drm crate. Only it can make a display mode for a test.
 drm-ffi = "0.9.1"
+wayland-client = "0.31.15"
+wayland-backend = "0.3.17"
+wayland-scanner = "0.31.11"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
-
-[[example]]
-name = "test-pointer"
-path = "scripts/test-pointer.rs"
 
 [[example]]
 name = "test-keyboard"

@@ -23,9 +23,9 @@ wadi.rule {
 
 wadi.bind("Super+H", wadi.focus_left)
 wadi.bind("Super+L", wadi.focus_right)
--- Keyboard layout and options for Wadi's own compositor. River ignores them.
+-- Keyboard layout and options.
 -- wadi.keyboard { layout = "us", options = "compose:ralt" }
--- Scale of one monitor in Wadi's own compositor. River ignores it.
+-- Scale of one monitor.
 -- wadi.output("eDP-1", { scale = 1.6 })
 -- Uncomment to repeat direct focus, move and resize shortcuts while held.
 -- wadi.keyboard { repeat_delay = 400, repeat_rate = 25 }

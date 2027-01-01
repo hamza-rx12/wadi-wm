@@ -101,7 +101,6 @@ impl Default for KeyRepeat {
 pub struct Mouse {
     pub move_window: Option<Key>,
     pub resize: Option<Key>,
-    pub focus_follows_mouse: bool,
 }
 
 impl Default for Mouse {
@@ -116,7 +115,6 @@ impl Default for Mouse {
         Self {
             move_window: button(0x110),
             resize: button(0x111),
-            focus_follows_mouse: false,
         }
     }
 }
@@ -616,7 +614,7 @@ mod tests {
         let cfg = parse(
             r#"
             w.mouse {move='Alt+Left'}
-            assert(not pcall(w.mouse, {move='Super+Right',focus_follows_mouse=true}))
+            assert(not pcall(w.mouse, {move='Super+Right',resize='bad'}))
             local colors = {focused_border='#112233', inactive_border='#334455'}
             local first = next(colors)
             colors[next(colors, first)] = 'bad'
@@ -626,7 +624,6 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.mouse.move_window.unwrap().symbol, 0x110);
         assert!(cfg.mouse.move_window.unwrap().alt);
-        assert!(!cfg.mouse.focus_follows_mouse);
         let defaults = Config::default();
         assert_eq!(cfg.focused_border, defaults.focused_border);
         assert_eq!(cfg.inactive_border, defaults.inactive_border);

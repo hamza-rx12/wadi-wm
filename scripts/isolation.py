@@ -92,8 +92,6 @@ def workload(lab, repeat):
         if lab.mode == "sway":
             if not sway("focus", direction)[0]["success"]:
                 raise RuntimeError("private Sway focus failed")
-        elif lab.mode == "river":
-            lab.keyboard.press(direction)
         else:
             chord(lab.host, 125, 38 if i%2 else 35)
 
@@ -164,7 +162,7 @@ def main():
         return
     if args.rounds < 1:
         parser.error("rounds must be positive")
-    cases = [("river", "pixman", True)]
+    cases = []
     for parent in (["pixman", "gles2"] if args.gpu_parent else ["pixman"]):
         cases.append(("sway", parent, True))
         for mode in ("embedded", "ipc"):

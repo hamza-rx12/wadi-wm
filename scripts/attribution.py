@@ -49,7 +49,7 @@ class Observer:
         self.clients = []
         self.recording = None
         if sample:
-            pids = lab.pids if lab.mode == "river" else lab.pids[1:]
+            pids = lab.pids[1:]
             path = lab.root / "profile.data"
             self.recording = subprocess.Popen([
                 "perf", "record", "-q", "--user-callchains", "-F", "199",
@@ -68,8 +68,6 @@ class Observer:
         report(self.lab.root / "profile.data")
 
     def timing(self):
-        if self.lab.mode == "river":
-            return ()
         return query(self.lab.root, self.lab.host, 8, "timing")
 
     def begin(self):
@@ -133,11 +131,10 @@ def trial(mode, policy, sample):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--perf", action="store_true")
-    parser.add_argument("--modes", nargs="+", choices=["river", "embedded", "ipc"],
-                        default=["river", "embedded", "ipc"])
+    parser.add_argument("--modes", nargs="+", choices=["embedded", "ipc"],
+                        default=["embedded", "ipc"])
     args = parser.parse_args()
     for mode in args.modes:
         trial(mode, "scrolling", args.perf)
-        if mode != "river":
-            for profile in ("floating-rust", "floating"):
-                trial(mode, profile, args.perf)
+        for profile in ("floating-rust", "floating"):
+            trial(mode, profile, args.perf)

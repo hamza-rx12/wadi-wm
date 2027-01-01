@@ -7,14 +7,14 @@ macro_rules! diagnostic {
     }};
 }
 
-mod active;
 mod catalog;
+#[allow(dead_code, unused_imports)]
 mod config;
+#[allow(dead_code)]
 #[path = "../examples/floating_rust/mod.rs"]
 mod floating_rust;
+#[allow(dead_code)]
 mod input;
-mod launch;
-mod river;
 
 use std::{
     env,
@@ -35,19 +35,18 @@ fn main() -> ExitCode {
 }
 
 const HELP: &str = "Usage: wadi [--list | --copy-setup NAME NEW | --copy-plugin NAME NEW]
-       wadi [--config FILE | --check-config [FILE] | --luals POLICY | --probe | --version | --help]
-  --config FILE          Use this Lua script for startup and reload
-  --check-config [FILE]  Validate a script without a Wayland connection
+       wadi [--check-config [FILE] | --luals POLICY | --version | --help]
+Check and copy configurations. The compositor itself is wadi-nested.
+  --check-config [FILE]  Validate a configuration without starting anything
   --luals POLICY         Print LuaLS types for scrolling, floating_rust or a Lua policy file
   --list                 Show every setup and plugin, yours and the shipped ones
   --copy-setup NAME NEW  Copy a setup to ~/.config/wadi/setups/NEW
-  --copy-plugin NAME NEW Copy a plugin to ~/.config/wadi/plugins/NEW
-  --probe                Check River protocols without taking control";
+  --copy-plugin NAME NEW Copy a plugin to ~/.config/wadi/plugins/NEW";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
     let Some(arg) = args.next() else {
-        return river::run(None);
+        return Ok(writeln!(io::stdout().lock(), "{HELP}")?);
     };
     let file = args.next();
     let kind = match arg.to_str() {
@@ -70,8 +69,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err("too many arguments, see wadi --help".into());
     }
     match (arg.to_str(), file.as_deref().map(Path::new)) {
-        (Some("--config"), Some(path)) => river::run(Some(path))?,
-        (Some("--config"), None) => return Err("expected --config FILE".into()),
         (Some("--check-config"), path) => {
             let config = config::Config::load(path)?;
             writeln!(
@@ -114,7 +111,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         (Some("--help" | "-h"), None) => writeln!(io::stdout().lock(), "{HELP}")?,
         (Some("--list"), None) => catalog::list()?,
-        (Some("--probe"), None) => river::probe()?,
         _ => return Err("invalid arguments, see wadi --help".into()),
     }
     Ok(())

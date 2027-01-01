@@ -1,5 +1,5 @@
 //! Single live engine. Only the selected variant receives semantic events.
-/// Only for tests, and the River client never starts it.
+/// Only for tests.
 #[cfg(feature = "nested-fixture")]
 #[allow(dead_code)]
 #[path = "../crates/engine/tests/canvas/mod.rs"]
@@ -105,8 +105,6 @@ impl Active {
     pub fn accepted(&self) -> &Accepted {
         delegate!(self,w=>w.accepted())
     }
-    /// River does not ask a client for these.
-    #[allow(dead_code)]
     pub fn abilities(&self) -> Abilities {
         delegate!(self,w=>w.wm().abilities())
     }

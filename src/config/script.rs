@@ -1081,14 +1081,16 @@ const APPEARANCE: &[&str] = &[
 
 fn appearance(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
-    for key in ["blur", "rounded_corners", "shadows", "shadow"] {
+    for (key, instead) in [
+        ("blur", "blur_size"),
+        ("rounded_corners", "corner_radius"),
+        ("shadows", "shadow_size"),
+        ("shadow", "shadow_size"),
+    ] {
         // A raw read, since a metatable could call back into this builder.
         if table.raw_get::<Value>(key)? != Value::Nil {
-            return Err(
-                Problem::new(format!("appearance.{key} unsupported on River"))
-                    .option(key)
-                    .into(),
-            );
+            let text = format!("appearance.{key} is not an option, use {instead}");
+            return Err(Problem::new(text).option(key).into());
         }
     }
     let mut focused = builder.config.focused_border;
@@ -1401,14 +1403,11 @@ fn mouse(lua: &Lua, table: Table) -> Result<()> {
     let mut builder = lua.app_data_mut::<Builder>().ok_or_else(load_only)?;
     let mut settings = builder.config.mouse;
     for (field, value) in fields(table)? {
-        check_option("mouse", &field, &["focus_follows_mouse", "move", "resize"])?;
         if field == "focus_follows_mouse" {
-            let Value::Boolean(enabled) = value else {
-                return Err(Error::runtime("mouse.focus_follows_mouse must be boolean"));
-            };
-            settings.focus_follows_mouse = enabled;
-            continue;
+            let text = "mouse.focus_follows_mouse is not supported yet, click a window to focus it";
+            return Err(Problem::new(text).option("focus_follows_mouse").into());
         }
+        check_option("mouse", &field, &["move", "resize"])?;
         let binding = match value {
             Value::Boolean(false) => None,
             Value::String(s) => {

@@ -134,7 +134,7 @@ class Sampler(unittest.TestCase):
         self.assertEqual(windows([phase, *samples]), [(phase, [["host"], ["worker"]])])
 
     def sample(self, burn, capture=False):
-        lab = SimpleNamespace(pids=[os.getpid()], mode="river")
+        lab = SimpleNamespace(pids=[os.getpid()], mode="control")
         output = StringIO()
 
         def step(_):
@@ -147,7 +147,7 @@ class Sampler(unittest.TestCase):
         return json.loads(output.getvalue())
 
     def test_missed_observation_does_not_drop_next_action(self):
-        lab = SimpleNamespace(pids=[os.getpid()], mode="river")
+        lab = SimpleNamespace(pids=[os.getpid()], mode="control")
         sent, output = [], StringIO()
         with patch.object(workloads, "row", return_value=b"x"), redirect_stdout(output):
             workloads.measure(lab, "slow", True, sent.append, lambda data, i: i == 1, 2, .005)

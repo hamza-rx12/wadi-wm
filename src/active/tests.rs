@@ -591,3 +591,104 @@ fn new_settings_of_a_plugin_with_state_keep_what_it_passes_on() {
     let numbers: Vec<_> = wm.wm().homes().iter().map(|h| h.number).collect();
     assert_eq!(numbers, [1, 4]);
 }
+
+#[test]
+fn an_empty_workspace_has_no_window_for_the_next_shortcut() {
+    let profile = Profile::new();
+    let plugins = std::path::absolute("share/wadi/plugins").unwrap();
+    std::os::unix::fs::symlink(plugins, profile.0.join("plugins")).unwrap();
+    fs::write(
+        profile.0.join("init.lua"),
+        "local w=require('wadi') w.use(w.plugin('floating')) w.bind('Super+T',w.action('workspace_3'))",
+    )
+    .unwrap();
+    let mut config = Config::load(Some(&profile.0.join("init.lua"))).unwrap();
+    let key = Key {
+        symbol: b't'.into(),
+        logo: true,
+        ..Key::default()
+    };
+    let KeyAction::Lua(go) = config.keys[&key] else {
+        panic!("no shortcut for workspace 3")
+    };
+    let mut active = Active::new(&mut config);
+    for event in [
+        Event::Change(Change::Connect(OUTPUT)),
+        Event::Change(Change::Open(Window::new(FIRST))),
+    ] {
+        active.push(event).unwrap();
+    }
+    active.finish().unwrap();
+    assert_eq!(active.focus_before_actions(), Some(FIRST));
+    active.push(Event::Command(Action::Lua(go))).unwrap();
+    assert!(active.dirty());
+    assert_eq!(active.focus_before_actions(), None);
+}
+
+/// Each shortcut costs one update and one decision, and a frame costs neither.
+#[cfg(feature = "nested-fixture")]
+#[test]
+fn every_window_manager_answers_a_shortcut_once_and_a_frame_never() {
+    use crate::config::policy::LUA_CALLS;
+    use Direction::{Left, Right};
+
+    for name in ["scrolling", "floating_rust", "floating"] {
+        let mut config = match name {
+            "scrolling" => Config::default(),
+            _ => {
+                let file = format!("examples/{}.lua", name.replace('_', "-"));
+                Config::load(Some(file.as_ref())).unwrap()
+            }
+        };
+        let mut active = Active::new(&mut config);
+        active.push(Event::Change(Change::Connect(OUTPUT))).unwrap();
+        for n in 1..=3 {
+            let window = Window::new(WindowId(n));
+            active
+                .push(Event::OpenWith(window, Placement::default()))
+                .unwrap();
+        }
+        active.finish().unwrap();
+        let floats = name != "scrolling";
+        let lua = name == "floating";
+        assert_eq!(matches!(active, Active::Lua(_)), lua);
+        let before = LUA_CALLS.get();
+        for (direction, focus, stack, scrolled) in [
+            (Left, 2, [1, 3, 2], 1),
+            (Left, 1, [3, 2, 1], 0),
+            (Right, 2, [3, 1, 2], 0),
+            (Right, 3, [1, 2, 3], 1),
+        ] {
+            let calls = LUA_CALLS.get();
+            let old = active.accepted().targets().as_ptr();
+            active.push(Event::Navigate(direction)).unwrap();
+            assert!(active.dirty());
+            let decision = active.finish().unwrap();
+            assert_ne!(decision.targets().as_ptr(), old);
+            assert_eq!(decision.active(), Some(OUTPUT.id));
+            assert_eq!(decision.focus(), Some(WindowId(focus)));
+            assert_eq!(decision.stack(), stack.map(WindowId));
+            for (i, target) in (0..).zip(decision.targets()) {
+                let Target::Placed(_, slot) = target else {
+                    panic!("{target:?}")
+                };
+                let expected = if floats {
+                    let pos = 40 * (i + 1);
+                    (pos, pos, AREA.width * 6 / 10, AREA.height * 7 / 10)
+                } else {
+                    (10 + (i - scrolled) * 395, 10, 385, 580)
+                };
+                let r = slot.local_rect().unwrap();
+                assert_eq!((r.x, r.y, r.width, r.height), expected, "{name}");
+                assert_eq!((slot.border, slot.raised), (2, floats));
+            }
+            assert_eq!(LUA_CALLS.get() - calls, if lua { 2 } else { 0 });
+        }
+        let old = active.accepted().targets().as_ptr();
+        for _ in 0..256 {
+            assert!(!active.dirty());
+            assert_eq!(active.finish().unwrap().targets().as_ptr(), old);
+        }
+        assert_eq!(LUA_CALLS.get() - before, if lua { 8 } else { 0 });
+    }
+}

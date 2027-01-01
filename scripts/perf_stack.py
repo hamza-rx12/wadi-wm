@@ -2,11 +2,9 @@
 from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
-import select
 import tempfile
 from types import SimpleNamespace
 
-from headless import Keyboard, Session, WADI
 from nested import packet, run, session, until, workers
 
 
@@ -34,7 +32,6 @@ def memory(pids):
 @contextmanager
 def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pixman",
                   ordinary=False, lock_probe=False, binary="target/release/wadi-nested"):
-    river = mode == "river"
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="wadi-compare-", dir="/tmp"))
         root = Path(tmp)
@@ -50,34 +47,19 @@ def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pix
             env["WLR_RENDER_DRM_DEVICE"] = "/dev/dri/renderD128"
         else:
             env["LIBGL_ALWAYS_SOFTWARE"] = "1"
-        command = ("river", "-no-xwayland", "-c", "true") if river else ("sway", "-c", config)
+        command = ("sway", "-c", config)
         log = None
         if probe:
             log = stack.enter_context((root / "parent").open("wb"))
-            if not river:
-                command += ("-V",)
+            command += ("-V",)
         parent = stack.enter_context(run(env, *command, stderr=log))
         display = until(lambda: next((s for s in root.glob("wayland-*") if s.is_socket()), None))
         outer = dict(env, WAYLAND_DISPLAY=display.name)
         diagnostics = root / "renderer"
         if mode == "sway":
-            host = keyboard = send = None
+            host = None
             inner = outer
             pids = [parent.pid]
-        elif river:
-            inner = dict(outer, WADI_TEST_SOCKET=str(display))
-            host = stack.enter_context(run(inner, WADI))
-            desktop = Session(inner, root)
-            stack.callback(desktop.cleanup)
-            keyboard = Keyboard(desktop)
-            pointer = desktop.fixture("pointer")
-
-            def send(command):
-                print(command, file=pointer.stdin, flush=True)
-                if not select.select([pointer.stdout], [], [], 3)[0] or pointer.stdout.readline() != "ok\n":
-                    raise RuntimeError(f"virtual pointer failed on {command}")
-
-            pids = [parent.pid, host.pid]
         else:
             outer["TEST_MODE"] = mode
             if not ordinary:
@@ -97,8 +79,7 @@ def private_stack(mode, *flags, probe=False, software=True, parent_renderer="pix
             inner["LIBGL_ALWAYS_SOFTWARE"] = "1"  # identical client environment across host selections
             if not ordinary:
                 packet(host, 1, 1)
-            keyboard = send = None
             pids = [parent.pid, host.pid, *workers(host)]
         yield SimpleNamespace(
             stack=stack, root=root, outer=outer, inner=inner, host=host,
-            keyboard=keyboard, send=send, pids=pids, mode=mode)
+            pids=pids, mode=mode)

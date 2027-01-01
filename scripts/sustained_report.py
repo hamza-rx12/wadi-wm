@@ -20,7 +20,7 @@ def validate(rows, idle):
     phases = COMMON | {"empty", "static"}
     if idle["ordinary"]:
         phases = {"empty", "updates"}
-    elif idle["mode"] != "river":
+    else:
         phases |= {"outputs", "interrupt"}
     keys = {(r["phase"], r["capture"]) for r in rows}
     if len(rows) != 2 * len(phases) or keys != {(p, c) for p in phases for c in (True, False)}:

@@ -24,8 +24,7 @@ impl Launcher {
         }
     }
 
-    /// Only wadi-nested repeats held programs. River never asks.
-    #[allow(dead_code)]
+    /// A held shortcut starts its program again only after this one ended.
     pub fn running(&self, id: u32) -> bool {
         // The kernel cannot reuse the number of a child we have not reaped.
         self.0.iter().any(|child| child.id() == id)

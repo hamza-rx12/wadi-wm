@@ -5,7 +5,7 @@ use wayland_client::Connection;
 
 pub fn private_connection() -> Result<Connection, Box<dyn Error>> {
     let socket =
-        PathBuf::from(env::var_os("WADI_TEST_SOCKET").ok_or("start via scripts/headless.py")?)
+        PathBuf::from(env::var_os("WADI_TEST_SOCKET").ok_or("start it from a private test session")?)
             .canonicalize()?;
     let root = socket.parent().ok_or("invalid test socket")?;
     if env::var("WLR_BACKENDS")?.as_str() != "headless"

@@ -92,12 +92,11 @@ class Ordinary:
 
 @contextmanager
 def persistent(mode, software, ordinary, **options):
-    river = mode == "river"
-    parent = "pixman" if river else "gles2"
+    parent = "gles2"
     with private_stack(mode, probe=not ordinary, software=software, parent_renderer=parent,
                        ordinary=ordinary, lock_probe=not ordinary, **options) as lab:
         lab.ordinary = ordinary
-        if not river and not ordinary:
+        if not ordinary:
             shutil.copytree("share/wadi/plugins", lab.root / "wadi" / "plugins", dirs_exist_ok=True)
         lab.software = software
         lab.parent_renderer = parent
@@ -105,7 +104,6 @@ def persistent(mode, software, ordinary, **options):
 
 
 def window(lab, index):
-    river = lab.mode == "river"
     ordinary, software = lab.ordinary, lab.software
     lab.order = (bool(index % 2), not bool(index % 2))
     lab.y = 350
@@ -114,12 +112,12 @@ def window(lab, index):
     else:
         lab.observer = Components(lab, lab.parent_renderer, software, index)
         renderer = lab.observer.info["renderer"].get("GL Renderer", "")
-        if not river and ("llvmpipe" in renderer.lower()) != software:
+        if ("llvmpipe" in renderer.lower()) != software:
             raise RuntimeError(f"unexpected renderer {renderer}")
     lab.observer.clients = []
     with ExitStack() as lab.stack:
         desktop(lab, 1, lab.root / f"paint-{index}")
-    if not river and not ordinary:
+    if not ordinary:
         until(lambda: status(lab.root, lab.host)[1:] == (0, 0, 0, 1))
         with ExitStack() as lab.stack:
             transitions(lab, index == 0)
@@ -137,10 +135,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ordinary", action="store_true")
     parser.add_argument("--windows", type=int, default=3)
-    parser.add_argument("--mode", choices=("embedded", "ipc", "river"))
+    parser.add_argument("--mode", choices=("embedded", "ipc"))
     args = parser.parse_args()
-    if args.windows < 1 or (args.ordinary and args.mode == "river"):
-        parser.error("use positive windows and a nested mode for ordinary builds")
+    if args.windows < 1:
+        parser.error("use a positive number of windows")
     for mode in ([args.mode] if args.mode else ["ipc", "embedded"]):
-        for software in ([True] if mode == "river" else [False, True]):
+        for software in (False, True):
             trial(mode, software, args.windows, args.ordinary)

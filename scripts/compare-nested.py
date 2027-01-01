@@ -11,11 +11,10 @@ from nested import COLORS, chord, packet, query, run, screenshot, until, widths
 
 
 def trial(mode, cycles, trace=False, gpu=False):
-    river = mode == "river"
     with private_stack(mode, probe=trace, software=not gpu,
                        parent_renderer="gles2" if gpu else "pixman") as lab:
         stack, root, outer, inner, host = lab.stack, lab.root, lab.outer, lab.inner, lab.host
-        keyboard, send, pids = lab.keyboard, lab.send, lab.pids
+        pids = lab.pids
         for index, color in enumerate(COLORS):
             stack.enter_context(run(inner, "foot", "-d", "error", "-o",
                                     f"colors-dark.background={color}", "sleep", "45"))
@@ -23,7 +22,7 @@ def trial(mode, cycles, trace=False, gpu=False):
         until(lambda: widths(outer)[0] == 0)
 
         def metrics():
-            return () if river else query(root, host, 6, "metrics")[:4]
+            return query(root, host, 6, "metrics")[:4]
 
         def sample(work):
             before = metrics()
@@ -33,8 +32,7 @@ def trial(mode, cycles, trace=False, gpu=False):
             seconds = time.monotonic() - start
             cpu = (cpu_ticks(pids) - ticks) * 100 / os.sysconf("SC_CLK_TCK") / seconds
             delta = [b-a for a, b in zip(before, metrics())]
-            if delta:
-                delta[0] -= 1  # observation wake
+            delta[0] -= 1  # observation wake
             return [seconds, cpu, *memory(pids), *delta]
 
         times = {"focus": [], "scroll": [], "resize": []}
@@ -58,10 +56,7 @@ def trial(mode, cycles, trace=False, gpu=False):
             for _ in range(cycles):
                 for index, key in ((1, "left"), (0, "left"), (1, "right"), (2, "right")):
                     def navigate():
-                        if river:
-                            keyboard.press(key)
-                        else:
-                            chord(host, 125, 35 if key == "left" else 38)
+                        chord(host, 125, 35 if key == "left" else 38)
 
                     def focused(row):
                         x = row.find(bytes.fromhex(COLORS[index]))
@@ -71,35 +66,23 @@ def trial(mode, cycles, trace=False, gpu=False):
 
                     observe("focus" if index == 1 else "scroll", navigate, focused)
 
-            if river:
-                send("warp 2100 500")  # pointer fixture uses a 2560-wide reference
-                keyboard.press("hold-super")
-                send("right down")
-            else:
-                packet(host, 2, 1050, 500)
-                packet(host, 0, 125, 1)
-                packet(host, 3, 0x111, 1)
+            packet(host, 2, 1050, 500)
+            packet(host, 0, 125, 1)
+            packet(host, 3, 0x111, 1)
             time.sleep(0.1)
             baseline = widths(outer)[2]
             for _ in range(cycles):
                 for dx in (-96, 96):
                     def move():
-                        if river:
-                            send(f"move {dx} 0")
-                        else:
-                            packet(host, 2, 954 if dx < 0 else 1050, 500)
+                        packet(host, 2, 954 if dx < 0 else 1050, 500)
 
                     def resized(row):
                         width = row.count(bytes.fromhex(COLORS[2]))
                         return 0 < width < baseline-60 if dx < 0 else width == baseline
 
                     observe("resize", move, resized)
-            if river:
-                send("right up")
-                keyboard.press("release-super")
-            else:
-                packet(host, 3, 0x111)
-                packet(host, 0, 125)
+            packet(host, 3, 0x111)
+            packet(host, 0, 125)
             time.sleep(0.2)
 
         time.sleep(0.5)
@@ -130,7 +113,7 @@ def main():
         for mode in ("embedded", "ipc"):
             print(mode, trial(mode, 18, trace=True, gpu=args.gpu_parent)[:2], flush=True)
         return
-    modes = ["river", "embedded", "ipc"]
+    modes = ["embedded", "ipc"]
     results = {mode: [] for mode in modes}
     for i in range(3):
         for mode in modes[i:] + modes[:i]:

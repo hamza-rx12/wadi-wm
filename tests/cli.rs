@@ -9,7 +9,7 @@ use std::{
 };
 
 #[test]
-fn an_explicit_config_is_checked_before_claiming_the_session() {
+fn a_named_config_is_checked_and_other_arguments_are_refused() {
     let dir = std::env::temp_dir().join(format!("wadi-source-{}", std::process::id()));
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let run = |args: &[&str]| {
@@ -22,15 +22,14 @@ fn an_explicit_config_is_checked_before_claiming_the_session() {
     };
     fs::write(dir.join("bad.lua"), "error('invalid profile')").unwrap();
     for (args, message) in [
-        (vec!["--config"], "expected --config FILE"),
-        (vec!["--config", "missing.lua"], "missing.lua not found"),
         (
             vec!["--check-config", "missing.lua"],
             "missing.lua not found",
         ),
-        (vec!["--config", "bad.lua"], "invalid profile"),
-        (vec!["--probe", "bad.lua"], "invalid arguments"),
-        (vec!["--config", "a", "b"], "too many arguments"),
+        (vec!["--check-config", "bad.lua"], "invalid profile"),
+        (vec!["--config", "bad.lua"], "invalid arguments"),
+        (vec!["--version", "bad.lua"], "invalid arguments"),
+        (vec!["--check-config", "a", "b"], "too many arguments"),
     ] {
         let output = run(&args);
         let error = String::from_utf8_lossy(&output.stderr);
@@ -39,9 +38,9 @@ fn an_explicit_config_is_checked_before_claiming_the_session() {
     }
     fs::write(dir.join("good.lua"), "require('wadi').layout {margin=1}").unwrap();
     assert!(run(&["--check-config", "good.lua"]).status.success());
-    let output = run(&["--config", "good.lua"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("connecting to Wayland"));
+    let help = run(&["--help"]);
+    assert!(help.status.success() && help.stdout.starts_with(b"Usage: wadi"));
+    assert_eq!(run(&[]), help, "without arguments");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -275,7 +274,7 @@ fn policy_selection_validates_evaluated_config() {
             ),
             (
                 "w.appearance{blur=true}",
-                Some("appearance.blur unsupported on River"),
+                Some("appearance.blur is not an option, use blur_size"),
             ),
         ] {
             let message = error.map(|reason| {
