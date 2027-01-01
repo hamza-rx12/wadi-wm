@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import struct
+import re
 import shutil
 import signal
 import socket as socketlib
@@ -1157,6 +1158,116 @@ w.animation { enabled = true, duration = 2000, easing = "linear" }
         assert d.client.wait(timeout=3) == 0
         assert other.poll() is None and box(red)
     print("PASS a full disk for messages stops neither a failed reload nor a shortcut")
+
+
+def gtk(root, outer):
+    """A dialog of GTK 3, as a Wayland app and as an X11 app."""
+    config, log = root / "gtk.lua", root / "typed"
+    config.write_text("""local w = require('wadi')
+w.x11(true)
+w.rule { title = "Wadi test parent", width_px = 640 }
+w.rule { has_parent = true, width_px = 400, height_px = 260 }
+""")
+    red, green = (bytes.fromhex(c) for c in COLORS[:2])
+    with session(root, outer, "--config", config) as (host, inner):
+        packet(host, 1, 1)
+        for backend in ("wayland", "x11"):
+            env = dict(inner, DISPLAY=":0", GDK_BACKEND=backend, GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1")
+
+            def shows(color, *want):
+                until(lambda: bounds(screenshot(outer), color) == want and calm(root, host))
+
+            def types(code, *want):
+                chord(host, code)
+                until(lambda: log.read_text().splitlines() == list(want))
+
+            with log.open("wb") as out, run(
+                    env, "python3", "-B", "scripts/gtk_app.py", stdout=out) as app:
+                shows(red, 12, 12, 636, 696)
+                chord(host, 125, 12)
+                shows(red, 12, 12, 572, 696)
+                types(28, "parent Return")
+                shows(green, 442, 232, 396, 256)
+                types(30, "parent Return", "dialog a")
+                chord(host, 125, 16)
+                until(lambda: green not in screenshot(outer) and calm(root, host))
+                shows(red, 12, 12, 572, 696)
+                types(30, "parent Return", "dialog a", "parent a")
+                chord(host, 125, 16)
+                assert app.wait(timeout=3) == 0
+            print(f"PASS GTK 3 on {backend}: rules, resize, a dialog with the keyboard, and the parent after it")
+
+
+def chromium(root, outer):
+    """A second window of a browser, and its picker, which is no window."""
+    trace = root / "trace"
+    page = root / "index.html"
+    page.write_text("""<!doctype html>
+<title>Wadi browser test</title>
+<style>body { background: #6b2244 }</style>
+<button autofocus onclick="window.open('child.html', 'secondary', 'popup,width=440,height=330')">Open</button>
+<select><option>First</option><option>Second</option></select>
+<script>
+  const picker = document.querySelector('select');
+  document.onkeydown = event => {
+    if (event.key === 'a') {
+      event.preventDefault();
+      document.body.style.background = '#408464';
+      picker.showPicker();
+    }
+  };
+  picker.onchange = () => {
+    if (picker.selectedIndex === 1) document.body.style.background = '#d06c32';
+  };
+</script>
+""")
+    (root / "child.html").write_text("""<!doctype html>
+<title>Wadi second window</title>
+<style>body { background: #164bb2 }</style>
+<script>
+  document.onkeydown = event => {
+    if (event.key === 'a') document.body.style.background = '#833ccd';
+  };
+</script>
+""")
+    with session(root, outer) as (host, inner), trace.open("wb") as err:
+        packet(host, 1, 1)
+        # Its own sandbox needs rights that the container does not give.
+        with run(dict(inner, WAYLAND_DEBUG="client", HOME=str(root)), "chromium-browser", "--no-sandbox",
+                 f"--user-data-dir={root / 'profile'}", "--ozone-platform=wayland", "--no-first-run",
+                 "--no-default-browser-check", "--disable-background-networking", "--disable-gpu",
+                 f"--app={page.as_uri()}", stderr=err) as app:
+
+            def shows(color, width):
+                def painted():
+                    assert app.poll() is None, trace.read_text()[-2000:]
+                    found = bounds(screenshot(outer), bytes.fromhex(color))
+                    return found and found[2] in range(width - 8, width + 1) and calm(root, host)
+
+                until(painted)
+
+            shows("6b2244", 621)
+            chord(host, 28)
+            shows("164bb2", 621)
+            chord(host, 30)
+            shows("833ccd", 621)  # The new window has the keyboard.
+            chord(host, 125, 16)
+            shows("6b2244", 621)
+
+            before = trace.stat().st_size
+            chord(host, 30)
+            shows("408464", 621)
+            since = lambda: trace.read_bytes()[before:]
+            until(lambda: re.search(rb"xdg_popup[#@]\d+\.configure\(", since()))
+            chord(host, 108)
+            chord(host, 28)
+            shows("d06c32", 621)
+            assert b"get_toplevel" not in since()
+            chord(host, 125, 12)
+            shows("d06c32", 557)
+            chord(host, 125, 16)
+            assert app.wait(timeout=10) == 0
+    print("PASS Chromium: a second window with the keyboard, a picker that is no window, resize and close")
 
 
 def fullscreen(root, outer):
@@ -7578,6 +7689,8 @@ def main():
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--canvas", action="store_true")
     parser.add_argument("--scripts", action="store_true")
+    parser.add_argument("--gtk", action="store_true")
+    parser.add_argument("--chromium", action="store_true")
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--media", action="store_true")
     parser.add_argument("--gestures", action="store_true")
@@ -7729,6 +7842,12 @@ def main():
                 return
             if args.restore:
                 restore(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.gtk:
+                gtk(root, dict(outer, WADI_NESTED_FIXTURE="1"))
+                return
+            if args.chromium:
+                chromium(root, dict(outer, WADI_NESTED_FIXTURE="1"))
                 return
             if args.scripts:
                 scripts(root, dict(outer, WADI_NESTED_FIXTURE="1"))

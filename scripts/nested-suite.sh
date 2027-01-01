@@ -7,7 +7,7 @@ part=${2:-1/1}
 case $part in [1-9]/[1-9]) ;; *) echo "expected a part like 1/2, not $part"; exit 2 ;; esac
 failed=
 count=0
-for profile in input pacing damage xdg clipboard panels bars bars-scaled bars-below bar-popups bar-menus covers locking outputs cursor launch keyboard scale restore canvas scripts setups titles edges corners opacity shadows blur autoreload panel activation windows workspaces maximize mouse drag x11 fullscreen capture media gestures idle; do
+for profile in input pacing damage xdg clipboard panels bars bars-scaled bars-below bar-popups bar-menus covers locking outputs cursor launch keyboard scale restore canvas scripts setups titles edges corners opacity shadows blur autoreload panel activation windows workspaces maximize mouse drag x11 gtk fullscreen capture media gestures idle; do
     count=$((count + 1))
     [ $((count % ${part#*/})) -eq $((${part%/*} % ${part#*/})) ] || continue
     echo "== $mode $profile"
