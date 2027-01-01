@@ -40,6 +40,8 @@ pub(super) struct Watch {
     stale: bool,
     /// The first and the last event since the last check.
     changed: Option<(Instant, Instant)>,
+    /// One of them was a file, not only a load.
+    saved: bool,
     warned: bool,
 }
 
@@ -97,6 +99,7 @@ impl Watch {
             folders: Folders::new(),
             stale: false,
             changed: None,
+            saved: false,
             warned: false,
         }
     }
@@ -118,6 +121,14 @@ impl Watch {
         let now = Instant::now();
         let first = self.changed.map_or(now, |(first, _)| first);
         self.changed = Some((first, now));
+    }
+
+    /// What was loaded does not work. Only a file that changes can be the fix,
+    /// not the check that follows each load.
+    pub fn expect_fix(&mut self) {
+        if !self.saved {
+            self.changed = None;
+        }
     }
 
     fn timeout(&self) -> Option<Duration> {
@@ -180,6 +191,7 @@ impl Watch {
             .sources
             .insert_source(events, |_, queue, host| {
                 if host.watch.read(&**queue)? {
+                    host.watch.saved = true;
                     host.watch.touch();
                 }
                 Ok(PostAction::Continue)
@@ -235,6 +247,7 @@ impl Host {
         self.apply_report();
         if self.watch.timeout().is_some_and(|wait| wait.is_zero()) {
             self.watch.changed = None;
+            self.watch.saved = false;
             self.watch.watch();
             if self.managed() {
                 self.dispatch(Input::Saved);

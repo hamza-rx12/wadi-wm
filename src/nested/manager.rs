@@ -349,7 +349,11 @@ impl Host {
         diagnostic!("wadi-nested: management failed: {reason}");
         // Its files loaded before it failed. Said later, that would hide why.
         let explained = self.apply_report();
-        match self.engine.after_failure() {
+        let next = self.engine.after_failure();
+        if next != Some(Restart::Same) {
+            self.watch.expect_fix();
+        }
+        match next {
             Some(restart) => {
                 diagnostic!(
                     "wadi-nested: {}",

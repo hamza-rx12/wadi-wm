@@ -745,6 +745,27 @@ def restore(root, outer):
         chord(host, 125, 42, 38)
         until(idle)
         until(lambda: still() != before)
+    # Each load is followed by a look at its files, since one can have changed
+    # meanwhile. That look must not end the defaults. Only a save can be the fix.
+    for name in ("one", "two"):
+        setup = root / f"faulty/setups/{name}/init.lua"
+        setup.parent.mkdir(parents=True)
+        setup.write_text("local w = require('wadi')\nw.use(w.plugin('floating'))\n"
+                         "w.bind('Super+Space', w.action('bring_to_front'))\n")
+    config = root / "faulty/switch.lua"
+    config.write_text("local w = require('wadi')\nw.setup('one')\nw.bind('Super+F2', w.switch_setup('two'))\n")
+    with desk(config, 1) as (host, clients, add, idle):
+        chord(host, 125, 57)
+        until(lambda: "restoring the" in errors.read_text() and idle() and status(root, host)[-1])
+        chord(host, 125, 60)
+        # Not calm yet, because that look comes only after 75 ms.
+        until(lambda: "reloaded, setup two" in errors.read_text() and status(root, host)[1:3] == (0, 0))
+        chord(host, 125, 57)
+        until(lambda: "using default scrolling" in errors.read_text())
+        rest(root, host)
+        assert errors.read_text().count("configuration reloaded") == 1, errors.read_text()
+        config.touch()
+        until(lambda: errors.read_text().count("configuration reloaded") == 2)
     with desk(root / "hopeless/init.lua", 1) as (host, clients, add, idle):
         until(lambda: status(root, host)[-1] and widths(outer)[0] > 200)
         text = errors.read_text()

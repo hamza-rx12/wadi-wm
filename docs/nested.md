@@ -435,8 +435,9 @@ load tried, also after a failure, and the host watches their folders with inotif
 Folders are needed because most editors replace a file. For a symbolic link it
 watches both ends, and for a missing file the nearest folder that exists. The host
 acts on a save after 75 ms without another event, or 500 ms after the first one.
-The engine then compares the content before it loads anything. No timer runs
-otherwise.
+It also looks once after each load, since a file can change meanwhile, unless the
+defaults had to take over. The engine compares the content before it loads anything. No
+timer runs otherwise.
 
 `wadi-panel` shows a mistake. It is a separate program with an overlay layer surface,
 so no font code enters the compositor. The host starts it for a mistake, writes each
