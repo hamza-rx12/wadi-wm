@@ -383,8 +383,9 @@ fn a_drag_that_the_wm_refuses_moves_nothing() {
             id: W(1),
             delta: (-60, 40),
         };
-        for events in [&[stale][..], &[drag.clone()], &[Input::EndDrag(W(1))]] {
-            assert_eq!(p.step(events).unwrap(), before, "{path:?}, {events:?}");
+        for event in [stale, drag.clone(), Input::EndDrag(W(1))] {
+            let after = p.step(std::slice::from_ref(&event)).unwrap();
+            assert_eq!(after, before, "{path:?}, {event:?}");
         }
         let d = p.step(&[grab(&before, 1, 0)]).unwrap();
         assert_eq!(d.grab().is_some(), !quiet, "{path:?}");
