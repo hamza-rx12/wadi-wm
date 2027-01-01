@@ -1,7 +1,7 @@
 use super::{Axis, Command, OutputAction::*, Settings, WorkspaceStep};
 use wadi_engine::{
     Direction::*,
-    descriptor::{Definition, Field, Kind, Value},
+    descriptor::{Definition, Field, Kind, Make, Value},
 };
 
 fn fields() -> Vec<Field> {
@@ -129,7 +129,37 @@ pub fn scrolling_definition() -> Result<Definition<Command>, String> {
     ] {
         add(name, action);
     }
-    Definition::new("scrolling", 1, fields(), commands)
+    let workspace = |carry| match carry {
+        false => Make::Number(|number| Command::Workspace {
+            number,
+            carry: false,
+        }),
+        true => Make::Number(|number| Command::Workspace {
+            number,
+            carry: true,
+        }),
+    };
+    let size = |axis| match axis {
+        Axis::Horizontal => Make::Size(|size| Command::SetSize(Axis::Horizontal, size)),
+        Axis::Vertical => Make::Size(|size| Command::SetSize(Axis::Vertical, size)),
+    };
+    Definition::new("scrolling", 1, fields(), commands)?
+        .with_arguments([
+            ("workspace", workspace(false)),
+            ("move_to_workspace", workspace(true)),
+            ("column_width", size(Axis::Horizontal)),
+            ("window_height", size(Axis::Vertical)),
+        ])?
+        .with_repeating(&[
+            "move_left",
+            "move_right",
+            "move_up",
+            "move_down",
+            "widen",
+            "narrow",
+            "grow",
+            "shrink",
+        ])
 }
 
 impl Settings {

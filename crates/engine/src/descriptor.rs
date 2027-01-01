@@ -166,12 +166,42 @@ fn validate(path: &str, fields: &[Field], input: &[(String, Value)]) -> Result<O
     Ok(result)
 }
 
+/// What an action can need beside its name, such as the 3 in `wadi.workspace(3)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Argument {
+    Number(u32),
+    Size(Size),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Takes {
+    Nothing,
+    Number,
+    Size,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Action {
+    pub name: String,
+    pub takes: Takes,
+    /// Again and again while its key is held.
+    pub repeats: bool,
+}
+
+/// The command behind an action, or how to make one from an argument.
+#[derive(Clone, Copy, Debug)]
+pub enum Make<C> {
+    Plain(C),
+    Number(fn(u32) -> C),
+    Size(fn(Size) -> C),
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Descriptor {
     id: String,
     version: u16,
     fields: Vec<Field>,
-    actions: Vec<String>,
+    actions: Vec<Action>,
     abilities: Abilities,
 }
 
@@ -185,7 +215,8 @@ impl Descriptor {
     pub fn fields(&self) -> &[Field] {
         &self.fields
     }
-    pub fn actions(&self) -> &[String] {
+    /// A host names an action by its place in this list.
+    pub fn actions(&self) -> &[Action] {
         &self.actions
     }
     pub fn abilities(&self) -> Abilities {
@@ -233,7 +264,7 @@ pub enum Source {
 #[derive(Debug)]
 pub struct Definition<C> {
     schema: Descriptor,
-    commands: Vec<C>,
+    commands: Vec<Make<C>>,
 }
 
 impl<C: Copy> Definition<C> {
@@ -259,37 +290,84 @@ impl<C: Copy> Definition<C> {
             ));
         }
         definitions(&id, &fields)?;
-        let (actions, commands): (Vec<_>, Vec<_>) = actions.into_iter().unzip();
-        for (i, name) in actions.iter().enumerate() {
-            if !identifier(name)
-                || actions[..i].contains(name)
-                || fields.iter().any(|f| &f.name == name)
-                || COMMON.iter().any(|(n, _)| *n == name)
-                || matches!(
-                    name.as_str(),
-                    "stop"
-                        | "reload"
-                        | "spawn"
-                        | "close_window"
-                        | "focus_window"
-                        | "toggle_fullscreen"
-                        | "recover"
-                )
-            {
-                return Err(format!("{id}.{name} invalid, duplicate or reserved action"));
-            }
-        }
         let schema = Descriptor {
             id,
             version,
             fields,
-            actions,
+            actions: Vec::with_capacity(actions.len()),
             abilities: Abilities::default(),
         };
         schema
             .validate(&[])
             .map_err(|e| format!("invalid default for {e}"))?;
-        Ok(Self { schema, commands })
+        let mut definition = Self {
+            schema,
+            commands: Vec::with_capacity(actions.len()),
+        };
+        for (name, command) in actions {
+            definition.add(name, Make::Plain(command))?;
+        }
+        Ok(definition)
+    }
+
+    fn add(&mut self, name: String, command: Make<C>) -> Result<(), String> {
+        let Descriptor {
+            id,
+            fields,
+            actions,
+            ..
+        } = &mut self.schema;
+        if !identifier(&name)
+            || actions.iter().any(|a| a.name == name)
+            || fields.iter().any(|f| f.name == name)
+            || COMMON.iter().any(|(n, _)| *n == name)
+            || matches!(
+                name.as_str(),
+                "stop"
+                    | "reload"
+                    | "spawn"
+                    | "close_window"
+                    | "focus_window"
+                    | "toggle_fullscreen"
+                    | "recover"
+            )
+        {
+            return Err(format!("{id}.{name} invalid, duplicate or reserved action"));
+        }
+        actions.push(Action {
+            name,
+            takes: match command {
+                Make::Plain(_) => Takes::Nothing,
+                Make::Number(_) => Takes::Number,
+                Make::Size(_) => Takes::Size,
+            },
+            repeats: false,
+        });
+        self.commands.push(command);
+        Ok(())
+    }
+
+    /// Add actions that need an argument.
+    pub fn with_arguments(
+        mut self,
+        actions: impl IntoIterator<Item = (&'static str, Make<C>)>,
+    ) -> Result<Self, String> {
+        for (name, command) in actions {
+            self.add(name.to_owned(), command)?;
+        }
+        Ok(self)
+    }
+
+    /// These run again and again while their key is held.
+    pub fn with_repeating(mut self, names: &[&str]) -> Result<Self, String> {
+        for name in names {
+            let mut actions = self.schema.actions.iter_mut();
+            let Some(action) = actions.find(|a| a.name == *name) else {
+                return Err(format!("{} has no action {name}", self.schema.id));
+            };
+            action.repeats = true;
+        }
+        Ok(self)
     }
 
     /// Without this, the WM can neither maximize nor minimize.
@@ -301,12 +379,23 @@ impl<C: Copy> Definition<C> {
     pub fn schema(&self) -> &Descriptor {
         &self.schema
     }
+    /// Those that need no argument.
     pub fn actions(&self) -> impl Iterator<Item = (&str, C)> {
-        self.schema
-            .actions
-            .iter()
-            .map(String::as_str)
-            .zip(self.commands.iter().copied())
+        let all = self.schema.actions.iter().zip(&self.commands);
+        all.filter_map(|(action, command)| match command {
+            Make::Plain(command) => Some((action.name.as_str(), *command)),
+            _ => None,
+        })
+    }
+    /// The command of the action at this place. None if there is no such action,
+    /// or if the argument does not fit.
+    pub fn command(&self, place: usize, argument: Option<Argument>) -> Option<C> {
+        match (*self.commands.get(place)?, argument) {
+            (Make::Plain(command), None) => Some(command),
+            (Make::Number(make), Some(Argument::Number(n))) => Some(make(n)),
+            (Make::Size(make), Some(Argument::Size(size))) => Some(make(size)),
+            _ => None,
+        }
     }
 
     pub fn resolve(&self, name: &str, source: Source) -> Result<Option<Binding<C>>, String> {
@@ -320,7 +409,8 @@ impl<C: Copy> Definition<C> {
             Source::Inherited => Ok(None),
             Source::Explicit => Err(format!(
                 "{} unsupported action {name:?}, available {:?}",
-                self.schema.id, self.schema.actions
+                self.schema.id,
+                self.actions().map(|(name, _)| name).collect::<Vec<_>>()
             )),
         }
     }

@@ -4,7 +4,7 @@ use super::Settings;
 use mlua::{Error, Lua, Result, Table};
 use wadi_engine::{
     Change, Direction, DragKind, Event, Live, Now, Output, Past, Rect, Size, Slot, Target, Window,
-    descriptor::{Options, Value},
+    descriptor::{Action, Options, Value},
 };
 
 macro_rules! record {
@@ -168,7 +168,7 @@ pub(super) fn view(lua: &Lua, v: &Now<'_, Settings>) -> Result<Table> {
     ))
 }
 
-pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Table> {
+pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[Action]) -> Result<Table> {
     let t = lua.create_table_with_capacity(0, 4)?;
     let kind = match e {
         Event::OpenWith(w, ()) | Event::Change(Change::Open(w)) => {
@@ -236,6 +236,7 @@ pub(super) fn event(lua: &Lua, e: Event<usize>, actions: &[String]) -> Result<Ta
                 actions
                     .get(index)
                     .ok_or_else(|| Error::runtime("unknown policy command"))?
+                    .name
                     .as_str(),
             )?;
             "command"
