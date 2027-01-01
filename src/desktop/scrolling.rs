@@ -34,7 +34,7 @@ impl Default for Settings {
 ///     Event::Navigate(Direction::Left),
 /// ]).unwrap();
 /// assert_eq!(batch.focus(), Some(WindowId(1)));
-/// assert_eq!(wm.decisions().stack(), &[WindowId(2), WindowId(1)]);
+/// assert_eq!(wm.accepted().stack(), &[WindowId(2), WindowId(1)]);
 /// ```
 #[derive(Default, Clone)]
 pub struct Scrolling {
@@ -49,7 +49,7 @@ impl Scrolling {
     /// layout. If it fails, hand off without retrying.
     pub fn recover<W: Wm>(engine: Engine<W>, settings: Settings) -> Engine<Self> {
         let scrolling = Self {
-            restore: engine.decisions().focus(),
+            restore: engine.accepted().focus(),
             ..Self::default()
         };
         Engine::from_inventory(scrolling, settings, engine.into_inventory())

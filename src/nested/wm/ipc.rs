@@ -106,7 +106,7 @@ pub fn serve(path: Option<&Path>, defaults: bool, setup: Option<Setup>) -> crate
                 .map(Message::decode)
                 .collect::<Result<Vec<_>, _>>()?;
             runner.apply(&batch)?;
-            Snapshot::encode(runner.active.decisions(), runner.drag)
+            Snapshot::encode(runner.active.accepted(), runner.drag)
         })();
         // Only the first reply has it, also if a later one replaced it.
         let first = profile.take();

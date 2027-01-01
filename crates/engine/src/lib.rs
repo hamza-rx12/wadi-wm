@@ -160,7 +160,7 @@ impl Past {
 
     /// Leave this behind, with what the WM in use says now. The windows of an
     /// output that is gone keep their number on the active one.
-    fn after(&self, live: &Live, last: &Decisions, homes: Vec<Home>) -> Self {
+    fn after(&self, live: &Live, last: &Accepted, homes: Vec<Home>) -> Self {
         let active = last.active();
         // Without an answer, older facts count only if there are no newer ones.
         let silent = homes.is_empty() && last.groups().is_empty();
@@ -238,9 +238,10 @@ impl Live {
     }
 }
 
+/// The last decision that passed every check, without what has disappeared since.
 /// Targets are in stable ID order. Stacking includes hidden windows, bottom first.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
-pub struct Decisions {
+pub struct Accepted {
     targets: Vec<Target>,
     stack: Vec<WindowId>,
     active: Option<OutputId>,
@@ -248,7 +249,7 @@ pub struct Decisions {
     groups: Vec<Group>,
 }
 
-impl Decisions {
+impl Accepted {
     pub fn targets(&self) -> &[Target] {
         &self.targets
     }
@@ -278,7 +279,7 @@ impl Decisions {
 #[derive(Default)]
 pub struct Inventory {
     live: Live,
-    accepted: Decisions,
+    accepted: Accepted,
     // Opens append to both sorted lists. Only the committed prefix may
     // omit a target. New entries stay safely hidden pending publication.
     committed: usize,
@@ -304,7 +305,7 @@ impl Inventory {
     pub fn live(&self) -> &Live {
         &self.live
     }
-    pub fn decisions(&self) -> &Decisions {
+    pub fn accepted(&self) -> &Accepted {
         &self.accepted
     }
 
@@ -409,7 +410,7 @@ impl Inventory {
         active: Option<OutputId>,
         focus: Option<WindowId>,
         groups: &[Group],
-    ) -> Result<&Decisions, Invalid> {
+    ) -> Result<&Accepted, Invalid> {
         self.stage(targets, false)?;
         // Reuse the last list, including the memory of its names.
         let mut next = std::mem::take(&mut self.spare);
@@ -482,7 +483,7 @@ impl Inventory {
         active: Option<OutputId>,
         focus: Option<WindowId>,
         groups: &mut Vec<Group>,
-    ) -> Result<&Decisions, Invalid> {
+    ) -> Result<&Accepted, Invalid> {
         let n = self.live.windows.len();
         groups.sort_unstable_by_key(Group::key);
         self.check_groups(groups)?;

@@ -60,7 +60,7 @@ impl Host {
         };
         let cover = || self.screen.as_ref()?.head_of(&root);
         // The focused window's output usually receives the next one.
-        let likely = || self.mapped.get(&self.engine.decisions().focus()?)?.head;
+        let likely = || self.mapped.get(&self.engine.accepted().focus()?)?.head;
         panel(&root)
             .or_else(|| window(self.id(&root)?))
             .or_else(popup)

@@ -252,7 +252,7 @@ impl State {
                 self.windows.len(),
                 self.outputs.len(),
                 self.seats.len(),
-                self.engine.decisions().active(),
+                self.engine.accepted().active(),
                 self.engine.workspace()
             );
         }
@@ -327,14 +327,14 @@ impl State {
         let active = self
             .outputs
             .iter()
-            .find(|o| Some(o.key) == self.engine.decisions().active());
-        if self.default_output != self.engine.decisions().active() {
+            .find(|o| Some(o.key) == self.engine.accepted().active());
+        if self.default_output != self.engine.accepted().active() {
             if let Some(layer) = active.and_then(|o| o.layer.as_ref()) {
                 layer.set_default();
             }
-            self.default_output = self.engine.decisions().active();
+            self.default_output = self.engine.accepted().active();
         }
-        let focus = self.engine.decisions().focus();
+        let focus = self.engine.accepted().focus();
         for seat in &mut self.seats {
             seat.manage(
                 self.xkb.as_ref(),
@@ -365,15 +365,15 @@ impl State {
             self.fullscreen = None;
         }
 
-        let decisions = self.engine.decisions();
+        let accepted = self.engine.accepted();
         let fullscreen_output = self
             .outputs
             .iter()
-            .find(|o| Some(o.key) == decisions.active())
+            .find(|o| Some(o.key) == accepted.active())
             .map(|o| &o.proxy);
         let animation = (stable_layout && self.config.animation.enabled)
             .then(|| (Instant::now(), self.config.animation));
-        let raises = self.scene.apply(decisions, |id, slot| {
+        let raises = self.scene.apply(accepted, |id, slot| {
             if let Some(window) = self.windows.get_mut(&id) {
                 let output = fullscreen_output.filter(|_| self.fullscreen == Some(id));
                 window.arrange(slot, output, animation, self.trace);

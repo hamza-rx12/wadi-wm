@@ -59,11 +59,11 @@ impl Wm for Broken {
 
 fn assert_reachable(wm: &mut Engine<Scrolling>, ids: &[W]) {
     assert_eq!(wm.live().windows().len(), ids.len());
-    let mut stack = wm.decisions().stack().to_vec();
+    let mut stack = wm.accepted().stack().to_vec();
     stack.sort();
     assert_eq!(stack, ids);
     assert_eq!(
-        wm.decisions()
+        wm.accepted()
             .targets()
             .iter()
             .map(|t| t.id())
@@ -144,7 +144,7 @@ fn manual_rebuild_keeps_eligible_focus_and_reveals_hidden_clients() {
         Focus(W(2)),
     ])
     .unwrap();
-    assert_eq!(wm.decisions().target(W(1)), Some(Target::Hidden(W(1))));
+    assert_eq!(wm.accepted().target(W(1)), Some(Target::Hidden(W(1))));
     let mut wm = Scrolling::recover(wm, Settings::default());
     assert_eq!(wm.finish().unwrap().focus(), Some(W(2)));
     assert_reachable(&mut wm, &[W(1), W(2), W(3)]);

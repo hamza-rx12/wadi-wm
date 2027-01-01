@@ -1,5 +1,5 @@
 //! Apply a complete accepted batch during management. Rendering only samples it.
-use wadi_engine::{Decisions, Slot, Target, WindowId};
+use wadi_engine::{Accepted, Slot, Target, WindowId};
 
 #[derive(Default)]
 pub(super) struct Scene {
@@ -11,17 +11,17 @@ pub(super) struct Scene {
 impl Scene {
     pub fn apply<'a>(
         &mut self,
-        decisions: &'a Decisions,
+        accepted: &'a Accepted,
         mut arrange: impl FnMut(WindowId, Option<Slot>),
     ) -> &'a [WindowId] {
-        for &target in decisions.targets() {
+        for &target in accepted.targets() {
             match target {
                 Target::Hidden(id) | Target::Minimized(id) => arrange(id, None),
                 Target::Placed(_, slot) => arrange(slot.id, Some(slot)),
             }
         }
 
-        let order = decisions.stack();
+        let order = accepted.stack();
         if self.submitted == order {
             return &[];
         }
@@ -119,7 +119,7 @@ mod tests {
         }
         assert!(
             scene
-                .apply(inventory.decisions(), |_, _| unreachable!())
+                .apply(inventory.accepted(), |_, _| unreachable!())
                 .is_empty()
         );
     }

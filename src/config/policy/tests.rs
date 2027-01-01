@@ -60,7 +60,7 @@ fn replay<P: Wm>(mut engine: Engine<P>, counts: impl Fn(&P) -> (usize, usize)) {
         ])
         .unwrap();
     assert_eq!(counts(engine.wm()), (3, 1));
-    let accepted = engine.decisions().clone();
+    let accepted = engine.accepted().clone();
     for _ in 0..256 {
         let d = engine.finish().unwrap();
         assert_eq!(d, &accepted);
@@ -232,7 +232,7 @@ fn tags(extra: &str) -> Engine<LuaPolicy> {
 #[test]
 fn a_lua_policy_reports_workspaces_and_shows_the_chosen_one() {
     let mut engine = tags("");
-    let list = |d: &wadi_engine::Decisions| -> Vec<(u32, String, bool)> {
+    let list = |d: &wadi_engine::Accepted| -> Vec<(u32, String, bool)> {
         let spaces = d.groups().iter();
         spaces
             .map(|w| (w.number, w.name.clone(), w.shown))
@@ -260,7 +260,7 @@ fn a_wrong_workspace_from_lua_is_an_invalid_decision() {
         let trouble = engine.wm().trouble();
         let error = format!("{:?}", engine.finish().unwrap_err());
         let cause = trouble.0.borrow_mut().take();
-        assert!(engine.decisions().groups().is_empty());
+        assert!(engine.accepted().groups().is_empty());
         format!(
             "{error} {}",
             cause.map(|e| e.to_string()).unwrap_or_default()
@@ -349,7 +349,7 @@ fn a_plugin_hears_only_what_it_can_do_and_says_what_it_uses() {
         ]
         .map(|event| !failed && engine.push(event).unwrap());
         let cause = trouble.0.borrow_mut().take();
-        let target = engine.decisions().target(WindowId(1));
+        let target = engine.accepted().target(WindowId(1));
         (
             heard,
             target,

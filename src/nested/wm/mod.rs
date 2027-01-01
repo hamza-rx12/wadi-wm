@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use wadi::layout::motion::{Animation, Easing};
 use wadi_engine::{
-    Abilities, Change, Decisions, DragKind, Event, Inventory, Live, OutputId, Slot, WindowId,
+    Abilities, Accepted, Change, DragKind, Event, Inventory, Live, OutputId, Slot, WindowId,
 };
 use wire::Snapshot;
 
@@ -451,7 +451,7 @@ impl Runner {
         self.active.push(event).map_err(|e| format!("{e:?}"))?;
         Ok(())
     }
-    fn apply(&mut self, batch: &[Input]) -> Result<&wadi_engine::Decisions, String> {
+    fn apply(&mut self, batch: &[Input]) -> Result<&Accepted, String> {
         let result = self.run(batch);
         if result.is_err()
             && let Some(fault) = self.trouble.take(&self.config.tried)
@@ -463,11 +463,11 @@ impl Runner {
             });
         }
         result?;
-        Ok(self.active.decisions())
+        Ok(self.active.accepted())
     }
 
     fn run(&mut self, batch: &[Input]) -> Result<(), String> {
-        let old_focus = self.active.decisions().focus();
+        let old_focus = self.active.accepted().focus();
         for input in batch.iter().cloned() {
             let event = match input {
                 Input::Open(w, info, maximized) => {
@@ -548,7 +548,7 @@ impl Runner {
                 );
             }
         }
-        let focus = self.active.decisions().focus();
+        let focus = self.active.accepted().focus();
         if focus != old_focus || self.profile.is_some() {
             self.config.observe(
                 Notification::Focus,
@@ -627,7 +627,7 @@ pub struct Manager {
 }
 
 /// Take over what the runner decided.
-fn adopt(inventory: &mut Inventory, d: &Decisions) -> Result<(), String> {
+fn adopt(inventory: &mut Inventory, d: &Accepted) -> Result<(), String> {
     let (stack, spaces) = (Some(d.stack()), d.groups());
     inventory
         .publish(d.targets(), stack, d.active(), d.focus(), spaces)
@@ -751,8 +751,8 @@ impl Manager {
     pub fn live(&self) -> &Live {
         self.inventory.live()
     }
-    pub fn decisions(&self) -> &Decisions {
-        self.inventory.decisions()
+    pub fn accepted(&self) -> &Accepted {
+        self.inventory.accepted()
     }
     pub fn socket(&self) -> Option<&UnixDatagram> {
         if let Backend::Ipc(w) = &self.backend {
@@ -829,7 +829,7 @@ impl Manager {
                 self.fullscreen.append(&mut runner.fullscreen);
                 result?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
-                let d = runner.active.decisions();
+                let d = runner.active.accepted();
                 adopt(&mut self.inventory, d)?;
                 self.checkpoint.accept();
                 self.drag = runner.drag;
@@ -917,7 +917,7 @@ impl Manager {
                 runner.resume(restore, defaults)?;
                 runner.apply(&batch)?;
                 self.checkpoint.report(std::mem::take(&mut runner.state));
-                let d = runner.active.decisions();
+                let d = runner.active.accepted();
                 adopt(&mut self.inventory, d)?;
                 self.checkpoint.accept();
                 if let Some(profile) = runner.profile.take() {

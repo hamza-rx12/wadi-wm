@@ -500,7 +500,7 @@ impl Heads {
         let focus = host.keyboard.current_focus().and_then(|s| host.id(&s));
         let live = host.engine.live();
         let ids: Vec<_> = host.mapped.keys().copied().collect();
-        let targets = host.engine.decisions().targets();
+        let targets = host.engine.accepted().targets();
         if !busy
             && (live.windows().iter().map(|w| w.id).ne(ids.iter().copied())
                 || targets.iter().map(|t| t.id()).ne(ids.iter().copied()))

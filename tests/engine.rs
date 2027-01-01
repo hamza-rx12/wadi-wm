@@ -77,7 +77,7 @@ fn coalesce_changes_and_quarantine_a_failed_policy() {
         Err(Error::Invalid(Invalid::Focus(WindowId(1))))
     );
     assert!(engine.failed());
-    assert_eq!(engine.decisions().focus(), None);
+    assert_eq!(engine.accepted().focus(), None);
     assert_eq!(
         engine.dispatch([
             Event::Change(Change::Close(WindowId(1))),
@@ -128,16 +128,16 @@ fn only_a_reported_workspace_reaches_the_policy() {
         .dispatch([connect(1), connect(2), open(1), go(5), open(2)])
         .unwrap();
     let list = |e: &Engine<Scrolling>| -> Vec<_> {
-        let spaces = e.decisions().groups().iter();
+        let spaces = e.accepted().groups().iter();
         spaces.map(|w| (w.output.0, w.number, w.shown)).collect()
     };
     assert_eq!(list(&engine), [(1, 1, false), (1, 5, true), (2, 1, true)]);
     assert!(!engine.push(Event::Workspace(OutputId(1), 5)).unwrap());
     assert!(!engine.push(Event::Workspace(OutputId(1), 2)).unwrap());
     engine.dispatch([Event::Workspace(OutputId(2), 1)]).unwrap();
-    assert_eq!(engine.decisions().active(), Some(OutputId(2)));
+    assert_eq!(engine.accepted().active(), Some(OutputId(2)));
     engine.dispatch([Event::Workspace(OutputId(1), 1)]).unwrap();
-    assert_eq!(engine.decisions().focus(), Some(WindowId(1)));
+    assert_eq!(engine.accepted().focus(), Some(WindowId(1)));
     assert_eq!(list(&engine), [(1, 1, true), (1, 5, false), (2, 1, true)]);
     // Every window on a workspace of its own must never break the layout.
     let mut events = vec![];
@@ -180,9 +180,9 @@ fn rejected_ordered_buffer_keeps_the_previous_placements_and_stack() {
         invalid.finish(),
         Err(Error::Invalid(Invalid::Focus(WindowId(1))))
     );
-    assert_eq!(invalid.decisions().targets(), targets);
-    assert_eq!(invalid.decisions().focus(), Some(WindowId(1)));
-    assert_eq!(invalid.decisions().stack(), &[WindowId(2), WindowId(1)]);
+    assert_eq!(invalid.accepted().targets(), targets);
+    assert_eq!(invalid.accepted().focus(), Some(WindowId(1)));
+    assert_eq!(invalid.accepted().stack(), &[WindowId(2), WindowId(1)]);
 }
 
 #[test]

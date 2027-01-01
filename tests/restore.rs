@@ -5,7 +5,7 @@ mod floating_rust;
 use floating_rust as float;
 use wadi::desktop::{Axis, Command, OutputAction, Placement, Scrolling, Settings, WorkspaceStep};
 use wadi_engine::{
-    Change, Decisions, Direction, DragKind, Edges, Engine, Error, Event, Inventory, Live, Output,
+    Accepted, Change, Direction, DragKind, Edges, Engine, Error, Event, Inventory, Live, Output,
     OutputId, Rect, Size, SizeHints, Target, Window, WindowId, Wm,
 };
 
@@ -23,7 +23,7 @@ impl Random {
 }
 
 /// What a host sends to a new process.
-fn copy(live: &Live, decisions: &Decisions) -> Inventory {
+fn copy(live: &Live, decisions: &Accepted) -> Inventory {
     let mut inventory = Inventory::default();
     for &o in live.outputs() {
         inventory.apply(Change::Connect(o)).unwrap();
@@ -51,9 +51,9 @@ where
     assert!(from.save(&mut state));
     let mut engine = Engine::new(P::default(), from.settings().clone());
     let decisions = engine
-        .restore(copy(from.live(), from.decisions()), &state)
+        .restore(copy(from.live(), from.accepted()), &state)
         .unwrap();
-    assert_eq!(decisions, from.decisions());
+    assert_eq!(decisions, from.accepted());
     let mut again = vec![];
     assert!(engine.save(&mut again));
     assert_eq!(again, state);
@@ -127,8 +127,8 @@ fn replay<P: Wm + Default>(
                 None => continue,
             },
             9 => {
-                let sample = original.decisions().focus().and_then(|id| {
-                    match original.decisions().target(id) {
+                let sample = original.accepted().focus().and_then(|id| {
+                    match original.accepted().target(id) {
                         Some(Target::Placed(_, slot)) => Some(slot),
                         _ => None,
                     }
@@ -173,8 +173,8 @@ fn replay<P: Wm + Default>(
         original.dispatch([event]).unwrap();
         other.dispatch([event]).unwrap();
         assert_eq!(
-            original.decisions(),
-            other.decisions(),
+            original.accepted(),
+            other.accepted(),
             "seed {seed}, step {step}, {}",
             describe(&event)
         );
@@ -316,7 +316,7 @@ where
     P::Settings: Clone,
 {
     let (good, state) = sample::<P>(settings.clone());
-    let inventory = || copy(good.live(), good.decisions());
+    let inventory = || copy(good.live(), good.accepted());
     let load = |inventory: Inventory, bytes: &[u8]| {
         let mut engine = Engine::new(P::default(), settings.clone());
         engine.restore(inventory, bytes).cloned()
@@ -351,7 +351,7 @@ fn damaged_state_is_refused_without_panicking() {
     survive::<float::Floating>(float::Settings::new(&[], 2).unwrap());
     // Scrolling also remembers outputs.
     let (good, state) = sample::<Scrolling>(Settings::default());
-    let mut unplugged = copy(good.live(), good.decisions());
+    let mut unplugged = copy(good.live(), good.accepted());
     unplugged.apply(Change::Disconnect(OutputId(2))).unwrap();
     let mut engine = Engine::<Scrolling>::default();
     assert_eq!(
@@ -360,6 +360,6 @@ fn damaged_state_is_refused_without_panicking() {
     );
     // A used engine cannot be overwritten.
     let (mut used, state) = sample::<Scrolling>(Settings::default());
-    let inventory = copy(used.live(), used.decisions());
+    let inventory = copy(used.live(), used.accepted());
     assert_eq!(used.restore(inventory, &state).unwrap_err(), Error::Failed);
 }

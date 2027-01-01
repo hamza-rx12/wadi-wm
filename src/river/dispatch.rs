@@ -227,7 +227,7 @@ impl Dispatch<RiverOutputV1, ()> for State {
         let output = &mut state.outputs[i];
         match event {
             Removed => {
-                if state.engine.decisions().active() == Some(output.key) {
+                if state.engine.accepted().active() == Some(output.key) {
                     state.fullscreen = None;
                 }
                 let key = output.key;

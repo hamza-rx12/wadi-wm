@@ -361,7 +361,7 @@ impl WlrLayerShellHandler for Host {
         // An earlier panel of this surface may have left one, see `destroyed`.
         set_size(surface.wl_surface(), 0);
         // Without a wish, it opens where the user is.
-        let active = self.engine.decisions().active();
+        let active = self.engine.accepted().active();
         let Some(head) = output
             .is_none()
             .then(|| active.and_then(|id| self.outputs.get(id)))

@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wadi_engine::{
-    Change, Decisions, Event, Inventory, Live, WindowId,
+    Accepted, Change, Event, Inventory, Live, WindowId,
     state::{Reader, put},
 };
 
@@ -37,7 +37,7 @@ pub enum State {
 #[derive(Serialize, Deserialize)]
 pub struct Restore {
     facts: Vec<Message>,
-    decisions: Snapshot,
+    accepted: Snapshot,
     state: Option<Vec<u8>>,
 }
 
@@ -78,7 +78,7 @@ pub struct Checkpoint {
     state: Option<Vec<u8>>,
     pending: State,
     // Copied only when a fact changes. Focus and motion never touch it.
-    base: Option<(Live, Decisions)>,
+    base: Option<(Live, Accepted)>,
     journal: Vec<Input>,
     windows: BTreeMap<WindowId, WindowInfo>,
 }
@@ -107,7 +107,7 @@ impl Checkpoint {
             return;
         }
         if self.base.is_none() {
-            self.base = Some((inventory.live().clone(), inventory.decisions().clone()));
+            self.base = Some((inventory.live().clone(), inventory.accepted().clone()));
         }
         self.journal.push(event.clone());
     }
@@ -137,9 +137,9 @@ impl Checkpoint {
     }
     /// The moment to restore and the changes to replay after it.
     pub fn restore(&self, inventory: &Inventory) -> Result<(Restore, Vec<Input>), String> {
-        let (live, decisions) = match &self.base {
-            Some((live, decisions)) => (live, decisions),
-            None => (inventory.live(), inventory.decisions()),
+        let (live, accepted) = match &self.base {
+            Some((live, accepted)) => (live, accepted),
+            None => (inventory.live(), inventory.accepted()),
         };
         let outputs = live.outputs().iter().map(|&o| Change::Connect(o));
         let mut text = 0;
@@ -161,7 +161,7 @@ impl Checkpoint {
             .collect::<Result<_, _>>()?;
         let restore = Restore {
             facts,
-            decisions: Snapshot::encode(decisions, None)?,
+            accepted: Snapshot::encode(accepted, None)?,
             state: self.state.clone(),
         };
         Ok((restore, self.journal.clone()))
@@ -235,9 +235,9 @@ impl Runner {
         let mut inventory = rebuild(self)?;
         // The host still has this, so report any difference from it.
         self.reported = restore.state.clone();
-        let focus = restore.decisions.focus();
+        let focus = restore.accepted.focus();
         if let Some(state) = &restore.state {
-            restore.decisions.publish(&mut inventory)?;
+            restore.accepted.publish(&mut inventory)?;
             let result = load(&mut self.active, inventory, state);
             let Err(error) = result else {
                 self.announce_focus();
@@ -273,7 +273,7 @@ impl Runner {
 
     /// The observers of a new Lua VM have not heard of the current focus.
     fn announce_focus(&mut self) {
-        let focus = self.active.decisions().focus();
+        let focus = self.active.accepted().focus();
         self.config.observe(
             Notification::Focus,
             focus.and_then(|id| self.metadata.get(&id).map(|i| (id, i))),

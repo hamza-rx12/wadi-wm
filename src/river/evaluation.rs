@@ -4,7 +4,7 @@ use super::*;
 use crate::{active::Active, config::LUA_ENTRIES, input::Key};
 use std::hint::black_box;
 use wadi_engine::{
-    Decisions,
+    Accepted,
     Direction::{Left, Right},
     Target,
 };
@@ -55,7 +55,7 @@ fn session(name: &str) -> State {
     state
 }
 
-fn step(state: &mut State, action: Action) -> &Decisions {
+fn step(state: &mut State, action: Action) -> &Accepted {
     state.pending.push_back(action);
     state.apply_actions();
     state.engine.finish().unwrap()
@@ -73,7 +73,7 @@ fn verify(name: &str, state: &mut State) {
         // An initialized, clean engine must accept one navigation update
         // and publish a fresh complete proposal for every successful move.
         assert!(!state.engine.dirty());
-        let previous = state.engine.decisions().targets().as_ptr();
+        let previous = state.engine.accepted().targets().as_ptr();
         state.pending.push_back(action);
         state.apply_actions();
         updates += usize::from(state.engine.dirty());
@@ -114,7 +114,7 @@ fn verify(name: &str, state: &mut State) {
     assert_eq!((updates, proposals), (4, 4));
     let lua = LUA_ENTRIES.replace(0);
     assert_eq!(lua, if name == "floating" { 8 } else { 0 });
-    let previous = state.engine.decisions().targets().as_ptr();
+    let previous = state.engine.accepted().targets().as_ptr();
     for _ in 0..256 {
         assert!(!state.engine.dirty());
         let d = state.engine.finish().unwrap();
@@ -161,7 +161,7 @@ fn dispatch_benchmark() {
             }
         }
         *sample = start.elapsed().as_secs_f64() * 1e9 / steps as f64;
-        assert_eq!(state.engine.decisions().focus(), Some(WindowId(3)));
+        assert_eq!(state.engine.accepted().focus(), Some(WindowId(3)));
     }
     let measured = &mut samples[1..];
     measured.sort_by(f64::total_cmp);

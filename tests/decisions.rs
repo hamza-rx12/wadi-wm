@@ -76,14 +76,14 @@ fn a_wrong_workspace_leaves_the_whole_decision_untouched() {
         inv.publish(&hidden, None, None, None, &many),
         Err(Invalid::TooManyWorkspaces)
     );
-    let kept = inv.decisions();
+    let kept = inv.accepted();
     assert_eq!(
         (kept.groups(), kept.targets()),
         (&sorted[..], &[target][..])
     );
     // Without a report there are none, and an output takes its own along.
     inv.apply(Disconnect(O(1))).unwrap();
-    assert_eq!(inv.decisions().groups(), &sorted[2..]);
+    assert_eq!(inv.accepted().groups(), &sorted[2..]);
     assert!(
         inv.publish(&[], None, None, None, &[])
             .unwrap()
@@ -128,19 +128,19 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
         Placed(O(1), zero),
     ] {
         assert!(inv.publish(&[edit, end], None, active, focus, &[]).is_err());
-        assert_eq!(inv.decisions().targets(), targets);
+        assert_eq!(inv.accepted().targets(), targets);
     }
     for stack in [&[W(1), W(2)][..], &[W(1), W(2), W(1)], &[W(1), W(2), W(4)]] {
         assert!(
             inv.publish(&[edit], Some(stack), active, focus, &[])
                 .is_err()
         );
-        assert_eq!(inv.decisions().stack(), order);
-        assert_eq!(inv.decisions().targets(), targets);
+        assert_eq!(inv.accepted().stack(), order);
+        assert_eq!(inv.accepted().targets(), targets);
     }
     assert!(inv.publish(&[edit], None, active, Some(W(1)), &[]).is_err());
     assert!(inv.publish(&[], None, active, Some(W(3)), &[]).is_err());
-    assert_eq!(inv.decisions().focus(), focus);
+    assert_eq!(inv.accepted().focus(), focus);
     inv.apply(Update(Window {
         focusable: false,
         ..Window::new(W(2))
@@ -148,7 +148,7 @@ fn partial_updates_validate_the_whole_scene_before_publication() {
     .unwrap();
     assert!(inv.publish(&[], None, active, focus, &[]).is_err());
     inv.publish(&[edit], None, active, None, &[]).unwrap();
-    assert_eq!(inv.decisions().targets(), [edit, targets[1], targets[2]]);
+    assert_eq!(inv.accepted().targets(), [edit, targets[1], targets[2]]);
     assert!(
         Slot::new(
             W(1),
@@ -206,10 +206,10 @@ fn lifecycle_wins_over_rejected_edits_even_with_reused_wire_slots() {
                 .is_err()
         );
         assert_eq!(inv.live().windows().len(), wires.iter().flatten().count());
-        for id in inv.decisions().stack() {
+        for id in inv.accepted().stack() {
             assert!(wires.contains(&Some(*id)));
         }
-        for t in inv.decisions().targets() {
+        for t in inv.accepted().targets() {
             assert!(wires.contains(&Some(t.id())));
             if let Placed(o, _) = t {
                 assert_eq!(Some(*o), output);

@@ -191,7 +191,7 @@ impl Host {
             return;
         };
         self.leave_panel();
-        if self.engine.decisions().focus() != Some(id) {
+        if self.engine.accepted().focus() != Some(id) {
             self.dispatch(Input::Reveal(id));
         }
         // It lasts only for the window with the focus.

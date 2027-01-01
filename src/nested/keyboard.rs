@@ -301,7 +301,7 @@ impl Host {
         self.clipboard.key(serial, !changed);
         let menu = || Some(self.popups.panel_menu()?.owner.clone());
         let panel = || self.panels.focus().map(Owner::Panel);
-        let window = || self.engine.decisions().focus().map(Owner::Window);
+        let window = || self.engine.accepted().focus().map(Owner::Window);
         if state == KeyState::Pressed
             && self.keyboard.current_focus().is_some()
             && let Some(owner) = menu().or_else(panel).or_else(window)

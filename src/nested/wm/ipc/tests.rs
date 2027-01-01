@@ -7,7 +7,7 @@ use crate::{
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::path::PathBuf;
 use wadi_engine::{
-    Change, Decisions, DragKind, Inventory, Output, OutputId, Rect, Target, Window, WindowId as W,
+    Accepted, Change, DragKind, Inventory, Output, OutputId, Rect, Target, Window, WindowId as W,
 };
 
 #[test]
@@ -61,7 +61,7 @@ impl Pair {
         Input::Binding(index)
     }
     #[track_caller]
-    fn step(&mut self, events: &[Input]) -> Result<Decisions, String> {
+    fn step(&mut self, events: &[Input]) -> Result<Accepted, String> {
         let start = Instant::now();
         self.worker.send(events).unwrap();
         let mut fds = [PollFd::new(self.worker.socket(), PollFlags::IN)];
@@ -114,7 +114,7 @@ impl Pair {
         let local = local.unwrap();
         assert_eq!(
             &local,
-            self.host.decisions(),
+            self.host.accepted(),
             "transaction {}",
             reply.stamp.sequence
         );
@@ -219,7 +219,7 @@ fn maximized_and_minimized_windows_cross_the_boundary() {
             Input::Open(Window::new(W(id)), info, true)
         };
         p.step(&[connect(1, 0)]).unwrap();
-        let maximized = |d: &Decisions, id| match d.target(W(id)) {
+        let maximized = |d: &Accepted, id| match d.target(W(id)) {
             Some(Target::Placed(_, slot)) => slot.maximized,
             _ => false,
         };
@@ -235,13 +235,13 @@ fn maximized_and_minimized_windows_cross_the_boundary() {
     }
 }
 
-fn floating(path: &str) -> Vec<Decisions> {
+fn floating(path: &str) -> Vec<Accepted> {
     let mut p = Pair::new(Path::new(path));
     let mut log = vec![p.step(&[connect(1, -800), connect(2, 0)]).unwrap()];
     for id in 1..=3 {
         log.push(p.step(&[open(id)]).unwrap());
     }
-    let Some(Target::Placed(_, sample)) = p.host.decisions().target(W(3)) else {
+    let Some(Target::Placed(_, sample)) = p.host.accepted().target(W(3)) else {
         panic!()
     };
     log.push(
@@ -290,7 +290,7 @@ fn a_window_that_opens_during_a_drag_ends_it() {
     for path in ["examples/floating-rust.lua", "examples/floating.lua"] {
         let mut p = Pair::new(Path::new(path));
         p.step(&[connect(1, 0), open(1)]).unwrap();
-        let Some(Target::Placed(_, sample)) = p.host.decisions().target(W(1)) else {
+        let Some(Target::Placed(_, sample)) = p.host.accepted().target(W(1)) else {
             panic!()
         };
         p.step(&[Input::BeginDrag {
@@ -335,7 +335,7 @@ fn invalid_lua_decision_has_identical_failure() {
     pair.step(&[connect(1, 0)]).unwrap();
     let error = pair.step(&[open(u64::MAX)]).unwrap_err();
     assert!(error.contains("Invalid(Window"), "{error}");
-    assert_eq!(pair.host.decisions(), pair.embedded.active.decisions());
+    assert_eq!(pair.host.accepted(), pair.embedded.active.accepted());
 }
 
 fn test_socket() -> (Worker, Channel) {
@@ -488,7 +488,7 @@ fn reload_keeps_history_and_rejects_bad_trials_in_both_modes() {
     fs::write(&path, "require('wadi')").unwrap();
     let mut p = Pair::new(&path);
     p.step(&[connect(1, 0), open(1), open(2), open(3)]).unwrap();
-    let x = |d: &Decisions| {
+    let x = |d: &Accepted| {
         let Some(Target::Placed(_, slot)) = d.target(W(3)) else {
             panic!()
         };
@@ -692,10 +692,10 @@ fn each_wm_continues_after_its_process_dies() {
             for key in keys {
                 press(&mut m, key);
             }
-            let before = m.decisions().clone();
+            let before = m.accepted().clone();
             let bindings = m.keys.len();
             crash(&mut m, embedded, &[]);
-            assert_eq!(m.decisions(), &before, "{path}, embedded {embedded}");
+            assert_eq!(m.accepted(), &before, "{path}, embedded {embedded}");
             assert_eq!(m.keys.len(), bindings);
             // Continue exactly as an engine that never failed.
             let mut twin = Manager::new(true, Some(Path::new(path))).unwrap();
@@ -717,11 +717,11 @@ fn each_wm_continues_after_its_process_dies() {
                 settle(&mut twin, event.clone());
             }
             crash(&mut m, embedded, &changes);
-            assert_eq!(m.decisions(), twin.decisions(), "{path}, {embedded}");
+            assert_eq!(m.accepted(), twin.accepted(), "{path}, {embedded}");
             for key in keys {
                 press(&mut m, key);
                 press(&mut twin, key);
-                assert_eq!(m.decisions(), twin.decisions(), "{path}, {embedded}, {key}");
+                assert_eq!(m.accepted(), twin.accepted(), "{path}, {embedded}, {key}");
             }
         }
     }
@@ -735,7 +735,7 @@ fn unusable_state_costs_only_the_arrangement() {
     let path = dir.path().join("init.lua");
     let native = "require('wadi').layout { border = 7 }";
     let floating = fs::read_to_string("examples/floating-rust.lua").unwrap();
-    let border = |m: &Manager| match m.decisions().target(W(2)) {
+    let border = |m: &Manager| match m.accepted().target(W(2)) {
         Some(Target::Placed(_, s)) => (s.raised, s.border),
         _ => panic!("window 2 is hidden"),
     };
@@ -753,14 +753,14 @@ fn unusable_state_costs_only_the_arrangement() {
         fs::write(&path, native).unwrap();
         crash(&mut m, embedded, &[]);
         assert_eq!(border(&m), (false, 7));
-        assert_eq!(m.decisions().focus(), Some(W(2)));
-        let accepted = m.decisions().clone();
+        assert_eq!(m.accepted().focus(), Some(W(2)));
+        let accepted = m.accepted().clone();
         crash(&mut m, embedded, &[]);
-        assert_eq!(m.decisions(), &accepted);
+        assert_eq!(m.accepted(), &accepted);
         // A long outage drops the state and still finds every window.
         let many: Vec<_> = (21..=320).map(open).collect();
         crash(&mut m, embedded, &many);
-        assert_eq!(m.decisions().targets().len(), 320);
+        assert_eq!(m.accepted().targets().len(), 320);
         assert_eq!(border(&m).1, 7);
     }
 }
@@ -780,7 +780,7 @@ fn a_plugin_without_state_clears_the_state_of_another() {
     );
     assert_ne!(source, forgetful);
     fs::write(&policy, forgetful).unwrap();
-    let x = |m: &Manager| match m.decisions().target(W(3)) {
+    let x = |m: &Manager| match m.accepted().target(W(3)) {
         Some(Target::Placed(_, s)) => s.local_rect().unwrap().x,
         _ => panic!("window 3 is hidden"),
     };
@@ -899,7 +899,7 @@ fn worker_cost() {
                 }),
             ),
         ] {
-            let Some(Target::Placed(_, sample)) = p.host.decisions().target(W(3)) else {
+            let Some(Target::Placed(_, sample)) = p.host.accepted().target(W(3)) else {
                 panic!()
             };
             p.step(&[Input::BeginDrag {

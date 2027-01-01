@@ -60,7 +60,7 @@ impl Host {
     /// The size of a maximized window that has no place yet.
     pub(super) fn full_size(&self) -> Option<(i32, i32)> {
         let live = self.engine.live();
-        let active = self.engine.decisions().active();
+        let active = self.engine.accepted().active();
         let output = active.and_then(|id| live.output(id));
         let area = output.or(live.outputs().first())?.usable?;
         Some((area.width, area.height))

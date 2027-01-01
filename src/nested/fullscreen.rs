@@ -66,7 +66,7 @@ impl Host {
         if self.engine.busy() {
             return;
         }
-        let Some(focus) = self.engine.decisions().focus() else {
+        let Some(focus) = self.engine.accepted().focus() else {
             return;
         };
         let Some(head) = self.mapped.get(&focus).and_then(|v| v.head) else {
@@ -140,7 +140,7 @@ impl Host {
             // Not mapped yet. The first frame can already have the right size.
             let area = self
                 .engine
-                .decisions()
+                .accepted()
                 .active()
                 .and_then(|id| self.outputs.get(id))
                 .or(self.outputs.heads.first())

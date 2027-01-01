@@ -601,7 +601,7 @@ impl Host {
                 // Another click may still be in flight, even when this
                 // window is the last confirmed focus.
                 if self.popups.grabbed().is_none()
-                    && (self.engine.busy() || self.engine.decisions().focus() != Some(slot.id))
+                    && (self.engine.busy() || self.engine.accepted().focus() != Some(slot.id))
                 {
                     self.dispatch(Event::Focus(slot.id));
                 }

@@ -6,7 +6,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use wadi_engine::{
-    Change, Decisions, DragKind, Edges, Group, Inventory, Output, OutputId, Rect, SizeHints, Slot,
+    Accepted, Change, DragKind, Edges, Group, Inventory, Output, OutputId, Rect, SizeHints, Slot,
     Target, Window, WindowId,
 };
 
@@ -304,7 +304,7 @@ impl Snapshot {
     pub fn focus(&self) -> Option<WindowId> {
         self.focus.map(WindowId)
     }
-    pub fn encode(d: &Decisions, drag: Option<WindowId>) -> Result<Self, String> {
+    pub fn encode(d: &Accepted, drag: Option<WindowId>) -> Result<Self, String> {
         let mut targets = Vec::with_capacity(d.targets().len());
         for &t in d.targets() {
             targets.push((
@@ -428,7 +428,7 @@ mod tests {
                 _ => bad.workspaces[0].2 = "a".repeat(Group::NAME + 1),
             }
             assert!(bad.publish(&mut inventory).is_err());
-            assert_eq!(inventory.decisions(), &accepted);
+            assert_eq!(inventory.accepted(), &accepted);
         }
     }
 }

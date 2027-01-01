@@ -210,13 +210,13 @@ impl Host {
         self.apply_title_bars();
         self.apply_abilities();
         trace_frame!(self, "decision");
-        let decisions = self.engine.decisions();
+        let accepted = self.engine.accepted();
         self.stack.clear();
-        self.stack.extend_from_slice(decisions.stack());
+        self.stack.extend_from_slice(accepted.stack());
         order_transients(&mut self.stack, self.engine.live());
         let now = std::time::Instant::now();
         for (&id, view) in &mut self.mapped {
-            let target = decisions.target(id);
+            let target = accepted.target(id);
             let minimized = matches!(target, Some(Target::Minimized(_)));
             self.windows.changed |= view.minimized != minimized;
             view.minimized = minimized;
@@ -303,7 +303,7 @@ impl Host {
         let panel = self.panels.focus().filter(|_| self.active);
         // A menu of a panel has the keyboard like the panel itself.
         let busy = panel.is_some() || self.popups.panel_menu().is_some();
-        let focus = self.engine.decisions().focus().filter(|id| {
+        let focus = self.engine.accepted().focus().filter(|id| {
             !busy
                 && self.active
                 && self.managed()

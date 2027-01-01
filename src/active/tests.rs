@@ -316,7 +316,7 @@ fn lua_rejects_invalid_proposals_atomically() {
             assert!(matches!(error, Error::Policy(_)), "{invalid}: {error:?}");
         }
         assert!(active.failed(), "{invalid}");
-        assert_eq!(&accepted, active.decisions(), "{invalid}");
+        assert_eq!(&accepted, active.accepted(), "{invalid}");
     }
 }
 
@@ -362,7 +362,7 @@ fn lua_faults_are_bounded_and_keep_inventory_recoverable() {
         let bindings = native_config.keys.clone();
         let next = profile.load(&policy(fault, "").replace("if changed then", "if true then"));
         assert!(native.reload(&mut native_config, next).is_err());
-        assert_eq!(native.decisions(), &accepted);
+        assert_eq!(native.accepted(), &accepted);
         assert!(matches!(native, Active::Native(_)));
         assert_eq!(native_config.keys, bindings);
         return;
@@ -444,7 +444,7 @@ fn settings_trial_cannot_mutate_running_lua_state() {
         assert_eq!(slot.local_rect().unwrap().x, x);
     };
     move_window(&mut active, 1);
-    let accepted = active.decisions().clone();
+    let accepted = active.accepted().clone();
     let keys = config.keys.clone();
     let candidate = |border| {
         fs::write(
@@ -458,7 +458,7 @@ fn settings_trial_cannot_mutate_running_lua_state() {
     };
     assert!(active.reload(&mut config, candidate(5)).is_err());
     assert_eq!(config.keys, keys);
-    assert_eq!(active.decisions(), &accepted);
+    assert_eq!(active.accepted(), &accepted);
     move_window(&mut active, 2);
     assert!(active.reload(&mut config, candidate(3)).unwrap().0);
     move_window(&mut active, 3);
@@ -519,7 +519,7 @@ fn homes_of_a_plugin_are_checked_and_a_mistake_costs_only_them() {
         let number = |id| homes.iter().find(|h| h.window == id).map(|h| h.number);
         assert_eq!([number(FIRST), number(SECOND)], expected, "{body}");
         assert!(!active.failed());
-        assert_eq!(active.decisions().focus(), Some(FIRST), "{body}");
+        assert_eq!(active.accepted().focus(), Some(FIRST), "{body}");
     }
 }
 

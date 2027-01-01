@@ -3,9 +3,8 @@ use crate::{config::Config, floating_rust};
 use floating_rust::{Command::*, Floating, Settings, definition};
 use wadi::desktop::{OutputAction, Scrolling, scrolling_definition};
 use wadi_engine::{
-    Candidate,
+    Accepted, Candidate,
     Change::*,
-    Decisions,
     Direction::*,
     DragKind, Edges, Engine, Event,
     Event::{Minimize, *},
@@ -56,7 +55,7 @@ impl Pair {
         let native = |from| Candidate::new(Default::default(), from);
         let (scrolling, _) = native(1).switch(&self.rust, Scrolling::default()).unwrap();
         let (same, _) = native(2).switch(&self.lua, Scrolling::default()).unwrap();
-        assert_eq!(scrolling.decisions(), same.decisions(), "step {step}");
+        assert_eq!(scrolling.accepted(), same.accepted(), "step {step}");
         let (rust, policy, settings) = Self::parts(distance);
         let rust = Candidate::new(rust, ()).switch(&scrolling, Floating::default());
         let lua = Candidate::new(settings, ()).switch(&scrolling, policy);
@@ -71,10 +70,10 @@ impl Pair {
         };
         let homes = sorted(self.rust.wm().homes());
         assert_eq!(homes.len(), self.rust.live().windows().len());
-        let old = self.decisions();
+        let old = self.accepted();
         let minimized = |t: &Target| matches!(t, Target::Minimized(_));
         let away = old.targets().iter().any(minimized);
-        for d in [scrolling.decisions(), next.decisions()] {
+        for d in [scrolling.accepted(), next.accepted()] {
             assert_eq!(d.groups(), old.groups(), "step {step}");
             assert_eq!(d.active(), old.active(), "step {step}");
             // Scrolling shows a minimized window, which can take a free focus.
@@ -94,8 +93,8 @@ impl Pair {
         self.dispatch([]);
     }
 
-    fn decisions(&self) -> &Decisions {
-        self.rust.decisions()
+    fn accepted(&self) -> &Accepted {
+        self.rust.accepted()
     }
 
     #[track_caller]
@@ -225,7 +224,7 @@ fn output(id: u64, x: i32) -> Output {
 
 #[track_caller]
 fn check(wm: &Pair, positions: &[(u64, i32, i32)], stack: &[u64], output: Option<u64>) {
-    let batch = wm.decisions();
+    let batch = wm.accepted();
     let step = wm.step;
     let ids = positions.iter().map(|p| W(p.0)).collect::<Vec<_>>();
     assert_eq!(
@@ -311,7 +310,7 @@ fn replay_overlap_and_survivors() {
         order.push(n);
         check(&wm, &pos, &order, Some(1));
     }
-    let Some(Target::Placed(_, sample)) = wm.decisions().target(W(3)) else {
+    let Some(Target::Placed(_, sample)) = wm.accepted().target(W(3)) else {
         panic!()
     };
     wm.dispatch([
@@ -342,13 +341,13 @@ fn replay_overlap_and_survivors() {
     wm.dispatch([Change(Close(W(1)))]);
     let pos = &pos[1..];
     check(&wm, pos, &[2, 3], Some(1));
-    let targets = wm.decisions().targets().as_ptr();
-    let lua_targets = wm.lua.decisions().targets().as_ptr();
+    let targets = wm.accepted().targets().as_ptr();
+    let lua_targets = wm.lua.accepted().targets().as_ptr();
     for _ in 0..20 {
         assert!(!wm.lua.dirty() && !wm.rust.dirty());
         wm.dispatch([]);
-        assert_eq!(wm.decisions().targets().as_ptr(), targets);
-        assert_eq!(wm.lua.decisions().targets().as_ptr(), lua_targets);
+        assert_eq!(wm.accepted().targets().as_ptr(), targets);
+        assert_eq!(wm.lua.accepted().targets().as_ptr(), lua_targets);
         check(&wm, pos, &[2, 3], Some(1));
     }
     wm.dispatch([Change(Disconnect(O(1)))]);
@@ -404,11 +403,11 @@ fn ties_use_lowest_id_and_content_hints_include_the_border() {
         Change(Open(Window::new(W(3)))),
         Navigate(Left),
     ]);
-    assert_eq!(wm.decisions().focus(), Some(W(1)));
+    assert_eq!(wm.accepted().focus(), Some(W(1)));
     w.hints.max_width = 100;
     w.hints.min_height = 280;
     wm.dispatch([Change(Update(w))]);
-    let Some(Target::Placed(_, slot)) = wm.decisions().target(w.id) else {
+    let Some(Target::Placed(_, slot)) = wm.accepted().target(w.id) else {
         panic!()
     };
     assert_eq!((slot.width, slot.height, slot.border), (100, 280, 2));
@@ -420,7 +419,7 @@ fn ties_use_lowest_id_and_content_hints_include_the_border() {
         height: 2,
     });
     wm.dispatch([Change(wadi_engine::Change::Output(tiny))]);
-    let Some(Target::Placed(_, slot)) = wm.decisions().target(w.id) else {
+    let Some(Target::Placed(_, slot)) = wm.accepted().target(w.id) else {
         panic!()
     };
     assert_eq!((slot.width, slot.height, slot.border), (1, 2, 0));
@@ -462,7 +461,7 @@ fn generated_moves_and_focus_changes() {
             ),
             10 | 11 => {
                 let bit = |n: u32| seed >> n & 1 == 1;
-                let Some(Target::Placed(_, sample)) = pair.decisions().target(id) else {
+                let Some(Target::Placed(_, sample)) = pair.accepted().target(id) else {
                     panic!()
                 };
                 pair.dispatch([BeginDrag {
@@ -513,7 +512,7 @@ fn navigation_compares_large_distances_without_signed_overflow() {
         Change(Open(Window::new(W(2)))),
         Change(Open(Window::new(W(3)))),
     ]);
-    let Some(Target::Placed(_, sample)) = pair.decisions().target(W(3)) else {
+    let Some(Target::Placed(_, sample)) = pair.accepted().target(W(3)) else {
         panic!()
     };
     pair.dispatch([
@@ -531,11 +530,11 @@ fn navigation_compares_large_distances_without_signed_overflow() {
         Focus(W(1)),
         Navigate(Right),
     ]);
-    assert_eq!(pair.decisions().focus(), Some(W(2)));
+    assert_eq!(pair.accepted().focus(), Some(W(2)));
 }
 
 fn placed(wm: &Pair, id: u64) -> (i32, i32, i32, i32) {
-    let Some(Target::Placed(_, slot)) = wm.decisions().target(W(id)) else {
+    let Some(Target::Placed(_, slot)) = wm.accepted().target(W(id)) else {
         panic!()
     };
     let r = slot.local_rect().unwrap();
@@ -544,7 +543,7 @@ fn placed(wm: &Pair, id: u64) -> (i32, i32, i32, i32) {
 
 #[track_caller]
 fn resize(wm: &mut Pair, id: u64, edges: Edges, deltas: &[(i32, i32)]) {
-    let Some(Target::Placed(_, sample)) = wm.decisions().target(W(id)) else {
+    let Some(Target::Placed(_, sample)) = wm.accepted().target(W(id)) else {
         panic!()
     };
     wm.dispatch([BeginDrag {
@@ -577,7 +576,7 @@ fn every_edge_resizes_and_the_window_keeps_its_size() {
     // Resizing raises. Deltas count from the press, not from each other.
     resize(&mut wm, 1, corner, &[(500, 9), (100, 50)]);
     assert_eq!(placed(&wm, 1), (40, 40, 420, 250));
-    assert_eq!(wm.decisions().focus(), Some(W(1)));
+    assert_eq!(wm.accepted().focus(), Some(W(1)));
     // The opposite edge stays, even past the smallest size.
     resize(&mut wm, 1, edges(true, false, true, false), &[(20, 10)]);
     assert_eq!(placed(&wm, 1), (60, 50, 400, 240));
@@ -639,7 +638,7 @@ fn a_window_opens_in_the_size_of_its_app_until_it_is_resized() {
     (w.hints.width, w.hints.height) = (240, 380);
     wm.dispatch([Change(Connect(output(1, 0))), Change(Open(w))]);
     let size = |wm: &Pair| {
-        let Some(Target::Placed(_, slot)) = wm.decisions().target(W(1)) else {
+        let Some(Target::Placed(_, slot)) = wm.accepted().target(W(1)) else {
             panic!()
         };
         (slot.width, slot.height)
@@ -683,20 +682,20 @@ fn a_new_window_takes_a_share_of_the_screen_until_it_is_resized() {
 /// Visit every reported workspace. Together they hold each window once.
 #[track_caller]
 fn tour(pair: &mut Pair) {
-    let mut listed = pair.decisions().groups().to_vec();
+    let mut listed = pair.accepted().groups().to_vec();
     // A shown one can be empty, and ends when the tour leaves it.
     listed.sort_by_key(|w| !w.shown);
     let mut found = vec![];
     let mut empty = vec![];
     // These say where they are only when they return.
-    let targets = pair.decisions().targets().iter();
+    let targets = pair.accepted().targets().iter();
     let away: Vec<_> = targets
         .filter(|t| matches!(t, Target::Minimized(_)))
         .map(|t| t.id())
         .collect();
     for w in &listed {
         pair.dispatch([Workspace(w.output, w.number)]);
-        let d = pair.decisions();
+        let d = pair.accepted();
         assert_eq!(d.active(), Some(w.output));
         let shown = d.groups().iter().filter(|w| w.shown);
         assert!(
@@ -715,7 +714,7 @@ fn tour(pair: &mut Pair) {
     }
     for id in &away {
         pair.dispatch([Reveal(*id)]);
-        let d = pair.decisions();
+        let d = pair.accepted();
         let mut shown = d.groups().iter().filter(|w| w.shown);
         let here = shown
             .find(|w| Some(w.output) == d.active())
@@ -808,7 +807,7 @@ fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, 
                 1 + pick(11) as u32,
             ),
             15 => Navigate([Left, Right, Up, Down][pick(4)]),
-            16..=17 => match pair.decisions().target(id) {
+            16..=17 => match pair.accepted().target(id) {
                 Some(Target::Placed(_, sample)) => BeginDrag {
                     sample,
                     moving: false,
@@ -841,7 +840,7 @@ fn generate(mut then: impl FnMut(&mut Pair, usize)) -> (u64, u64, usize, usize, 
             assert_eq!(rust, lua, "step {step}, window {:?}", w.id);
             drags += usize::from(rust);
         }
-        for target in pair.decisions().targets() {
+        for target in pair.accepted().targets() {
             match target {
                 Target::Placed(_, slot) => full += usize::from(slot.maximized),
                 Target::Minimized(_) => away += 1,
@@ -868,7 +867,7 @@ fn a_resize_ends_when_its_window_goes_to_another_display() {
         Command(floating_rust::Command::MoveBy(32, 0)),
     ]);
     // Far right on the wide display.
-    let sample = |pair: &Pair| match pair.decisions().target(W(1)) {
+    let sample = |pair: &Pair| match pair.accepted().target(W(1)) {
         Some(Target::Placed(_, sample)) => sample,
         _ => panic!("hidden window"),
     };
@@ -961,7 +960,7 @@ fn unplugging_a_display_with_many_workspaces_fits_the_budget_of_lua() {
         pair.dispatch([Change(Open(Window::new(W(id))))]);
     }
     pair.dispatch([Change(Disconnect(O(1)))]);
-    let spaces = pair.decisions().groups();
+    let spaces = pair.accepted().groups();
     // Those of the other display keep their numbers, and 9 is shown.
     assert_eq!(
         spaces.iter().map(|w| w.number).collect::<Vec<_>>(),
@@ -972,7 +971,7 @@ fn unplugging_a_display_with_many_workspaces_fits_the_budget_of_lua() {
 }
 
 fn is_maximized(pair: &Pair, id: u64) -> bool {
-    matches!(pair.decisions().target(W(id)), Some(Target::Placed(_, slot)) if slot.maximized)
+    matches!(pair.accepted().target(W(id)), Some(Target::Placed(_, slot)) if slot.maximized)
 }
 
 #[test]
@@ -996,7 +995,7 @@ fn a_maximized_window_fills_the_screen_and_returns() {
         "beside the bars and without a border"
     );
     // A bar can ask that of any window, which does not bring it forward.
-    assert_eq!(pair.decisions().focus(), Some(W(3)));
+    assert_eq!(pair.accepted().focus(), Some(W(3)));
     // One that cannot fill the screen refuses.
     pair.dispatch([Maximize(W(3), true)]);
     assert!(!is_maximized(&pair, 3));
@@ -1026,7 +1025,7 @@ fn a_maximized_window_follows_the_pointer_in_its_old_size() {
             Change(Open(Window::new(W(1)))),
             Maximize(W(1), true),
         ]);
-        let Some(Target::Placed(_, sample)) = pair.decisions().target(W(1)) else {
+        let Some(Target::Placed(_, sample)) = pair.accepted().target(W(1)) else {
             panic!("hidden window")
         };
         pair.dispatch([BeginDrag {
@@ -1070,7 +1069,7 @@ fn a_change_of_size_ends_the_drag() {
         ((5, 0), Maximize(W(2), false)),
         ((50, 0), Maximize(W(2), true)),
     ] {
-        let Some(Target::Placed(_, sample)) = pair.decisions().target(W(2)) else {
+        let Some(Target::Placed(_, sample)) = pair.accepted().target(W(2)) else {
             panic!("hidden window")
         };
         pair.dispatch([BeginDrag {
@@ -1128,7 +1127,7 @@ fn a_chosen_window_shows_itself_or_its_own_dialog() {
         dialog(2, 1),
         dialog(3, 1),
     ]);
-    let focus = |pair: &Pair| pair.decisions().focus();
+    let focus = |pair: &Pair| pair.accepted().focus();
     // Both dialogs return, but the user wants this one.
     pair.dispatch([Minimize(W(1)), Reveal(W(2))]);
     assert_eq!(focus(&pair), Some(W(2)));
@@ -1178,9 +1177,9 @@ fn many_nested_dialogs_fit_the_budget_of_lua() {
         pair.dispatch([Change(Open(window))]);
     }
     pair.dispatch([Minimize(W(150))]);
-    assert_eq!(pair.decisions().focus(), None);
+    assert_eq!(pair.accepted().focus(), None);
     pair.dispatch([Reveal(W(75))]);
-    assert_eq!(pair.decisions().focus(), Some(W(150)));
+    assert_eq!(pair.accepted().focus(), Some(W(150)));
 }
 
 #[test]
@@ -1198,7 +1197,7 @@ fn a_minimized_window_leaves_with_its_dialogs_and_returns_as_it_was() {
     ]);
     let before = placed(&pair, 2);
     let away = |pair: &Pair| -> Vec<u64> {
-        let targets = pair.decisions().targets().iter();
+        let targets = pair.accepted().targets().iter();
         targets
             .filter(|t| matches!(t, Target::Minimized(_)))
             .map(|t| t.id().0)
@@ -1206,19 +1205,19 @@ fn a_minimized_window_leaves_with_its_dialogs_and_returns_as_it_was() {
     };
     pair.dispatch([Command(floating_rust::Command::Minimize)]);
     assert_eq!(
-        (away(&pair), pair.decisions().focus()),
+        (away(&pair), pair.accepted().focus()),
         (vec![1, 2], Some(W(4)))
     );
     // Nothing on the screen chooses it, and asking twice changes nothing.
     pair.dispatch([Focus(W(1)), Minimize(W(2)), Minimize(W(4))]);
     assert_eq!(
-        (away(&pair), pair.decisions().focus()),
+        (away(&pair), pair.accepted().focus()),
         (vec![1, 2, 4], Some(W(3)))
     );
     // The last one first, then the one before, also from another workspace.
     pair.dispatch([Command(RestoreMinimized)]);
     assert_eq!(
-        (away(&pair), pair.decisions().focus()),
+        (away(&pair), pair.accepted().focus()),
         (vec![1, 2], Some(W(4)))
     );
     let two = floating_rust::Command::Workspace {
@@ -1226,27 +1225,18 @@ fn a_minimized_window_leaves_with_its_dialogs_and_returns_as_it_was() {
         carry: false,
     };
     pair.dispatch([Command(two), Command(RestoreMinimized)]);
-    assert_eq!(
-        (away(&pair), pair.decisions().focus()),
-        (vec![], Some(W(2)))
-    );
-    assert_eq!(pair.decisions().stack(), [W(3), W(4), W(1), W(2)]);
+    assert_eq!((away(&pair), pair.accepted().focus()), (vec![], Some(W(2))));
+    assert_eq!(pair.accepted().stack(), [W(3), W(4), W(1), W(2)]);
     assert_eq!(placed(&pair, 2), before);
     pair.dispatch([Command(RestoreMinimized)]);
     // A dock chooses one of them.
     pair.dispatch([Minimize(W(2)), Reveal(W(1))]);
-    assert_eq!(
-        (away(&pair), pair.decisions().focus()),
-        (vec![], Some(W(2)))
-    );
+    assert_eq!((away(&pair), pair.accepted().focus()), (vec![], Some(W(2))));
     // A new dialog of a window that is away has to be seen.
     let mut question = Window::new(W(5));
     question.parent = Some(W(1));
     pair.dispatch([Minimize(W(1)), Change(Open(question))]);
-    assert_eq!(
-        (away(&pair), pair.decisions().focus()),
-        (vec![], Some(W(5)))
-    );
+    assert_eq!((away(&pair), pair.accepted().focus()), (vec![], Some(W(5))));
     // Whatever is left behind returns by itself.
     pair.dispatch([Minimize(W(1))]);
     let mut orphan = Window::new(W(2));

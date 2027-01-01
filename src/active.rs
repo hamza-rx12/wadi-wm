@@ -4,9 +4,7 @@
 mod tests;
 use crate::{config::Config, config::policy::LuaPolicy, floating_rust as float};
 use wadi::desktop::{Command, Placement, Scrolling};
-use wadi_engine::{
-    Abilities, Candidate, Decisions, Engine, Error, Event, Live, Past, WindowId, Wm,
-};
+use wadi_engine::{Abilities, Accepted, Candidate, Engine, Error, Event, Live, Past, WindowId, Wm};
 
 // There is only one, and it never moves on a busy path.
 #[allow(clippy::large_enum_variant)]
@@ -84,8 +82,8 @@ impl Active {
     pub fn live(&self) -> &Live {
         delegate!(self,w=>w.live())
     }
-    pub fn decisions(&self) -> &Decisions {
-        delegate!(self,w=>w.decisions())
+    pub fn accepted(&self) -> &Accepted {
+        delegate!(self,w=>w.accepted())
     }
     /// River does not ask a client for these.
     #[allow(dead_code)]
@@ -98,7 +96,7 @@ impl Active {
     pub fn failed(&self) -> bool {
         delegate!(self,w=>w.failed())
     }
-    pub fn finish(&mut self) -> Result<&Decisions, Error> {
+    pub fn finish(&mut self) -> Result<&Accepted, Error> {
         delegate!(self,w=>w.finish())
     }
     // A lifecycle update may already have moved selection. A Lua update
@@ -106,10 +104,10 @@ impl Active {
     // focus in that case. Close requests still require a confirmed ID.
     pub fn focus_before_actions(&self) -> Option<WindowId> {
         if self.failed() || !self.dirty() {
-            return self.decisions().focus();
+            return self.accepted().focus();
         }
         match self {
-            Self::Lua(w) if w.wm().undecided => self.decisions().focus(),
+            Self::Lua(w) if w.wm().undecided => self.accepted().focus(),
             _ => self.selected(),
         }
     }

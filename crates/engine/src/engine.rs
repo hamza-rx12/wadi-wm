@@ -63,7 +63,7 @@ pub enum Error {
 /// Prior targets are safe to reuse for relative edits only while clean.
 pub struct View<'a, S> {
     pub live: &'a Live,
-    pub previous: &'a Decisions,
+    pub previous: &'a Accepted,
     pub settings: &'a S,
     pub dirty: bool,
     pub old_window: Option<Window>,
@@ -296,9 +296,9 @@ impl<W: Wm> Engine<W> {
     }
 
     /// Continue from state saved by the same kind of WM. The inventory holds
-    /// the facts and decisions accepted with it. Discard this engine on
+    /// the facts and the decision accepted with it. Discard this engine on
     /// failure, since its WM may be half filled.
-    pub fn restore(&mut self, inventory: Inventory, state: &[u8]) -> Result<&Decisions, Error> {
+    pub fn restore(&mut self, inventory: Inventory, state: &[u8]) -> Result<&Accepted, Error> {
         if self.initialized || self.failed {
             return Err(Error::Failed);
         }
@@ -326,8 +326,8 @@ impl<W: Wm> Engine<W> {
     pub fn live(&self) -> &Live {
         self.inventory.live()
     }
-    pub fn decisions(&self) -> &Decisions {
-        self.inventory.decisions()
+    pub fn accepted(&self) -> &Accepted {
+        self.inventory.accepted()
     }
     pub fn into_inventory(self) -> Inventory {
         self.inventory
@@ -384,7 +384,7 @@ impl<W: Wm> Engine<W> {
         let can = self.wm.abilities();
         let sensible = match event {
             Event::Workspace(output, number) => {
-                let mut known = self.decisions().groups().iter();
+                let mut known = self.accepted().groups().iter();
                 known.any(|g| g.key() == (output.0, number))
             }
             Event::Maximize(id, _) => can.maximize && self.live().window(id).is_some(),
@@ -396,7 +396,7 @@ impl<W: Wm> Engine<W> {
         }
         let view = View {
             live: self.inventory.live(),
-            previous: self.inventory.decisions(),
+            previous: self.inventory.accepted(),
             settings: &self.settings,
             dirty: self.dirty,
             old_window,
@@ -418,20 +418,20 @@ impl<W: Wm> Engine<W> {
         }
     }
 
-    pub fn finish(&mut self) -> Result<&Decisions, Error> {
+    pub fn finish(&mut self) -> Result<&Accepted, Error> {
         if self.failed {
             return Err(Error::Failed);
         }
         self.initialize()?;
         if !self.dirty {
-            return Ok(self.decisions());
+            return Ok(self.accepted());
         }
         self.failed = true;
         let out = &mut self.proposal;
         out.reset(self.inventory.live.windows.len());
         let view = View {
             live: self.inventory.live(),
-            previous: self.inventory.decisions(),
+            previous: self.inventory.accepted(),
             settings: &self.settings,
             dirty: self.dirty,
             old_window: None,
@@ -479,14 +479,14 @@ impl<W: Wm> Engine<W> {
         }
         self.dirty = false;
         self.failed = false;
-        Ok(self.decisions())
+        Ok(self.accepted())
     }
 
     /// Consume all facts even if an earlier update fails.
     pub fn dispatch(
         &mut self,
         events: impl IntoIterator<Item = Event<W::Command, W::Placement>>,
-    ) -> Result<&Decisions, Error> {
+    ) -> Result<&Accepted, Error> {
         let mut error = None;
         for event in events {
             if let Err(e) = self.push(event) {
@@ -556,7 +556,7 @@ impl<W: Wm, B> Candidate<W, B> {
         if changed {
             let inventory = Inventory {
                 live: active.live().clone(),
-                accepted: active.decisions().clone(),
+                accepted: active.accepted().clone(),
                 committed: active.inventory.committed,
                 ..Inventory::default()
             };
@@ -585,11 +585,11 @@ impl<W: Wm, B> Candidate<W, B> {
             inventory.accepted.stack.push(w.id);
         }
         let homes = active.wm.homes();
-        let past = active.past.after(active.live(), active.decisions(), homes);
+        let past = active.past.after(active.live(), active.accepted(), homes);
         let mut trial = Engine::from_inventory(wm, self.settings, inventory);
         trial.past = past;
         trial.dirty = true;
-        if let Some(id) = active.decisions().focus() {
+        if let Some(id) = active.accepted().focus() {
             // It may have had its group before the WM in use.
             trial.push(Event::Reveal(id))?;
         }

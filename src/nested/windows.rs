@@ -198,7 +198,7 @@ impl Host {
         // A changed display has no focus until the window manager answers, and a
         // new one is not active yet. Without this, the active window would seem
         // to leave and come back.
-        let unsettled = self.engine.busy() && self.engine.decisions().focus().is_none();
+        let unsettled = self.engine.busy() && self.engine.accepted().focus().is_none();
         if unsettled || !std::mem::take(&mut self.windows.changed) {
             return;
         }
@@ -255,7 +255,7 @@ impl Host {
         let output = view.head.and_then(head).or_else(|| {
             let last = told.and_then(|entry| entry.facts.output.clone());
             last.filter(|o| self.outputs.heads.iter().any(|h| h.output == *o))
-                .or_else(|| self.engine.decisions().active().and_then(head))
+                .or_else(|| self.engine.accepted().active().and_then(head))
         });
         Some(Facts {
             title,

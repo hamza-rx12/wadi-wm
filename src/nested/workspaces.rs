@@ -144,7 +144,7 @@ impl Workspaces {
 
 impl Host {
     pub(super) fn tell_workspaces(&mut self) {
-        let reported = self.engine.decisions().groups();
+        let reported = self.engine.accepted().groups();
         let told = &self.workspaces.told;
         let heads = || self.outputs.heads.iter().map(|h| (h.id, &h.output));
         let same = told.heads.iter().map(|(id, o)| (*id, o)).eq(heads());
