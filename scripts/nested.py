@@ -105,15 +105,17 @@ def session(root, outer, *extra, stderr=None, binary="target/release/wadi-nested
         if "WADI_NESTED_FIXTURE" in outer:
             until(lambda: calm(root, host))  # The configuration is in use from now on.
         yield host, inner
-        stat = Path(f"/proc/{host.pid}/stat")
+        ticks = lambda: sum(map(int, Path(f"/proc/{host.pid}/stat").read_text().split()[13:15]))
+        ended = ticks()
 
         def rests_after_exit():
-            # Closing the last windows can take a while, but not forever.
-            before = stat.read_text().split()[13:15]
+            before = ticks()
             time.sleep(0.3)
-            return stat.read_text().split()[13:15] == before
+            return ticks() == before
 
+        # Closing the last windows can take a while, but not much work.
         until(rests_after_exit)
+        assert ticks() - ended < 100, ("host still busy after exit", ticks() - ended)
         host.terminate()
         assert host.wait(timeout=3) == 0
         assert not socket.parent.exists()
@@ -442,7 +444,10 @@ def sync(app, log):
 def measure(root, host, name, *, idle=False, actions=0):
     pids = [host.pid, *workers(host)]
     if idle:
+        drawn = query(root, host, 6, "metrics")[2]
         rest(root, host)
+        drawn = query(root, host, 6, "metrics")[2] - drawn
+        assert drawn < 60, f"{drawn} frames before it came to rest"
 
     def snapshot():
         counters = query(root, host, 6, "metrics")
@@ -466,7 +471,8 @@ def measure(root, host, name, *, idle=False, actions=0):
     elif name == "pixels":
         assert swaps == 12
     elif name in ("motion", "interrupt"):
-        assert 2 < swaps <= redraws < 100 and lua == actions * 2
+        # 400 ms are 24 frames. A slow computer draws fewer, never more.
+        assert 2 < swaps <= redraws < 20 + 20 * actions and lua == actions * 2
     else:
         assert swaps > 0
 
@@ -6464,19 +6470,23 @@ w.bind('XF86AudioPlay', function() w.spawn('sh', '-c', 'printf x >> {marks["play
         for name, code in (("up", up), ("mute", mute), ("play", play)):
             tap(name, code)
         # 300 ms, then 20 per second. A busy machine can only skip ticks.
+        start = time.monotonic()
         before = hold("up", up, 1.25)
         packet(host, 0, up)
+        held = time.monotonic() - start
         still("up")
-        assert 8 <= count("up") - before <= 21, count("up") - before
+        assert 8 <= count("up") - before <= (held - .3) * 20 + 2.1, (count("up") - before, held)
         before = hold("mute", mute, .6)
         packet(host, 0, mute)
         until(lambda: not programs(host))
         assert count("mute") == before + 1
         # A program that takes 300 ms cannot overlap itself.
+        start = time.monotonic()
         before = hold("down", down, 1.5)
         packet(host, 0, down)
+        held = time.monotonic() - start
         still("down")
-        assert 2 <= count("down") - before <= 5, count("down") - before
+        assert 2 <= count("down") - before < held / .3 + 1, (count("down") - before, held)
 
         def reload():
             seen = errors.read_text().count("configuration reloaded")
@@ -6599,6 +6609,8 @@ w.bind('Super+F2', function() w.displays_off() end)
         assert started.read_text() == f"a {inner['WAYLAND_DISPLAY']}\n"
         until(lambda: len(programs(host)) == 1)
         packet(host, 1, 1)
+        # A timer starts when the app asks for it, not at the last activity.
+        time.sleep(.3)
         began = [time.time() * 1000]
         with run(inner, "target/release/examples/test-xdg", "--idle", str(wait), stdout=out) as client:
             def say(text):
