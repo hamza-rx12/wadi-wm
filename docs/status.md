@@ -28,6 +28,9 @@ on the branch `wm-redesign`. Work outside the WM can go on in `master`. Physical
 | 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
 | 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
 
+IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
+explained this. Keep those draws and recheck if output batching changes.
+
 ### What a window manager of your own cannot do yet
 
 The [canvas](testing.md#the-canvas) of A02 uses nothing but the engine. These are the places where it had to
@@ -36,15 +39,12 @@ give up or work around something.
 | Gap | Solved in |
 |---|---|
 | A drag cannot start on the background, so the mouse cannot move the view. | A10 |
-| A focused window that moves out of sight makes the whole decision invalid. The canvas asks for itself what is in sight, with the same function as the engine, and drops the focus. | A10 |
+| A focused window that moves out of sight makes the whole decision invalid. The canvas asks for itself what is in sight, with the same function as the engine, and drops the focus. A drag ends with it: if the mouse pulls a window behind a bar, moving back with the same press does nothing. | A10 |
 | A WM cannot know which app a window belongs to. | A10 |
 | Nothing tells a WM which display the user is on, except through a focused window. Without one, the canvas opens a new window on the first display. | A10 |
-| The two engine modes differ for a window beyond `i32`. The worker refuses the decision with `unrepresentable slot` and is restarted. The embedded engine hides the window, but after a later failure it can restore neither the canvas nor the defaults, so window management ends until the window closes. One drag by `i32::MAX` showed both. | A10 |
+| The two engine modes differ for a window beyond `i32`. The worker refuses the decision with `unrepresentable slot` and is restarted. The embedded engine hides the window, but after a later failure it can restore neither the canvas nor the defaults, so window management ends until the window closes or the display changes. One drag by `i32::MAX` showed both. | A10 |
 | Registering the canvas took ten places by hand in three files, and it has no settings, actions or editor types yet. | A03 |
 | Zoom, and one window across two displays. The canvas puts a window on the display that shows most of it. | Later, needs work in the host |
-
-IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
-explained this. Keep those draws and recheck if output batching changes.
 
 ## Verified progress
 
@@ -71,11 +71,18 @@ explained this. Keep those draws and recheck if output batching changes.
   comparison of two pictures can fall in between.
 - **A02** — A [canvas](testing.md#the-canvas) without workspaces, columns or layers runs on the engine and
   needs none of our libraries. It lives in the tests of the engine, so the compiler proves that. An ordinary
-  release build does not contain it. 18,000 random events with up to three displays, and with none, gave a
+  release build does not contain it. 18,000 random steps with up to three displays, and with none, gave a
   valid decision every time, and a canvas restored in between decided the same as one that never stopped.
+  The state is also restored in the middle of a drag, and with changes that came after the last decision.
   Nine wrong decisions are refused, and the last good one stays. Private sessions in both engine modes
   moved the view and one window, and the picture after a failure equals the one before. After two quick
-  failures scrolling starts, not the canvas. Four mistakes made on purpose each failed these checks.
+  failures scrolling starts, not the canvas. An independent review found no mistake in the engine or in
+  ordinary builds. It made 12 mistakes in the canvas on purpose, and four passed all tests. Each has a test
+  now that fails with it.
+  The complete run, in the power-saver profile of the laptop, passed 121 of 122 checks. `vm-login-gpu` failed
+  once and passed alone. Its log shows the question of `wadi-session` beside another desktop, and no
+  answer to the Enter that the test pressed right after it. Nothing of A02 touches that script or that test.
+  **The cause is unknown.** A person would press Enter again. Next: find out which console got the key.
   The engine did not change. What the canvas cannot do is [listed above](#what-a-window-manager-of-your-own-cannot-do-yet).
 - **A01** — The engine is a [crate of its own](architecture.md#where-to-start-reading) that uses only
   the standard library. The compiler now refuses an engine that needs a window manager. Its types have
