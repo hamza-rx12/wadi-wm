@@ -707,7 +707,7 @@ Bars can show the workspaces of each display and switch between them with
 `ext_workspace_manager_v1`. **Every program may use it**, like the window list.
 
 - Wadi knows no workspaces itself. It passes on what the window manager
-  [reports](configuration.md#decisions), and the click as a `workspace` event. Without a
+  [reports](configuration.md#workspaces-of-a-plugin), and the click as a `workspace` event. Without a
   report the list is empty, as with `main_stack`.
 - Each display is a group. A workspace has a name, its number as the only coordinate, and is
   active while its display shows it. Several can be active for a plugin with tags.
