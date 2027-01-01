@@ -9,7 +9,10 @@ The [running guide](running.md) covers interactive sessions and guest
 tests. The River startup command was checked headlessly. The
 owner ran one short [physical trial](tty.md#evidence).
 
-**Next** — the rest of C08 in the [roadmap](roadmap.md#own-compositor). Physical work still needs
+**Next** — A01 of the [WM redesign](roadmap.md#wm-redesign), which makes the engine a crate of its
+own. The owner accepted the [design](decisions/0010-standard-wm-and-layouts.md) on 31 December
+2026. It is not built yet, and its two Lua examples ran only against stand-ins. It happens on the
+branch `wm-redesign`. Work outside the WM can go on in `master`. Physical work still needs
 [separate authorization and isolation](hardware-readiness.md).
 
 ## Open problems in priority order
@@ -19,9 +22,10 @@ owner ran one short [physical trial](tty.md#evidence).
 | 1. GPU output is unproven on hardware | [C04](gpu-output.md) draws with GLES in a 3D guest and shares client GPU buffers. In the guest, small repaints cost more CPU than with Pixman and memory is about 40 MiB higher. A GPU reset or failed allocation ends the session. | Repeat the cost and power comparison on a real GPU. |
 | 2. Seats and displays are unproven on hardware | [C05](seats.md) switches consoles through libseat as an ordinary user, in the guest with seatd. [H06](tty.md) adds logind and real display selection, also only in the guest. Short [trials](tty.md) on the owner's laptop drew on the GPU and felt smooth. | Longer runs, then latency, power, suspend and an external display. |
 | 3. A lock ends with Wadi | [C06](locking.md) locks every display in the guest. If Wadi itself dies, the console that started it is open. Extra planes on real displays are unchecked. Locking before sleep was never tried with a real suspend. | Define a launch that logs out on exit, then check planes on hardware. |
-| 4. X11 apps and games are untried in daily use | [X11 apps](nested.md#x11-apps) and [mouse capture](nested.md#games-that-capture-the-mouse) work in private sessions only so far. | Try real X11 apps and a game on the owner's laptop. |
-| 5. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
-| 6. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
+| 4. A WM that keeps failing takes the controls away | After a third quick failure Wadi [stops managing windows](nested.md#failure-handling). They stay visible, but get no clicks or keys until Super+Ctrl+Shift+Escape or a change of the configuration. Tests provoke it, and no case from daily use is recorded. | A04 of the [redesign](roadmap.md#wm-redesign) shows one window at a time instead. |
+| 5. X11 apps and games are untried in daily use | [X11 apps](nested.md#x11-apps) and [mouse capture](nested.md#games-that-capture-the-mouse) work in private sessions only so far. | Try real X11 apps and a game on the owner's laptop. |
+| 6. Software rendering costs much more CPU | [H05](daily-driver-trials.md#results) medians were 67–73 CPU ms/action on llvmpipe versus 1.8–2.4 on Radeon. Automatic selection can fall back to software. | Verify the actual renderer when investigating slowdowns. |
+| 7. Longer-term retention remains open | Software fixture PSS ended 4–6 MiB above the first sample in P12, P16 and H05. Descriptors stayed constant. | Compare longer independent runs and varied applications before attributing growth. |
 
 IPC uses more swaps than embedded on output changes. [P15](output-submissions.md)
 explained this. Keep those draws and recheck if output batching changes.

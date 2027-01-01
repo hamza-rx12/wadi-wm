@@ -1,13 +1,18 @@
 # 7. Keep the engine layout-agnostic and settings plugin-defined
 
 **Direction accepted by the owner on 25 December 2026.**
+[Decision 10](0010-standard-wm-and-layouts.md) continues it since 31 December
+2026 with one standard WM, layouts inside it and optional libraries. Where the
+two differ, decision 10 counts. Steps such as A01 are in the
+[roadmap](../roadmap.md#wm-redesign).
 
 The engine is a factory for window managers. It provides mechanisms: live
 windows and outputs, ordered events, validated decisions, focus, stacking,
 recovery and atomic replacement. A plugin written in Rust or Lua provides
 the behavior, whether scrolling, tiling, floating or something new.
-Native scrolling stays the default and the recovery policy. It should use
-the same interface as any other plugin.
+Native scrolling stays the default. It also takes over after repeated
+failures, and A04 puts a last resort in the engine behind it. Scrolling should
+use the same interface as any other plugin.
 
 Three things stay separate.
 
@@ -24,7 +29,8 @@ Three things stay separate.
 - An unknown setting, wrong type, value out of range or explicit binding to
   an action the active WM lacks is rejected before the swap. The old
   configuration keeps running. Inherited default keys that do not apply
-  are dropped.
+  are dropped. A06 changes this for actions: a known one that the WM lacks
+  will do nothing, and `wadi --check-config` will list it.
 - The same schema generates editor completion.
 - Inside native plugins, commands are typed. Scrolling cannot receive a
   floating command.
@@ -32,6 +38,8 @@ Three things stay separate.
 So `column_widths` with the floating WM is already an error today.
 
 ## Where scrolling still leaks out
+
+A01 ends the first point, A03 the next two and A06 the last two.
 
 1. Shared types live in scrolling modules. The engine imports `OutputId` and
    `DragKind` from `desktop`, and `WindowId`, `Slot`, `Direction` and `Size`
@@ -48,15 +56,17 @@ So `column_widths` with the floating WM is already an error today.
 
 ## Direction for the next steps
 
-- Move the shared types into a neutral module, then give built-in WMs one
-  registration point. Behavior stays the same, so replay tests must match.
+Decision 10 orders these steps and changed one of them: default shortcuts are
+shared by all layouts, so a plugin does not bring its own.
+
+- Move the shared types into a crate of their own (A01), then give WMs one
+  registration point (A03). Behavior stays the same, so replay tests must match.
 - Let a Rust plugin declare its settings and commands once, and derive the
-  schema and conversion from that. The compiler then checks Rust plugins.
+  schema and conversion from that (A06). The compiler then checks Rust plugins.
   Try a small `macro_rules!` before adding a procedural macro dependency.
 - Validate Lua plugins and all user settings at load, as now. Lua types can
   only be checked at runtime. Generated editor types catch many mistakes
   earlier.
-- Let each plugin declare its own default bindings.
 - Keep plugin settings grouped by plugin ID, so settings for an inactive WM
   can be kept and checked without being applied.
 
@@ -114,12 +124,12 @@ show them. It is optional and a plain list of output, number, name and whether i
 The engine checks the list, passes it on and sends back which one the user chose. It
 draws no conclusion from it, so a plugin can mean tags or anything else by them. Fixed
 workspaces in the engine were rejected, because every window manager would have to
-follow the same idea.
+follow the same idea. Decision 10 keeps this, and A01 renames the list to groups.
 
 On the same day the owner agreed to maximized and minimized windows in floating. They
 follow the same rule: a plugin declares that it can do them and marks its targets, and the
 engine passes requests and marks on. So a plugin without them needs no change. In scrolling,
-maximize should later mean a column as wide as the display.
+maximize should later mean a column as wide as the display, which is part of A08.
 
 The future `wadi-shell` is a separate project with its own configuration.
 It stays out of scope until Wadi is ready for daily use. Wadi must always

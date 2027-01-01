@@ -17,7 +17,7 @@ for what has started.
 | C01 · CI for Smithay code | CI builds, lints and tests the nested and direct features on every push. **Done**, see [testing](testing.md#compositor-in-ci). |
 | C02 · Mouse and cursor | A relative mouse moves a visible cursor on every output. Client cursors show, and a paused seat leaves nothing stuck. **Done** in the guest, see [cursor](cursor.md). |
 | C03 · Launching and keyboard | `spawn` works in Wadi's own host. Lua sets keyboard layout, options and repeat, and a bad value keeps the old keymap. **Done**, see [configuration](configuration.md#keyboard-layout-and-typing). |
-| E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. |
+| E01 · Neutral engine | Shared types leave the scrolling modules. Built-in WMs register in one place. Replays match exactly. Now A01 and A03 of the [redesign](#wm-redesign). |
 | C04 · GPU output | The direct host renders with GLES and tracked damage. Clients can share GPU buffers. **Done** in the guest and compared with Pixman, see [GPU output](gpu-output.md). The River comparison waits for hardware. |
 | C05 · Real seats | libseat acquires, pauses and releases devices. VT switching recovers. **Done** in the guest with seatd, see [seats](seats.md). logind and real hardware still need the [hardware gates](hardware-readiness.md). |
 | C06 · Screen locking | [Verified in the guest](locking.md). The [lock contract](decisions/0005-backend-presentation.md) passes on both virtual heads. Real displays remain. |
@@ -36,7 +36,7 @@ for what has started.
 | C08g · Title bars | Apps show none by default, with a setting for them. **Done** in private sessions, see [nested host](nested.md#fullscreen-and-title-bars). |
 | G01a · Setups | One name selects a whole configuration, a shortcut switches it and `local/` holds what belongs to one computer. **Done** in private sessions, see [setups](configuration.md#setups). |
 | C08f · X11 apps | They open through xwayland-satellite, started by the first one. **Done** in private sessions, see [X11 apps](nested.md#x11-apps), with middle click paste, activation and [mouse capture](nested.md#games-that-capture-the-mouse) for games. |
-| E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler |
+| E02 · Typed plugin settings | A Rust plugin declares settings and commands once, checked by the compiler. Now A06 of the [redesign](#wm-redesign). |
 | E03 · Restore after a WM crash | After the IPC worker is killed, the chosen WM restarts with the same workspaces, sizes, positions and focus. Repeated crashes fall back to scrolling and stop retrying. **Done** in private sessions, see [decision 9](decisions/0009-restoring-a-wm.md). |
 | G01b · Plugins and installation | A name selects a plugin or setup, also a shipped one, and a command copies it. A package installs Wadi and a command that starts it. **Done** in private sessions and in the guest, see [plugins and shipped files](configuration.md#plugins-and-shipped-files) and [the console](tty.md). |
 | G01 · Configuration domains | Outputs, input, rendering, WM, appearance and bindings validate separately and swap together. One setting selects a complete named setup. |
@@ -45,6 +45,30 @@ for what has started.
 The shipped setups start fuzzel as a launcher only until `wadi-shell` has one.
 `wadi-shell` stays out of scope until C06 passes and Wadi has survived
 sustained daily trials.
+
+## WM redesign
+
+[Decision 10](decisions/0010-standard-wm-and-layouts.md) gives Wadi a smaller engine, one
+standard WM with interchangeable layouts, and optional libraries. The owner accepted it on
+31 December 2026. **None of it is built yet.**
+
+The work happens on the branch `wm-redesign` and reaches `master` once, when everything works.
+Scrolling stays the default, and every step is tested in both engine modes. The owner uses
+the redesign for a day after A05, A08 and A09, and for several days after A11.
+
+| Milestone | Done when |
+|---|---|
+| A01 · Engine crate | The engine builds alone, with neutral types. Replays match exactly. |
+| A02 · Canvas | A WM without our libraries passes the tests and survives a crash. What it cannot do is listed. |
+| A03 · One catalog | River is tagged and removed. The host reads only the decision, and a WM is registered in one line. |
+| A04 · Last resort | After a third quick failure one window at a time stays usable, instead of none. |
+| A05 · Standard WM | Scrolling is a layout inside it. Replays match exactly. |
+| A06 · Shared actions | One set of shortcuts loads for every layout. The compiler checks the settings of a Rust plugin. |
+| A07 · Tiling | Each workspace has its own layout, which a key changes. No window gets lost. |
+| A08 · Floating layout | Floating windows remember their place, maximize works everywhere, and both old copies are gone. |
+| A09 · Layouts in Lua | The `main_stack` of decision 10 runs. A broken layout costs only its own workspace. |
+| A10 · Your own WM | The canvas of decision 10 runs in Lua, moved with the mouse. |
+| A11 · Finish | Guides work word for word, and nothing exists twice. Then the owner decides about `master`. |
 
 ## What runs today
 
