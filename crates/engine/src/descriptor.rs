@@ -2,7 +2,7 @@
 //! No policy instance is required to inspect the catalog.
 //!
 //! ```
-//! use wadi::wm::descriptor::*;
+//! use wadi_engine::descriptor::*;
 //!
 //! #[derive(Clone, Copy, Debug, PartialEq)]
 //! enum Command { ShowNext }
@@ -23,7 +23,7 @@
 //! assert_eq!(action, Some(Binding::Command(Command::ShowNext)));
 //! # Ok::<(), String>(())
 //! ```
-use crate::layout::{Direction, Size};
+use crate::{Direction, Size};
 
 pub const MAX_PIXELS: i32 = 65535;
 pub const MAX_PRESETS: usize = 64;

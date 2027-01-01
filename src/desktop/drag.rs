@@ -1,20 +1,6 @@
 //! Semantic drags use a stable target and cumulative deltas.
 use super::*;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Edges {
-    pub left: bool,
-    pub right: bool,
-    pub top: bool,
-    pub bottom: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DragKind {
-    Move,
-    Resize(Edges),
-}
-
 #[derive(Debug, Clone)]
 pub struct Drag {
     pub(super) id: WindowId,

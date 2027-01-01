@@ -1,5 +1,18 @@
 use super::*;
-use crate::layout::Direction;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragKind {
+    Move,
+    Resize(Edges),
+}
 
 /// Semantic inputs. A policy with no extra commands can use `C = ()`.
 #[derive(Debug, Clone, Copy)]
@@ -10,7 +23,7 @@ pub enum Event<C, Placement = ()> {
     BeginDrag {
         sample: Slot,
         moving: bool,
-        kind: crate::desktop::DragKind,
+        kind: DragKind,
         /// Where the pointer holds the window, from its outer corner.
         grip: (i32, i32),
     },
@@ -176,7 +189,7 @@ impl Proposal {
 /// This complete policy shows one window at a time and hides the others.
 ///
 /// ```
-/// use wadi::{desktop::OutputId, layout::{Rect, Slot, WindowId}, wm::*};
+/// use wadi_engine::*;
 ///
 /// #[derive(Default)]
 /// struct OneAtATime { chosen: Option<WindowId> }
@@ -384,7 +397,7 @@ impl<P: Policy> Engine<P> {
             dirty: self.dirty,
             old_window,
         };
-        #[cfg(feature = "nested-fixture")]
+        #[cfg(feature = "count-calls")]
         super::CALLS.with(|c| {
             let (u, p) = c.get();
             c.set((u + 1, p));
@@ -419,7 +432,7 @@ impl<P: Policy> Engine<P> {
             dirty: self.dirty,
             old_window: None,
         };
-        #[cfg(feature = "nested-fixture")]
+        #[cfg(feature = "count-calls")]
         super::CALLS.with(|c| {
             let (u, p) = c.get();
             c.set((u, p + 1));

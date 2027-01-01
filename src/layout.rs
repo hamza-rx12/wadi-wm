@@ -2,18 +2,8 @@
 mod geometry;
 pub mod motion;
 use crate::wm::state::{Reader, put, put_signed};
-pub use geometry::{Frame, Options, Rect, Size, SizeHints, Slot};
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct WindowId(pub u64);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Direction {
-    Left,
-    Right,
-    Up,
-    Down,
-}
+pub use geometry::Options;
+pub use wadi_engine::{Direction, Frame, Rect, Size, SizeHints, Slot, WindowId};
 
 #[derive(Debug, Clone)]
 struct Row {

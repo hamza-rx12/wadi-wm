@@ -1918,6 +1918,7 @@ dependencies = [
  "tempfile",
  "tracing-core",
  "udev",
+ "wadi-engine",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
@@ -1928,6 +1929,10 @@ dependencies = [
  "xkbcommon 0.9.0",
  "zeno",
 ]
+
+[[package]]
+name = "wadi-engine"
+version = "0.1.0"
 
 [[package]]
 name = "wasip2"

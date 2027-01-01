@@ -1,7 +1,4 @@
-use super::{Desktop, Direction, Rect};
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct OutputId(pub u64);
+use super::{Desktop, Direction, OutputId, Rect};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputAction {

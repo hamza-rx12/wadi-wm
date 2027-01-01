@@ -10,13 +10,14 @@ mod descriptor;
 mod drag;
 pub use actions::{Axis, Command};
 pub use descriptor::scrolling_definition;
-pub use drag::{Drag, DragKind, Edges, resize_rect};
+pub use drag::{Drag, resize_rect};
 mod output;
 mod scrolling;
 mod space;
-pub use output::{OutputAction, OutputId, neighboring_output};
+pub use output::{OutputAction, neighboring_output};
 pub use scrolling::{Scrolling, Settings};
 use space::Space;
+pub use wadi_engine::{DragKind, Edges, OutputId};
 
 /// Move vertically through a screen's workspaces without wrapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

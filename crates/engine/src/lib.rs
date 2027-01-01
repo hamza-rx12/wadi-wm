@@ -1,21 +1,28 @@
 //! Logical inventory and atomic window decisions. No display handles or wire IDs.
+#![forbid(unsafe_code)]
 pub mod descriptor;
 mod engine;
+mod geometry;
 pub mod state;
 
-#[cfg(feature = "nested-fixture")]
+#[cfg(feature = "count-calls")]
 thread_local! {
     static CALLS: std::cell::Cell<(u64,u64)> = const { std::cell::Cell::new((0,0)) };
 }
 
-#[cfg(feature = "nested-fixture")]
+#[cfg(feature = "count-calls")]
 #[doc(hidden)]
 pub fn policy_calls() -> (u64, u64) {
     CALLS.get()
 }
-use crate::desktop::OutputId;
-use crate::layout::{Rect, SizeHints, Slot, WindowId};
-pub use engine::{Candidate, Engine, Error, Event, Policy, Proposal, View};
+pub use engine::{Candidate, DragKind, Edges, Engine, Error, Event, Policy, Proposal, View};
+pub use geometry::{Direction, Frame, Rect, Size, SizeHints, Slot};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct WindowId(pub u64);
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct OutputId(pub u64);
 
 /// Full logical bounds and the usable intersection after reservations.
 /// A connected output may temporarily have no usable area.

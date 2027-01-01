@@ -24,4 +24,4 @@
 #![forbid(unsafe_code)]
 pub mod desktop;
 pub mod layout;
-pub mod wm;
+pub use wadi_engine as wm;
